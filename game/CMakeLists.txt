@@ -1,11 +1,18 @@
-cmake_minimum_required(VERSION 3.14.5)
+cmake_minimum_required(VERSION 3.15)
 
-file(GLOB SOURCE_FILES "*.cc")
-file(GLOB HEADER_FILES "*.hh" "libda/*.hpp")
-
-# Fs is compiled/linked separately to ease switch boost/c++17
-list(REMOVE_ITEM SOURCE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/fs.cc)
-list(REMOVE_ITEM HEADER_FILES ${CMAKE_CURRENT_SOURCE_DIR}/fs.hh)
+file(GLOB SOURCE_FILES
+	"*.cc"
+	"graphic/*.cc"
+	"songorder/*.cc"
+	"utils/*.cc"
+)
+file(GLOB HEADER_FILES
+	"*.hh"
+	"graphic/*.hh"
+	"songorder/*.hh"
+	"utils/*.hh"
+	"libda/*.hpp"
+)
 
 if(WIN32)
 	# We want to support all these version numbers:
@@ -75,30 +82,17 @@ endif()
 set(SOURCES ${SOURCE_FILES} ${HEADER_FILES} ${RESOURCE_FILES})
 
 # Build main executable
-add_executable(performous ${SUBSYSTEM_WIN32} ${SOURCES} ${SDL2_SOURCES})
+add_executable(performous ${SUBSYSTEM_WIN32} ${SOURCES})
 # Libraries
 
-find_package(Boost 1.55 REQUIRED COMPONENTS program_options iostreams system locale)
-target_include_directories(performous SYSTEM PRIVATE ${Boost_INCLUDE_DIRS})
-target_link_libraries(performous PRIVATE ${Boost_LIBRARIES})
-
-add_library(fs STATIC fs.cc)
-target_include_directories(fs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-if (USE_BOOST_FS)
-	find_package(Boost 1.55 REQUIRED COMPONENTS filesystem)
-
-	message (STATUS "Using boost::filesystem")
-	target_link_libraries(fs PUBLIC Boost::filesystem)
-	target_compile_definitions(fs PUBLIC -DUSE_BOOST_FS)
-else()
-	find_package(Filesystem REQUIRED)
-	message (STATUS "Using std::filesystem")
-	target_link_libraries(fs PRIVATE std::filesystem)
+find_package(Boost 1.55 CONFIG QUIET COMPONENTS program_options iostreams system locale)
+if(NOT Boost_FOUND)
+  find_package(Boost 1.55 REQUIRED COMPONENTS program_options iostreams system locale)
 endif()
+target_link_libraries(performous PRIVATE Boost::boost Boost::program_options Boost::iostreams Boost::system Boost::locale)
 
-find_package(ICU 60 REQUIRED uc data i18n io)
-target_include_directories(performous SYSTEM PRIVATE ${ICU_INCLUDE_DIRS})
-target_link_libraries(performous PRIVATE ${ICU_LIBRARIES})
+find_package(ICU 65 REQUIRED uc data i18n io)
+target_link_libraries(performous PRIVATE ICU::uc ICU::data ICU::i18n ICU::io)
 
 # LibEpoxy < 1.2 crashes with binary drivers (nvidia & fglrx) when creating shaders
 # (see https://github.com/anholt/libepoxy/issues/23 for the exact problem)
@@ -110,8 +104,11 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(deps REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0 gobject-2.0)
 
 set(SELF_BUILT_GIT_BASE "https://github.com/performous" CACHE STRING "base path of the git trees used for self built dependencies")
-set(SELF_BUILT_AUBIO "NEVER" CACHE STRING "rule to allow self build of Aubio dependency library [NEVER*|AUTO|ALWAYS]")
-set(SELF_BUILT_JSON "NEVER" CACHE STRING "rule to allow self build of Json dependency library [NEVER*|AUTO|ALWAYS]")
+set(SELF_BUILT_AUBIO "AUTO" CACHE STRING "rule to allow self build of Aubio dependency library [NEVER|AUTO*|ALWAYS]")
+set(SELF_BUILT_JSON "AUTO" CACHE STRING "rule to allow self build of Json dependency library [NEVER|AUTO*|ALWAYS]")
+# This is AUTO cause CED is not available on ubuntu
+set(SELF_BUILT_CED "AUTO" CACHE STRING "rule to allow self build of Ced dependency library [NEVER|AUTO*|ALWAYS]")
+set(SELF_BUILT_SPDLOG "AUTO" CACHE STRING "rule to allow self build of Spdlog dependency library [NEVER|AUTO*|ALWAYS]")
 
 set(Aubio_REQUIRED_VERSION "0.4.9")
 
@@ -120,8 +117,7 @@ set(Aubio_REQUIRED_VERSION "0.4.9")
 if (MINGW)
 	target_link_libraries(performous PRIVATE mingw32)
 endif()
-
-foreach(lib ${OUR_LIBS} SDL2 PangoCairo LibRSVG LibXML++ AVFormat SWResample SWScale ZLIB JPEG PNG PortAudio Fontconfig GLM Json Ced Aubio)
+foreach(lib SDL2 PangoCairo LibRSVG LibXML++ AVFormat SWResample SWScale ZLIB JPEG PNG WebP PortAudio Fontconfig GLM Json Ced Aubio)
 	find_package(${lib} ${${lib}_REQUIRED_VERSION} REQUIRED)
 	message(STATUS "${lib} includes: ${${lib}_INCLUDE_DIRS}")
 	target_include_directories(performous SYSTEM PRIVATE ${${lib}_INCLUDE_DIRS})
@@ -129,11 +125,16 @@ foreach(lib ${OUR_LIBS} SDL2 PangoCairo LibRSVG LibXML++ AVFormat SWResample SWS
 	add_definitions(${${lib}_DEFINITIONS})
 endforeach(lib)
 
-find_package(fmt REQUIRED CONFIG)
-target_link_libraries(performous PRIVATE fmt::fmt)
+find_package(fmt 8.1 REQUIRED CONFIG)
+# CppRESTSDK and their godforsaken U macro.
+if(fmt_VERSION VERSION_GREATER_EQUAL 9.0.0)
+	target_compile_definitions(performous PRIVATE -D_TURN_OFF_PLATFORM_STRING)
+endif()
 
-target_include_directories(fs PRIVATE ${SDL2_INCLUDE_DIRS})
-target_link_libraries(fs PRIVATE ${SDL2_LIBRARIES})
+find_package(Spdlog REQUIRED MODULE)
+
+target_compile_definitions(performous PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,SPDLOG_FMT_EXTERNAL,SPDLOG_FMT_EXTERNAL_HO> FMT_USE_CONSTEXPR)
+target_link_libraries(performous PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,fmt::fmt,fmt::fmt-header-only> spdlog::spdlog_header_only)
 
 # Activating MIDI hardware (e-drums with USB/MIDI connection)
 set(ENABLE_MIDI AUTO CACHE STRING "Use midi hardware (e-drums with USB/MIDI connection)")
@@ -192,8 +193,11 @@ set(ENABLE_WEBSERVER AUTO CACHE STRING "Use webserver")
 set_property(CACHE ENABLE_WEBSERVER PROPERTY STRINGS AUTO ON OFF)
 if("AUTO" STREQUAL "${ENABLE_WEBSERVER}")
 	# webserver not requested explicitly, best effort try to find it
-	find_package(CppRest QUIET)
-	if(CppRest_FOUND)
+	find_package(cpprestsdk QUIET)
+	if (NOT cpprestsdk_FOUND)
+		find_package(CppRest QUIET)
+	endif()
+	if(cpprestsdk_FOUND OR CppRest_FOUND)
 		message(STATUS "Webserver support: Enabled (automatically found)")
 	else()
 		message(STATUS "Webserver support: Disabled (cpprestsdk not found)")
@@ -201,21 +205,31 @@ if("AUTO" STREQUAL "${ENABLE_WEBSERVER}")
 	endif()
 elseif(ENABLE_WEBSERVER)
 	# webserver explicitly requested, make it mandatory
-	find_package(CppRest REQUIRED)
-	message(STATUS "Webserver support: Enabled (explicitly enabled)")
-else()
+	find_package(cpprestsdk)
+	if (NOT cpprestsdk_FOUND)
+		find_package(CppRest QUIET REQUIRED)
+	endif()
+	if(cpprestsdk_FOUND OR CppRest_FOUND)
+		message(STATUS "Webserver support: Enabled (explicitly enabled)")
+	else()
 	# webserver explicitly disabled
-	message(STATUS "Webserver support: Disabled (explicitly disabled)")
+		message(STATUS "Webserver support: Disabled (explicitly disabled)")
+	endif()
 endif()
 
 # if cpprest is found, add it to the dependencies
-if(CppRest_FOUND)
+if(cpprestsdk_FOUND OR CppRest_FOUND)
 	# add other required dependencies then
 	# FIXME: move this to the CppRest package includes if possible
 	find_package(Boost 1.55 REQUIRED COMPONENTS chrono thread)
-	target_include_directories(performous SYSTEM PRIVATE ${CppRest_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
-	target_link_libraries(performous PRIVATE ${CppRest_LIBRARIES} ${Boost_LIBRARIES})
-
+	find_package(OpenSSL REQUIRED)
+	if(cpprestsdk_FOUND)
+		target_link_libraries(performous PRIVATE cpprestsdk::cpprest)
+	else()
+		target_include_directories(performous SYSTEM PRIVATE ${CppRest_INCLUDE_DIRS})
+		target_link_libraries(performous PRIVATE ${CppRest_LIBRARIES})
+	endif()
+	target_link_libraries(performous PRIVATE Boost::boost Boost::chrono OpenSSL::SSL OpenSSL::Crypto)
 	add_definitions("-DUSE_WEBSERVER")
 endif()
 
@@ -232,15 +246,16 @@ else()
 endif()
 
 if(APPLE)
-	list(APPEND LIBS "-framework Accelerate")
+	list(APPEND LIBS "-framework Accelerate -framework CoreFoundation")
 endif()
 list(APPEND LIBS ${FFTW3_LIBRARIES})
-list(APPEND LIBS ${BLAS_LIBRARIES})
 
 find_package(Threads)
-target_link_libraries(performous PRIVATE fs ced aubio ${LIBS} PkgConfig::deps Threads::Threads)
+target_link_libraries(performous PRIVATE ced aubio ${LIBS} PkgConfig::deps Threads::Threads)
 
-install(TARGETS performous DESTINATION ${BIN_INSTALL})
+if (NOT APPLE)
+	install(TARGETS performous DESTINATION ${BIN_INSTALL})
+endif()
 
 if (APPLE AND ${CMAKE_GENERATOR} STREQUAL "Xcode")
 	set(PATH "$ENV{PATH}")
@@ -266,16 +281,9 @@ if (APPLE AND ${CMAKE_GENERATOR} STREQUAL "Xcode")
 	set_target_properties(performous PROPERTIES
 	XCODE_SCHEME_EXECUTABLE "${CMAKE_INSTALL_PREFIX}/${BIN_INSTALL}/performous"
 	XCODE_SCHEME_ARGUMENTS "--log debug"
-	XCODE_SCHEME_ENVIRONMENT "FONTCONFIG_PATH=\"${CMAKE_INSTALL_PREFIX}/${SHARE_INSTALL}/etc/fonts\";
+	XCODE_SCHEME_ENVIRONMENT "FONTCONFIG_PATH=\"${CMAKE_INSTALL_SYSCONFDIR}/fonts\";
 	GDK_PIXBUF_MODULE_FILE=\"\";
 	LANG=\"${PERFORMOUS_LANG}.UTF-8\""
-	)
-	install (CODE
-	"SET(ENV{PATH} \"${PATH}\")
-	EXECUTE_PROCESS(
-		COMMAND \"${Performous_SOURCE_DIR}/osx-utils/performous-app-build.sh\" --xcode-bundle --no-clean --no-regenerate
-		COMMAND_ECHO STDOUT
-		)"
 	)
 endif()
 
@@ -287,9 +295,15 @@ if(WIN32)
 	set_target_properties(performous PROPERTIES OUTPUT_NAME "Performous")
 endif()
 
+if(WIN32 AND MSVC)
+#	target_compile_options(performous PUBLIC /WX)
+else()
+	target_compile_options(performous PUBLIC -Werror)
+endif()
+
 # Generate config.hh
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/config.cmake.hh" "${CMAKE_CURRENT_BINARY_DIR}/config.hh" @ONLY)
-include_directories("${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(performous PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(WIN32 AND MSVC)
 	install(CODE [[

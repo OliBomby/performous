@@ -47,7 +47,7 @@ static inline bool operator==(GuitarChord const& a, GuitarChord const& b) {
 class GuitarGraph: public InstrumentGraph {
   public:
 	/// constructor
-	GuitarGraph(Audio& audio, Song const& song, input::DevicePtr dev, int number);
+	GuitarGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev, int number);
 	/** draws GuitarGraph
 	 * @param time at which time to draw
 	 */
@@ -72,6 +72,7 @@ class GuitarGraph: public InstrumentGraph {
 	bool canActivateStarpower() { return (m_starmeter > 6000); }
 	void activateStarpower();
 	void errorMeter(double error);
+	double missVolumeTarget() const;
 	void fail(double time, int fret);
 	void endHold(unsigned fret, double time = 0.0);
 	void endBRE();
