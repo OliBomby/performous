@@ -44,7 +44,7 @@ for filename in xmlfiles:
     doc = ET.parse(filename, parser=Parser())
     parent = {c: p for p in doc.iter() for c in p}
     for elem in doc.iter():
-        if elem.tag in ("short", "long"):
+        if elem.tag in ("short", "long") and not elem.text is None:
             text = (
                 elem.text
                 .replace('\\', '\\\\')
@@ -63,7 +63,7 @@ for filename in xmlfiles:
                 f'msgid "{text}"\n'
                 'msgstr ""\n'
             )
-        if elem.tag in ("enum"):
+        if elem.tag in ("enum") and not elem.text is None:
             text = (
                 elem.text
                 .replace('\\', '\\\\')

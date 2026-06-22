@@ -190,11 +190,6 @@ function createdmg {
 
 function finalize_bundle {
 # 	mv "${TEMPDIR}/bin" "${BINDIR}"
-	cp -v "${PERFORMOUS_SOURCE_DIR}/osx-utils/resources/performous-launcher" "${BINDIR}/"
-	if [[ "${DEBUG}" = 1 ]]
-		then
-			sed -i '' -e 's|"\${CURRDIR}\/performous"|"\${CURRDIR}\/performous" --log debug|g' "$BINDIR/performous-launcher" # enable debug logging.
-	fi
 	cp -v "${PERFORMOUS_SOURCE_DIR}/osx-utils/resources/performous.icns" "${RESDIR}"
 
 	## Copy Info.plist and change the token values
@@ -269,10 +264,10 @@ function main {
 # first compile performous, build dir shouldn't exist at this stage
 
 # define Bundle structure
-	TEMPDIR="${PERFORMOUS_OUTPUT_DIR}/Performous.app/Contents"
+	TEMPDIR="${PERFORMOUS_OUTPUT_DIR}/${PACKAGE_VERSION}/"
 	RESDIR="${TEMPDIR}/Resources"
 	LIBDIR="${RESDIR}/lib"
-	LOCALEDIR="${RESDIR}/Locales"
+	LOCALEDIR="${RESDIR}/Locale"
 	FRAMEWORKDIR="${RESDIR}/Frameworks"
 	BINDIR="${TEMPDIR}/MacOS"
 	ETCDIR="${RESDIR}/etc"
@@ -286,8 +281,8 @@ function main {
 				then
 					echo "--- Wiping output folder..."
 					printf "\n"
-					rm -rf "${TEMPDIR}"
-					mkdir -p "${TEMPDIR}"
+					rm -rf "${TEMPDIR}/Performous.app"
+# 					mkdir -p "${TEMPDIR}"
 			fi
 		else
 			echo "--- No-clean mode enabled; preserving previous build directory."
@@ -297,8 +292,8 @@ function main {
 					echo "--- We aren't making an Xcode Project or bundle..."
 					printf "\n"
 					echo "--- Wiping output folder..."
-					rm -rf "${TEMPDIR}"
-					mkdir -p "${TEMPDIR}"
+					rm -rf "${TEMPDIR}/Performous.app"
+# 					mkdir -p "${TEMPDIR}"
 			fi
 	fi
 	
@@ -331,10 +326,12 @@ function main {
 			  -DCMAKE_CXX_COMPILER="${CXXPATH}" \
 			  -DCMAKE_EXPORT_COMPILE_COMMANDS="ON" \
 			  -DCMAKE_CXX_FLAGS="-Wall -Wextra" \
-			  -DCMAKE_OSX_ARCHITECTURES="x86_64" \
 			  -DCMAKE_XCODE_GENERATE_SCHEME="${XCODE_GENERATE_SCHEME}" \
 			  -DPERFORMOUS_VERSION="${PACKAGE_VERSION}" \
+			  -DPERFORMOUS_SHORT_VERSION="${PACKAGE_MAJOR}.${PACKAGE_MINOR}" \
+			  -DPERFORMOUS_SEMVER="${PACKAGE_SEM_VER}" \
 			  -DSELF_BUILT_AUBIO="ALWAYS" \
+			  -DSELF_BUILT_CED="ALWAYS" \
 			  -DFETCHCONTENT_QUIET="ON" \
 			  -B "${PERFORMOUS_BUILD_DIR}" \
 			  -G "${CMAKE_GENERATOR}" \
@@ -358,7 +355,7 @@ function main {
 				then
 					echo "--- Finalizing bundle created by Xcode"
 			fi
-			finalize_bundle
+# 			finalize_bundle
 	
 		cd "$CURRDIR"
 	# then build the disk image

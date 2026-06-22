@@ -1,8 +1,10 @@
 #include "menu.hh"
-#include "screen.hh"
-#include "texture.hh"
+
 #include "fs.hh"
 #include "game.hh"
+#include "log.hh"
+#include "screen.hh"
+#include "texture.hh"
 
 MenuOption::MenuOption(std::string const& nm, std::string const& comm, MenuImage img):
   type(), value(), newValue(), callback(), image(img), name(nm), comment(comm), namePtr(), commentPtr()
@@ -25,7 +27,7 @@ bool MenuOption::isActive() const {
 	if (type == Type::OPEN_SUBMENU && options.empty()) return false;
 	if (type == Type::CHANGE_VALUE) {
 		if (!value) return false;
-		if (value->get_type() == "option_list" && value->ol().size() <= 1) return false;
+		if (value->getType() == "option_list" && value->ol().size() <= 1) return false;
 	}
 	return true;
 }
@@ -48,9 +50,10 @@ void Menu::select(unsigned sel) {
 	if (sel < menu_stack.back()->size()) selection_stack.back() = sel;
 }
 
-void Menu::action(int dir) {
+void Menu::action(Game& game, int dir) {
 	switch (current().type) {
 		case MenuOption::Type::OPEN_SUBMENU: {
+			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
 			if (current().options.empty()) break;
 			menu_stack.push_back(&current().options);
 			selection_stack.push_back(0);
@@ -58,6 +61,7 @@ void Menu::action(int dir) {
 		}
 		case MenuOption::Type::CHANGE_VALUE: {
 			if (current().value) {
+				SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", current().getName());
 				if (current().value->getName() == "audio/backend") {
 					current().value->setOldValue(current().value->getValue());
 				}
@@ -72,18 +76,19 @@ void Menu::action(int dir) {
 					TranslationEngine::setLanguage(value.getValue(), true);
 				} else if (current().value->getName() == "graphic/stereo3d") {
 					try {
-						std::clog << "video/info: Stereo 3D configuration changed, will reset shaders.\n";
-						Game::getSingletonPtr()->window().resetShaders();
-					} catch (const std::exception &) {
-						std::cerr << "video/info: Disable Stereo 3D because shader creation failed.\n";
+						SpdLogger::info(LogSystem::OPENGL, "Stereo 3D configuration changed, will reset shaders.");
+						game.getWindow().resetShaders();
+					} catch (std::exception const& e) {
+						SpdLogger::error(LogSystem::OPENGL, "Stereo 3D disabled because shader creation failed. Exception={}", e.what());
 						current().value->b() = false; // Disable 3D if shader fails
 						throw;
 					}
-								}
+				}
 			}
 			break;
 		}
 		case MenuOption::Type::SET_AND_CLOSE:
+			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
 			if (current().value) *(current().value) = current().newValue;
 			[[fallthrough]];  // Continuing to CLOSE_SUBMENU is intentional
 		case MenuOption::Type::CLOSE_SUBMENU: {
@@ -91,14 +96,15 @@ void Menu::action(int dir) {
 			break;
 		}
 		case MenuOption::Type::ACTIVATE_SCREEN: {
-			Game* gm = Game::getSingletonPtr();
 			std::string screen = current().newValue.s();
+			SpdLogger::debug(LogSystem::LOGGER, "Entering screen={}...", screen);
 			clear();
-			if (screen.empty()) gm->finished();
-			else gm->activateScreen(screen);
+			if (screen.empty()) game.finished();
+			else game.activateScreen(screen);
 			break;
 		}
 		case MenuOption::Type::CALLBACK_FUNCTION: {
+			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
 			if (current().callback) current().callback();
 			break;
 		}

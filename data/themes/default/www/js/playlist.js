@@ -1,4 +1,4 @@
-/*
+﻿/*
     Scripts related to the playlist tab.
     Most of these are click events on the playlist tab.
 */
@@ -13,19 +13,26 @@
 */
 $("#refresh-playlist").click(function () {
     $.get("api/getCurrentPlaylist.json", function (data) {
-        var database = data;//JSON.parse(data);
+        var database = data;
         $.get("api/getplaylistTimeout", function (playlistTimeOut) {
             var timeout = parseInt(playlistTimeOut);
             var totalTime = 0;
-
             clearList("playlist-songs");
             clearList("playlist-songs-sortable");
 
             $.each(database, function (iterator, songObject) {
                 totalTime += songObject.Duration + timeout;
-                $("#playlist-songs").append("<a id=\"playlist-songs-" + iterator + "\" href=\"#\" class=\"list-group-item\" data-toggle=\"modal\" data-target=\"#dynamic-modal\">" + songObject.Artist + " - " + songObject.Title + " - " + secondsToDate(totalTime) + "<span class=\"glyphicon glyphicon-info-sign\"></span></a>");
-                $("#playlist-songs-sortable").append("<a id=\"playlist-songs-sortable-" + iterator + "\" href=\"#\" class=\"list-group-item\" data-toggle=\"modal\" data-target=\"#dynamic-modal\">" + songObject.Artist + " - " + songObject.Title + " - " + secondsToDate(totalTime) + "<span class=\"glyphicon glyphicon-info-sign\"></span></a>");
+                var songMeta = "";
+                songMeta += songObject.Language.length > 0 ? " | " + songObject.Language : "";
+                songMeta += songObject.Edition.length > 0 ? " | " + songObject.Edition : "";
+                songMeta += songObject.ProvidedBy.length > 0 ? " | " + songObject.ProvidedBy : "";
+                songMeta += songObject.Comment.length > 0 ? " | " + songObject.Comment : "";
+                var position = String(iterator + 1).padStart(2, '0') + ".";
+                var errorMeta = songObject.HasError ? "⚠️" : "";
+                $("#playlist-songs").append("<a id=\"playlist-songs-" + iterator + "\" href=\"#\" class=\"list-group-item\" data-toggle=\"modal\" data-target=\"#dynamic-modal\">" + errorMeta + position + " " + songObject.Artist + " - " + songObject.Title + songMeta + " - " + secondsToDate(totalTime) + "<span class=\"glyphicon glyphicon-info-sign\"></span></a>");
+                $("#playlist-songs-sortable").append("<a id=\"playlist-songs-sortable-" + iterator + "\" href=\"#\" class=\"list-group-item\" data-toggle=\"modal\" data-target=\"#dynamic-modal\">" + errorMeta + position + " " + songObject.Artist + " - " + songObject.Title + songMeta + " - " + secondsToDate(totalTime) + "<span class=\"glyphicon glyphicon-info-sign\"></span></a>");
                 songObject.Position = iterator;
+                songObject.PositionStr = position;
                 $("#playlist-songs-" + iterator).data("modal-songObject", JSON.stringify(songObject));
                 $("#playlist-songs-sortable-" + iterator).data("modal-songObject", JSON.stringify(songObject));
             });
@@ -46,7 +53,7 @@ $("#refresh-playlist").click(function () {
 $("[id^=playlist-songs]").on("click", "a", function () {
     var jsonSongObject = $(this).data("modal-songObject");
     var songObject = JSON.parse(jsonSongObject);
-    var title = songObject.Artist + " - " + songObject.Title;
+    var title = songObject.PositionStr + " " + songObject.Artist + " - " + songObject.Title;
 
     var tempElement = $("<div>");
     $(tempElement).load("playlist-song-modal-body.html", function (data) {
@@ -107,7 +114,7 @@ $("a[href='#playlist']").on("shown.bs.tab", function () {
             var position = parseInt(evt.newIndex);
 
             if(isNaN(songId) || isNaN(position)) {
-                buildAlertMessage("failed_changing_position_of_song", "danger");
+                buildAlertMessage("failed_changing_position_of_song!", "danger");
                 return;
             }
 
@@ -122,11 +129,11 @@ $("a[href='#playlist']").on("shown.bs.tab", function () {
                 data: JSON.stringify(data),
                 contentType: "application/json; charset=utf-8",
                 success: function(data, textStatus, jqXHR) {
-                    buildAlertMessage("successfully_changed_position_of_song", "success");
+                    buildAlertMessage("successfully_changed_position_of_song.", "success");
                     $("#refresh-playlist").click();
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
-                    buildAlertMessage("failed_changing_position_of_song", "danger");
+                    buildAlertMessage("failed_changing_position_of_song!", "danger");
                 }
             });
         }

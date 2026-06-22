@@ -6,26 +6,26 @@
 #include "util.hh"
 #include "i18n.hh"
 
-#include <iostream>
-#include <sstream>
+#include <fmt/chrono.h>
 
-ScreenPlaylist::ScreenPlaylist(std::string const& name,Audio& audio, Songs& songs, Backgrounds& bgs):
-	Screen(name), m_audio(audio), m_songs(songs), m_backgrounds(bgs), keyPressed()
+ScreenPlaylist::ScreenPlaylist(Game &game, std::string const& name,Audio& audio, Songs& songs, Backgrounds& bgs):
+	Screen(game, name), m_audio(audio), m_songs(songs), m_backgrounds(bgs), keyPressed()
 {}
 
 void ScreenPlaylist::enter() {
-	Game* gm = Game::getSingletonPtr();
 	// Initialize webcam
-	gm->loading(_("Initializing webcam..."), 0.1f);
+	getGame().loading(_("Initializing webcam..."), 0.1f);
 	if (config["graphic/webcam"].b() && Webcam::enabled()) {
 		try {
-			m_cam = std::make_unique<Webcam>(config["graphic/webcamid"].ui());
-		} catch (std::exception& e) { std::cout << e.what() << std::endl; };
+			m_cam = std::make_unique<Webcam>(getGame().getWindow(), config["graphic/webcamid"].ui());
+		} catch (std::exception& e) {
+			SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
+		}
 	}
 	m_audio.togglePause();
-	if (gm->getCurrentPlayList().isEmpty()) {
+	if (getGame().getCurrentPlayList().isEmpty()) {
 		if(!config["game/autoplay"].b()) {
-			gm->activateScreen("Songs");
+			getGame().activateScreen("Songs");
 		}
 	}
 	keyPressed = false;
@@ -35,7 +35,7 @@ void ScreenPlaylist::enter() {
 	}
 	m_nextTimer.setValue(timervalue);
 	overlay_menu.close();
-	gm->loading(_("Loading song timestamps..."), 0.2f);
+	getGame().loading(_("Loading song timestamps..."), 0.2f);
 	createSongListMenu();
 	songlist_menu.open();
 	reloadGL();
@@ -83,7 +83,7 @@ void ScreenPlaylist::manageEvent(input::NavEvent const& event) {
 		if (nav == input::NavButton::PAUSE) {
 			m_audio.togglePause();
 		} else if (nav == input::NavButton::START) {
-			menu.action();
+			menu.action(getGame());
 		} else if (event.menu == input::NavMenu::A_PREV) {
 			menu.move(-1);
 		} else if (event.menu == input::NavMenu::A_NEXT) {
@@ -101,21 +101,21 @@ void ScreenPlaylist::manageEvent(SDL_Event) {
 }
 
 void ScreenPlaylist::draw() {
-	Game* gm = Game::getSingletonPtr();
+	auto& window = getGame().getWindow();
 	if (!m_background || m_background->empty()) m_background = std::make_unique<Texture>(m_backgrounds.getRandom());
-	m_background->draw();
+	m_background->draw(window);
 	if (m_nextTimer.get() == 0.0 && keyPressed == false) {
-		Screen* s = gm->getScreen("Sing");
+		Screen* s = getGame().getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*> (s);
 		assert(ss);
-		if(gm->getCurrentPlayList().isEmpty()) {
+		if(getGame().getCurrentPlayList().isEmpty()) {
 			m_songs.setFilter("");
 			unsigned randomsong = static_cast<unsigned>(std::rand()) % static_cast<unsigned>(m_songs.size());
 			ss->setSong(m_songs[randomsong]);
 		} else {
-			ss->setSong(gm->getCurrentPlayList().getNext());
+			ss->setSong(getGame().getCurrentPlayList().getNext());
 		}
-		gm->activateScreen("Sing");
+		getGame().activateScreen("Sing");
 	}
 	if (m_cam && config["graphic/webcam"].b()) m_cam->render();
 	draw_menu_options();
@@ -128,18 +128,18 @@ void ScreenPlaylist::draw() {
 		createSongListMenu();
 		needsUpdate = false;
 	}
-	auto const& playlist = gm->getCurrentPlayList().getList();
+	auto const& playlist = getGame().getCurrentPlayList().getList();
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
 		if(i < 9) { //only draw the first 9 covers
 			Texture& s = getCover(*playlist[i]);
 			float pos =  static_cast<float>(i) / std::max<float>(9, 9);
 			using namespace glmath;
-			Transform trans(
+			Transform trans(window,
 			  translate(vec3(-0.4f + 0.9f * pos, 0.045f, 0.0f)) //vec3(horizontal-offset-from-center, vertical offset from screen_bottom)
 			  * rotate(-0.0, vec3(0.0f, 1.0f, 0.0f))
 			);
 			s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
-			s.draw();
+			s.draw(window);
 		}
 	}
 }
@@ -178,31 +178,28 @@ Texture& ScreenPlaylist::getCover(Song const& song) {
 void ScreenPlaylist::createEscMenu() {
 	overlay_menu.clear();
 	overlay_menu.add(MenuOption(_("Continue"), _("Continue playing"))).call([this]() {
-		Game* gm = Game::getSingletonPtr();
-		Screen* s = gm->getScreen("Sing");
+		Screen* s = getGame().getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*> (s);
 		assert(ss);
-		if(!gm->getCurrentPlayList().isEmpty()) {
-			ss->setSong(gm->getCurrentPlayList().getNext());
+		if(!getGame().getCurrentPlayList().isEmpty()) {
+			ss->setSong(getGame().getCurrentPlayList().getNext());
 		} else {
 			m_songs.setFilter("");
 			unsigned randomsong = static_cast<unsigned>(std::rand()) % static_cast<unsigned>(m_songs.size());
 			ss->setSong(m_songs[randomsong]);
 		}
-		gm->activateScreen("Sing");
+		getGame().activateScreen("Sing");
 	});
 	overlay_menu.add(MenuOption(_("Add songs"), _("Open the song browser to add more songs"))).screen("Songs");
 	overlay_menu.add(MenuOption(_("Shuffle"), _("Randomize the order of the playlist"))).call([this]() {
-		Game* tm = Game::getSingletonPtr();
-		tm->getCurrentPlayList().shuffle();
+		getGame().getCurrentPlayList().shuffle();
 		overlay_menu.close();
 		createSongListMenu();
 	});
 	overlay_menu.add(MenuOption(_("Clear and exit"), _("Remove all the songs from the list"))).call([this]() {
-		Game* tm = Game::getSingletonPtr();
-		tm->getCurrentPlayList().clear();
+		getGame().getCurrentPlayList().clear();
 		overlay_menu.close();
-		tm->activateScreen("Songs");
+		getGame().activateScreen("Songs");
 	});
 	overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))).call([this]() {
 		overlay_menu.close();
@@ -211,6 +208,7 @@ void ScreenPlaylist::createEscMenu() {
 
 void ScreenPlaylist::drawMenu() {
 	if (overlay_menu.empty()) return;
+	auto& window = getGame().getWindow();
 	// Some helper vars
 	ThemeInstrumentMenu& th = *m_menuTheme;
 	const auto cur = &overlay_menu.current();
@@ -222,7 +220,7 @@ void ScreenPlaylist::drawMenu() {
 	float x = -w * .5f + step;
 	// Background
 	th.bg.dimensions.middle(0).center(0).stretch(w, h);
-	th.bg.draw();
+	th.bg.draw(window);
 	// Loop through menu items
 	w = 0;
 	for (MenuOptions::const_iterator it = overlay_menu.begin(); it != overlay_menu.end(); ++it) {
@@ -232,18 +230,19 @@ void ScreenPlaylist::drawMenu() {
 			txt = &(th.getCachedOption(it->getName()));
 		// Set dimensions and draw
 		txt->dimensions.middle(x).center(y);
-		txt->draw(it->getName());
+		txt->draw(window, it->getName());
 		w = std::max(w, txt->w() + 2 * step); // Calculate the widest entry
 		y += step;
 	}
 	if (cur->getComment() != "") {
 		th.comment.dimensions.middle(0).screenBottom(-0.12f);
-		th.comment.draw(cur->getComment());
+		th.comment.draw(window, cur->getComment());
 	}
 	overlay_menu.dimensions.stretch(w, h);
 }
 
 void ScreenPlaylist::draw_menu_options() {
+	auto& window = getGame().getWindow();
 	// Variables used for positioning and other stuff
 	float wcounter = 0.0f;
 	const unsigned showopts = 7; // Show at most 8 options simultaneously
@@ -259,7 +258,7 @@ void ScreenPlaylist::draw_menu_options() {
 	// Loop the currently visible options
 	for (unsigned i = static_cast<unsigned>(start_i), ii = 0; ii < showopts && i < static_cast<unsigned>(opts.size()); ++i, ++ii) {
 		MenuOption const& opt = opts[i];
-		ColorTrans c(Color::alpha(static_cast<float>(submenuanim)));
+		ColorTrans c(window, Color::alpha(static_cast<float>(submenuanim)));
 
 		// Selection
 		if (i == songlist_menu.curIndex()) {
@@ -268,25 +267,25 @@ void ScreenPlaylist::draw_menu_options() {
 			if (selanim < 0.0) selanim = 0.0;
 			// Draw the text, dim if option not available
 			{
-				ColorTrans c(Color::alpha(opt.isActive() ? 1.0f : 0.5f));
+				ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
 				theme->option_selected.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.049f);
-				theme->option_selected.draw(opt.getName());
+				theme->option_selected.draw(window, opt.getName());
 			}
 			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * sel_margin); // Calculate the widest entry
 			// If this is a config item, show the value below
 			if (opt.type == MenuOption::Type::CHANGE_VALUE) {
 				++ii; // Use a slot for the value
 				theme->option_selected.dimensions.left(x + sel_margin).center(static_cast<float>(-0.1 + (selanim+1.0)*0.08));
-				theme->option_selected.draw("<  " + opt.value->getValue() + "  >");
+				theme->option_selected.draw(window, "<  " + opt.value->getValue() + "  >");
 			}
 
 		// Regular option (not selected)
 		} else {
 			std::string title = opt.getName();
 			SvgTxtTheme& txt = getTextObject(title);
-			ColorTrans c(Color::alpha(opt.isActive() ? 1.0f : 0.5f));
+			ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
 			txt.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.05f);
-			txt.draw(title);
+			txt.draw(window, title);
 			wcounter = std::max(wcounter, txt.w() + 2.0f * sel_margin); // Calculate the widest entry
 		}
 	}
@@ -301,40 +300,24 @@ SvgTxtTheme& ScreenPlaylist::getTextObject(std::string const& txt) {
 }
 
 void ScreenPlaylist::createSongListMenu() {
-	Game* gm = Game::getSingletonPtr();
-	std::ostringstream oss_playlist;
+// 	std::string playlist;
 	unsigned count = 1;
 	songlist_menu.clear();
-	SongList& currentList = gm->getCurrentPlayList().getList();
+	SongList& currentList = getGame().getCurrentPlayList().getList();
 	float totaldurationSeconds = 0.0;
 	for (auto const& song: currentList) {
 		//timestamp handles
-		unsigned hours = 0;
-		unsigned minutes = 0;
-		unsigned seconds = static_cast<unsigned>(totaldurationSeconds);
-		while(seconds >= 60) {
-			minutes++;
-			seconds -= 60;
-		}
-		while(minutes >= 60) {
-			hours ++;
-			minutes -=60;
-		}
-		oss_playlist << "#" << count << " : " << song->artist << " - " << song->title << "  +";
-		if(hours > 0) {
-			oss_playlist << std::setw(2) << std::setfill('0') << hours << ":";
-		}
-			oss_playlist << std::setw(2) << std::setfill('0') << minutes << ":" << std::setw(2) << std::setfill('0') << seconds;
-		std::string songinfo = oss_playlist.str();
+
+		std::string songinfo = fmt::format("#{}: {} - {} +{:%T}", count, song->artist, song->title, std::chrono::seconds(static_cast<unsigned>(totaldurationSeconds)));
+
 		if (songinfo.length() > 20) {
-			songinfo = songinfo + "                           >"; //FIXME: ugly hack to make the text scale so it fits on screen!
+			songinfo.append("                           >"); //FIXME: ugly hack to make the text scale so it fits on screen!
 		}
 		//then add it to the menu:
 		songlist_menu.add(MenuOption(_(songinfo.c_str()),_("Press enter to view song options"))).call([this, count]() {
 			createSongMenu(count);
 			overlay_menu.open();
 		});
-		oss_playlist.str("");
 		count++;
 		totaldurationSeconds += static_cast<float>(song->getDurationSeconds());
 		totaldurationSeconds += static_cast<float>(config["game/playlist_screen_timeout"].ui());
@@ -351,39 +334,37 @@ void ScreenPlaylist::createSongMenu(unsigned songNumber) {
 	std::string firstDesc = songNumber >= 2 ?
 		_("Ignore the playlist's order and play this song first") :
 		_("Start the song already!");
-	overlay_menu.add(MenuOption(firstOption, firstDesc)).call([songNumber]() {
-		Game* gm = Game::getSingletonPtr();
-		Screen* s = gm->getScreen("Sing");
+
+	auto& game = getGame();
+
+	overlay_menu.add(MenuOption(firstOption, firstDesc)).call([songNumber, &game]() {
+		Screen* s = game.getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*>(s);
 		assert(ss);
-		ss->setSong(gm->getCurrentPlayList().getSong(songNumber - 1u));
-		gm->activateScreen("Sing");
+		ss->setSong(game.getCurrentPlayList().getSong(songNumber - 1u));
+		game.activateScreen("Sing");
 	});
 	overlay_menu.add(MenuOption(_("Remove"), _("Remove this song from the list"))).call([this, songNumber]() {
-		Game* gm = Game::getSingletonPtr();
 		// Minus 1 so it doesn´t remove #2 when you´ve selected #1
-		gm->getCurrentPlayList().removeSong(songNumber - 1u);
+		getGame().getCurrentPlayList().removeSong(songNumber - 1u);
 		overlay_menu.close();
-		if (gm->getCurrentPlayList().isEmpty()) {
-			gm->activateScreen("Songs");
+		if (getGame().getCurrentPlayList().isEmpty()) {
+			getGame().activateScreen("Songs");
 		} else {
 			createSongListMenu();
 		}
 	});
 	if (songNumber >= 2u) { //can't move up first song
 		overlay_menu.add(MenuOption(_("Move up"), _("Move this song up the list"))).call([this, songNumber]() {
-			Game* gm = Game::getSingletonPtr();
-			gm->getCurrentPlayList().swap(songNumber -1u, songNumber -2u);
+			getGame().getCurrentPlayList().swap(songNumber -1u, songNumber -2u);
 			createSongListMenu();
 			overlay_menu.close();
 		});
 	}
-	Game* gm = Game::getSingletonPtr();
-	unsigned size = static_cast<unsigned>(gm->getCurrentPlayList().getList().size());
+	unsigned size = static_cast<unsigned>(getGame().getCurrentPlayList().getList().size());
 	if (songNumber < size) { //can't move down the last song
 		overlay_menu.add(MenuOption(_("Move down"), _("Move this song down the list"))).call([this, songNumber]() {
-			Game* gm = Game::getSingletonPtr();
-			gm->getCurrentPlayList().swap(songNumber -1, songNumber);
+			getGame().getCurrentPlayList().swap(songNumber -1, songNumber);
 			createSongListMenu();
 			overlay_menu.close();
 		});

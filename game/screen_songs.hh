@@ -26,7 +26,7 @@ class ThemeInstrumentMenu;
 class ScreenSongs : public Screen {
 public:
 	/// constructor
-	ScreenSongs(std::string const& name, Audio& audio, Songs& songs, Database& database);
+	ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -50,6 +50,7 @@ private:
 	void sing(); ///< Enter singing screen with current playlist.
 	void createPlaylistMenu();
 	Texture* loadTextureFromMap(fs::path path);
+	std::string getHighScoreText() const;
 
 	Audio& m_audio;
 	Songs& m_songs;

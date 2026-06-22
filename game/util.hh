@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <limits>
+#include <locale>
 #include <string>
 #include <vector>
 
@@ -50,9 +52,46 @@ struct UnlockGuard {
 };
 
 std::uint32_t stou(std::string const & str, size_t * idx = nullptr, int base = 10);
+std::string timeFormat(std::chrono::seconds const& unixtime, std::string const& format, bool utc = false);
+std::string replaceFirst(std::string const& s, std::string const& from, std::string const& toB);
+
+bool isText(std::string const& s, size_t bytesToCheck = 32);
 
 /** Templated conversion from strongly typed enums to the underlying type. **/
 template <typename E>
 constexpr auto to_underlying(E e) noexcept -> std::enable_if_t<std::is_enum<E>::value, std::underlying_type_t<E>> {
 	return static_cast<std::underlying_type_t<E>>(e);
 }
+
+std::string toLower(std::string const&);
+std::string toUpper(std::string const&);
+std::string replace(std::string const&, char from, char to);
+std::string& replace(std::string&, char from, char to);
+std::string trim(std::string const&, std::locale const& = std::locale());
+std::string& trim(std::string&, std::locale const& = std::locale());
+std::string trimLeft(std::string const&, std::locale const& = std::locale());
+std::string& trimLeft(std::string&, std::locale const& = std::locale());
+std::string trimRight(std::string const&, std::locale const& = std::locale());
+std::string& trimRight(std::string&, std::locale const& = std::locale());
+
+template <typename R> struct reverse {
+	reverse(R const& origin) : origin(origin) {}
+
+	auto begin() const { return origin.rbegin(); }
+	auto end() const { return origin.rend(); }
+
+private:
+	R const& origin;
+};
+
+template <typename R> struct make_iterator_range {
+	make_iterator_range(R const& begin, R const& end) : begin_it(begin), end_it(end) {}
+
+	auto begin() const { return begin_it; }
+	auto end() const { return end_it; }
+
+private:
+	R const& begin_it;
+	R const& end_it;
+};
+

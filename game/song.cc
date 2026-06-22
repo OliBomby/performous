@@ -1,5 +1,8 @@
 #include "song.hh"
+
 #include "config.hh"
+#include "ffmpeg.hh"
+#include "log.hh"
 #include "screen_sing.hh"
 #include "songparser.hh"
 #include "unicode.hh"
@@ -14,14 +17,18 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 }
 
-Song::Song(nlohmann::json const& song): dummyVocal(TrackName::LEAD_VOCAL), randomIdx(rand()) {
+Song::Song(nlohmann::json const& song) : dummyVocal(TrackName::VOCAL_LEAD), randomIdx(rand()) {
 	path = getJsonEntry<std::string>(song, "txtFileFolder").value_or("");
 	filename = getJsonEntry<std::string>(song, "txtFile").value_or("");
 	artist = getJsonEntry<std::string>(song, "artist").value_or("");
 	title = getJsonEntry<std::string>(song, "title").value_or("");
 	language = getJsonEntry<std::string>(song, "language").value_or("");
+	tags = getJsonEntry<std::string>(song, "tags").value_or("");
+	version = getJsonEntry<std::string>(song, "version").value_or("");
 	edition = getJsonEntry<std::string>(song, "edition").value_or("");
 	creator = getJsonEntry<std::string>(song, "creator").value_or("");
+	providedBy = getJsonEntry<std::string>(song, "providedBy").value_or("");
+	comment = getJsonEntry<std::string>(song, "comment").value_or("");
 	genre = getJsonEntry<std::string>(song, "genre").value_or("");
 	cover = getJsonEntry<std::string>(song, "cover").value_or("");
 	background = getJsonEntry<std::string>(song, "background").value_or("");
@@ -29,18 +36,34 @@ Song::Song(nlohmann::json const& song): dummyVocal(TrackName::LEAD_VOCAL), rando
 	midifilename = getJsonEntry<std::string>(song, "midiFile").value_or("");
 	videoGap = getJsonEntry<double>(song, "videoGap").value_or(0.0);
 	start = getJsonEntry<double>(song, "start").value_or(0.0);
+	end = getJsonEntry<double>(song, "end").value_or(0.0);
+	year = getJsonEntry<int>(song, "year").value_or(0.0);
 	preview_start = getJsonEntry<double>(song, "previewStart").value_or(0.0);
 	m_duration = getJsonEntry<double>(song, "duration").value_or(0.0);
 	music[TrackName::BGMUSIC] = getJsonEntry<std::string>(song, "songFile").value_or("");
-	music[TrackName::LEAD_VOCAL] = getJsonEntry<std::string>(song, "vocals").value_or("");
+	music[TrackName::INSTRUMENTAL] = getJsonEntry<std::string>(song, "instrumental").value_or("");
+	music[TrackName::VOCAL_LEAD] = getJsonEntry<std::string>(song, "vocals").value_or("");
+	music[TrackName::VOCAL_BACKING] = getJsonEntry<std::string>(song, "vocalsBacking").value_or("");
 	music[TrackName::PREVIEW] = getJsonEntry<std::string>(song, "preview").value_or("");
 	music[TrackName::GUITAR] = getJsonEntry<std::string>(song, "guitar").value_or("");
 	music[TrackName::BASS] = getJsonEntry<std::string>(song, "bass").value_or("");
 	music[TrackName::DRUMS] = getJsonEntry<std::string>(song, "drums").value_or("");
+	music[TrackName::DRUMS_SNARE] = getJsonEntry<std::string>(song, "drumsSnare").value_or("");
+	music[TrackName::DRUMS_CYMBALS] = getJsonEntry<std::string>(song, "drumsCymbals").value_or("");
+	music[TrackName::DRUMS_TOMS] = getJsonEntry<std::string>(song, "drumsToms").value_or("");
 	music[TrackName::KEYBOARD] = getJsonEntry<std::string>(song, "keyboard").value_or("");
 	music[TrackName::GUITAR_COOP] = getJsonEntry<std::string>(song, "guitarCoop").value_or("");
 	music[TrackName::GUITAR_RHYTHM] = getJsonEntry<std::string>(song, "guitarRhythm").value_or("");
-	loadStatus = Song::LoadStatus::HEADER;
+
+	// never load loadStatus as FULL, as that is only true after it has been fully parsed
+	// a song loaded from cache only ever has the header information at best and should not be considered
+	// fully parsed
+	loadStatus = std::min(getJsonEntry<LoadStatus>(song, "loadStatus").value_or(LoadStatus::NONE), LoadStatus::HEADER);
+
+	collateByTitle = getJsonEntry<std::string>(song, "collateByTitle").value_or("");
+	collateByTitleOnly = getJsonEntry<std::string>(song, "collateByTitleOnly").value_or("");
+	collateByArtist = getJsonEntry<std::string>(song, "collateByArtist").value_or("");
+	collateByArtistOnly = getJsonEntry<std::string>(song, "collateByArtistOnly").value_or("");
 
 	for (size_t i = 0; i < getJsonEntry<size_t>(song, "vocalTracks").value_or(0); i++) {
 		std::string track = "DummyTrack" + std::to_string(i);
@@ -53,6 +76,9 @@ Song::Song(nlohmann::json const& song): dummyVocal(TrackName::LEAD_VOCAL), rando
 
 	if (getJsonEntry<bool>(song, "drumTracks").value_or(false)) {
 		instrumentTracks.insert(make_pair(TrackName::DRUMS, InstrumentTrack(TrackName::DRUMS)));
+		instrumentTracks.insert(make_pair(TrackName::DRUMS_SNARE, InstrumentTrack(TrackName::DRUMS_SNARE)));
+		instrumentTracks.insert(make_pair(TrackName::DRUMS_CYMBALS, InstrumentTrack(TrackName::DRUMS_CYMBALS)));
+		instrumentTracks.insert(make_pair(TrackName::DRUMS_TOMS, InstrumentTrack(TrackName::DRUMS_TOMS)));
 	}
 	if (getJsonEntry<bool>(song, "danceTracks").value_or(false)) {
 		DanceDifficultyMap danceDifficultyMap;
@@ -67,32 +93,39 @@ Song::Song(nlohmann::json const& song): dummyVocal(TrackName::LEAD_VOCAL), rando
 	collateUpdate();
 }
 
-Song::Song(fs::path const& path, fs::path const& filename):
-  dummyVocal(TrackName::LEAD_VOCAL), path(path), filename(filename), randomIdx(rand())
+Song::Song(fs::path const& filename):
+  dummyVocal(TrackName::VOCAL_LEAD), path(filename.parent_path()), filename(filename), randomIdx(rand())
 {
 	SongParser(*this);
 	collateUpdate();
 }
 
 void Song::reload(bool errorIgnore) {
-	try { *this = Song(path, filename); } catch (...) { if (!errorIgnore) throw; }
+	try {
+		*this = Song(filename);
+	}
+	catch (...) {
+		if (!errorIgnore)
+			throw;
+	}
 }
 
 void Song::loadNotes(bool errorIgnore) {
 	if (loadStatus == LoadStatus::FULL) return;
-	try { SongParser(*this); } catch (...) { if (!errorIgnore) throw; }
+	try { SongParser(*this); }
+	catch (SongParserException const&) { if (!errorIgnore) throw; }
 }
 
 void Song::dropNotes() {
-	for (auto& trk: vocalTracks) trk.second.notes.clear();
-	for (auto& trk: instrumentTracks) trk.second.nm.clear();
-	for (auto& trk: danceTracks) trk.second.clear();
+	for (auto& trk : vocalTracks) trk.second.notes.clear();
+	for (auto& trk : instrumentTracks) trk.second.nm.clear();
+	for (auto& trk : danceTracks) trk.second.clear();
 	b0rked.clear();
 	loadStatus = LoadStatus::HEADER;
 }
 
 void Song::collateUpdate() {
-	songMetadata collateInfo {{"artist", artist}, {"title", title}};
+	songMetadata collateInfo{ {"artist", artist}, {"title", title} };
 	UnicodeUtil::collate(collateInfo);
 
 	collateByTitle = collateInfo["title"] + "__" + collateInfo["artist"] + "__" + filename.string();
@@ -104,7 +137,7 @@ void Song::collateUpdate() {
 
 Song::Status Song::status(double time, ScreenSing* song) {
 	if (song->getMenu().isOpen()) return Status::NORMAL; // This should prevent querying getVocalTrack with an out-of-bounds/uninitialized index.
-	if (vocalTracks.empty()) return Status::NORMAL;  // To avoid crash with non-vocal songs (dance, guitar) -- FIXME: what should we actually do?
+	if (vocalTracks.empty()) return Status::NORMAL;	 // To avoid crash with non-vocal songs (dance, guitar) -- FIXME: what should we actually do?
 	Note target; target.end = time;
 	Notes* notes = nullptr;
 	Notes::const_iterator it;
@@ -121,8 +154,8 @@ Song::Status Song::status(double time, ScreenSing* song) {
 	return Status::NORMAL;
 }
 
-bool Song::getNextSection(double pos, SongSection &section) {
-	for (auto& sect: songsections) {
+bool Song::getNextSection(double pos, SongSection& section) {
+	for (auto& sect : songsections) {
 		if (sect.begin > pos) {
 			section = sect;
 			return true;
@@ -132,7 +165,7 @@ bool Song::getNextSection(double pos, SongSection &section) {
 	return false;
 }
 
-bool Song::getPrevSection(double pos, SongSection &section) {
+bool Song::getPrevSection(double pos, SongSection& section) {
 	for (auto it = songsections.rbegin(); it != songsections.rend(); ++it) {
 		// subtract 1 second so we can jump across a section
 		if (it->begin < pos - 1.0) {
@@ -144,11 +177,12 @@ bool Song::getPrevSection(double pos, SongSection &section) {
 	return false;
 }
 
-std::ostream& operator<<(std::ostream& os, SongParserException const& e) {
-	os << (e.silent() ? "songparser/debug: " : "songparser/warning: ") << e.file().string();
-	if (e.line()) os << ":" << e.line();
-	os << ":\n  " << e.what() << std::endl;
-	return os;
+bool Song::isBroken() const {
+	return m_broken;
+}
+
+void Song::setBroken(bool broken) {
+	m_broken = broken;
 }
 
 void Song::insertVocalTrack(std::string vocalTrack, VocalTrack track) {
@@ -164,8 +198,9 @@ VocalTrack& Song::getVocalTrack(std::string vocalTrack) {
 	VocalTracks::iterator it = vocalTracks.find(vocalTrack);
 	if (it != vocalTracks.end()) {
 		return it->second;
-	} else {
-		it = vocalTracks.find(TrackName::LEAD_VOCAL);
+	}
+	else {
+		it = vocalTracks.find(TrackName::VOCAL_LEAD);
 		if (it != vocalTracks.end()) return it->second;
 		else if (!vocalTracks.empty()) return vocalTracks.begin()->second;
 		else return dummyVocal;
@@ -174,38 +209,54 @@ VocalTrack& Song::getVocalTrack(std::string vocalTrack) {
 
 VocalTrack& Song::getVocalTrack(unsigned idx) {
 	if (idx >= static_cast<unsigned>(vocalTracks.size())) {
-		throw std::logic_error("Index " + std::to_string(idx) + " out of bounds in Song::getVocalTrack (size: " + std::to_string(vocalTracks.size()) +").");
-		}
-	VocalTracks::iterator it = vocalTracks.begin();
-	std::advance(it, idx);
-	return it->second;
+		return dummyVocal;
+	}
+	else {
+		VocalTracks::iterator it = vocalTracks.begin();
+		std::advance(it, idx);
+		return it->second;
+	}
 }
 
 double Song::getDurationSeconds() {
-	if(m_duration == 0.0 || m_duration < 1.0) {
-		AVFormatContext *pFormatCtx = avformat_alloc_context();
-		if (avformat_open_input(&pFormatCtx, music["background"].string().c_str(), nullptr, nullptr) == 0) {
-			avformat_find_stream_info(pFormatCtx, nullptr);
-			m_duration = static_cast<double>(pFormatCtx->duration) / static_cast<double>(AV_TIME_BASE);
-			avformat_close_input(&pFormatCtx);
-			avformat_free_context(pFormatCtx);
+	if (m_duration == 0.0 || m_duration < 1.0) {
+		try {
+			auto ffmpeg = std::make_unique<DurationFFmpeg>(music[TrackName::BGMUSIC]);
+			m_duration = ffmpeg->duration();
 			return m_duration;
 		}
-		std::clog << "song/info: >>> Couldn't open file for calculating duration." << std::endl;
-		return 0.0;
-	} else { //duration is still in memmory that means we already loaded it
+		catch (FFmpeg::Error const& e) {
+			SpdLogger::warn(LogSystem::SONGS, "Couldn't open file for calculating duration. FFMPEG error={}", e.what());
+			return 0.0;
+		}
+	}
+	else { //duration is still in memmory that means we already loaded it
 		return m_duration;
 	}
+}
+
+double Song::getPreviewStart() {
+	if (std::isnan(preview_start)) {
+		preview_start = ((type == Type::INI || getDurationSeconds() < 50.0) ? 5.0 : 30.0);	// 5 s for band mode, 30 s for others
+	}
+	return preview_start;
 }
 
 std::string Song::str() const { return title + "  by  " + artist; }
 
 std::string Song::strFull() const {
-	return title + "\n" + artist + "\n" + genre + "\n" + edition + "\n" + path.string();
+	return fmt::format(
+		"{}\n"
+		"{}\n"
+		"{}\n"
+		"{}\n"
+		"{}",
+		title, artist, genre, edition, path
+	);
 }
 
 std::vector<std::string> Song::getVocalTrackNames() const {
 	std::vector<std::string> result;
-	for (auto const& kv: vocalTracks) result.push_back(kv.first);
+	for (auto const& kv : vocalTracks) result.push_back(kv.first);
 	return result;
 }

@@ -2,8 +2,6 @@
 
 #include "configitem.hh"
 
-#include "libxml++.hh"
-
 #include <cstdint>
 #include <map>
 #include <string>
@@ -13,7 +11,6 @@
 
 
 using Config = ConfigItemMap;
-using Config = std::map<std::string, ConfigItem>;
 extern Config config; ///< A global variable that contains all config items
 
 /** Read config schema and configuration from XML files **/
@@ -21,8 +18,11 @@ void readConfig();
 void populateBackends(const std::list<std::string>& backendList);
 void populateLanguages(const std::map<std::string, std::string>& languages);
 
+class Game;
+class Audio;
+
 /** Write modified config options to user's or system-wide config XML **/
-void writeConfig(bool system = false);
+void writeConfig(Game &game, bool system = false);
 
 /// struct for entries in menu
 struct MenuEntry {

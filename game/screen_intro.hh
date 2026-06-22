@@ -14,7 +14,7 @@ class MenuOption;
 class ScreenIntro : public Screen {
   public:
 	/// constructor
-	ScreenIntro(std::string const& name, Audio& audio);
+	ScreenIntro(Game &game, std::string const& name, Audio& audio);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -34,5 +34,9 @@ class ScreenIntro : public Screen {
 	bool m_first;
 	AnimValue m_selAnim;
 	AnimValue m_submenuAnim;
+	AnimValue m_webserverNoticeTimeout;
 	int webserversetting = 0;
+	#ifdef USE_WEBSERVER
+	bool m_drawNotice = false;
+	#endif
 };

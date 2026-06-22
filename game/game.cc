@@ -1,21 +1,24 @@
 #include "game.hh"
-#include "screen.hh"
+
 #include "audio.hh"
-#include "fs.hh"
 #include "configuration.hh"
-#include "glutil.hh"
+#include "fs.hh"
+#include "graphic/glutil.hh"
+#include "graphic/color_trans.hh"
+#include "log.hh"
+#include "screen.hh"
 #include "util.hh"
 
 #include <thread>
 #include <stdexcept>
 #include <cstdlib>
 
-Game::Game(Window& _window, Audio& _audio):
-  m_audio(_audio), m_window(_window), m_finished(false), newScreen(), currentScreen(), currentPlaylist(),
-  m_timeToFadeIn(), m_timeToFadeOut(), m_timeToShow(), m_message(),
+Game::Game(Window& window):
+  m_window(window),
   m_messagePopup(0.0, 1.0), m_textMessage(findFile("message_text.svg"), config["graphic/text_lod"].f()),
   m_loadingProgress(0.0f), m_logo(findFile("logo.svg")), m_logoAnim(0.0, 0.5)
 {
+	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
 	m_textMessage.dimensions.middle().center(-0.05f);
 }
 
@@ -56,7 +59,7 @@ void Game::loading(std::string const& message, float progress) {
 	flashMessage(message + " " + std::to_string(int(round(progress*100))) + "%", 0.0f, 0.5f, 0.2f);
 	m_loadingProgress = progress;
 	m_window.blank();
-	m_window.render([this] { drawLoading(); });
+	m_window.render(*this, [this] { drawLoading(); });
 	m_window.swap();
 }
 
@@ -68,8 +71,8 @@ void Game::drawLoading() {
 	const float spacing = 0.01f;
 	const float sq_size = (2*x - (maxi-1)*spacing) / maxi;
 	for (float f = 0.0f; f <= m_loadingProgress * maxi; ++f) {
-		ColorTrans c(Color(0.2f, 0.7f, 0.7f, (m_loadingProgress + 1.0f)*0.5f));
-		UseShader shader(getShader("color"));
+		ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, (m_loadingProgress + 1.0f)*0.5f));
+		UseShader shader(getShader(m_window, "color"));
 		float cx = -x + f * (sq_size + spacing);
 		float cy = 0;
 		float r = sq_size/2;
@@ -85,7 +88,7 @@ void Game::drawLoading() {
 void Game::fatalError(std::string const& message) {
 	dialog("FATAL ERROR\n\n" + message);
 	m_window.blank();
-	m_window.render([this] { drawNotifications(); });
+	m_window.render(*this, [this] { drawNotifications(); });
 	m_window.swap();
 	std::this_thread::sleep_for(4s);
 }
@@ -112,7 +115,7 @@ bool Game::closeDialog() {
 
 void Game::drawLogo() {
 	m_logo.dimensions.fixedHeight(0.1f).left(-0.45f).screenTop(-0.1f + 0.11f * static_cast<float>(smoothstep(m_logoAnim.get())));
-	m_logo.draw();
+	m_logo.draw(m_window);
 }
 
 void Game::drawNotifications() {
@@ -129,12 +132,12 @@ void Game::drawNotifications() {
 			if (time >= m_messagePopup.getTarget()) m_messagePopup.setTarget(0.0, true); // Reset if fade out finished
 		}
 
-		ColorTrans c(Color::alpha(fadeValue));
-		m_textMessage.draw(m_message); // Draw the message
+		ColorTrans c(m_window, Color::alpha(fadeValue));
+		m_textMessage.draw(m_window, m_message); // Draw the message
 	}
 	// Dialog
 	if (m_dialog) {
-		m_dialog->draw();
+		m_dialog->draw(m_window);
 		if(m_dialogTimeOut.get() == 0) closeDialog();
 	}
 }
@@ -150,8 +153,3 @@ Game::~Game() {
 bool Game::isFinished() {
 	return m_finished;
 }
-
-void Game::restartAudio() {
-		m_audio.restart();
-		m_audio.playMusic(findFile("menu.ogg"), true); // Start music again
-	}
