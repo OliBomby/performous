@@ -14,7 +14,7 @@ libfind_pkg_check_modules(WebP_PKGCONF libwebp)
 
 # Find the main WebP library
 find_library(WebP_LIBRARY
-  NAMES webp
+  NAMES webp libwebp
   HINTS ${WebP_PKGCONF_LIBRARY_DIRS}
   PATHS
     /usr/lib
@@ -41,7 +41,7 @@ find_path(WebP_INCLUDE_DIR
 
 # Find optional WebP libraries (demux, mux)
 find_library(WebP_DEMUX_LIBRARY
-  NAMES webpdemux
+  NAMES webpdemux libwebpdemux
   HINTS ${WebP_PKGCONF_LIBRARY_DIRS}
   PATHS
     /usr/lib
@@ -56,7 +56,7 @@ find_library(WebP_DEMUX_LIBRARY
 )
 
 find_library(WebP_MUX_LIBRARY
-  NAMES webpmux
+  NAMES webpmux libwebpmux
   HINTS ${WebP_PKGCONF_LIBRARY_DIRS}
   PATHS
     /usr/lib
