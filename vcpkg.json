@@ -1,0 +1,35 @@
+{
+  "name": "performous",
+  "version-string": "1.1.0",
+  "builtin-baseline": "d015e31e90838a4c9dfa3eed45979bc70d9357fc",
+  "dependencies": [
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": ["avcodec", "avformat", "swresample", "swscale"]
+    },
+    "boost-program-options",
+    "boost-iostreams",
+    "boost-system",
+    "boost-locale",
+    "gettext",
+    "icu",
+    "sdl2",
+    "glibmm",
+    "pango",
+    "libxmlpp",
+    "portaudio",
+    "librsvg",
+    "glm",
+    "nlohmann-json",
+    "opencv",
+    "fmt",
+    "aubio"
+  ],
+  "overrides": [
+    {
+      "name": "ffmpeg",
+      "version": "4.4.3"
+    }
+  ]
+}
