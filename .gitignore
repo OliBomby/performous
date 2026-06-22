@@ -13,7 +13,6 @@ CMakeFiles
 *.xcodeproj
 /.semaphore/keys-secret.yml
 .vs
-.vscode
 /osx-utils/macos-bundler
 out/*
 profiler*.txt
