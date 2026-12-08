@@ -101,6 +101,9 @@ if(GTest_FOUND)
 	find_package(Ced REQUIRED)
 	target_link_libraries(performous_test PRIVATE ced)
 
+	find_package(Json REQUIRED)
+	target_include_directories(performous_test SYSTEM PRIVATE ${Json_INCLUDE_DIRS})
+
 	find_package(Spdlog REQUIRED MODULE)
 
 	target_link_libraries(performous_test PRIVATE GTest::gtest GTest::gtest_main GTest::gmock)

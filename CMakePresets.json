@@ -2,6 +2,27 @@
   "version": 3,
   "configurePresets": [
     {
+      "name": "windows-x64-linux",
+      "displayName": "Windows 11 x64 (cross-compile from Linux)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/win32/mingw64/linux-toolchain.cmake",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE": "PRE_TEST",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/${presetName}-install",
+        "PERFORMOUS_WERROR": "OFF",
+        "ENABLE_WEBSERVER": "OFF",
+        "SELF_BUILT_AUBIO": "ALWAYS",
+        "SELF_BUILT_CED": "ALWAYS"
+      }
+    },
+    {
       "name": "windows-base",
       "description": "Target Windows with the Visual Studio development environment.",
       "hidden": true,
@@ -156,6 +177,10 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "windows-x64-linux",
+      "configurePreset": "windows-x64-linux"
+    },
     {
       "name": "windows-x64-debug",
       "configurePreset": "windows-x64-debug",

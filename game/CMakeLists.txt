@@ -21,7 +21,7 @@ if(WIN32)
 	# We use the 2-3 digits of the version as MAJOR.MINOR.PATCH
 	# and the git patch number as TWEAK
 	set(SUBSYSTEM_WIN32 WIN32)
-	if (DEFINED CMAKE_SOURCE_DIR)
+	if(MINGW AND NOT CMAKE_CROSSCOMPILING)
 		if(DEFINED ENV{ORIGINAL_TEMP})
 			set (TMP_LOCATION $ENV{ORIGINAL_TEMP})
 		elseif(DEFINED ENV{TEMP})
@@ -336,6 +336,10 @@ if(WIN32 AND MSVC)
 			message(WARNING "Runtime dependency ${dep} could not be resolved.")
 		endforeach()
 		]])
+elseif(MINGW AND CMAKE_CROSSCOMPILING)
+	configure_file(../win32/mingw64/install-cross-runtime.cmake.in
+		"${CMAKE_CURRENT_BINARY_DIR}/install-cross-runtime.cmake" @ONLY)
+	install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/install-cross-runtime.cmake")
 elseif(MINGW)
 	install(
 		CODE [[

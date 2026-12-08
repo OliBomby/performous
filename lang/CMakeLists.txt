@@ -16,8 +16,10 @@ foreach(_pofile ${_languages})
 		set(_mofile ${CMAKE_CURRENT_BINARY_DIR}/${_language}.mo)
 	endif()
 
+	get_filename_component(_mo_directory "${_mofile}" DIRECTORY)
 	add_custom_command(
 		OUTPUT ${_mofile}
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${_mo_directory}"
 		COMMAND ${GETTEXT_MSGFMT_EXECUTABLE} -v ${_pofile} -o ${_mofile}
 		DEPENDS ${_pofile}
 		COMMENT "Building ${_language} locale"

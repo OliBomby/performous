@@ -19,8 +19,8 @@
 #include <windows.h>  // Before the other Windows headers, which need its types
 #include <errhandlingapi.h>
 #include <fcntl.h>
-#include <IntSafe.h>
-#include <ProcessEnv.h>
+#include <intsafe.h>
+#include <processenv.h>
 #include <wincon.h>
 
 #elif (BOOST_OS_MACOS)

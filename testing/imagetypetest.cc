@@ -11,7 +11,7 @@
 
 #if (BOOST_OS_WINDOWS)
 #include <io.h>
-#include <Windows.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif //#if BOOST_OS_WINDOWS

@@ -62,7 +62,7 @@ using LoggerColor = std::string_view;
 #include <fcntl.h>
 #include <fileapi.h>
 #include <io.h>
-#include <ProcessEnv.h>
+#include <processenv.h>
 #include <cstdio>
 
 #if defined(_MSC_VER)
