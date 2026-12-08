@@ -1,0 +1,10 @@
+name: performous
+resources:
+  cpu: 4
+  memory: 8 GiB
+init: true
+mise:
+  enabled: true
+volumes:
+  root: 16 GiB
+  docker: 20 GiB
