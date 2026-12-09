@@ -253,7 +253,7 @@ impl App {
             .iter()
             .find_map(|option| audio_value(option, "out").and_then(|_| audio_value(option, "dev")));
         let output = requested_output.and_then(|requested| select_device(&outputs, requested));
-        let transport = Transport::new(output);
+        let transport = Transport::with_latency(output, settings.number("audio/latency"));
         let profiles = ControllerMapper::load_profiles(
             &directories.share.join("config/controllers.xml"),
             Some(&directories.user.join("controllers.xml")),
@@ -406,7 +406,13 @@ impl App {
                     .collect();
                 self.ensure_microphone();
             }
-            Screen::Players => self.player_name.clear(),
+            Screen::Players => {
+                self.player_name.clear();
+                self.players_interacted = false;
+                if let Some(database) = &mut self.database {
+                    database.set_player_filter("");
+                }
+            }
             Screen::Results
             | Screen::Playlist
             | Screen::Join
@@ -804,6 +810,15 @@ impl App {
                     self.after_score(theme);
                 }
             }
+            Screen::Players
+                if players_timeout_expired(
+                    self.settings.number("game/highscore_timeout"),
+                    self.entered.elapsed().as_secs_f64(),
+                    self.players_interacted,
+                ) =>
+            {
+                self.next_score(theme);
+            }
             Screen::Playlist => {
                 let seconds = self.settings.number("game/playlist_screen_timeout");
                 if seconds > 0.0 && self.entered.elapsed().as_secs_f64() >= seconds {
@@ -999,7 +1014,6 @@ impl App {
                 track: "Vocals".into(),
                 score: (singer.score * 10_000.0) as u32,
             }))
-            .filter(|score| score.score >= score.minimum())
             .collect();
         scores.sort_by_key(|player| std::cmp::Reverse(player.score));
         scores
@@ -1007,6 +1021,7 @@ impl App {
 
     fn after_score(&mut self, theme: &Theme) {
         let scores = self.all_scores();
+        let minimum_score = highscore_minimum(self.settings.number("game/highscore_minimum"));
         if let Some(game) = &self.performance
             && let Some(database) = &mut self.database
         {
@@ -1015,7 +1030,7 @@ impl App {
                 .into_iter()
                 .filter(|score| {
                     database
-                        .reached_highscore(score.score, id, 0, &score.track, score.minimum())
+                        .reached_highscore(score.score, id, 0, &score.track, minimum_score)
                         .unwrap_or(false)
                 })
                 .collect();
@@ -1037,16 +1052,11 @@ impl App {
         let Some(score) = self.pending_scores.front() else {
             return;
         };
-        let name = self.player_name.trim();
-        let player = if name.is_empty() {
-            database.current_player().map(|player| player.id)
-        } else {
-            Some(database.add_player(name, "", None))
-        };
-        let Some(player) = player else { return };
+        let player = selected_or_new_player(database, self.player_name.clone());
         let song = database.add_song(&game.song.artist, &game.song.title, false);
+        let minimum_score = highscore_minimum(self.settings.number("game/highscore_minimum"));
         match database
-            .record_score(score.score, player, song, 0, &score.track, score.minimum())
+            .record_score(score.score, player, song, 0, &score.track, minimum_score)
             .and_then(|_| database.save())
         {
             Ok(()) => self.next_score(theme),
@@ -1143,6 +1153,31 @@ impl App {
             || alt_modifiers
                 .iter()
                 .any(|key| is_key_pressed_with_any_modifier(*key));
+        if self.screen == Screen::Players
+            && (modifier
+                || alt
+                || [
+                    KeyCode::F1,
+                    KeyCode::F2,
+                    KeyCode::F3,
+                    KeyCode::F4,
+                    KeyCode::F5,
+                    KeyCode::F6,
+                    KeyCode::F7,
+                    KeyCode::F8,
+                    KeyCode::F9,
+                    KeyCode::F10,
+                    KeyCode::F11,
+                    KeyCode::F12,
+                    KeyCode::PrintScreen,
+                    KeyCode::Tab,
+                    KeyCode::Pause,
+                ]
+                .iter()
+                .any(|key| is_key_pressed(*key)))
+        {
+            self.players_interacted = true;
+        }
         if alt_modifiers
             .iter()
             .any(|key| is_key_pressed_with_modifier(KeyCode::F4, *key))
@@ -1184,12 +1219,17 @@ impl App {
             self.keyboard_navigation(theme);
             self.text_input();
         }
-
         let now = get_time();
-        let inputs = self
-            .midi
-            .as_ref()
-            .map_or_else(Vec::new, |midi| midi.poll(now));
+        let midi_filter = &self.midi_filter;
+        let inputs = self.midi.as_ref().map_or_else(Vec::new, |midi| {
+            midi.poll(now)
+                .into_iter()
+                .filter(|event| {
+                    let name = format!("{}: {}", event.source.device, event.device_name);
+                    midi_device_matches(midi_filter.as_ref(), &name)
+                })
+                .collect()
+        });
         let actions = if let Some(profiles) = &mut self.profiles {
             let mut actions = inputs
                 .into_iter()
@@ -1321,13 +1361,22 @@ impl App {
                 self.refresh_filter();
             }
         } else if self.screen == Screen::Players {
+            let mut changed = false;
             while let Some(character) = get_char_pressed() {
                 if !character.is_control() && self.player_name.len() < 512 {
                     self.player_name.push(character);
+                    changed = true;
                 }
             }
             if is_key_pressed(KeyCode::Backspace) {
                 self.player_name.pop();
+                changed = true;
+            }
+            if changed {
+                self.players_interacted = true;
+                if let Some(database) = &mut self.database {
+                    database.set_player_filter(&self.player_name);
+                }
             }
         }
     }
@@ -1706,6 +1755,9 @@ impl App {
     }
 
     fn navigate(&mut self, nav: Nav, theme: &Theme) {
+        if self.screen == Screen::Players {
+            self.players_interacted = true;
+        }
         if nav == Nav::Pause {
             let paused = !self.transport.paused();
             self.transport.pause(paused);
@@ -1992,6 +2044,26 @@ fn controller_matches(mode: Mode, device: DeviceType) -> bool {
     }
 }
 
+fn highscore_minimum(setting: f64) -> u32 {
+    setting.clamp(0.0, performous::database::MAX_SCORE as f64) as u32
+}
+
+fn selected_or_new_player(database: &mut Database, name: String) -> u32 {
+    if let Some(id) = database.current_player().map(|player| player.id) {
+        id
+    } else {
+        database.add_player(name, "", None)
+    }
+}
+
+fn players_timeout_expired(timeout: f64, elapsed: f64, interacted: bool) -> bool {
+    !interacted && elapsed >= timeout.max(0.0)
+}
+
+fn midi_device_matches(filter: Option<&Regex>, device_name: &str) -> bool {
+    filter.is_some_and(|filter| filter.is_match(device_name))
+}
+
 fn apply_instrument_action(game: &mut Performance, event: &MappedEvent) -> bool {
     let pressed = event.value != 0.0;
     match event.action {
@@ -2150,4 +2222,62 @@ fn joystick(config: crate::desktop::window::Conf) -> Result<(), String> {
             true
         },
     )
+}
+
+#[cfg(test)]
+mod highscore_and_midi_setting_tests {
+    use super::{
+        highscore_minimum, midi_device_matches, players_timeout_expired, selected_or_new_player,
+    };
+    use performous::database::Database;
+    use regex::Regex;
+    use std::{fs, time::SystemTime};
+
+    #[test]
+    fn highscore_minimum_uses_setting_value_with_database_score_bounds() {
+        assert_eq!(highscore_minimum(2_000.0), 2_000);
+        assert_eq!(highscore_minimum(-1.0), 0);
+        assert_eq!(highscore_minimum(12_000.0), 10_000);
+    }
+
+    #[test]
+    fn player_highscore_screen_times_out_only_without_input() {
+        assert!(!players_timeout_expired(5.0, 4.99, false));
+        assert!(players_timeout_expired(5.0, 5.0, false));
+        assert!(players_timeout_expired(0.0, 0.0, false));
+        assert!(!players_timeout_expired(5.0, 60.0, true));
+    }
+
+    #[test]
+    fn midi_device_filter_uses_regex_search_and_invalid_filter_disables_events() {
+        let filter = Regex::new("Launchkey|MPK").expect("valid MIDI regex");
+        assert!(midi_device_matches(Some(&filter), "2: USB Launchkey Mini"));
+        assert!(!midi_device_matches(Some(&filter), "1: USB Piano"));
+        assert!(!midi_device_matches(None, "2: USB Launchkey Mini"));
+    }
+
+    #[test]
+    fn player_picker_reuses_filtered_profiles_and_creates_only_when_no_match() {
+        let id = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("performous-player-picker-{id}.xml"));
+        let mut database = Database::load(&path).expect("load empty database");
+        let existing = database.add_player("Ari", "", None);
+        database.set_player_filter("ar");
+        assert_eq!(selected_or_new_player(&mut database, "ar".into()), existing);
+
+        database.set_player_filter("new");
+        let created = selected_or_new_player(&mut database, "new player".into());
+        assert_eq!(
+            database
+                .players()
+                .iter()
+                .find(|player| player.id == created)
+                .map(|player| player.name.as_str()),
+            Some("new player")
+        );
+        let _ = fs::remove_file(path);
+    }
 }

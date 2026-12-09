@@ -37,7 +37,12 @@ pub struct Transport {
 }
 
 impl Transport {
-    pub fn new(output: Option<&str>) -> Self {
+    /// Construct transport with a best-effort output latency setting in seconds.
+    pub fn with_latency(output: Option<&str>, latency_seconds: f64) -> Self {
+        Self::new_inner(output, latency_seconds)
+    }
+
+    fn new_inner(output: Option<&str>, latency_seconds: f64) -> Self {
         let (requests, pending) = mpsc::channel::<Request>();
         let (loaded, results) = mpsc::channel();
         thread::spawn(move || {
@@ -63,11 +68,14 @@ impl Transport {
                 }
             }
         });
+        let engine = match output {
+            Some(output) => AudioEngine::with_device_and_latency(output, latency_seconds),
+            None => AudioEngine::new_with_latency(latency_seconds),
+        }
+        .map_err(|error| eprintln!("{error}"))
+        .ok();
         Self {
-            engine: output
-                .map_or_else(AudioEngine::new, AudioEngine::with_device)
-                .map_err(|error| eprintln!("{error}"))
-                .ok(),
+            engine,
             requests,
             results,
             sequence: 0,

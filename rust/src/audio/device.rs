@@ -8,7 +8,7 @@ use std::{
 };
 
 use cpal::{
-    FromSample, Sample, SizedSample,
+    BufferSize, FromSample, Sample, SizedSample, SupportedBufferSize,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
@@ -95,25 +95,23 @@ pub struct AudioEngine {
 
 impl AudioEngine {
     pub fn new() -> Result<Self, AudioError> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or(AudioError::NoOutputDevice)?;
-        Self::from_device(device)
+        Self::from_device(output_device(None)?, None)
+    }
+
+    /// Open the default output with a best-effort requested latency in seconds.
+    /// Unsupported requests retain the host's default buffer configuration.
+    pub fn new_with_latency(latency_seconds: f64) -> Result<Self, AudioError> {
+        Self::from_device(output_device(None)?, Some(latency_seconds))
     }
 
     /// Open an output device whose host-reported name exactly matches `name`.
     pub fn with_device(name: &str) -> Result<Self, AudioError> {
-        let device = cpal::default_host()
-            .output_devices()
-            .map_err(|error| AudioError::Backend(error.to_string()))?
-            .find_map(|device| match device.name() {
-                Ok(candidate) if candidate == name => Some(Ok(device)),
-                Ok(_) => None,
-                Err(error) => Some(Err(AudioError::Backend(error.to_string()))),
-            })
-            .transpose()?
-            .ok_or_else(|| AudioError::Backend(format!("output device not found: {name}")))?;
-        Self::from_device(device)
+        Self::from_device(output_device(Some(name))?, None)
+    }
+
+    /// Open a named output with a best-effort requested latency in seconds.
+    pub fn with_device_and_latency(name: &str, latency_seconds: f64) -> Result<Self, AudioError> {
+        Self::from_device(output_device(Some(name))?, Some(latency_seconds))
     }
 
     pub fn list_devices() -> Result<Vec<String>, AudioError> {
@@ -124,7 +122,10 @@ impl AudioEngine {
             .collect())
     }
 
-    fn from_device(device: cpal::Device) -> Result<Self, AudioError> {
+    fn from_device(
+        device: cpal::Device,
+        requested_latency: Option<f64>,
+    ) -> Result<Self, AudioError> {
         let supported = device
             .default_output_config()
             .map_err(|error| AudioError::Backend(error.to_string()))?;
@@ -147,58 +148,42 @@ impl AudioEngine {
             pass_through_ratio: 1.0,
             clock: AudioClock::new(sample_rate),
         }));
-        let errors = |error| eprintln!("audio output stream error: {error}");
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build_output::<f32>(
-                &device,
-                &config,
-                channels,
-                sample_rate,
-                Arc::clone(&state),
-                errors,
-            ),
-            cpal::SampleFormat::F64 => build_output::<f64>(
-                &device,
-                &config,
-                channels,
-                sample_rate,
-                Arc::clone(&state),
-                errors,
-            ),
-            cpal::SampleFormat::I16 => build_output::<i16>(
-                &device,
-                &config,
-                channels,
-                sample_rate,
-                Arc::clone(&state),
-                errors,
-            ),
-            cpal::SampleFormat::I32 => build_output::<i32>(
-                &device,
-                &config,
-                channels,
-                sample_rate,
-                Arc::clone(&state),
-                errors,
-            ),
-            cpal::SampleFormat::U16 => build_output::<u16>(
-                &device,
-                &config,
-                channels,
-                sample_rate,
-                Arc::clone(&state),
-                errors,
-            ),
-            format => {
-                return Err(AudioError::Backend(format!(
-                    "unsupported output sample format {format:?}"
-                )));
+        let default_config = config.clone();
+        let configured_stream = requested_latency
+            .and_then(|latency| {
+                buffer_size_for_latency(supported.buffer_size(), sample_rate, latency)
+            })
+            .and_then(|buffer_size| {
+                let mut config = config.clone();
+                config.buffer_size = buffer_size;
+                build_output_stream(
+                    &device,
+                    &config,
+                    supported.sample_format(),
+                    channels,
+                    sample_rate,
+                    &state,
+                )
+                .ok()
+                .and_then(|stream| stream.play().ok().map(|()| stream))
+            });
+        let stream = match configured_stream {
+            Some(stream) => stream,
+            None => {
+                let stream = build_output_stream(
+                    &device,
+                    &default_config,
+                    supported.sample_format(),
+                    channels,
+                    sample_rate,
+                    &state,
+                )?;
+                stream
+                    .play()
+                    .map_err(|error| AudioError::Backend(error.to_string()))?;
+                stream
             }
-        }
-        .map_err(|error| AudioError::Backend(error.to_string()))?;
-        stream
-            .play()
-            .map_err(|error| AudioError::Backend(error.to_string()))?;
+        };
         Ok(Self {
             _stream: stream,
             state,
@@ -400,6 +385,108 @@ impl AudioEngine {
             state.clock.reset(Duration::ZERO);
         }
     }
+}
+
+fn output_device(name: Option<&str>) -> Result<cpal::Device, AudioError> {
+    let host = cpal::default_host();
+    if let Some(name) = name {
+        return host
+            .output_devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .find_map(|device| match device.name() {
+                Ok(candidate) if candidate == name => Some(Ok(device)),
+                Ok(_) => None,
+                Err(error) => Some(Err(AudioError::Backend(error.to_string()))),
+            })
+            .transpose()?
+            .ok_or_else(|| AudioError::Backend(format!("output device not found: {name}")));
+    }
+    host.default_output_device()
+        .ok_or(AudioError::NoOutputDevice)
+}
+
+fn buffer_size_for_latency(
+    supported: &SupportedBufferSize,
+    sample_rate: u32,
+    latency_seconds: f64,
+) -> Option<BufferSize> {
+    if sample_rate == 0 || !latency_seconds.is_finite() || !(0.0..=1.0).contains(&latency_seconds) {
+        return None;
+    }
+    if latency_seconds == 0.0 {
+        return None;
+    }
+    let SupportedBufferSize::Range { min, max } = *supported else {
+        return None;
+    };
+    if min == 0 || min > max {
+        return None;
+    }
+    let desired = latency_seconds * f64::from(sample_rate);
+    if !desired.is_finite() || desired > f64::from(u32::MAX) {
+        return None;
+    }
+    let frames = (desired.ceil() as u32).clamp(min, max);
+    Some(BufferSize::Fixed(frames))
+}
+
+fn build_output_stream(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    sample_format: cpal::SampleFormat,
+    channels: usize,
+    sample_rate: u32,
+    state: &Arc<Mutex<Playback>>,
+) -> Result<cpal::Stream, AudioError> {
+    let errors = |error| eprintln!("audio output stream error: {error}");
+    let stream = match sample_format {
+        cpal::SampleFormat::F32 => build_output::<f32>(
+            device,
+            config,
+            channels,
+            sample_rate,
+            Arc::clone(state),
+            errors,
+        ),
+        cpal::SampleFormat::F64 => build_output::<f64>(
+            device,
+            config,
+            channels,
+            sample_rate,
+            Arc::clone(state),
+            errors,
+        ),
+        cpal::SampleFormat::I16 => build_output::<i16>(
+            device,
+            config,
+            channels,
+            sample_rate,
+            Arc::clone(state),
+            errors,
+        ),
+        cpal::SampleFormat::I32 => build_output::<i32>(
+            device,
+            config,
+            channels,
+            sample_rate,
+            Arc::clone(state),
+            errors,
+        ),
+        cpal::SampleFormat::U16 => build_output::<u16>(
+            device,
+            config,
+            channels,
+            sample_rate,
+            Arc::clone(state),
+            errors,
+        ),
+        format => {
+            return Err(AudioError::Backend(format!(
+                "unsupported output sample format {format:?}"
+            )));
+        }
+    };
+    stream.map_err(|error| AudioError::Backend(error.to_string()))
 }
 
 fn build_output<T>(
@@ -897,6 +984,41 @@ mod capture_tests {
         assert!(validate_stream_config(65, 48_000).is_err());
         assert!(validate_stream_config(2, 0).is_err());
         assert!(validate_stream_config(2, 768_001).is_err());
+    }
+
+    #[test]
+    fn latency_maps_to_reported_buffer_range_and_unknown_falls_back() {
+        let supported = SupportedBufferSize::Range {
+            min: 128,
+            max: 8192,
+        };
+        assert_eq!(
+            buffer_size_for_latency(&supported, 48_000, 0.075),
+            Some(BufferSize::Fixed(3600))
+        );
+        assert_eq!(
+            buffer_size_for_latency(&supported, 48_000, 0.001),
+            Some(BufferSize::Fixed(128))
+        );
+        assert_eq!(
+            buffer_size_for_latency(&supported, 48_000, 0.25),
+            Some(BufferSize::Fixed(8192))
+        );
+        assert_eq!(
+            buffer_size_for_latency(&SupportedBufferSize::Unknown, 48_000, 0.075),
+            None,
+            "unknown host ranges must preserve CPAL's default buffer"
+        );
+        assert_eq!(buffer_size_for_latency(&supported, 48_000, 0.0), None);
+        assert_eq!(buffer_size_for_latency(&supported, 48_000, f64::NAN), None);
+        assert_eq!(
+            buffer_size_for_latency(
+                &SupportedBufferSize::Range { min: 100, max: 10 },
+                48_000,
+                0.075,
+            ),
+            None
+        );
     }
 
     #[test]

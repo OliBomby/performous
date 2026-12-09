@@ -3,7 +3,7 @@ use std::path::Path;
 use glam::{Vec3, Vec4};
 
 use crate::desktop::prelude::*;
-use performous::songs::{NoteKind, Song};
+use performous::songs::{Note, NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_items};
 use crate::performance::{Chart, Mode, Performance, Vocals};
@@ -928,6 +928,7 @@ enum VocalLayout {
 
 fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, layout: VocalLayout) {
     let karaoke = app.settings.number("game/karaoke_mode");
+    let scaling_mode = app.settings.number("game/notegraphscalingmode") as u8;
     let start = vocals
         .notes
         .partition_point(|note| note.end < game.time - 1.5);
@@ -940,11 +941,13 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         .filter(|(_, note)| note.kind != NoteKind::Sleep)
         .collect();
     if karaoke == 0.0 && !visible.is_empty() {
-        let (low, high) = visible
+        let visible_bounds = visible
             .iter()
             .fold((i32::MAX, i32::MIN), |(low, high), (_, note)| {
                 (low.min(note.pitch), high.max(note.pitch))
             });
+        let (low, high) =
+            vocal_pitch_bounds(&vocals.notes, game.time, scaling_mode).unwrap_or(visible_bounds);
         let average = (f64::from(low) + f64::from(high)) as f32 * 0.5;
         let (center, height) = match layout {
             VocalLayout::Full => (0.0, 0.5),
@@ -1050,6 +1053,7 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         VocalLayout::Full if karaoke == 2.0 => 0.0,
         _ => bottom() - 0.07,
     };
+    let text_style = app.settings.number("game/Textstyle") as u8;
     if let Some(line) = lines.next().filter(|line| line[0].begin - game.time < 4.0) {
         let widths: Vec<_> = line
             .iter()
@@ -1059,27 +1063,136 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         let zoom = (0.96 / total.max(0.001)).min(1.0);
         let mut x = -total * zoom * 0.5;
         for (note, width) in line.iter().zip(widths) {
-            let hit = game.time >= note.begin && game.time < note.end;
+            let factor = lyric_zoom(text_style, game.time, note.begin, note.end);
+            let hit = factor > 1.0;
             let style = if hit {
                 "sing_lyricshighlight.svg"
             } else {
                 "sing_lyricscurrent.svg"
             };
-            let progress = ((game.time - note.begin) / (note.end - note.begin).max(0.001))
-                .clamp(0.0, 1.0) as f32;
-            let emphasis = if hit { 1.1 - 0.1 * progress } else { 1.0 };
             theme.text_scaled(
                 style,
                 &note.syllable,
-                (x + width * zoom * 0.5, top),
-                zoom * emphasis,
+                (x + width * zoom * factor * 0.5, top),
+                zoom * factor,
             );
-            x += width * zoom;
+            x += width * zoom * 1.1;
         }
     }
     if let Some(next) = lines.next().filter(|line| line[0].begin - game.time < 4.0) {
         let text: String = next.iter().map(|note| note.syllable.as_str()).collect();
         theme.text("sing_lyricsnext.svg", &text, Some((0.0, top - 0.04)));
+    }
+}
+
+fn vocal_pitch_bounds(notes: &[Note], time: f64, mode: u8) -> Option<(i32, i32)> {
+    let global = notes
+        .iter()
+        .filter(|note| note.kind != NoteKind::Sleep)
+        .map(|note| note.pitch)
+        .fold(None, |bounds: Option<(i32, i32)>, pitch| {
+            Some(bounds.map_or((pitch, pitch), |(low, high)| {
+                (low.min(pitch), high.max(pitch))
+            }))
+        })?;
+    let octave_span = global.1 - global.0;
+    let fixed = match mode {
+        1 => true,
+        2 => octave_span <= 12,
+        3 => octave_span <= 18,
+        4 => octave_span <= 24,
+        5 => octave_span <= 30,
+        _ => false,
+    };
+    if fixed {
+        return Some(global);
+    }
+
+    let start = notes.partition_point(|note| note.end < time - 1.5);
+    let mut extended: Option<(i32, i32)> = None;
+    let mut near: Option<(i32, i32)> = None;
+    for note in notes
+        .iter()
+        .skip(start)
+        .take_while(|note| note.begin < time + 15.0)
+    {
+        if note.kind == NoteKind::Sleep {
+            continue;
+        }
+        extend_pitch_bounds(&mut extended, note.pitch);
+        if note.begin < time + 8.0 {
+            extend_pitch_bounds(&mut near, note.pitch);
+        }
+    }
+    let (extended_low, extended_high) = extended?;
+    let (near_low, near_high) = near?;
+    Some((
+        global.0.clamp(extended_low, near_low),
+        global.1.clamp(near_high, extended_high),
+    ))
+}
+
+fn extend_pitch_bounds(bounds: &mut Option<(i32, i32)>, pitch: i32) {
+    *bounds = Some(bounds.map_or((pitch, pitch), |(low, high)| {
+        (low.min(pitch), high.max(pitch))
+    }));
+}
+
+fn lyric_zoom(text_style: u8, time: f64, begin: f64, end: f64) -> f32 {
+    let duration = (end - begin).max(0.001);
+    if text_style == 0 {
+        if (begin..end).contains(&time) {
+            (1.1 - 0.1 * (time - begin) / duration) as f32
+        } else {
+            1.0
+        }
+    } else if time >= begin {
+        (1.0 + 0.15 * (time - begin) / duration).min(1.1) as f32
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+mod singing_setting_tests {
+    use super::*;
+
+    fn note(begin: f64, end: f64, pitch: i32) -> Note {
+        Note {
+            kind: NoteKind::Normal,
+            begin,
+            end,
+            pitch,
+            syllable: String::new(),
+        }
+    }
+
+    #[test]
+    fn graph_scaling_modes_choose_fixed_or_dynamic_bounds() {
+        let chart = vec![
+            note(0.0, 2.0, 48),
+            note(9.0, 10.5, 60),
+            note(14.0, 15.5, 66),
+            note(22.0, 23.0, 43),
+            note(30.0, 31.0, 80),
+        ];
+        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 1), Some((43, 80)));
+        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 0), Some((43, 66)));
+        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 2), Some((43, 66)));
+
+        let one_octave = vec![note(0.0, 1.0, 48), note(2.0, 3.0, 60)];
+        assert_eq!(vocal_pitch_bounds(&one_octave, 0.0, 2), Some((48, 60)));
+    }
+
+    #[test]
+    fn western_lyric_highlight_decays_and_asian_highlight_persists() {
+        assert_eq!(lyric_zoom(0, 1.0, 1.0, 3.0), 1.1);
+        assert_eq!(lyric_zoom(0, 2.0, 1.0, 3.0), 1.05);
+        assert_eq!(lyric_zoom(0, 3.0, 1.0, 3.0), 1.0);
+        assert_eq!(lyric_zoom(1, 0.9, 1.0, 3.0), 1.0);
+        assert_eq!(lyric_zoom(1, 2.0, 1.0, 3.0), 1.075);
+        assert_eq!(lyric_zoom(1, 3.0, 1.0, 3.0), 1.1);
+        assert_eq!(lyric_zoom(1, 4.0, 1.0, 3.0), 1.1);
     }
 }
 
