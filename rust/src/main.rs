@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod audio_devices;
 mod background_video;
 mod camera_background;
 mod catalog;

@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use performous::audio::{AudioEngine, Stem, decode_file_with_normalization};
+use performous::audio::{AudioEngine, AudioError, Stem, decode_file_with_normalization};
 
 use crate::{performance::PitchInput, settings::Settings};
 
@@ -31,6 +31,7 @@ pub struct Transport {
     position: f64,
     queued: Option<Loaded>,
     paused: bool,
+    output_latency_seconds: f64,
     audio_config: Option<(bool, bool, u32)>,
     microphone_ids: Vec<(u64, u64)>,
     normalize_songs: bool,
@@ -84,10 +85,26 @@ impl Transport {
             position: 0.0,
             queued: None,
             paused: false,
+            output_latency_seconds: latency_seconds,
             audio_config: None,
             microphone_ids: Vec::new(),
             normalize_songs: false,
         }
+    }
+
+    /// Activate a new output device, keeping the current engine if opening fails.
+    pub fn replace_output(&mut self, device_name: Option<&str>) -> Result<(), AudioError> {
+        if let Some(engine) = &mut self.engine {
+            return engine.replace_output(device_name, self.output_latency_seconds);
+        }
+        let engine = match device_name {
+            Some(name) => AudioEngine::with_device_and_latency(name, self.output_latency_seconds)?,
+            None => AudioEngine::new_with_latency(self.output_latency_seconds)?,
+        };
+        self.engine = Some(engine);
+        // Audio settings may have been cached while no output engine existed.
+        self.audio_config = None;
+        Ok(())
     }
 
     /// Apply audio settings and current mic routes. Safe to call from the app

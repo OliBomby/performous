@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Instant;
@@ -9,6 +9,7 @@ use performous::database::Database;
 use performous::songs::{Song, SongLibrary};
 use regex::Regex;
 
+use crate::audio_devices::AudioDeviceModel;
 use crate::background_video::BackgroundVideo;
 use crate::camera_background::CameraBackground;
 use crate::controllers::{
@@ -132,8 +133,8 @@ pub struct App {
     midi: Option<MidiReceiver>,
     midi_filter: Option<Regex>,
     pub inputs: Vec<PitchInput>,
-    pub mic_channels: Vec<(String, usize)>,
     pub selected_mics: Vec<(String, usize)>,
+    allow_default_microphone: bool,
     pub transport: Transport,
     pub database: Option<Database>,
     pub player_name: String,
@@ -146,7 +147,8 @@ pub struct App {
     pub folders: Vec<PathBuf>,
     current_directory: PathBuf,
     path_actions: Vec<PathAction>,
-    pub devices: Vec<String>,
+    pub audio_devices: Option<AudioDeviceModel>,
+    active_output: Option<String>,
     pub entered: Instant,
     scan: Option<Receiver<SongLibrary>>,
     shuffle: Vec<u32>,
@@ -188,28 +190,7 @@ pub fn run(
         .as_ref()
         .and_then(|_| gilrs_core::Gilrs::new().ok());
     if let Some(engine) = &mut app.transport.engine {
-        for sample in [
-            "drum_bass",
-            "drum_snare",
-            "drum_hi-hat",
-            "drum_tom1",
-            "drum_cymbal",
-            "guitar_fail1",
-            "guitar_fail2",
-            "guitar_fail3",
-            "guitar_fail4",
-            "guitar_fail5",
-            "guitar_fail6",
-        ] {
-            if let Some(path) = theme.file(format!("sounds/{sample}.ogg"))
-                && let Err(error) = engine.load_sample(sample, &path)
-            {
-                eprintln!("{}: {error}", path.display());
-            }
-        }
-        if let Some(path) = theme.file("notice.ogg") {
-            let _ = engine.load_sample("notice", path);
-        }
+        load_audio_samples(&theme, engine);
     }
     app.open(Screen::Intro, &theme);
     crate::desktop::window::run(
@@ -237,6 +218,31 @@ pub fn run(
     )
 }
 
+fn load_audio_samples(theme: &Theme, engine: &mut performous::audio::AudioEngine) {
+    for sample in [
+        "drum_bass",
+        "drum_snare",
+        "drum_hi-hat",
+        "drum_tom1",
+        "drum_cymbal",
+        "guitar_fail1",
+        "guitar_fail2",
+        "guitar_fail3",
+        "guitar_fail4",
+        "guitar_fail5",
+        "guitar_fail6",
+    ] {
+        if let Some(path) = theme.file(format!("sounds/{sample}.ogg"))
+            && let Err(error) = engine.load_sample(sample, &path)
+        {
+            eprintln!("{}: {error}", path.display());
+        }
+    }
+    if let Some(path) = theme.file("notice.ogg") {
+        let _ = engine.load_sample("notice", path);
+    }
+}
+
 impl App {
     fn new(
         directories: Directories,
@@ -253,6 +259,7 @@ impl App {
             .iter()
             .find_map(|option| audio_value(option, "out").and_then(|_| audio_value(option, "dev")));
         let output = requested_output.and_then(|requested| select_device(&outputs, requested));
+        let active_output = output.map(str::to_owned);
         let transport = Transport::with_latency(output, settings.number("audio/latency"));
         let profiles = ControllerMapper::load_profiles(
             &directories.share.join("config/controllers.xml"),
@@ -271,6 +278,7 @@ impl App {
         let midi = MidiReceiver::open()
             .map_err(|error| eprintln!("MIDI input: {error}"))
             .ok();
+        let allow_default_microphone = has_microphone_routes(settings.list("audio/devices"));
 
         let database = Database::load(directories.user.join("database.xml"))
             .map_err(|error| {
@@ -317,12 +325,13 @@ impl App {
             midi,
             midi_filter,
             inputs: Vec::new(),
-            mic_channels: Vec::new(),
             selected_mics: Vec::new(),
+            allow_default_microphone,
             pause_selection: 0,
             current_directory: PathBuf::new(),
             path_actions: Vec::new(),
-            devices: Vec::new(),
+            audio_devices: None,
+            active_output,
             entered,
             song_to_start: None,
             message: missing_audio.then(|| {
@@ -391,20 +400,18 @@ impl App {
             }
             Screen::Paths => self.open_directory(self.directories.home.clone()),
             Screen::AudioDevices => {
-                let devices =
-                    performous::audio::Microphone::list_devices_with_channels().unwrap_or_default();
-                self.mic_channels = devices
-                    .iter()
-                    .flat_map(|(name, channels)| {
-                        (0..*channels).map(move |channel| (name.clone(), channel))
-                    })
-                    .collect();
-                self.devices = self
-                    .mic_channels
-                    .iter()
-                    .map(|(name, channel)| format!("{name} - {}", channel + 1))
-                    .collect();
-                self.ensure_microphone();
+                match performous::audio::AudioEngine::list_devices_with_channels() {
+                    Ok(devices) => {
+                        self.audio_devices = Some(AudioDeviceModel::from_config(
+                            devices,
+                            self.settings.list("audio/devices"),
+                        ));
+                    }
+                    Err(error) => {
+                        self.audio_devices = None;
+                        self.flash(format!("Unable to enumerate audio devices: {error}"));
+                    }
+                }
             }
             Screen::Players => {
                 self.player_name.clear();
@@ -464,7 +471,7 @@ impl App {
                 self.inputs.push(input);
             }
         }
-        if self.inputs.is_empty() {
+        if self.inputs.is_empty() && self.allow_default_microphone {
             self.inputs.extend(PitchInput::open());
         }
     }
@@ -473,29 +480,88 @@ impl App {
         self.inputs.iter().flat_map(PitchInput::tracks)
     }
 
-    fn toggle_microphone(&mut self) {
-        let Some(route) = self.mic_channels.get(self.selection) else {
+    fn save_audio_devices(&mut self, theme: &Theme) {
+        let Some(model) = &self.audio_devices else {
+            self.flash("No audio device configuration is available.".into());
             return;
         };
-        self.inputs.retain(|input| input.device.is_some());
-        if let Some(input) = self
-            .inputs
-            .iter_mut()
-            .find(|input| input.device.as_deref() == Some(&route.0))
-        {
-            let enabled = input.toggle_channel(route.1);
-            if enabled {
-                self.selected_mics.push(route.clone());
-            } else {
-                self.selected_mics.retain(|entry| entry != route);
+        let output_name = model
+            .columns()
+            .last()
+            .and_then(|column| column.device)
+            .and_then(|row| model.devices().get(row))
+            .map(|device| device.name.clone());
+        let serialized = model.serialize();
+        let old_routes = self.settings.list("audio/devices").to_vec();
+        let routes_changed = serialized != old_routes;
+        let mut desired_mics: Vec<_> = model
+            .microphone_assignments()
+            .into_iter()
+            .filter_map(|assignment| {
+                model
+                    .devices()
+                    .get(assignment.device)
+                    .map(|device| (device.name.clone(), assignment.channel))
+            })
+            .collect();
+        desired_mics.sort();
+        let has_microphone_routes = !desired_mics.is_empty();
+        let mut current_mics = self.selected_mics.clone();
+        current_mics.sort();
+        let microphones_changed = desired_mics != current_mics;
+        let inputs = if microphones_changed {
+            match build_microphone_inputs(model) {
+                Ok(inputs) => Some(inputs),
+                Err(error) => {
+                    self.flash(format!(
+                        "{error} The current microphone routes are still active; some devices cannot be reopened while already in use."
+                    ));
+                    return;
+                }
             }
-            self.inputs.retain(|input| input.tracks().next().is_some());
-        } else if let Some(input) = PitchInput::with_device_channel(&route.0, route.1) {
-            self.selected_mics.push(route.clone());
-            self.inputs.push(input);
         } else {
-            self.flash("Unable to open microphone.".into());
+            None
+        };
+        let old_output = self.active_output.clone();
+        let had_engine = self.transport.engine.is_some();
+        let changed_output = output_name != old_output;
+        let needs_open = changed_output || !had_engine;
+        if needs_open && let Err(error) = self.transport.replace_output(output_name.as_deref()) {
+            self.flash(format!("Unable to open playback device: {error}"));
+            return;
         }
+
+        if routes_changed {
+            self.settings.set_list("audio/devices", serialized);
+            if let Err(error) = self.settings.save(&self.directories, false) {
+                self.settings.set_list("audio/devices", old_routes);
+                let rollback_error = if changed_output {
+                    self.transport
+                        .replace_output(old_output.as_deref())
+                        .err()
+                        .map(|error| format!(" Playback rollback also failed: {error}"))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                self.flash(format!(
+                    "Unable to save audio configuration: {error}.{rollback_error}"
+                ));
+                return;
+            }
+        }
+
+        self.active_output = output_name;
+        if let Some(inputs) = inputs {
+            self.inputs = inputs;
+            self.selected_mics = desired_mics;
+        }
+        self.allow_default_microphone = has_microphone_routes;
+        if !had_engine && let Some(engine) = &mut self.transport.engine {
+            load_audio_samples(theme, engine);
+        }
+        self.message = None;
+        self.open(Screen::Intro, theme);
     }
 
     fn open_directory(&mut self, path: PathBuf) {
@@ -1810,9 +1876,27 @@ impl App {
                 _ => {}
             },
             Screen::AudioDevices => match nav {
-                Nav::Up | Nav::Left => cycle(&mut self.selection, self.devices.len(), -1),
-                Nav::Down | Nav::Right => cycle(&mut self.selection, self.devices.len(), 1),
-                Nav::Start => self.toggle_microphone(),
+                Nav::Left => {
+                    if let Some(model) = &mut self.audio_devices {
+                        model.move_column(-1);
+                    }
+                }
+                Nav::Right => {
+                    if let Some(model) = &mut self.audio_devices {
+                        model.move_column(1);
+                    }
+                }
+                Nav::Up => {
+                    if let Some(model) = &mut self.audio_devices {
+                        model.move_route(-1);
+                    }
+                }
+                Nav::Down => {
+                    if let Some(model) = &mut self.audio_devices {
+                        model.move_route(1);
+                    }
+                }
+                Nav::Start => self.save_audio_devices(theme),
                 Nav::Back => self.open(Screen::Configure, theme),
                 _ => {}
             },
@@ -2015,6 +2099,43 @@ fn select_device<'a>(devices: &'a [String], requested: &str) -> Option<&'a str> 
         .map(String::as_str)
 }
 
+fn build_microphone_inputs(model: &AudioDeviceModel) -> Result<Vec<PitchInput>, String> {
+    let mut channels_by_device = BTreeMap::<usize, Vec<usize>>::new();
+    for assignment in model.microphone_assignments() {
+        channels_by_device
+            .entry(assignment.device)
+            .or_default()
+            .push(assignment.channel);
+    }
+
+    channels_by_device
+        .into_iter()
+        .map(|(device_row, mut channels)| {
+            channels.sort_unstable();
+            channels.dedup();
+            let name = &model
+                .devices()
+                .get(device_row)
+                .ok_or_else(|| "Selected microphone device is no longer available.".to_owned())?
+                .name;
+            let first = *channels
+                .first()
+                .ok_or_else(|| "Selected microphone route has no input channels.".to_owned())?;
+            let mut input = PitchInput::with_device_channel(name, first)
+                .ok_or_else(|| format!("Unable to open microphone {name}."))?;
+            for channel in channels.into_iter().skip(1) {
+                if !input.toggle_channel(channel) {
+                    return Err(format!(
+                        "Microphone {name} does not provide input channel {}.",
+                        channel + 1
+                    ));
+                }
+            }
+            Ok(input)
+        })
+        .collect()
+}
+
 fn audio_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
     let mut tail = options.trim();
     while let Some((name, value)) = tail.split_once('=') {
@@ -2030,6 +2151,12 @@ fn audio_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
         tail = rest.trim_start();
     }
     None
+}
+
+fn has_microphone_routes(options: &[String]) -> bool {
+    options
+        .iter()
+        .any(|option| audio_value(option, "mics").is_some())
 }
 
 fn controller_matches(mode: Mode, device: DeviceType) -> bool {
@@ -2227,11 +2354,23 @@ fn joystick(config: crate::desktop::window::Conf) -> Result<(), String> {
 #[cfg(test)]
 mod highscore_and_midi_setting_tests {
     use super::{
-        highscore_minimum, midi_device_matches, players_timeout_expired, selected_or_new_player,
+        has_microphone_routes, highscore_minimum, midi_device_matches, players_timeout_expired,
+        selected_or_new_player,
     };
     use performous::database::Database;
     use regex::Regex;
     use std::{fs, time::SystemTime};
+
+    #[test]
+    fn empty_saved_microphone_routes_do_not_enable_default_input_fallback() {
+        assert!(has_microphone_routes(&[
+            "dev=\"USB Mic\" mics=blue".to_owned()
+        ]));
+        assert!(!has_microphone_routes(&[
+            "dev=\"Speakers\" out=2".to_owned()
+        ]));
+        assert!(!has_microphone_routes(&[]));
+    }
 
     #[test]
     fn highscore_minimum_uses_setting_value_with_database_score_bounds() {

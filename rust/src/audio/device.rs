@@ -91,6 +91,17 @@ pub struct AudioEngine {
     _stream: cpal::Stream,
     state: Arc<Mutex<Playback>>,
     sample_gains: HashMap<String, DecodedAudio>,
+    sample_rate: u32,
+}
+
+/// A default-host device and its usable input/output channel counts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    /// Zero when the host cannot provide a default input configuration.
+    pub input_channels: usize,
+    /// Zero when the host cannot provide a default output configuration.
+    pub output_channels: usize,
 }
 
 impl AudioEngine {
@@ -119,6 +130,30 @@ impl AudioEngine {
             .output_devices()
             .map_err(|error| AudioError::Backend(error.to_string()))?
             .filter_map(|device| device.name().ok())
+            .collect())
+    }
+
+    /// Enumerate default-host devices with the channel counts each direction supports by default.
+    pub fn list_devices_with_channels() -> Result<Vec<AudioDeviceInfo>, AudioError> {
+        Ok(cpal::default_host()
+            .devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .filter_map(|device| {
+                let name = device.name().ok()?;
+                let input_channels = device
+                    .default_input_config()
+                    .ok()
+                    .map_or(0, |config| usize::from(config.channels()));
+                let output_channels = device
+                    .default_output_config()
+                    .ok()
+                    .map_or(0, |config| usize::from(config.channels()));
+                (input_channels > 0 || output_channels > 0).then_some(AudioDeviceInfo {
+                    name,
+                    input_channels,
+                    output_channels,
+                })
+            })
             .collect())
     }
 
@@ -188,7 +223,39 @@ impl AudioEngine {
             _stream: stream,
             state,
             sample_gains: HashMap::new(),
+            sample_rate,
         })
+    }
+
+    /// Replace the output stream only after the requested stream starts successfully.
+    /// Playback state and loaded sample data are retained across the device change.
+    pub fn replace_output(
+        &mut self,
+        name: Option<&str>,
+        latency_seconds: f64,
+    ) -> Result<(), AudioError> {
+        let mut replacement = match name {
+            Some(name) => Self::with_device_and_latency(name, latency_seconds)?,
+            None => Self::new_with_latency(latency_seconds)?,
+        };
+        {
+            let mut current = self
+                .state
+                .lock()
+                .map_err(|_| AudioError::Backend("audio state lock poisoned".into()))?;
+            let mut fresh = replacement
+                .state
+                .lock()
+                .map_err(|_| AudioError::Backend("new audio state lock poisoned".into()))?;
+            let position = current.clock.position();
+            std::mem::swap(&mut *current, &mut *fresh);
+            fresh.clock = AudioClock::new(replacement.sample_rate);
+            fresh.clock.reset(position);
+        }
+        std::mem::swap(&mut self._stream, &mut replacement._stream);
+        std::mem::swap(&mut self.state, &mut replacement.state);
+        std::mem::swap(&mut self.sample_rate, &mut replacement.sample_rate);
+        Ok(())
     }
 
     /// Decode all tracks before replacing current playback, so a failed stem

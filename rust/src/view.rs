@@ -6,6 +6,7 @@ use crate::desktop::prelude::*;
 use performous::songs::{Note, NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_items};
+use crate::audio_devices::OUTPUT_COLUMN;
 use crate::performance::{Chart, Mode, Performance, Vocals};
 use crate::theme::{Theme, bottom, picture, picture_region, rectangle, screen_point};
 use crate::view_instrument::{dance, guitar};
@@ -651,28 +652,121 @@ fn configuration(theme: &mut Theme, app: &App) {
                 Some((-0.48, bottom() - 0.028)),
             );
         }
-    } else {
-        let labels: Vec<_> = app
-            .devices
-            .iter()
-            .zip(&app.mic_channels)
-            .map(|(label, route)| {
-                if app.selected_mics.contains(route) {
-                    format!("✓ {label}")
-                } else {
-                    label.clone()
-                }
-            })
-            .collect();
-        let lines: Vec<_> = labels.iter().map(String::as_str).collect();
-        let footer = if lines.is_empty() {
-            "No microphone devices found."
+    } else if let Some(model) = app.audio_devices.as_ref() {
+        let rows = model.devices();
+        if rows.is_empty() {
+            theme.label(
+                "dialog_txt.svg",
+                "No audio devices found.",
+                Some((0.0, 0.0)),
+            );
         } else {
-            "Setup microphones and playback."
-        };
-        menu_box(theme, &lines, app.selection, footer);
+            let columns = model.columns();
+            let xoff = 0.45_f32;
+            let yoff = 0.18_f32;
+            let xstep = 0.4 / columns.len().max(1) as f32;
+            let ystep = 2.0 * yoff / rows.len().max(1) as f32;
+            let icon_width = (xstep * 0.72).min(ystep * 0.72).max(0.012);
+            for (row_index, device) in rows.iter().enumerate() {
+                let y = -yoff + row_index as f32 * ystep;
+                theme.draw(
+                    "mainmenu_comment_bg.svg",
+                    0.0,
+                    y,
+                    0.96,
+                    Some(ystep * 0.86),
+                    Color::new(1.0, 1.0, 1.0, 0.72),
+                );
+                theme.label(
+                    "mainmenu_comment.svg",
+                    &format!(
+                        "{}  (in {}, out {})",
+                        device.name, device.input_channels, device.output_channels
+                    ),
+                    Some((0.0, y)),
+                );
+            }
+            for (column_index, column) in columns.iter().enumerate() {
+                let x = -xoff + xstep * 0.5 + column_index as f32 * xstep;
+                let y = column
+                    .device
+                    .map_or(-yoff + rows.len() as f32 * ystep, |row| {
+                        -yoff + row as f32 * ystep
+                    });
+                let tint = if column_index == OUTPUT_COLUMN {
+                    Color::new(0.94, 0.94, 1.0, 1.0)
+                } else {
+                    microphone_tint(column.name)
+                };
+                let icon = if column_index == OUTPUT_COLUMN {
+                    "icon_pdev.svg"
+                } else {
+                    "sing_pbox.svg"
+                };
+                theme.draw(icon, x, y, icon_width, Some(icon_width), tint);
+                if column_index == model.selected_column() {
+                    theme.draw(
+                        "device_selector.svg",
+                        x,
+                        y,
+                        icon_width * 1.75,
+                        Some(icon_width * 1.75),
+                        WHITE,
+                    );
+                }
+            }
+            theme.draw(
+                "mainmenu_comment_bg.svg",
+                0.0,
+                bottom() - 0.0665,
+                1.0,
+                Some(0.025),
+                WHITE,
+            );
+            theme.label(
+                "mainmenu_comment.svg",
+                "Use arrow keys to configure. Enter/Start saves, Esc/Select cancels.",
+                Some((-0.48, bottom() - 0.067)),
+            );
+            theme.draw(
+                "mainmenu_comment_bg.svg",
+                0.0,
+                bottom() - 0.0225,
+                1.0,
+                Some(0.025),
+                WHITE,
+            );
+            theme.label(
+                "mainmenu_comment.svg",
+                "For advanced device configuration, use --audio (see --audiohelp).",
+                Some((-0.48, bottom() - 0.023)),
+            );
+        }
+    } else {
+        theme.label(
+            "dialog_txt.svg",
+            "Audio device list is unavailable.",
+            Some((0.0, 0.0)),
+        );
     }
     logo(theme, app);
+}
+
+fn microphone_tint(color: &str) -> Color {
+    match color {
+        "blue" => Color::new(0.0, 43.75 / 255.0, 1.0, 1.0),
+        "red" => Color::new(1.0, 0.0, 0.0, 1.0),
+        "green" => Color::new(0.0, 1.0, 0.0, 1.0),
+        "yellow" => Color::new(1.0, 1.0, 0.0, 1.0),
+        "fuchsia" => Color::new(1.0, 0.06, 127.0 / 255.0, 1.0),
+        "orange" => Color::new(1.0, 52.0 / 255.0, 0.0, 1.0),
+        "purple" => Color::new(63.0 / 255.0, 0.0, 1.0, 1.0),
+        "aqua" => Color::new(0.0, 1.0, 1.0, 1.0),
+        "white" => WHITE,
+        "gray" => Color::new(24.0 / 255.0, 24.0 / 255.0, 24.0 / 255.0, 1.0),
+        "black" => Color::new(3.0 / 255.0, 3.0 / 255.0, 3.0 / 255.0, 1.0),
+        _ => WHITE,
+    }
 }
 
 fn players(theme: &mut Theme, app: &App) {

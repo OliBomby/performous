@@ -17,9 +17,9 @@ cargo run --manifest-path rust/Cargo.toml --release -- /path/to/songs
 cargo test --manifest-path rust/Cargo.toml --locked
 ```
 
-The game searches the original data directories. It can also use the `data` directory in this checkout, an adjacent packaged data directory, or the directory given by `PERFORMOUS_ROOT`. Install `ffmpeg` and `ffprobe` on PATH for background video and camera capture. Video tools run as separate processes; codec support follows the installed FFmpeg build.
+The game searches the original data directories. It can also use the `data` directory in this checkout, an adjacent packaged data directory, or the directory given by `PERFORMOUS_ROOT`. Install `ffmpeg` and `ffprobe` on PATH for background video and camera capture. Video tools run as separate processes. Codec and camera support follow the installed FFmpeg build.
 
-To stage a desktop package, run `python rust/package/desktop.py <path-to-release-executable> out/performous --archive`. This creates a macOS app bundle with a microphone permission description on macOS and carries the game data beside the executable on Linux and Windows.
+To stage a desktop package, run `python rust/package/desktop.py <path-to-release-executable> out/performous --archive`. This creates a macOS app bundle with microphone and camera permission descriptions and carries the game data beside the executable on Linux and Windows.
 
 ## Source correspondence
 
@@ -29,7 +29,8 @@ To stage a desktop package, run `python rust/package/desktop.py <path-to-release
 | Dance, guitar, bass and drum timing and scoring | `src/gameplay/dance.rs`, `src/gameplay/guitar.rs` |
 | Desktop screens, control flow, configuration and theme rendering | `src/app.rs`, `src/performance.rs`, `src/settings.rs`, `src/theme.rs`, `src/view.rs` |
 | Audio clock, decoding, mixing and microphone capture | `src/audio.rs`, `src/audio/`, `src/transport.rs` |
-| Background video | `src/video.rs`, `src/background_video.rs` |
+| Audio device routing | `src/audio_devices.rs`, `src/audio/device.rs`, `src/transport.rs` |
+| Background video and camera | `src/video.rs`, `src/background_video.rs`, `src/webcam.rs` |
 | Players and high scores | `src/database.rs` |
 
 The first-party Rust library and desktop binary forbid unsafe Rust. Macroquad was removed from the dependency graph after the RUSTSEC review; the desktop now uses Winit's native window and event APIs and Softbuffer to present the safe Rust software framebuffer. Winit, Softbuffer, audio, and hardware backends still rely on platform APIs and code in external dependencies.
@@ -38,6 +39,6 @@ The first-party Rust library and desktop binary forbid unsafe Rust. Macroquad wa
 
 The reference replay files under `testing/replays/` contain the original game's expected state. The Rust replay tests check six dance games across 8,600 recorded states and eight instrument games across 2,227 recorded states. Timing tolerances in the instrument fixture driver follow the reference harness. The song format tests cover real chart data and timed notes, and the audio tests decode the bundled Opus menu track.
 
-Vocal input can use the default or selected microphone, route individual channels from multichannel devices, and combine multiple selected input routes into separate pitch tracks. The game supports an ensemble of a primary player and up to three additional players joining on compatible mapped controllers. Bundled and user XML profiles map controller buttons, axes, and hats; MIDI note events are mapped by device and MIDI channel. Device availability and event behavior still depend on the platform backend, and the full physical-device and profile behavior has not been verified across macOS and Windows.
+Vocal input can use the default or selected microphone, route individual channels from multichannel devices, and combine multiple selected input routes into separate pitch tracks. The Audio Devices screen assigns singer colors and stereo playback to the system devices exposed by CPAL and saves them in the existing configuration format. The port uses CPAL’s default host on each OS. Legacy PortAudio backend IDs and stereo 3D rendering remain gaps. The game supports an ensemble of a primary player and up to three additional players joining on compatible mapped controllers. Bundled and user XML profiles map controller buttons, axes, and hats; MIDI note events are mapped by device and MIDI channel. Device availability and event behavior still depend on the platform backend, and the full physical-device and profile behavior has not been verified across macOS and Windows.
 
-CI builds and tests the native Linux, macOS, and Windows targets. Linux has also had an interactive X11/Xvfb runtime smoke test covering menus, gameplay, pause, PrintScreen screenshots, and split Alt+F4 exit; this is not a native macOS or Windows runtime sign-off. The software renderer reuses the original art, fonts, and sounds but still differs in layout, animation, and effects. Song parsers and replay tests cover the supported UltraStar, StepMania, Frets on Fire, and SingStar paths, but do not establish parity for every extension or malformed-file edge case. The original C++ build remains available for comparison, and there is no exact visual or hardware parity sign-off.
+The desktop CI matrix builds and tests Linux, macOS, and Windows. Local verification covered both macOS architectures with cross-target checks, a Windows MSVC check, and a linked Windows GNU release. Linux had an interactive X11/Xvfb runtime smoke test covering menus, gameplay, pause, PrintScreen and Alt+F4 exit. Native macOS and Windows playback and physical devices still need runtime verification. The software renderer reuses the original art, fonts, and sounds but still differs in layout, animation, and effects. Song parsers and replay tests cover the supported UltraStar, StepMania, Frets on Fire, and SingStar paths, but do not establish parity for every extension or malformed-file edge case. The original C++ build remains available for comparison, and there is no exact visual or hardware parity sign-off.

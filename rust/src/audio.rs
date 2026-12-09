@@ -14,7 +14,7 @@ mod synth;
 pub use analyzer::{Analyzer, Tone};
 pub use clock::AudioClock;
 pub use decode::{DecodeError, DecodedAudio, decode_file, decode_file_with_normalization};
-pub use device::{AudioEngine, AudioError, AudioFrame, Microphone};
+pub use device::{AudioDeviceInfo, AudioEngine, AudioError, AudioFrame, Microphone};
 pub use pitch::{PitchFrame, PitchTracker};
 
 /// A named, independently adjustable music stem.
