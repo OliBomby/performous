@@ -1,0 +1,941 @@
+use std::{
+    collections::HashMap,
+    collections::VecDeque,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex, mpsc},
+    time::{Duration, Instant},
+};
+
+use cpal::{
+    FromSample, Sample, SizedSample,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+};
+
+use super::{
+    AudioClock, Stem,
+    decode::{DecodedAudio, MIX_CHANNELS, MIX_RATE, decode_file},
+};
+
+#[derive(Debug)]
+pub enum AudioError {
+    NoOutputDevice,
+    NoInputDevice,
+    Backend(String),
+    Decode(super::DecodeError),
+    InvalidInputChannel { requested: usize, available: usize },
+}
+impl std::fmt::Display for AudioError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoOutputDevice => write!(f, "no default audio output device"),
+            Self::NoInputDevice => write!(f, "no default microphone input device"),
+            Self::Backend(error) => write!(f, "audio backend: {error}"),
+            Self::Decode(error) => write!(f, "{error}"),
+            Self::InvalidInputChannel {
+                requested,
+                available,
+            } => write!(
+                f,
+                "input channel {requested} is unavailable; this stream has {available} channel(s)"
+            ),
+        }
+    }
+}
+impl std::error::Error for AudioError {}
+
+fn validate_stream_config(channels: usize, sample_rate: u32) -> Result<(), AudioError> {
+    if !(1..=64).contains(&channels) {
+        return Err(AudioError::Backend(format!(
+            "unsupported audio channel count: {channels}"
+        )));
+    }
+    if !(1..=768_000).contains(&sample_rate) {
+        return Err(AudioError::Backend(format!(
+            "unsupported audio sample rate: {sample_rate} Hz"
+        )));
+    }
+    Ok(())
+}
+impl From<super::DecodeError> for AudioError {
+    fn from(value: super::DecodeError) -> Self {
+        Self::Decode(value)
+    }
+}
+
+struct PlayingStem {
+    name: String,
+    audio: DecodedAudio,
+    gain: f32,
+    one_shot: bool,
+    start_frame: f64,
+}
+struct Playback {
+    stems: Vec<PlayingStem>,
+    frame: f64,
+    song_end_frame: Option<usize>,
+    paused: bool,
+    looping: bool,
+    preview: bool,
+    volume: f32,
+    suppress_center_channel: bool,
+    guide_tone: Option<super::synth::GuideTone>,
+    pass_through: Vec<Arc<Mutex<MicrophoneQueue>>>,
+    pass_through_enabled: bool,
+    pass_through_ratio: f32,
+    clock: AudioClock,
+}
+
+/// Cross-platform output with one callback and one timeline for all stems.
+pub struct AudioEngine {
+    _stream: cpal::Stream,
+    state: Arc<Mutex<Playback>>,
+    sample_gains: HashMap<String, DecodedAudio>,
+}
+
+impl AudioEngine {
+    pub fn new() -> Result<Self, AudioError> {
+        let device = cpal::default_host()
+            .default_output_device()
+            .ok_or(AudioError::NoOutputDevice)?;
+        Self::from_device(device)
+    }
+
+    /// Open an output device whose host-reported name exactly matches `name`.
+    pub fn with_device(name: &str) -> Result<Self, AudioError> {
+        let device = cpal::default_host()
+            .output_devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .find_map(|device| match device.name() {
+                Ok(candidate) if candidate == name => Some(Ok(device)),
+                Ok(_) => None,
+                Err(error) => Some(Err(AudioError::Backend(error.to_string()))),
+            })
+            .transpose()?
+            .ok_or_else(|| AudioError::Backend(format!("output device not found: {name}")))?;
+        Self::from_device(device)
+    }
+
+    pub fn list_devices() -> Result<Vec<String>, AudioError> {
+        Ok(cpal::default_host()
+            .output_devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .filter_map(|device| device.name().ok())
+            .collect())
+    }
+
+    fn from_device(device: cpal::Device) -> Result<Self, AudioError> {
+        let supported = device
+            .default_output_config()
+            .map_err(|error| AudioError::Backend(error.to_string()))?;
+        let config = supported.config();
+        let channels = usize::from(config.channels);
+        let sample_rate = config.sample_rate.0;
+        validate_stream_config(channels, sample_rate)?;
+        let state = Arc::new(Mutex::new(Playback {
+            stems: Vec::new(),
+            frame: 0.0,
+            song_end_frame: None,
+            paused: false,
+            looping: false,
+            preview: false,
+            volume: 1.0,
+            suppress_center_channel: false,
+            guide_tone: None,
+            pass_through: Vec::new(),
+            pass_through_enabled: false,
+            pass_through_ratio: 1.0,
+            clock: AudioClock::new(sample_rate),
+        }));
+        let errors = |error| eprintln!("audio output stream error: {error}");
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => build_output::<f32>(
+                &device,
+                &config,
+                channels,
+                sample_rate,
+                Arc::clone(&state),
+                errors,
+            ),
+            cpal::SampleFormat::F64 => build_output::<f64>(
+                &device,
+                &config,
+                channels,
+                sample_rate,
+                Arc::clone(&state),
+                errors,
+            ),
+            cpal::SampleFormat::I16 => build_output::<i16>(
+                &device,
+                &config,
+                channels,
+                sample_rate,
+                Arc::clone(&state),
+                errors,
+            ),
+            cpal::SampleFormat::I32 => build_output::<i32>(
+                &device,
+                &config,
+                channels,
+                sample_rate,
+                Arc::clone(&state),
+                errors,
+            ),
+            cpal::SampleFormat::U16 => build_output::<u16>(
+                &device,
+                &config,
+                channels,
+                sample_rate,
+                Arc::clone(&state),
+                errors,
+            ),
+            format => {
+                return Err(AudioError::Backend(format!(
+                    "unsupported output sample format {format:?}"
+                )));
+            }
+        }
+        .map_err(|error| AudioError::Backend(error.to_string()))?;
+        stream
+            .play()
+            .map_err(|error| AudioError::Backend(error.to_string()))?;
+        Ok(Self {
+            _stream: stream,
+            state,
+            sample_gains: HashMap::new(),
+        })
+    }
+
+    /// Decode all tracks before replacing current playback, so a failed stem
+    /// leaves the currently playing song intact.
+    pub fn play_paths<I, P>(&mut self, stems: I, start: Duration) -> Result<(), AudioError>
+    where
+        I: IntoIterator<Item = (String, P)>,
+        P: AsRef<Path>,
+    {
+        let mut decoded = Vec::new();
+        for (name, path) in stems {
+            decoded.push(Stem {
+                name,
+                audio: decode_file(path)?,
+            });
+        }
+        self.play_stems(decoded, start);
+        Ok(())
+    }
+
+    pub fn play_stems(&mut self, stems: Vec<Stem>, start: Duration) {
+        self.play_stems_with_preview(stems, start, false);
+    }
+
+    pub fn play_stems_with_preview(&mut self, stems: Vec<Stem>, start: Duration, preview: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            state.stems = stems
+                .into_iter()
+                .map(|stem| PlayingStem {
+                    name: stem.name,
+                    audio: stem.audio,
+                    gain: 1.0,
+                    one_shot: false,
+                    start_frame: 0.0,
+                })
+                .collect();
+            state.song_end_frame = state
+                .stems
+                .iter()
+                .filter(|stem| !stem.one_shot)
+                .map(|stem| stem.audio.frames())
+                .max();
+            state.frame = start.as_secs_f64() * f64::from(MIX_RATE);
+            state.paused = false;
+            state.preview = preview;
+            state.clock.reset(start);
+        }
+    }
+
+    pub fn load_sample(
+        &mut self,
+        id: impl Into<String>,
+        path: impl AsRef<Path>,
+    ) -> Result<(), AudioError> {
+        let audio = decode_file(path)?;
+        self.sample_gains.insert(id.into(), audio);
+        Ok(())
+    }
+
+    pub fn play_sample(&self, id: &str) {
+        self.play_sample_at_gain(id, 1.0);
+    }
+
+    pub fn play_sample_at_gain(&self, id: &str, gain: f32) {
+        let Some(audio) = self.sample_gains.get(id) else {
+            return;
+        };
+        if let Ok(mut state) = self.state.lock() {
+            let start_frame = state.frame;
+            state.stems.push(PlayingStem {
+                name: format!("effect:{id}"),
+                audio: audio.clone(),
+                gain: gain.clamp(0.0, 1.0),
+                one_shot: true,
+                start_frame,
+            });
+        }
+    }
+
+    pub fn pause(&self, paused: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            state.paused = paused;
+        }
+    }
+    pub fn set_loop(&self, looping: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            state.looping = looping;
+        }
+    }
+    pub fn is_paused(&self) -> bool {
+        self.state.lock().is_ok_and(|state| state.paused)
+    }
+    pub fn set_volume(&self, volume: f32) {
+        if let Ok(mut state) = self.state.lock() {
+            state.volume = volume.clamp(0.0, 1.0);
+        }
+    }
+
+    pub fn toggle_guide_tone(&self, notes: &[crate::songs::Note]) {
+        if let Ok(mut state) = self.state.lock() {
+            state.guide_tone = state
+                .guide_tone
+                .is_none()
+                .then(|| super::synth::GuideTone::new(notes));
+        }
+    }
+
+    /// Apply the original center vocal cancellation to song stems.
+    pub fn set_suppress_center_channel(&self, enabled: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            state.suppress_center_channel = enabled;
+        }
+    }
+
+    /// Mix an attached microphone into output and attenuate music by `ratio`.
+    /// A ratio of 1 leaves music unchanged; larger values lower its level.
+    pub fn set_microphone_pass_through(&self, microphone: &Microphone, enabled: bool, ratio: f32) {
+        self.set_microphones_pass_through(&[(&microphone, None)], enabled, ratio);
+    }
+
+    /// Configure all microphone inputs routed into the output mix.
+    pub fn set_microphones_pass_through(
+        &self,
+        microphones: &[(&Microphone, Option<&[usize]>)],
+        enabled: bool,
+        ratio: f32,
+    ) {
+        if let Ok(mut state) = self.state.lock() {
+            state.pass_through = microphones
+                .iter()
+                .map(|(microphone, routing)| {
+                    if let Ok(mut queue) = microphone.pass_through.lock() {
+                        queue.routing = routing.map(<[usize]>::to_vec);
+                    }
+                    Arc::clone(&microphone.pass_through)
+                })
+                .collect();
+            for (microphone, _) in microphones {
+                microphone
+                    .pass_through_enabled
+                    .store(enabled, Ordering::Release);
+            }
+            state.pass_through_enabled = enabled;
+            state.pass_through_ratio = ratio.max(1.0);
+        }
+    }
+    pub fn set_stem_gain(&self, name: &str, gain: f32) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(stem) = state.stems.iter_mut().find(|stem| stem.name == name)
+        {
+            stem.gain = gain.clamp(0.0, 1.0);
+        }
+    }
+    pub fn seek(&self, position: Duration) {
+        if let Ok(mut state) = self.state.lock() {
+            state.frame = position.as_secs_f64() * f64::from(MIX_RATE);
+            if let Some(end) = state.song_end_frame {
+                state.frame = state.frame.min(end as f64);
+            }
+            state.clock.reset(position);
+        }
+    }
+    pub fn position(&self) -> Duration {
+        self.state
+            .lock()
+            .map_or(Duration::ZERO, |state| state.clock.position())
+    }
+    pub fn duration(&self) -> Duration {
+        self.state.lock().map_or(Duration::ZERO, |state| {
+            state
+                .stems
+                .iter()
+                .filter(|stem| !stem.one_shot)
+                .map(|stem| stem.audio.duration())
+                .max()
+                .unwrap_or_default()
+        })
+    }
+    pub fn is_playing(&self) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            !state.paused
+                && state
+                    .stems
+                    .iter()
+                    .any(|stem| !stem.one_shot && state.frame < stem.audio.frames() as f64)
+        })
+    }
+    pub fn stop(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.stems.clear();
+            state.guide_tone = None;
+            state.song_end_frame = None;
+            state.frame = 0.0;
+            state.clock.reset(Duration::ZERO);
+        }
+    }
+}
+
+fn build_output<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    channels: usize,
+    rate: u32,
+    state: Arc<Mutex<Playback>>,
+    errors: impl FnMut(cpal::StreamError) + Send + 'static,
+) -> Result<cpal::Stream, cpal::BuildStreamError>
+where
+    T: SizedSample + FromSample<f32> + Send + 'static,
+{
+    device.build_output_stream(
+        config,
+        move |out: &mut [T], _| {
+            let Ok(mut state) = state.lock() else {
+                out.fill(T::from_sample(0.0));
+                return;
+            };
+            if state.paused {
+                out.fill(T::from_sample(0.0));
+                return;
+            }
+            let frame_count = out.len() / channels;
+            let pass_through = state.pass_through_enabled && !state.pass_through.is_empty();
+            let attenuation = if pass_through {
+                1.0 / state.pass_through_ratio
+            } else {
+                1.0
+            };
+            for frame in 0..frame_count {
+                let output_mix_frame =
+                    state.frame + frame as f64 * f64::from(MIX_RATE) / f64::from(rate);
+                let mut music_left = 0.0;
+                let mut music_right = 0.0;
+                let mut effect_left = 0.0;
+                let mut effect_right = 0.0;
+                for stem in &state.stems {
+                    let source_position = if stem.one_shot {
+                        output_mix_frame - stem.start_frame
+                    } else if state.looping {
+                        state
+                            .song_end_frame
+                            .filter(|end| *end > 0)
+                            .map_or(output_mix_frame, |end| output_mix_frame % end as f64)
+                    } else {
+                        output_mix_frame
+                    };
+                    if source_position < 0.0 {
+                        continue;
+                    }
+                    let source_frame = source_position.floor() as usize;
+                    let Some(i) = source_frame.checked_mul(MIX_CHANNELS) else {
+                        continue;
+                    };
+                    if let Some(right_index) = i.checked_add(1)
+                        && right_index < stem.audio.samples.len()
+                    {
+                        if stem.one_shot {
+                            effect_left += stem.audio.samples[i] * stem.gain;
+                            effect_right += stem.audio.samples[right_index] * stem.gain;
+                        } else {
+                            music_left += stem.audio.samples[i] * stem.gain;
+                            music_right += stem.audio.samples[right_index] * stem.gain;
+                        }
+                    }
+                }
+                if state.suppress_center_channel && !state.preview {
+                    (music_left, music_right) = suppress_center(music_left, music_right);
+                }
+                if let Some(guide) = &mut state.guide_tone {
+                    let sample = guide.sample(output_mix_frame / f64::from(MIX_RATE), rate);
+                    music_left = music_left * 0.3 + sample;
+                    music_right = music_right * 0.3 + sample;
+                }
+                music_left *= attenuation;
+                music_right *= attenuation;
+                let mic = if pass_through {
+                    state
+                        .pass_through
+                        .iter()
+                        .filter_map(|queue| queue.try_lock().ok())
+                        .map(|mut queue| queue.next_sample(rate))
+                        .sum::<f32>()
+                } else {
+                    0.0
+                };
+                let left = music_left + effect_left + mic;
+                let right = music_right + effect_right + mic;
+                for channel in 0..channels {
+                    let sample = if channel == 0 {
+                        left
+                    } else if channel == 1 {
+                        right
+                    } else {
+                        (left + right) * 0.5
+                    };
+                    out[frame * channels + channel] =
+                        T::from_sample((sample * state.volume).clamp(-1.0, 1.0));
+                }
+            }
+            let previous_frame = state.frame;
+            state.frame += frame_count as f64 * f64::from(MIX_RATE) / f64::from(rate);
+            let mut clock_frames = if state.song_end_frame.is_some() {
+                frame_count
+            } else {
+                0
+            };
+            if let Some(end) = state.song_end_frame.filter(|end| *end > 0) {
+                if state.looping && state.frame >= end as f64 {
+                    let remainder = state.frame % end as f64;
+                    let after_wrap_frames =
+                        (remainder * f64::from(rate) / f64::from(MIX_RATE)) as usize;
+                    state.clock.reset(Duration::ZERO);
+                    clock_frames = after_wrap_frames.min(frame_count);
+                    state.frame = remainder;
+                } else if !state.looping {
+                    let frames_before_end = ((end as f64 - previous_frame).max(0.0)
+                        * f64::from(rate)
+                        / f64::from(MIX_RATE)) as usize;
+                    clock_frames = clock_frames.min(frames_before_end);
+                }
+            }
+            state.clock.advance(clock_frames);
+            let current_frame = state.frame as usize;
+            state
+                .stems
+                .retain(|stem| !stem.one_shot || current_frame < stem.audio.frames());
+        },
+        errors,
+        None,
+    )
+}
+
+/// Timestamped mono microphone samples; analyze them outside the device callback.
+#[derive(Clone, Debug)]
+pub struct AudioFrame {
+    /// Mono view selected by the `Microphone` (or a downmix for the default API).
+    pub samples: Vec<f32>,
+    /// Individually separated input channels for routing multiple singers from one stream.
+    pub channels: Vec<Vec<f32>>,
+    pub sample_rate: u32,
+    pub captured_at: Instant,
+}
+
+/// Bounded microphone samples shared by the capture and output callbacks.
+struct MicrophoneQueue {
+    samples: VecDeque<f32>,
+    sample_rate: u32,
+    phase: f64,
+    max_samples: usize,
+    routing: Option<Vec<usize>>,
+}
+
+impl MicrophoneQueue {
+    fn new(sample_rate: u32) -> Result<Self, AudioError> {
+        let max_samples = usize::try_from(sample_rate)
+            .ok()
+            .and_then(|rate| rate.checked_mul(2))
+            .ok_or_else(|| AudioError::Backend("microphone buffer size overflow".into()))?;
+        let mut samples = VecDeque::new();
+        samples.try_reserve_exact(max_samples).map_err(|error| {
+            AudioError::Backend(format!("cannot reserve microphone buffer: {error}"))
+        })?;
+        Ok(Self {
+            samples,
+            sample_rate,
+            phase: 0.0,
+            max_samples,
+            routing: None,
+        })
+    }
+
+    fn push(&mut self, channels: &[Vec<f32>], selected_channel: Option<usize>) {
+        let Some(frames) = channels.first().map(Vec::len) else {
+            return;
+        };
+        if self.routing.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
+        for frame in 0..frames {
+            let sample = if let Some(routing) = &self.routing {
+                routing
+                    .iter()
+                    .filter_map(|&selected| channels.get(selected))
+                    .filter_map(|channel| channel.get(frame))
+                    .sum::<f32>()
+            } else if let Some(selected) = selected_channel {
+                channels
+                    .get(selected)
+                    .and_then(|channel| channel.get(frame))
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                channels
+                    .iter()
+                    .filter_map(|channel| channel.get(frame))
+                    .sum::<f32>()
+            };
+            self.samples.push_back(sample);
+        }
+        while self.samples.len() > self.max_samples {
+            self.samples.pop_front();
+            self.phase = (self.phase - 1.0).max(0.0);
+        }
+    }
+
+    fn next_sample(&mut self, output_rate: u32) -> f32 {
+        let index = self.phase.floor() as usize;
+        if index + 1 >= self.samples.len() {
+            return 0.0;
+        }
+        let blend = (self.phase - index as f64) as f32;
+        let first = self.samples[index];
+        let second = self.samples[index + 1];
+        let sample = first + (second - first) * blend;
+        self.phase += f64::from(self.sample_rate) / f64::from(output_rate.max(1));
+        let consumed = self.phase.floor() as usize;
+        if consumed > 0 {
+            let count = consumed.min(self.samples.len().saturating_sub(1));
+            self.samples.drain(..count);
+            self.phase -= count as f64;
+        }
+        sample
+    }
+}
+
+impl AudioFrame {
+    pub fn channel_samples(&self, channel: usize) -> Option<&[f32]> {
+        self.channels.get(channel).map(Vec::as_slice)
+    }
+}
+
+pub struct Microphone {
+    _stream: cpal::Stream,
+    rx: mpsc::Receiver<AudioFrame>,
+    channel_count: usize,
+    selected_channel: Option<usize>,
+    pass_through: Arc<Mutex<MicrophoneQueue>>,
+    pass_through_enabled: Arc<AtomicBool>,
+}
+impl Microphone {
+    pub fn new() -> Result<Self, AudioError> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or(AudioError::NoInputDevice)?;
+        Self::from_device(device, None)
+    }
+
+    /// Return names reported by the active host API's microphone devices.
+    pub fn list_devices() -> Result<Vec<String>, AudioError> {
+        cpal::default_host()
+            .input_devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .map(|device| {
+                device
+                    .name()
+                    .map_err(|error| AudioError::Backend(error.to_string()))
+            })
+            .collect()
+    }
+
+    /// Return the host-reported microphone names and their default input channel counts.
+    pub fn list_devices_with_channels() -> Result<Vec<(String, usize)>, AudioError> {
+        Ok(cpal::default_host()
+            .input_devices()
+            .map_err(|error| AudioError::Backend(error.to_string()))?
+            .filter_map(|device| {
+                let name = device.name().ok()?;
+                let channels = device.default_input_config().ok()?.channels();
+                Some((name, usize::from(channels)))
+            })
+            .collect())
+    }
+
+    /// Open a microphone by its host-reported name.
+    pub fn with_device(name: &str) -> Result<Self, AudioError> {
+        Self::from_device(find_input_device(name)?, None)
+    }
+
+    /// Open one channel of a named input device as mono capture.
+    pub fn with_device_channel(name: &str, channel: usize) -> Result<Self, AudioError> {
+        Self::from_device(find_input_device(name)?, Some(channel))
+    }
+
+    pub fn channel_count(&self) -> usize {
+        self.channel_count
+    }
+    pub fn selected_channel(&self) -> Option<usize> {
+        self.selected_channel
+    }
+
+    fn from_device(
+        device: cpal::Device,
+        selected_channel: Option<usize>,
+    ) -> Result<Self, AudioError> {
+        let supported = device
+            .default_input_config()
+            .map_err(|error| AudioError::Backend(error.to_string()))?;
+        let config = supported.config();
+        let channels = usize::from(config.channels);
+        let rate = config.sample_rate.0;
+        validate_stream_config(channels, rate)?;
+        if let Some(channel) = selected_channel
+            && channel >= channels
+        {
+            return Err(AudioError::InvalidInputChannel {
+                requested: channel,
+                available: channels,
+            });
+        }
+        let (tx, rx) = mpsc::sync_channel(8);
+        let pass_through = Arc::new(Mutex::new(MicrophoneQueue::new(rate)?));
+        let pass_through_enabled = Arc::new(AtomicBool::new(false));
+        let errors = |error| eprintln!("microphone stream error: {error}");
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => build_input::<f32>(
+                &device,
+                &config,
+                channels,
+                selected_channel,
+                rate,
+                tx,
+                Arc::clone(&pass_through),
+                Arc::clone(&pass_through_enabled),
+                errors,
+            ),
+            cpal::SampleFormat::F64 => build_input::<f64>(
+                &device,
+                &config,
+                channels,
+                selected_channel,
+                rate,
+                tx,
+                Arc::clone(&pass_through),
+                Arc::clone(&pass_through_enabled),
+                errors,
+            ),
+            cpal::SampleFormat::I16 => build_input::<i16>(
+                &device,
+                &config,
+                channels,
+                selected_channel,
+                rate,
+                tx,
+                Arc::clone(&pass_through),
+                Arc::clone(&pass_through_enabled),
+                errors,
+            ),
+            cpal::SampleFormat::I32 => build_input::<i32>(
+                &device,
+                &config,
+                channels,
+                selected_channel,
+                rate,
+                tx,
+                Arc::clone(&pass_through),
+                Arc::clone(&pass_through_enabled),
+                errors,
+            ),
+            cpal::SampleFormat::U16 => build_input::<u16>(
+                &device,
+                &config,
+                channels,
+                selected_channel,
+                rate,
+                tx,
+                Arc::clone(&pass_through),
+                Arc::clone(&pass_through_enabled),
+                errors,
+            ),
+            format => {
+                return Err(AudioError::Backend(format!(
+                    "unsupported input sample format {format:?}"
+                )));
+            }
+        }
+        .map_err(|error| AudioError::Backend(error.to_string()))?;
+        stream
+            .play()
+            .map_err(|error| AudioError::Backend(error.to_string()))?;
+        Ok(Self {
+            _stream: stream,
+            rx,
+            channel_count: channels,
+            selected_channel,
+            pass_through,
+            pass_through_enabled,
+        })
+    }
+    pub fn try_frame(&self) -> Option<AudioFrame> {
+        self.rx.try_recv().ok()
+    }
+}
+
+fn build_input<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    channels: usize,
+    selected_channel: Option<usize>,
+    rate: u32,
+    tx: mpsc::SyncSender<AudioFrame>,
+    pass_through: Arc<Mutex<MicrophoneQueue>>,
+    pass_through_enabled: Arc<AtomicBool>,
+    errors: impl FnMut(cpal::StreamError) + Send + 'static,
+) -> Result<cpal::Stream, cpal::BuildStreamError>
+where
+    T: SizedSample + Sample,
+    f32: FromSample<T>,
+{
+    device.build_input_stream(
+        config,
+        move |input: &[T], _| {
+            let separated = interleaved_to_channels(input, channels);
+            let samples = channels_to_mono(&separated, selected_channel);
+            if pass_through_enabled.load(Ordering::Acquire)
+                && let Ok(mut queue) = pass_through.try_lock()
+            {
+                queue.push(&separated, selected_channel);
+            }
+            let _ = tx.try_send(AudioFrame {
+                samples,
+                channels: separated,
+                sample_rate: rate,
+                captured_at: Instant::now(),
+            });
+        },
+        errors,
+        None,
+    )
+}
+
+fn interleaved_to_channels<T: Sample>(input: &[T], channels: usize) -> Vec<Vec<f32>>
+where
+    f32: FromSample<T>,
+{
+    let channels = channels.max(1);
+    let frame_count = input.len() / channels;
+    let mut separated = (0..channels)
+        .map(|_| Vec::with_capacity(frame_count))
+        .collect::<Vec<_>>();
+    for frame in input.chunks_exact(channels) {
+        for (channel, sample) in frame.iter().enumerate() {
+            separated[channel].push(f32::from_sample(*sample));
+        }
+    }
+    separated
+}
+
+fn channels_to_mono(channels: &[Vec<f32>], selected_channel: Option<usize>) -> Vec<f32> {
+    if let Some(channel) = selected_channel {
+        return channels.get(channel).cloned().unwrap_or_default();
+    }
+    let frames = channels.first().map_or(0, Vec::len);
+    (0..frames)
+        .map(|index| {
+            let (sum, count) = channels
+                .iter()
+                .filter_map(|channel| channel.get(index))
+                .fold((0.0, 0usize), |(sum, count), sample| {
+                    (sum + sample, count + 1)
+                });
+            sum / count.max(1) as f32
+        })
+        .collect()
+}
+
+fn suppress_center(left: f32, right: f32) -> (f32, f32) {
+    let difference = left - right;
+    (difference, difference)
+}
+
+fn find_input_device(name: &str) -> Result<cpal::Device, AudioError> {
+    cpal::default_host()
+        .input_devices()
+        .map_err(|error| AudioError::Backend(error.to_string()))?
+        .find_map(|device| match device.name() {
+            Ok(candidate) if candidate == name => Some(Ok(device)),
+            Ok(_) => None,
+            Err(error) => Some(Err(AudioError::Backend(error.to_string()))),
+        })
+        .transpose()?
+        .ok_or_else(|| AudioError::Backend(format!("input device not found: {name}")))
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn stream_config_rejects_only_out_of_range_values() {
+        assert!(validate_stream_config(2, 48_000).is_ok());
+        assert!(validate_stream_config(0, 48_000).is_err());
+        assert!(validate_stream_config(65, 48_000).is_err());
+        assert!(validate_stream_config(2, 0).is_err());
+        assert!(validate_stream_config(2, 768_001).is_err());
+    }
+
+    #[test]
+    fn channel_selection_preserves_downmix_default() {
+        let input = [0.25_f32, -0.5, 0.75, 1.0];
+        let channels = interleaved_to_channels(&input, 2);
+        assert_eq!(channels_to_mono(&channels, None), vec![-0.125, 0.875]);
+        assert_eq!(channels_to_mono(&channels, Some(0)), vec![0.25, 0.75]);
+        assert_eq!(channels_to_mono(&channels, Some(1)), vec![-0.5, 1.0]);
+        assert_eq!(channels[1], vec![-0.5, 1.0]);
+    }
+
+    #[test]
+    fn center_suppression_removes_identical_center_and_preserves_difference() {
+        assert_eq!(suppress_center(0.75, 0.75), (0.0, 0.0));
+        assert_eq!(suppress_center(0.75, 0.25), (0.5, 0.5));
+    }
+
+    #[test]
+    fn microphone_queue_resamples_and_bounds_input() {
+        let mut queue = MicrophoneQueue::new(24_000).unwrap();
+        queue.push(&[vec![0.0, 1.0, 2.0, 3.0]], None);
+        let resampled = (0..5)
+            .map(|_| queue.next_sample(48_000))
+            .collect::<Vec<_>>();
+        assert_eq!(resampled, vec![0.0, 0.5, 1.0, 1.5, 2.0]);
+
+        let mut bounded = MicrophoneQueue::new(4).unwrap();
+        bounded.push(&[vec![0.0; 20]], None);
+        assert_eq!(bounded.samples.len(), bounded.max_samples);
+    }
+
+    #[test]
+    fn pass_through_channel_selection_keeps_singers_separate() {
+        let mut queue = MicrophoneQueue::new(48_000).unwrap();
+        queue.push(&[vec![0.25, 0.5], vec![-0.25, -0.5]], Some(1));
+        assert_eq!(
+            queue.samples.iter().copied().collect::<Vec<_>>(),
+            vec![-0.25, -0.5]
+        );
+    }
+}

@@ -1,0 +1,515 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::desktop::prelude::*;
+use resvg::{tiny_skia, usvg};
+
+use crate::catalog::Catalog;
+
+pub struct Theme {
+    paths: Vec<PathBuf>,
+    name: String,
+    textures: BTreeMap<PathBuf, Option<Texture2D>>,
+    styles: BTreeMap<String, TextStyle>,
+    fonts: Fonts,
+    svg_options: usvg::Options<'static>,
+    svg_quality: f32,
+    language: Option<usize>,
+    catalog: Catalog,
+}
+
+struct Fonts {
+    regular: Option<Font>,
+    bold: Option<Font>,
+    oblique: Option<Font>,
+    bold_oblique: Option<Font>,
+    goblin: Option<Font>,
+    mono: Option<Font>,
+    rocker: Option<Font>,
+}
+
+impl Theme {
+    pub fn new(paths: Vec<PathBuf>, name: String, svg_quality: f32) -> Self {
+        let font = |name| {
+            paths.iter().find_map(|path| {
+                let bytes = fs::read(path.join("fonts").join(name)).ok()?;
+                load_ttf_font_from_bytes(&bytes).ok()
+            })
+        };
+        let fonts = Fonts {
+            regular: font("FreeSans.ttf"),
+            bold: font("FreeSansBold.ttf"),
+            oblique: font("FreeSansOblique.ttf"),
+            bold_oblique: font("FreeSansBoldOblique.ttf"),
+            goblin: font("GoblinOne.otf"),
+            mono: font("DroidSansMono.ttf"),
+            rocker: font("NewRocker-Regular.otf"),
+        };
+        let mut svg_options = usvg::Options::default();
+        for path in &paths {
+            let Ok(entries) = fs::read_dir(path.join("fonts")) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if let Ok(bytes) = fs::read(entry.path()) {
+                    svg_options.fontdb_mut().load_font_data(bytes);
+                }
+            }
+        }
+        Self {
+            paths,
+            name,
+            textures: BTreeMap::new(),
+            styles: BTreeMap::new(),
+            fonts,
+            svg_options,
+            svg_quality,
+            language: None,
+            catalog: Catalog::default(),
+        }
+    }
+
+    pub fn names(paths: &[PathBuf]) -> Vec<String> {
+        let mut names = BTreeSet::from(["default".into()]);
+        for path in paths {
+            if let Ok(entries) = fs::read_dir(path.join("themes")) {
+                names.extend(
+                    entries
+                        .flatten()
+                        .filter(|entry| entry.path().is_dir())
+                        .filter_map(|entry| entry.file_name().into_string().ok()),
+                );
+            }
+        }
+        names.into_iter().collect()
+    }
+
+    pub fn select(&mut self, name: String, quality: f32) {
+        if self.name != name || quality != self.svg_quality {
+            self.name = name;
+            self.svg_quality = quality;
+            self.textures.clear();
+            self.styles.clear();
+        }
+    }
+
+    pub fn set_language(&mut self, language: usize) {
+        if self.language != Some(language) {
+            self.language = Some(language);
+            self.catalog = Catalog::from_setting(language);
+        }
+    }
+
+    pub fn label(&mut self, style: &str, text: &str, point: Option<(f32, f32)>) -> f32 {
+        let style = self.style(style);
+        self.draw_text(
+            style,
+            self.catalog.get(text),
+            point.unwrap_or(style.point),
+            1.0,
+        )
+    }
+
+    pub fn label_scaled(
+        &mut self,
+        style: &str,
+        label: &str,
+        point: (f32, f32),
+        zoom: f32,
+        color: Color,
+    ) {
+        let mut style = self.style(style);
+        style.fill = color;
+        style.stroke.a *= color.a;
+        self.draw_text(style, self.catalog.get(label), point, zoom);
+    }
+
+    pub fn label_width(&mut self, style: &str, text: &str) -> f32 {
+        let style = self.style(style);
+        self.measure(style, self.catalog.get(text))
+    }
+
+    pub fn file(&self, name: impl AsRef<Path>) -> Option<PathBuf> {
+        let name = name.as_ref();
+        if name.is_absolute() {
+            return name.is_file().then(|| name.to_owned());
+        }
+        self.paths.iter().find_map(|path| {
+            [
+                path.join("themes").join(&self.name).join(name),
+                path.join("themes/default").join(name),
+                path.join(name),
+            ]
+            .into_iter()
+            .find(|candidate| candidate.is_file())
+        })
+    }
+
+    pub fn asset(&mut self, name: &str) -> Option<Texture2D> {
+        let path = self.file(name)?;
+        self.texture(&path)
+    }
+
+    pub fn texture(&mut self, path: &Path) -> Option<Texture2D> {
+        if let Some(texture) = self.textures.get(path) {
+            return texture.clone();
+        }
+        let texture = self.read_texture(path);
+        if self.textures.len() >= 192 {
+            self.textures.retain(|path, _| {
+                self.paths.iter().any(|base| {
+                    path.starts_with(base.join("themes"))
+                        || path.starts_with(base.join("backgrounds"))
+                })
+            });
+        }
+        self.textures.insert(path.to_owned(), texture.clone());
+        texture
+    }
+
+    fn read_texture(&self, path: &Path) -> Option<Texture2D> {
+        let bytes = fs::read(path).ok()?;
+        let (width, height, rgba) = if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+        {
+            let tree = usvg::Tree::from_data(&bytes, &self.svg_options).ok()?;
+            let natural = tree.size();
+            let scale = self
+                .svg_quality
+                .min(3072.0 / natural.width().max(natural.height()));
+            let width = (natural.width() * scale).ceil() as u16;
+            let height = (natural.height() * scale).ceil() as u16;
+            let mut pixmap = tiny_skia::Pixmap::new(u32::from(width), u32::from(height))?;
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(scale, scale),
+                &mut pixmap.as_mut(),
+            );
+            let mut rgba = pixmap.take();
+            for [r, g, b, a] in rgba.as_chunks_mut::<4>().0 {
+                let alpha = u32::from(*a);
+                if (1..255).contains(&alpha) {
+                    let straighten = |component: u8| {
+                        ((u32::from(component) * 255 + alpha / 2) / alpha).min(255) as u8
+                    };
+                    *r = straighten(*r);
+                    *g = straighten(*g);
+                    *b = straighten(*b);
+                }
+            }
+            (width, height, rgba)
+        } else {
+            let mut reader = image::io::Reader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .ok()?;
+            let mut limits = image::io::Limits::default();
+            limits.max_alloc = Some(256 * 1024 * 1024);
+            limits.max_image_width = Some(16384);
+            limits.max_image_height = Some(16384);
+            reader.limits(limits);
+            let image = reader.decode().ok()?;
+            let image = if image.width().max(image.height()) > 4096 {
+                image.resize(4096, 4096, image::imageops::FilterType::Lanczos3)
+            } else {
+                image
+            };
+            (
+                u16::try_from(image.width()).ok()?,
+                u16::try_from(image.height()).ok()?,
+                image.into_rgba8().into_raw(),
+            )
+        };
+        let texture = Texture2D::from_rgba8(width, height, &rgba);
+        texture.set_filter(FilterMode::Linear);
+        Some(texture)
+    }
+
+    pub fn draw(
+        &mut self,
+        name: &str,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: Option<f32>,
+        tint: Color,
+    ) {
+        if let Some(texture) = self.asset(name) {
+            let height = height.unwrap_or_else(|| width * texture.height() / texture.width());
+            picture(
+                &texture,
+                Rect::new(x - width / 2.0, y - height / 2.0, width, height),
+                tint,
+            );
+        }
+    }
+
+    pub fn aspect(&mut self, name: &str) -> f32 {
+        self.asset(name)
+            .map_or(1.0, |texture| texture.width() / texture.height())
+    }
+
+    pub fn background(&mut self, name: &str, tint: Color) {
+        self.draw(name, 0.0, 0.0, 1.0, None, tint);
+    }
+
+    fn style(&mut self, name: &str) -> TextStyle {
+        if let Some(style) = self.styles.get(name) {
+            return *style;
+        }
+        let style = self
+            .file(name)
+            .and_then(|path| fs::read_to_string(path).ok())
+            .and_then(|raw| TextStyle::parse(&raw))
+            .unwrap_or_default();
+        self.styles.insert(name.to_owned(), style);
+        style
+    }
+
+    pub fn text(&mut self, style: &str, text: &str, point: Option<(f32, f32)>) -> f32 {
+        let style = self.style(style);
+        self.draw_text(style, text, point.unwrap_or(style.point), 1.0)
+    }
+
+    pub fn text_scaled(&mut self, style: &str, text: &str, point: (f32, f32), scale: f32) -> f32 {
+        let style = self.style(style);
+        self.draw_text(style, text, point, scale)
+    }
+
+    pub fn text_width(&mut self, style: &str, text: &str) -> f32 {
+        let style = self.style(style);
+        self.measure(style, text)
+    }
+
+    fn measure(&self, style: TextStyle, text: &str) -> f32 {
+        let font = self.font(style.font);
+        let size = style.size.round().clamp(1.0, 192.0) as u16;
+        measure_text(text, font, size, 1.0).width / 1366.0
+    }
+
+    fn font(&self, family: Typeface) -> Option<&Font> {
+        match family {
+            Typeface::Regular => &self.fonts.regular,
+            Typeface::Bold => &self.fonts.bold,
+            Typeface::Oblique => &self.fonts.oblique,
+            Typeface::BoldOblique => &self.fonts.bold_oblique,
+            Typeface::Goblin => &self.fonts.goblin,
+            Typeface::Mono => &self.fonts.mono,
+            Typeface::Rocker => &self.fonts.rocker,
+        }
+        .as_ref()
+        .or(self.fonts.regular.as_ref())
+    }
+
+    fn draw_text(&self, style: TextStyle, text: &str, point: (f32, f32), zoom: f32) -> f32 {
+        let font = self.font(style.font);
+        let font_size = style.size.round().clamp(1.0, 192.0) as u16;
+        let scale = screen_width() / 1366.0 * zoom;
+        let anchor = screen_point(point.0, point.1);
+        let mut max_width = 0.0_f32;
+        let line_count = text.lines().count();
+        let line_height = style.size * scale * 1.12;
+        for (index, line) in text.lines().enumerate() {
+            let measure = measure_text(line, font, font_size, scale);
+            let left = anchor.x - style.anchor * measure.width;
+            let available = (screen_width() * 0.98 - left).max(0.0);
+            let squeeze = (available / measure.width.max(1.0)).min(1.0);
+            let left = anchor.x - style.anchor * measure.width * squeeze;
+            let baseline = anchor.y + measure.offset_y - 0.5 * measure.height
+                + (index as f32 - 0.5 * line_count.saturating_sub(1) as f32) * line_height;
+            let params = TextParams {
+                font,
+                font_size,
+                font_scale: scale,
+                font_scale_aspect: squeeze,
+                color: style.fill,
+                ..Default::default()
+            };
+            if style.stroke.a > 0.0 && style.border > 0.0 {
+                let radius = style.border * scale * 0.45;
+                for angle in 0..8 {
+                    let angle = angle as f32 * std::f32::consts::TAU / 8.0;
+                    draw_text_ex(
+                        line,
+                        left + radius * angle.cos(),
+                        baseline + radius * angle.sin(),
+                        TextParams {
+                            color: style.stroke,
+                            ..params.clone()
+                        },
+                    );
+                }
+            }
+            draw_text_ex(line, left, baseline, params);
+            max_width = max_width.max(measure.width * squeeze);
+        }
+        max_width / screen_width().max(1.0)
+    }
+}
+
+pub fn screen_point(x: f32, y: f32) -> Vec2 {
+    vec2(
+        screen_width() * (0.5 + x),
+        screen_height() * 0.5 + screen_width() * y,
+    )
+}
+
+pub fn bottom() -> f32 {
+    0.5 * screen_height() / screen_width().max(1.0)
+}
+
+pub fn rectangle(rect: Rect, color: Color) {
+    let point = screen_point(rect.x, rect.y);
+    let scale = screen_width();
+    draw_rectangle(point.x, point.y, rect.w * scale, rect.h * scale, color);
+}
+
+pub fn picture(texture: &Texture2D, rect: Rect, tint: Color) {
+    picture_region(texture, rect, tint, None, false);
+}
+
+pub fn picture_region(
+    texture: &Texture2D,
+    rect: Rect,
+    tint: Color,
+    source: Option<Rect>,
+    flip_y: bool,
+) {
+    let point = screen_point(rect.x, rect.y);
+    draw_texture_ex(
+        texture,
+        point.x,
+        point.y,
+        tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+            source,
+            flip_y,
+            ..Default::default()
+        },
+    );
+}
+
+#[derive(Clone, Copy)]
+enum Typeface {
+    Regular,
+    Bold,
+    Oblique,
+    BoldOblique,
+    Goblin,
+    Mono,
+    Rocker,
+}
+
+#[derive(Clone, Copy)]
+struct TextStyle {
+    point: (f32, f32),
+    anchor: f32,
+    size: f32,
+    font: Typeface,
+    fill: Color,
+    stroke: Color,
+    border: f32,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            point: (0.0, 0.0),
+            anchor: 0.5,
+            size: 15.0,
+            font: Typeface::Regular,
+            fill: WHITE,
+            stroke: BLACK,
+            border: 0.0,
+        }
+    }
+}
+
+impl TextStyle {
+    fn parse(svg: &str) -> Option<Self> {
+        let document = roxmltree::Document::parse(svg).ok()?;
+        let root = document.root_element();
+        let text = root
+            .descendants()
+            .find(|node| node.tag_name().name() == "text")?;
+        let css: BTreeMap<_, _> = text
+            .attribute("style")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|part| part.split_once(':'))
+            .map(|(key, value)| (key.trim(), value.trim()))
+            .collect();
+        let prop = |name| css.get(name).copied().or_else(|| text.attribute(name));
+        let width = svg_number(root.attribute("width"), 1000.0).max(1.0);
+        let height = svg_number(root.attribute("height"), 800.0);
+        let x = svg_number(text.attribute("x"), width * 0.5);
+        let y = svg_number(text.attribute("y"), height * 0.5);
+        let bold = matches!(prop("font-weight"), Some("bold" | "bolder" | "700"));
+        let oblique = matches!(prop("font-style"), Some("italic" | "oblique"));
+        let font = prop("font-family")
+            .unwrap_or_default()
+            .split(',')
+            .find_map(|name| match name.trim().trim_matches(['\'', '"']) {
+                "NewRocker" | "New Rocker" => Some(Typeface::Rocker),
+                "Goblin" | "Goblin One" => Some(Typeface::Goblin),
+                "Droid Sans Mono" | "DroidSansMono" | "monospace" => Some(Typeface::Mono),
+                _ => None,
+            })
+            .unwrap_or_else(|| match (bold, oblique) {
+                (true, true) => Typeface::BoldOblique,
+                (true, false) => Typeface::Bold,
+                (false, true) => Typeface::Oblique,
+                _ => Typeface::Regular,
+            });
+        Some(Self {
+            point: (x / width - 0.5, (y - height * 0.5) / width),
+            anchor: match prop("text-anchor") {
+                Some("middle" | "center") => 0.5,
+                Some("end") => 1.0,
+                _ => 0.0,
+            },
+            size: svg_number(prop("font-size"), 15.0).floor(),
+            font,
+            fill: svg_color(prop("fill"), svg_number(prop("fill-opacity"), 1.0), WHITE),
+            stroke: svg_color(
+                prop("stroke"),
+                svg_number(prop("stroke-opacity"), 1.0),
+                BLACK,
+            ),
+            border: svg_number(prop("stroke-width"), 0.0),
+        })
+    }
+}
+
+fn svg_number(raw: Option<&str>, fallback: f32) -> f32 {
+    raw.and_then(|raw| raw.trim_end_matches("px").parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(fallback)
+}
+
+fn svg_color(raw: Option<&str>, alpha: f32, color: Color) -> Color {
+    if raw == Some("none") {
+        return BLANK;
+    }
+    let hex = raw
+        .and_then(|value| value.strip_prefix('#'))
+        .and_then(|value| {
+            let base = u32::from_str_radix(value, 16).ok()?;
+            match value.len() {
+                6 => Some(base),
+                3 => {
+                    let red = (base >> 8) * 17;
+                    let green = ((base >> 4) & 0xF) * 17;
+                    let blue = (base & 0xF) * 17;
+                    Some((red << 16) | (green << 8) | blue)
+                }
+                _ => None,
+            }
+        });
+    let base = hex.map_or(color, |value| {
+        Color::from_rgba((value >> 16) as u8, (value >> 8) as u8, value as u8, 255)
+    });
+    Color::new(base.r, base.g, base.b, alpha.clamp(0.0, 1.0))
+}

@@ -1,0 +1,43 @@
+# Performous desktop Rust port
+
+The reference is Performous at `50fd87da`. The desktop contract covers opening existing songs and configurations, browsing and queuing songs, accepting the same inputs during a performance, and producing the same timing judgments, scores, and visuals. The desktop uses the artwork, fonts, and sounds under `data/`. Packaging excludes the browser interface.
+
+## Build and run
+
+Use stable Rust with Cargo. On Linux, install the ALSA and libudev development files before building. For example, on Ubuntu:
+
+```sh
+sudo apt-get install build-essential pkg-config libasound2-dev libudev-dev
+```
+
+The Linux desktop supports X11 and Wayland. Its window and keyboard backends load X11, Wayland, and xkbcommon runtime libraries dynamically, so install the libraries for the display server in use (`libX11`, `libxkbcommon`, and `libxkbcommon-x11` for X11; `libwayland-client` and `libxkbcommon` for Wayland). The ALSA runtime library is needed for audio. Native builds use the platform window system on macOS and Windows.
+
+```sh
+cargo run --manifest-path rust/Cargo.toml --release -- /path/to/songs
+cargo test --manifest-path rust/Cargo.toml --locked
+```
+
+The game searches the original data directories. It can also use the `data` directory in this checkout, an adjacent packaged data directory, or the directory given by `PERFORMOUS_ROOT`. Install `ffmpeg` and `ffprobe` on PATH for background video and camera capture. Video tools run as separate processes; codec support follows the installed FFmpeg build.
+
+To stage a desktop package, run `python rust/package/desktop.py <path-to-release-executable> out/performous --archive`. This creates a macOS app bundle with a microphone permission description on macOS and carries the game data beside the executable on Linux and Windows.
+
+## Source correspondence
+
+| Original area | Rust files |
+| --- | --- |
+| Song loaders, notes, metadata and catalog | `src/songs/mod.rs` |
+| Dance, guitar, bass and drum timing and scoring | `src/gameplay/dance.rs`, `src/gameplay/guitar.rs` |
+| Desktop screens, control flow, configuration and theme rendering | `src/app.rs`, `src/performance.rs`, `src/settings.rs`, `src/theme.rs`, `src/view.rs` |
+| Audio clock, decoding, mixing and microphone capture | `src/audio.rs`, `src/audio/`, `src/transport.rs` |
+| Background video | `src/video.rs`, `src/background_video.rs` |
+| Players and high scores | `src/database.rs` |
+
+The first-party Rust library and desktop binary forbid unsafe Rust. Macroquad was removed from the dependency graph after the RUSTSEC review; the desktop now uses Winit's native window and event APIs and Softbuffer to present the safe Rust software framebuffer. Winit, Softbuffer, audio, and hardware backends still rely on platform APIs and code in external dependencies.
+
+## Parity checks
+
+The reference replay files under `testing/replays/` contain the original game's expected state. The Rust replay tests check six dance games across 8,600 recorded states and eight instrument games across 2,227 recorded states. Timing tolerances in the instrument fixture driver follow the reference harness. The song format tests cover real chart data and timed notes, and the audio tests decode the bundled Opus menu track.
+
+Vocal input can use the default or selected microphone, route individual channels from multichannel devices, and combine multiple selected input routes into separate pitch tracks. The game supports an ensemble of a primary player and up to three additional players joining on compatible mapped controllers. Bundled and user XML profiles map controller buttons, axes, and hats; MIDI note events are mapped by device and MIDI channel. Device availability and event behavior still depend on the platform backend, and the full physical-device and profile behavior has not been verified across macOS and Windows.
+
+CI builds and tests the native Linux, macOS, and Windows targets. Linux has also had an interactive X11/Xvfb runtime smoke test covering menus, gameplay, pause, PrintScreen screenshots, and split Alt+F4 exit; this is not a native macOS or Windows runtime sign-off. The software renderer reuses the original art, fonts, and sounds but still differs in layout, animation, and effects. Song parsers and replay tests cover the supported UltraStar, StepMania, Frets on Fire, and SingStar paths, but do not establish parity for every extension or malformed-file edge case. The original C++ build remains available for comparison, and there is no exact visual or hardware parity sign-off.

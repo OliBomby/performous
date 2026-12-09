@@ -12,6 +12,10 @@ Discord at https://discord.gg/NS3m3ad
 
 For compiling instructions visit the wiki page: https://github.com/performous/performous/wiki/Building-and-installing-from-source
 
+## Rust desktop port
+
+This branch includes a Rust desktop build. See [the port notes](rust/PORTING.md) for running it, packaging it, and checking which behaviors have been verified.
+
 # Pre-compiled builds
 Performous currently builds on Windows(MSVC and MSYS2), macOS, and various versions of Ubuntu, Debian, Fedora, as well as an AppImage build.
 

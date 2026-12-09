@@ -1,0 +1,25 @@
+//! Safe, cross-platform audio playback, decoding, capture, and pitch analysis.
+//!
+//! Decoding uses Symphonia and device access uses CPAL. Encoded stems are
+//! decoded before playback and mixed by one output callback, giving them a
+//! common seek position and audio clock.
+
+mod analyzer;
+mod clock;
+mod decode;
+mod device;
+pub mod pitch;
+mod synth;
+
+pub use analyzer::{Analyzer, Tone};
+pub use clock::AudioClock;
+pub use decode::{DecodeError, DecodedAudio, decode_file, decode_file_with_normalization};
+pub use device::{AudioEngine, AudioError, AudioFrame, Microphone};
+pub use pitch::{PitchFrame, PitchTracker};
+
+/// A named, independently adjustable music stem.
+#[derive(Clone, Debug)]
+pub struct Stem {
+    pub name: String,
+    pub audio: DecodedAudio,
+}

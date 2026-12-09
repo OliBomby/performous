@@ -1,0 +1,2153 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Instant;
+
+use crate::desktop::prelude::*;
+use gilrs::{Button, EventType, GamepadId, Gilrs};
+use performous::database::Database;
+use performous::songs::{Song, SongLibrary};
+use regex::Regex;
+
+use crate::background_video::BackgroundVideo;
+use crate::camera_background::CameraBackground;
+use crate::controllers::{
+    Action as Control, ControllerMapper, DeviceType, MappedEvent, MenuDirection, MidiReceiver,
+    Nav as ControllerNav, RawJoystick, SourceId, SourceType,
+};
+use crate::performance::{Mode, ModeChoice, Performance, PitchInput, choices};
+use crate::settings::{Directories, MenuEntry, Settings};
+use crate::theme::Theme;
+use crate::transport::Transport;
+use crate::view;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Intro,
+    Songs,
+    Practice,
+    Configure,
+    Group,
+    Paths,
+    AudioDevices,
+    Join,
+    Perform,
+    Results,
+    Playlist,
+    Players,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Nav {
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    First,
+    Last,
+    Start,
+    Back,
+    Pause,
+}
+
+#[derive(Clone)]
+enum PathAction {
+    ShowHidden,
+    ToggleFolder,
+    Open(PathBuf),
+}
+
+pub struct PlayerScore {
+    pub mode: Mode,
+    pub track: String,
+    pub score: u32,
+}
+
+pub const MAIN_MENU: [(&str, &str, &str); 4] = [
+    ("Perform", "Start performing!", "intro_sing.svg"),
+    (
+        "Practice",
+        "Check your skills or test the microphones.",
+        "intro_practice.svg",
+    ),
+    (
+        "Configure",
+        "Configure audio and game options.",
+        "intro_configure.svg",
+    ),
+    ("Quit", "Leave the game.", "intro_quit.svg"),
+];
+
+const SORTS: [&str; 11] = [
+    "random order",
+    "sorted by song",
+    "sorted by artist",
+    "sorted by edition",
+    "sorted by genre",
+    "sorted by path",
+    "sorted by language",
+    "sorted by score",
+    "sort by most sung",
+    "sort by file time",
+    "sorted by creator",
+];
+const TYPES: [&str; 5] = ["All songs", "Dance", "Vocals", "Guitar", "Drums"];
+pub const PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Quit", "Save for a bug report"];
+
+pub fn pause_items(mode: Mode) -> &'static [&'static str] {
+    if mode == Mode::Vocals {
+        &PAUSE_MENU[..3]
+    } else {
+        &PAUSE_MENU
+    }
+}
+
+pub struct App {
+    pub screen: Screen,
+    pub selection: usize,
+    pub settings: Settings,
+    pub directories: Directories,
+    pub library: SongLibrary,
+    pub filtered: Vec<usize>,
+    pub selected_song: usize,
+    pub song_position: f32,
+    pub search: String,
+    pub jukebox: bool,
+    pub sort: usize,
+    pub filter: usize,
+    pub song_menu: usize,
+    pub menu: Vec<MenuEntry>,
+    pub playlist: VecDeque<usize>,
+    pub selected_track: usize,
+    pub track_choices: Vec<ModeChoice>,
+    pub performance: Option<Performance>,
+    pub ensemble: Vec<(SourceId, Performance)>,
+    primary_controller: Option<SourceId>,
+    primary_track: usize,
+    joining: Option<SourceId>,
+    join_device: Option<DeviceType>,
+    profiles: Option<RawJoystick>,
+    midi: Option<MidiReceiver>,
+    midi_filter: Option<Regex>,
+    pub inputs: Vec<PitchInput>,
+    pub mic_channels: Vec<(String, usize)>,
+    pub selected_mics: Vec<(String, usize)>,
+    pub transport: Transport,
+    pub database: Option<Database>,
+    pub player_name: String,
+    pub pending_scores: VecDeque<PlayerScore>,
+    players_interacted: bool,
+    pub video: BackgroundVideo,
+    pub camera: CameraBackground,
+    pub pause_selection: usize,
+    pub message: Option<(String, Instant)>,
+    pub folders: Vec<PathBuf>,
+    current_directory: PathBuf,
+    path_actions: Vec<PathAction>,
+    pub devices: Vec<String>,
+    pub entered: Instant,
+    scan: Option<Receiver<SongLibrary>>,
+    shuffle: Vec<u32>,
+    song_to_start: Option<Song>,
+    previewed: Option<usize>,
+    last_navigation: Instant,
+    theme_names: Vec<String>,
+    quit: bool,
+    take_screenshot: bool,
+}
+
+pub fn run(
+    config: crate::desktop::window::Conf,
+    directories: Directories,
+    mut settings: Settings,
+    folders: Vec<PathBuf>,
+    joystick_test: bool,
+) -> Result<(), String> {
+    if joystick_test {
+        return joystick(config);
+    }
+    let paths = directories.data_paths(&settings);
+    let themes = Theme::names(&paths);
+    settings.set_labels("game/theme", themes.clone());
+    settings.set_labels("songs/sort-order", SORTS.map(str::to_owned).into());
+    settings.set_labels(
+        "game/language",
+        crate::catalog::LANGUAGES.map(str::to_owned).into(),
+    );
+    let mut theme = Theme::new(
+        paths,
+        theme_name(&settings, &themes),
+        settings.number("graphic/svg_lod") as f32,
+    );
+    let mut app = App::new(directories, settings, folders, themes);
+    let mut controllers = Gilrs::new().ok();
+    let mut raw = app
+        .profiles
+        .as_ref()
+        .and_then(|_| gilrs_core::Gilrs::new().ok());
+    if let Some(engine) = &mut app.transport.engine {
+        for sample in [
+            "drum_bass",
+            "drum_snare",
+            "drum_hi-hat",
+            "drum_tom1",
+            "drum_cymbal",
+            "guitar_fail1",
+            "guitar_fail2",
+            "guitar_fail3",
+            "guitar_fail4",
+            "guitar_fail5",
+            "guitar_fail6",
+        ] {
+            if let Some(path) = theme.file(format!("sounds/{sample}.ogg"))
+                && let Err(error) = engine.load_sample(sample, &path)
+            {
+                eprintln!("{}: {error}", path.display());
+            }
+        }
+        if let Some(path) = theme.file("notice.ogg") {
+            let _ = engine.load_sample("notice", path);
+        }
+    }
+    app.open(Screen::Intro, &theme);
+    crate::desktop::window::run(
+        config,
+        || {},
+        move || {
+            if app.quit || is_quit_requested() {
+                if let Err(error) = app.settings.save(&app.directories, false) {
+                    eprintln!("Could not save settings: {error}");
+                }
+                return false;
+            }
+            app.update(&mut theme);
+            app.events(&theme, controllers.as_mut(), raw.as_mut());
+            app.finish_frame();
+            view::draw(&mut theme, &app);
+            if std::mem::take(&mut app.take_screenshot) {
+                match save_screenshot(&app.directories.home) {
+                    Ok(path) => println!("Screenshot saved to {}", path.display()),
+                    Err(error) => app.flash(error),
+                }
+            }
+            true
+        },
+    )
+}
+
+impl App {
+    fn new(
+        directories: Directories,
+        settings: Settings,
+        folders: Vec<PathBuf>,
+        theme_names: Vec<String>,
+    ) -> Self {
+        let entered = Instant::now();
+        let sort = (settings.number("songs/sort-order") as usize).min(SORTS.len() - 1);
+        let scan = Some(scan_songs(folders.clone(), directories.song_cache()));
+        let outputs = performous::audio::AudioEngine::list_devices().unwrap_or_default();
+        let requested_output = settings
+            .list("audio/devices")
+            .iter()
+            .find_map(|option| audio_value(option, "out").and_then(|_| audio_value(option, "dev")));
+        let output = requested_output.and_then(|requested| select_device(&outputs, requested));
+        let transport = Transport::new(output);
+        let profiles = ControllerMapper::load_profiles(
+            &directories.share.join("config/controllers.xml"),
+            Some(&directories.user.join("controllers.xml")),
+        )
+        .map_err(|error| eprintln!("Controller profiles: {error}"))
+        .ok()
+        .map(RawJoystick::new);
+        let midi_filter = match Regex::new(settings.string("game/midi_input")) {
+            Ok(filter) => Some(filter),
+            Err(error) => {
+                eprintln!("Invalid MIDI input filter: {error}");
+                None
+            }
+        };
+        let midi = MidiReceiver::open()
+            .map_err(|error| eprintln!("MIDI input: {error}"))
+            .ok();
+
+        let database = Database::load(directories.user.join("database.xml"))
+            .map_err(|error| {
+                eprintln!("{error}");
+            })
+            .ok();
+        let missing_audio = transport.engine.is_none();
+        Self {
+            directories,
+            settings,
+            folders,
+            transport,
+            theme_names,
+            scan,
+            video: BackgroundVideo::new(),
+            camera: CameraBackground::default(),
+            database,
+            player_name: String::new(),
+            pending_scores: VecDeque::new(),
+            players_interacted: false,
+            screen: Screen::Intro,
+            selection: 0,
+            selected_song: 0,
+            song_position: 0.0,
+            library: SongLibrary::default(),
+            filtered: Vec::new(),
+            search: String::new(),
+            sort,
+            shuffle: Vec::new(),
+            filter: 0,
+            song_menu: 1,
+            jukebox: false,
+            menu: Vec::new(),
+            playlist: VecDeque::new(),
+            selected_track: 0,
+            track_choices: Vec::new(),
+            performance: None,
+            ensemble: Vec::new(),
+            primary_controller: None,
+            primary_track: 0,
+            joining: None,
+            join_device: None,
+            profiles,
+            midi,
+            midi_filter,
+            inputs: Vec::new(),
+            mic_channels: Vec::new(),
+            selected_mics: Vec::new(),
+            pause_selection: 0,
+            current_directory: PathBuf::new(),
+            path_actions: Vec::new(),
+            devices: Vec::new(),
+            entered,
+            song_to_start: None,
+            message: missing_audio.then(|| {
+                (
+                    "No playback devices could be used.\n\nPlease configure some before playing."
+                        .into(),
+                    entered,
+                )
+            }),
+            previewed: None,
+            last_navigation: entered,
+            quit: false,
+            take_screenshot: false,
+        }
+    }
+
+    pub fn song(&self) -> Option<&Song> {
+        self.filtered
+            .get(self.selected_song)
+            .and_then(|index| self.library.songs.get(*index))
+    }
+
+    pub fn idle_seconds(&self) -> f64 {
+        self.last_navigation.elapsed().as_secs_f64()
+    }
+
+    pub fn song_hint(&self) -> String {
+        match self.song_menu {
+            0 if self.playlist.is_empty() => "↵ start a playlist with this song!".into(),
+            0 => "↵ open the playlist menu".into(),
+            2 => format!("↔ sort order: {}", SORTS[self.sort]),
+            3 => format!("↔ type filter: {}", TYPES[self.filter]),
+            4 => "↔ hiscores   ↵ jukebox mode".into(),
+            _ if !self.search.is_empty() => self.search.clone(),
+            _ if self.filter != 0 => TYPES[self.filter].into(),
+            _ if self.sort != 0 => SORTS[self.sort].into(),
+            _ => "<type in to search>   ↔ songs    ↕ options".into(),
+        }
+    }
+
+    fn open(&mut self, screen: Screen, theme: &Theme) {
+        self.screen = screen;
+        self.entered = Instant::now();
+        self.selection = 0;
+        match screen {
+            Screen::Intro | Screen::Practice => {
+                let name = if screen == Screen::Practice {
+                    "practice.ogg"
+                } else {
+                    "menu.ogg"
+                };
+                if let Some(path) = theme.file(name) {
+                    self.transport
+                        .play(vec![("background".into(), path)], 0.0, true, true);
+                }
+                if screen == Screen::Practice {
+                    self.ensure_microphone();
+                }
+            }
+            Screen::Songs => {
+                self.previewed = None;
+                self.song_menu = 1;
+                self.jukebox = false;
+                self.last_navigation = Instant::now();
+                self.transport.stop();
+            }
+            Screen::Paths => self.open_directory(self.directories.home.clone()),
+            Screen::AudioDevices => {
+                let devices =
+                    performous::audio::Microphone::list_devices_with_channels().unwrap_or_default();
+                self.mic_channels = devices
+                    .iter()
+                    .flat_map(|(name, channels)| {
+                        (0..*channels).map(move |channel| (name.clone(), channel))
+                    })
+                    .collect();
+                self.devices = self
+                    .mic_channels
+                    .iter()
+                    .map(|(name, channel)| format!("{name} - {}", channel + 1))
+                    .collect();
+                self.ensure_microphone();
+            }
+            Screen::Players => self.player_name.clear(),
+            Screen::Results
+            | Screen::Playlist
+            | Screen::Join
+            | Screen::Perform
+            | Screen::Configure
+            | Screen::Group => {}
+        }
+    }
+
+    fn ensure_microphone(&mut self) {
+        if !self.inputs.is_empty() {
+            return;
+        }
+        let devices =
+            performous::audio::Microphone::list_devices_with_channels().unwrap_or_default();
+        let names: Vec<_> = devices.iter().map(|(name, _)| name.clone()).collect();
+        for option in self.settings.list("audio/devices") {
+            let Some(channels) = audio_value(option, "mics") else {
+                continue;
+            };
+            let Some(requested) = audio_value(option, "dev") else {
+                continue;
+            };
+            let Some(name) = select_device(&names, requested) else {
+                continue;
+            };
+            if self
+                .inputs
+                .iter()
+                .any(|input| input.device.as_deref() == Some(name))
+            {
+                continue;
+            }
+            let Some((_, available)) = devices.iter().find(|(device, _)| device == name) else {
+                continue;
+            };
+            let count = if channels == "*" {
+                1
+            } else {
+                channels.split(',').count().min(*available)
+            };
+            if let Some(mut input) = PitchInput::with_device_channel(name, 0) {
+                self.selected_mics.push((name.into(), 0));
+                for channel in 1..count {
+                    if input.toggle_channel(channel) {
+                        self.selected_mics.push((name.into(), channel));
+                    }
+                }
+                self.inputs.push(input);
+            }
+        }
+        if self.inputs.is_empty() {
+            self.inputs.extend(PitchInput::open());
+        }
+    }
+
+    pub fn microphone_tracks(&self) -> impl Iterator<Item = &crate::performance::PitchTrack> {
+        self.inputs.iter().flat_map(PitchInput::tracks)
+    }
+
+    fn toggle_microphone(&mut self) {
+        let Some(route) = self.mic_channels.get(self.selection) else {
+            return;
+        };
+        self.inputs.retain(|input| input.device.is_some());
+        if let Some(input) = self
+            .inputs
+            .iter_mut()
+            .find(|input| input.device.as_deref() == Some(&route.0))
+        {
+            let enabled = input.toggle_channel(route.1);
+            if enabled {
+                self.selected_mics.push(route.clone());
+            } else {
+                self.selected_mics.retain(|entry| entry != route);
+            }
+            self.inputs.retain(|input| input.tracks().next().is_some());
+        } else if let Some(input) = PitchInput::with_device_channel(&route.0, route.1) {
+            self.selected_mics.push(route.clone());
+            self.inputs.push(input);
+        } else {
+            self.flash("Unable to open microphone.".into());
+        }
+    }
+
+    fn open_directory(&mut self, path: PathBuf) {
+        let path = if path.as_os_str().is_empty() {
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+        } else {
+            path
+        };
+        self.current_directory = path.clone();
+        let hidden = self.settings.enabled("paths/showhiddenfolders");
+        let selected = self
+            .settings
+            .list("paths/songs")
+            .iter()
+            .any(|folder| std::path::Path::new(folder) == path);
+        let mut contents = vec![
+            (
+                if hidden {
+                    "Hide hidden folders"
+                } else {
+                    "Show hidden folders"
+                }
+                .to_owned(),
+                if hidden {
+                    "Hide hidden folders"
+                } else {
+                    "Show hidden folders"
+                },
+                PathAction::ShowHidden,
+            ),
+            (
+                if selected {
+                    "Remove this folder"
+                } else {
+                    "Add this folder"
+                }
+                .to_owned(),
+                if selected {
+                    "Remove current folder from song folders"
+                } else {
+                    "Add current folder to song folders"
+                },
+                PathAction::ToggleFolder,
+            ),
+        ];
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            contents.push((
+                "..".into(),
+                "Go to parent folder",
+                PathAction::Open(parent.to_owned()),
+            ));
+        }
+        let mut directories = std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .filter(|entry| hidden || !entry.file_name().to_string_lossy().starts_with('.'))
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        directories.sort();
+        contents.extend(directories.into_iter().map(|directory| {
+            (
+                directory.to_string_lossy().into_owned(),
+                "Open folder",
+                PathAction::Open(directory),
+            )
+        }));
+        self.menu = contents
+            .iter()
+            .map(|(label, help, _)| MenuEntry {
+                name: String::new(),
+                label: label.clone(),
+                help: (*help).into(),
+            })
+            .collect();
+        self.path_actions = contents.into_iter().map(|(_, _, action)| action).collect();
+        self.selection = 0;
+    }
+
+    fn set_song_folder(&mut self) {
+        let mut folders = self.settings.list("paths/songs").to_vec();
+        let name = self.current_directory.to_string_lossy().into_owned();
+        if folders.contains(&name) {
+            folders.retain(|entry| entry != &name);
+            self.folders
+                .retain(|entry| entry != &self.current_directory);
+        } else {
+            folders.push(name);
+            self.folders.push(self.current_directory.clone());
+        }
+        self.settings.set_list("paths/songs", folders);
+        self.open_directory(self.current_directory.clone());
+    }
+
+    fn refresh_filter(&mut self) {
+        let selected = self.filtered.get(self.selected_song).copied();
+        let query = self.search.to_lowercase();
+        self.filtered = self
+            .library
+            .songs
+            .iter()
+            .enumerate()
+            .filter(|(_, song)| {
+                query.is_empty() || song.search_text().to_lowercase().contains(&query)
+            })
+            .filter(|(_, song)| match self.filter {
+                1 => song.has_dance(),
+                2 => song.has_vocals(),
+                3 => song
+                    .instrument_tracks
+                    .keys()
+                    .any(|name| !name.to_lowercase().contains("drum")),
+                4 => song
+                    .instrument_tracks
+                    .keys()
+                    .any(|name| name.to_lowercase().contains("drum")),
+                _ => true,
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let trim = |value: &str| {
+            let lower = value.to_lowercase();
+            let ignored = self.settings.list("game/sorting_ignore");
+            if let Some((word, rest)) = lower.split_once(' ')
+                && ignored.iter().any(|item| item.to_lowercase() == word)
+            {
+                rest.to_string()
+            } else {
+                lower
+            }
+        };
+        let scores = |song: &Song| {
+            let Some(database) = &self.database else {
+                return (0, 0);
+            };
+            let Some(entry) = database
+                .songs()
+                .iter()
+                .find(|entry| entry.artist == song.artist && entry.title == song.title)
+            else {
+                return (0, 0);
+            };
+            let count = database
+                .highscores()
+                .iter()
+                .filter(|score| score.song_id == entry.id)
+                .count();
+            (database.best_score(entry.id, 0), count)
+        };
+        match self.sort {
+            0 => self
+                .filtered
+                .sort_by_key(|index| self.shuffle.get(*index).copied().unwrap_or_default()),
+            7 | 8 => self.filtered.sort_by_cached_key(|index| {
+                let (score, sung) = scores(&self.library.songs[*index]);
+                std::cmp::Reverse(if self.sort == 7 { score as usize } else { sung })
+            }),
+            9 => self.filtered.sort_by_cached_key(|index| {
+                std::cmp::Reverse(
+                    std::fs::metadata(&self.library.songs[*index].filename)
+                        .and_then(|file| file.modified())
+                        .ok(),
+                )
+            }),
+            _ => self.filtered.sort_by_cached_key(|index| {
+                let song = &self.library.songs[*index];
+                match self.sort {
+                    2 => trim(&song.artist),
+                    3 => trim(&song.edition),
+                    4 => trim(&song.genre),
+                    5 => song.path.to_string_lossy().to_lowercase(),
+                    6 => trim(&song.language),
+                    10 => trim(&song.creator),
+                    _ => trim(&song.title),
+                }
+            }),
+        }
+        self.selected_song = selected
+            .and_then(|selected| self.filtered.iter().position(|index| *index == selected))
+            .unwrap_or(
+                self.selected_song
+                    .min(self.filtered.len().saturating_sub(1)),
+            );
+        self.song_position = self.selected_song as f32;
+        self.previewed = None;
+        self.last_navigation = Instant::now();
+    }
+
+    fn change_sort(&mut self, direction: isize) {
+        cycle(&mut self.sort, SORTS.len(), direction);
+        self.settings
+            .set_number("songs/sort-order", self.sort as f64);
+        self.refresh_filter();
+    }
+
+    fn refresh_library(&mut self) {
+        self.scan = Some(scan_songs(
+            self.folders.clone(),
+            self.directories.song_cache(),
+        ));
+    }
+
+    fn update(&mut self, theme: &mut Theme) {
+        theme.set_language(self.settings.number("game/language") as usize);
+        theme.select(
+            theme_name(&self.settings, &self.theme_names),
+            self.settings.number("graphic/svg_lod") as f32,
+        );
+        if let Some(library) = self.scan.as_ref().and_then(|scan| scan.try_recv().ok()) {
+            let cache = self.directories.song_cache();
+            if let Some(directory) = cache.parent() {
+                let _ =
+                    std::fs::create_dir_all(directory).and_then(|()| library.write_cache(cache));
+            }
+            self.library = library;
+            self.shuffle = (0..self.library.songs.len())
+                .map(|_| fastrand::u32(..))
+                .collect();
+            self.playlist.clear();
+            self.scan = None;
+            self.refresh_filter();
+        }
+        self.transport.configure_audio(&self.settings, &self.inputs);
+        let music = (self.settings.number("audio/music_volume") / 100.0) as f32;
+        let preview = (self.settings.number("audio/preview_volume") / 100.0) as f32;
+        if let Some(engine) = &self.transport.engine {
+            engine.set_volume(if self.screen == Screen::Perform {
+                music
+            } else {
+                preview
+            });
+        }
+        if let Some(error) = self.transport.poll(music, preview) {
+            self.flash(error);
+        }
+        for pitch in &mut self.inputs {
+            pitch.update();
+        }
+        match self.screen {
+            Screen::Songs => {
+                self.song_position += (self.selected_song as f32 - self.song_position)
+                    * (8.0 * get_frame_time()).min(1.0);
+                if self.last_navigation.elapsed().as_millis() >= 300 {
+                    let current = self.filtered.get(self.selected_song).copied();
+                    if self.previewed != current {
+                        if let Some(song) = self.song() {
+                            self.transport.play(
+                                preview_stems(song, self.jukebox),
+                                if self.jukebox || song.music.contains_key("Preview") {
+                                    0.0
+                                } else {
+                                    song.preview_start.unwrap_or(if song.has_instruments() {
+                                        5.0
+                                    } else {
+                                        30.0
+                                    })
+                                },
+                                true,
+                                true,
+                            );
+                        } else {
+                            self.transport.stop();
+                        }
+                        self.previewed = current;
+                    }
+                    if !self.jukebox
+                        && !self.transport.paused()
+                        && self.last_navigation.elapsed().as_secs_f64() >= 35.0
+                    {
+                        self.advance_song(1);
+                    }
+                }
+            }
+            Screen::Perform => {
+                let mut finished = false;
+                if let Some(game) = &mut self.performance {
+                    if let Some(duration) = self.transport.duration() {
+                        game.duration = if game.song.end > 0.0 {
+                            game.song.end.min(duration)
+                        } else {
+                            duration
+                        };
+                    }
+                    let time = self.transport.position();
+                    game.begin_frame(time, &self.settings);
+                    for (_, partner) in &mut self.ensemble {
+                        partner.paused = game.paused;
+                        partner.begin_frame(time, &self.settings);
+                    }
+                    finished = !self.transport.loading() && !game.paused && time >= game.duration;
+                }
+                if finished {
+                    if self.settings.number("game/karaoke_mode") > 0.0
+                        && self
+                            .performance
+                            .as_ref()
+                            .is_some_and(|game| game.mode == Mode::Vocals)
+                    {
+                        self.after_song(theme);
+                    } else {
+                        self.open(Screen::Results, theme);
+                    }
+                }
+            }
+            Screen::Results => {
+                let seconds = self.settings.number("game/results_timeout");
+                if seconds > 0.0 && self.entered.elapsed().as_secs_f64() >= seconds {
+                    self.after_score(theme);
+                }
+            }
+            Screen::Playlist => {
+                let seconds = self.settings.number("game/playlist_screen_timeout");
+                if seconds > 0.0 && self.entered.elapsed().as_secs_f64() >= seconds {
+                    self.resume_playlist(theme);
+                }
+            }
+            _ => {}
+        }
+        let target = if self.settings.enabled("graphic/video") {
+            match self.screen {
+                Screen::Perform | Screen::Results => self
+                    .performance
+                    .as_ref()
+                    .and_then(|game| game.song.video.clone()),
+                Screen::Songs => self.song().and_then(|song| song.video.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.video.update(target.as_deref(), self.video_time());
+        let camera_index = (matches!(
+            self.screen,
+            Screen::Perform | Screen::Results | Screen::Playlist
+        ) && self.settings.enabled("graphic/webcam"))
+        .then(|| self.settings.number("graphic/webcamid") as usize);
+        self.camera.update(
+            camera_index,
+            self.transport.paused() && self.screen == Screen::Perform,
+        );
+    }
+
+    fn finish_frame(&mut self) {
+        if self.screen == Screen::Perform
+            && let Some(game) = &mut self.performance
+        {
+            let mut pitches = [None; 8];
+            for (slot, input) in pitches
+                .iter_mut()
+                .zip(self.inputs.iter().flat_map(PitchInput::tracks))
+            {
+                *slot = input.pitch;
+            }
+            game.update(&self.settings, pitches[0]);
+            game.score_other_singers(&self.settings, &pitches);
+            for (_, partner) in &mut self.ensemble {
+                partner.paused = game.paused;
+                partner.update(&self.settings, None);
+            }
+            if let Some(audio) = &self.transport.engine {
+                let mute = self.settings.enabled("audio/mute_vocals_track");
+                audio.set_stem_gain("Vocals", if mute { 0.0 } else { 1.0 });
+                audio.set_stem_gain(
+                    "Instrumental",
+                    if mute || game.song.music.contains_key("Vocals") {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                );
+                let instrumental = game.song.music.contains_key("Instrumental");
+                if instrumental {
+                    audio.set_stem_gain(
+                        "background",
+                        if mute || game.song.music.contains_key("Vocals") {
+                            0.0
+                        } else {
+                            1.0
+                        },
+                    );
+                }
+                let mut gains = std::collections::BTreeMap::<&str, (f64, u32)>::new();
+                for player in
+                    std::iter::once(game).chain(self.ensemble.iter_mut().map(|(_, player)| player))
+                {
+                    if let crate::performance::Chart::Guitar(engine) = &mut player.chart {
+                        let gain = gains.entry(&player.track_key).or_default();
+                        gain.0 += engine.read_correctness();
+                        gain.1 += 1;
+                        if let Some(fret) = engine.listener_mut().miss.take() {
+                            let samples: &[&str] = if player.mode == Mode::Drums {
+                                &[
+                                    "drum_bass",
+                                    "drum_snare",
+                                    "drum_hi-hat",
+                                    "drum_tom1",
+                                    "drum_cymbal",
+                                ]
+                            } else {
+                                &[
+                                    "guitar_fail1",
+                                    "guitar_fail2",
+                                    "guitar_fail3",
+                                    "guitar_fail4",
+                                    "guitar_fail5",
+                                    "guitar_fail6",
+                                ]
+                            };
+                            let select = if fret < 0 {
+                                (get_time() * 1000.0) as usize
+                            } else {
+                                fret as usize
+                            };
+                            audio.play_sample_at_gain(
+                                samples[select % samples.len()],
+                                (self.settings.number("audio/fail_volume") / 100.0) as f32,
+                            );
+                        }
+                    }
+                }
+                for (track, (sum, count)) in gains {
+                    audio.set_stem_gain(track, (sum / f64::from(count)) as f32);
+                }
+            }
+        }
+    }
+
+    pub fn video_time(&self) -> f64 {
+        let gap = match self.screen {
+            Screen::Perform | Screen::Results => {
+                self.performance.as_ref().map(|game| game.song.video_gap)
+            }
+            Screen::Songs => self.song().map(|song| song.video_gap),
+            _ => None,
+        };
+        self.transport.position() - self.settings.number("audio/video_delay") + gap.unwrap_or(0.0)
+    }
+
+    fn choose_song(&mut self, mut song: Song, theme: &Theme) {
+        match song.load_notes() {
+            Ok(()) => {
+                self.track_choices = choices(&song);
+                self.selected_track = 0;
+                match self.track_choices.len() {
+                    0 => self.flash("No playable tracks found.".into()),
+                    1 => self.perform(song, theme),
+                    _ => {
+                        self.song_to_start = Some(song);
+                        self.transport.stop();
+                        self.open(Screen::Join, theme);
+                    }
+                }
+            }
+            Err(error) => self.flash(format!("{}: {error}", song.filename.display())),
+        }
+    }
+
+    fn perform(&mut self, song: Song, theme: &Theme) {
+        if song.has_vocals() && self.settings.number("game/karaoke_mode") == 0.0 {
+            self.ensure_microphone();
+        }
+        let Some(choice) = self.track_choices.get(self.selected_track) else {
+            return;
+        };
+        let Some(game) = Performance::new(
+            song,
+            choice,
+            &self.settings,
+            self.microphone_tracks().count(),
+        ) else {
+            return;
+        };
+        let lead_in = if game.song.has_dance() || game.song.has_instruments() {
+            -5.0
+        } else {
+            -1.0
+        };
+        self.transport
+            .play(stems(&game.song), lead_in, false, false);
+        self.performance = Some(game);
+        self.ensemble.clear();
+        self.primary_controller = None;
+        self.primary_track = self.selected_track;
+        self.joining = None;
+        self.join_device = None;
+        self.pause_selection = 0;
+        self.open(Screen::Perform, theme);
+    }
+
+    pub fn all_scores(&self) -> Vec<PlayerScore> {
+        let Some(game) = &self.performance else {
+            return Vec::new();
+        };
+        let mut scores: Vec<_> = std::iter::once(game)
+            .chain(self.ensemble.iter().map(|(_, player)| player))
+            .map(|player| PlayerScore {
+                mode: player.mode,
+                track: player.track_name.clone(),
+                score: player.score(),
+            })
+            .chain(game.other_singers.iter().map(|singer| PlayerScore {
+                mode: Mode::Vocals,
+                track: "Vocals".into(),
+                score: (singer.score * 10_000.0) as u32,
+            }))
+            .filter(|score| score.score >= score.minimum())
+            .collect();
+        scores.sort_by_key(|player| std::cmp::Reverse(player.score));
+        scores
+    }
+
+    fn after_score(&mut self, theme: &Theme) {
+        let scores = self.all_scores();
+        if let Some(game) = &self.performance
+            && let Some(database) = &mut self.database
+        {
+            let id = database.add_song(&game.song.artist, &game.song.title, false);
+            self.pending_scores = scores
+                .into_iter()
+                .filter(|score| {
+                    database
+                        .reached_highscore(score.score, id, 0, &score.track, score.minimum())
+                        .unwrap_or(false)
+                })
+                .collect();
+            if !self.pending_scores.is_empty() {
+                self.open(Screen::Players, theme);
+                return;
+            }
+        }
+        self.after_song(theme);
+    }
+
+    fn save_score(&mut self, theme: &Theme) {
+        let Some(game) = &self.performance else {
+            return;
+        };
+        let Some(database) = &mut self.database else {
+            return;
+        };
+        let Some(score) = self.pending_scores.front() else {
+            return;
+        };
+        let name = self.player_name.trim();
+        let player = if name.is_empty() {
+            database.current_player().map(|player| player.id)
+        } else {
+            Some(database.add_player(name, "", None))
+        };
+        let Some(player) = player else { return };
+        let song = database.add_song(&game.song.artist, &game.song.title, false);
+        match database
+            .record_score(score.score, player, song, 0, &score.track, score.minimum())
+            .and_then(|_| database.save())
+        {
+            Ok(()) => self.next_score(theme),
+            Err(error) => self.flash(error.to_string()),
+        }
+    }
+
+    fn next_score(&mut self, theme: &Theme) {
+        self.pending_scores.pop_front();
+        if self.pending_scores.is_empty() {
+            self.after_song(theme);
+        } else {
+            self.open(Screen::Players, theme);
+        }
+    }
+
+    fn after_song(&mut self, theme: &Theme) {
+        self.transport.stop();
+        self.performance = None;
+        self.ensemble.clear();
+        self.pending_scores.clear();
+        self.joining = None;
+        self.join_device = None;
+        if self.playlist.is_empty()
+            && self.settings.enabled("game/autoplay")
+            && !self.filtered.is_empty()
+        {
+            self.advance_song(1);
+            if let Some(index) = self.filtered.get(self.selected_song) {
+                self.playlist.push_back(*index);
+            }
+        }
+        self.open(
+            if self.playlist.is_empty() {
+                Screen::Songs
+            } else {
+                Screen::Playlist
+            },
+            theme,
+        );
+    }
+
+    fn resume_playlist(&mut self, theme: &Theme) {
+        if let Some(index) = self.playlist.pop_front()
+            && let Some(song) = self.library.songs.get(index)
+        {
+            self.choose_song(song.clone(), theme);
+        } else {
+            self.open(Screen::Songs, theme);
+        }
+    }
+
+    fn flash(&mut self, text: String) {
+        self.message = Some((text, Instant::now()));
+    }
+
+    fn advance_song(&mut self, direction: isize) {
+        if !self.filtered.is_empty() {
+            self.selected_song = self
+                .selected_song
+                .saturating_add_signed(direction)
+                .min(self.filtered.len() - 1);
+            self.last_navigation = Instant::now();
+        }
+    }
+
+    fn change_value(&mut self, direction: i32) {
+        if let Some(item) = self.menu.get(self.selection) {
+            let name = &item.name;
+            self.settings.change(name, direction);
+            if name == "graphic/fullscreen" {
+                set_fullscreen(self.settings.enabled(name));
+            }
+        }
+    }
+
+    fn events(
+        &mut self,
+        theme: &Theme,
+        controller: Option<&mut Gilrs>,
+        mut raw: Option<&mut gilrs_core::Gilrs>,
+    ) {
+        let primary_modifiers = if cfg!(target_os = "macos") {
+            [KeyCode::LeftSuper, KeyCode::RightSuper]
+        } else {
+            [KeyCode::LeftControl, KeyCode::RightControl]
+        };
+        let modifier = primary_modifiers.iter().any(|key| is_key_down(*key))
+            || primary_modifiers
+                .iter()
+                .any(|key| is_key_pressed_with_any_modifier(*key));
+        let alt_modifiers = [KeyCode::LeftAlt, KeyCode::RightAlt];
+        let alt = alt_modifiers.iter().any(|key| is_key_down(*key))
+            || alt_modifiers
+                .iter()
+                .any(|key| is_key_pressed_with_any_modifier(*key));
+        if alt_modifiers
+            .iter()
+            .any(|key| is_key_pressed_with_modifier(KeyCode::F4, *key))
+        {
+            self.quit = true;
+            return;
+        }
+        if is_key_pressed(KeyCode::PrintScreen)
+            || primary_modifiers
+                .iter()
+                .any(|key| is_key_pressed_with_modifier(KeyCode::F12, *key))
+        {
+            self.take_screenshot = true;
+            return;
+        }
+        let mac_fullscreen = cfg!(target_os = "macos")
+            && primary_modifiers
+                .iter()
+                .any(|key| is_key_pressed_with_modifier(KeyCode::F, *key))
+            && [KeyCode::LeftControl, KeyCode::RightControl]
+                .iter()
+                .any(|key| is_key_pressed_with_modifier(KeyCode::F, *key));
+        if is_key_pressed(KeyCode::F11)
+            || [KeyCode::Enter, KeyCode::KpEnter].iter().any(|key| {
+                alt_modifiers
+                    .iter()
+                    .any(|modifier| is_key_pressed_with_modifier(*key, *modifier))
+            })
+            || mac_fullscreen
+        {
+            self.settings.change("graphic/fullscreen", 1);
+            set_fullscreen(self.settings.enabled("graphic/fullscreen"));
+            return;
+        }
+        if modifier {
+            self.shortcuts(theme, alt);
+        } else {
+            self.keyboard_instruments();
+            self.keyboard_navigation(theme);
+            self.text_input();
+        }
+
+        let now = get_time();
+        let inputs = self
+            .midi
+            .as_ref()
+            .map_or_else(Vec::new, |midi| midi.poll(now));
+        let actions = if let Some(profiles) = &mut self.profiles {
+            let mut actions = inputs
+                .into_iter()
+                .flat_map(|event| profiles.mapper_mut().process(event))
+                .collect::<Vec<_>>();
+            if let Some(raw) = raw.as_deref_mut() {
+                while let Some(event) = raw.next_event() {
+                    actions.extend(profiles.process(raw, event, now));
+                }
+            }
+            actions
+        } else {
+            Vec::new()
+        };
+        self.mapped_events(actions, theme);
+        if let Some(controller) = controller {
+            while let Some(event) = controller.next_event() {
+                if raw.is_some()
+                    && self.profiles.as_ref().is_some_and(|profiles| {
+                        profiles
+                            .mapper()
+                            .has_joystick_profile(controller.gamepad(event.id).os_name())
+                    })
+                {
+                    continue;
+                }
+                match event.event {
+                    EventType::ButtonPressed(button, _) => {
+                        self.controller_button(event.id, button, true, theme)
+                    }
+                    EventType::ButtonReleased(button, _) => {
+                        self.controller_button(event.id, button, false, theme)
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, theme: &Theme, alt: bool) {
+        if is_key_pressed(KeyCode::P) {
+            self.navigate(Nav::Pause, theme);
+        }
+        match self.screen {
+            Screen::Configure | Screen::Group | Screen::Paths | Screen::AudioDevices => {
+                if is_key_pressed(KeyCode::S) {
+                    match self.settings.save(&self.directories, alt) {
+                        Ok(()) => self.flash("Settings saved.".into()),
+                        Err(error) => self.flash(error.to_string()),
+                    }
+                }
+                if is_key_pressed(KeyCode::R) {
+                    if self.screen == Screen::Paths {
+                        let previous = self.directories.song_paths(&self.settings);
+                        self.folders.retain(|folder| !previous.contains(folder));
+                        self.settings.reset("paths/songs", alt);
+                        self.settings.reset("paths/system", alt);
+                        self.folders
+                            .extend(self.directories.song_paths(&self.settings));
+                        self.open_directory(self.current_directory.clone());
+                    } else if let Some(item) = self.menu.get(self.selection) {
+                        self.settings.reset(&item.name, alt);
+                    }
+                }
+            }
+            Screen::Songs if is_key_pressed(KeyCode::R) => self.refresh_library(),
+            Screen::Perform => {
+                if is_key_pressed(KeyCode::S)
+                    && let (Some(game), Some(engine)) = (&self.performance, &self.transport.engine)
+                {
+                    if let crate::performance::Chart::Vocals(vocals) = &game.chart {
+                        engine.toggle_guide_tone(&vocals.notes);
+                    } else if let Some(vocals) = game.song.vocal_tracks.values().next() {
+                        engine.toggle_guide_tone(&vocals.notes);
+                    }
+                }
+                for (key, setting) in [
+                    (KeyCode::C, "audio/suppress_center_channel"),
+                    (KeyCode::V, "audio/mute_vocals_track"),
+                    (KeyCode::K, "game/karaoke_mode"),
+                    (KeyCode::H, "game/Textstyle"),
+                    (KeyCode::W, "game/pitch"),
+                    (KeyCode::A, "graphic/webcam"),
+                ] {
+                    if is_key_pressed(key) {
+                        let amount = if setting == "game/karaoke_mode"
+                            && self.settings.number(setting) >= 2.0
+                        {
+                            -2
+                        } else if setting == "game/Textstyle" && self.settings.number(setting) > 0.0
+                        {
+                            -1
+                        } else {
+                            1
+                        };
+                        self.settings.change(setting, amount);
+                        self.flash(self.settings.display(setting));
+                    }
+                }
+                for (key, name, direction) in [
+                    (KeyCode::LeftBracket, "audio/controller_delay", -1),
+                    (KeyCode::RightBracket, "audio/controller_delay", 1),
+                    (KeyCode::Comma, "audio/video_delay", -1),
+                    (KeyCode::Period, "audio/video_delay", 1),
+                    (KeyCode::Minus, "audio/round-trip", -1),
+                    (KeyCode::Equal, "audio/round-trip", 1),
+                ] {
+                    if is_key_pressed(key) {
+                        self.settings.change(name, direction);
+                        self.flash(self.settings.display(name));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn text_input(&mut self) {
+        if self.screen == Screen::Songs && !self.jukebox {
+            let mut changed = false;
+            while let Some(character) = get_char_pressed() {
+                if !character.is_control() && self.search.len() < 1024 {
+                    self.search.push(character);
+                    changed = true;
+                }
+            }
+            changed |= is_key_pressed(KeyCode::Backspace) && self.search.pop().is_some();
+            if changed {
+                self.refresh_filter();
+            }
+        } else if self.screen == Screen::Players {
+            while let Some(character) = get_char_pressed() {
+                if !character.is_control() && self.player_name.len() < 512 {
+                    self.player_name.push(character);
+                }
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                self.player_name.pop();
+            }
+        }
+    }
+
+    fn keyboard_navigation(&mut self, theme: &Theme) {
+        if self.screen == Screen::Songs {
+            if is_key_pressed(KeyCode::F4) {
+                self.jukebox = !self.jukebox && self.song().is_some();
+                self.previewed = None;
+            }
+            if is_key_pressed(KeyCode::Tab) {
+                self.change_sort(1);
+            }
+            for (key, filter) in [
+                (KeyCode::F5, 2),
+                (KeyCode::F6, 3),
+                (KeyCode::F7, 4),
+                (KeyCode::F8, 1),
+            ] {
+                if is_key_pressed(key) {
+                    self.filter = if self.filter == filter { 0 } else { filter };
+                    self.refresh_filter();
+                }
+            }
+        }
+        for (key, nav) in [
+            (KeyCode::Up, Nav::Up),
+            (KeyCode::Down, Nav::Down),
+            (KeyCode::Left, Nav::Left),
+            (KeyCode::Right, Nav::Right),
+            (KeyCode::PageUp, Nav::PageUp),
+            (KeyCode::PageDown, Nav::PageDown),
+            (KeyCode::Home, Nav::First),
+            (KeyCode::End, Nav::Last),
+            (KeyCode::Enter, Nav::Start),
+            (KeyCode::KpEnter, Nav::Start),
+            (KeyCode::Escape, Nav::Back),
+            (KeyCode::Pause, Nav::Pause),
+        ] {
+            if is_key_pressed(key) {
+                self.navigate(nav, theme);
+            }
+        }
+    }
+
+    fn keyboard_instruments(&mut self) {
+        let Some(game) = &mut self.performance else {
+            return;
+        };
+        if self.screen != Screen::Perform || game.paused {
+            return;
+        }
+        match game.mode {
+            Mode::Dance if self.settings.enabled("game/keyboard_dancepad") => {
+                let keys: &[&[KeyCode]] = &[
+                    &[KeyCode::Left, KeyCode::Kp4],
+                    &[KeyCode::Down, KeyCode::Kp2, KeyCode::Kp5],
+                    &[KeyCode::Up, KeyCode::Kp8],
+                    &[KeyCode::Right, KeyCode::Kp6],
+                    &[KeyCode::Kp1],
+                    &[KeyCode::Kp3],
+                    &[KeyCode::Kp7],
+                    &[KeyCode::Kp9],
+                ];
+                for (panel, keys) in keys.iter().enumerate() {
+                    if keys.iter().any(|key| is_key_pressed(*key)) {
+                        game.dance(panel, true);
+                    }
+                    if keys.iter().any(|key| is_key_released(*key))
+                        && !keys.iter().any(|key| is_key_down(*key))
+                    {
+                        game.dance(panel, false);
+                    }
+                }
+            }
+            Mode::Guitar | Mode::Bass if self.settings.enabled("game/keyboard_guitar") => {
+                let keys = [
+                    [KeyCode::F1, KeyCode::Key1, KeyCode::Z],
+                    [KeyCode::F2, KeyCode::Key2, KeyCode::X],
+                    [KeyCode::F3, KeyCode::Key3, KeyCode::C],
+                    [KeyCode::F4, KeyCode::Key4, KeyCode::V],
+                    [KeyCode::F5, KeyCode::Key5, KeyCode::B],
+                ];
+                for (panel, keys) in keys.iter().enumerate() {
+                    if keys.iter().any(|key| is_key_pressed(*key)) {
+                        game.fret(panel, true);
+                    }
+                    if keys.iter().any(|key| is_key_released(*key))
+                        && !keys.iter().any(|key| is_key_down(*key))
+                    {
+                        game.fret(panel, false);
+                    }
+                }
+                if [KeyCode::Enter, KeyCode::KpEnter, KeyCode::RightShift]
+                    .into_iter()
+                    .any(is_key_pressed)
+                {
+                    game.strum();
+                }
+                if is_key_pressed(KeyCode::Slash) || is_key_pressed(KeyCode::Backslash) {
+                    game.instrument_button(0x0f00, 1.0);
+                }
+                if is_key_down(KeyCode::Backspace) {
+                    game.instrument_button(0x0f01, 1.0);
+                }
+            }
+            Mode::Drums if self.settings.enabled("game/keyboard_drumkit") => {
+                for (key, panel) in [
+                    (KeyCode::Space, 0),
+                    (KeyCode::U, 1),
+                    (KeyCode::I, 0x102),
+                    (KeyCode::O, 0x103),
+                    (KeyCode::P, 0x104),
+                    (KeyCode::Key8, 0x202),
+                    (KeyCode::Key9, 0x203),
+                    (KeyCode::Key0, 0x204),
+                ] {
+                    if is_key_pressed(key) {
+                        game.drum(panel);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn controller_button(&mut self, id: GamepadId, button: Button, pressed: bool, theme: &Theme) {
+        let id = SourceId {
+            kind: SourceType::Joystick,
+            device: usize::from(id).try_into().unwrap_or(u32::MAX),
+            channel: 0,
+        };
+        if self.screen == Screen::Perform
+            && let Some(game) = &mut self.performance
+            && !game.paused
+        {
+            if let Some((_, player)) = self
+                .ensemble
+                .iter_mut()
+                .find(|(controller, _)| *controller == id)
+            {
+                if controller_input(player, button, pressed) {
+                    return;
+                }
+            } else if game.mode != Mode::Vocals
+                && self.primary_controller.is_none_or(|owner| owner == id)
+                && controller_input(game, button, pressed)
+            {
+                self.primary_controller = Some(id);
+                return;
+            } else if button == Button::Start
+                && pressed
+                && self.primary_controller != Some(id)
+                && self.ensemble.len() < 3
+                && let Some(choice) = self
+                    .track_choices
+                    .iter()
+                    .position(|choice| choice.mode != Mode::Vocals)
+            {
+                game.paused = true;
+                self.transport.pause(true);
+                self.joining = Some(id);
+                self.join_device = None;
+                self.selected_track = choice;
+                self.open(Screen::Join, theme);
+                return;
+            }
+        }
+        if self.screen == Screen::Join && self.joining.is_some_and(|joining| joining != id) {
+            return;
+        }
+        if !pressed {
+            return;
+        }
+        if let Some(nav) = match button {
+            Button::South | Button::Start => Some(Nav::Start),
+            Button::East | Button::Select => Some(Nav::Back),
+            Button::DPadLeft => Some(Nav::Left),
+            Button::DPadRight => Some(Nav::Right),
+            Button::DPadDown => Some(Nav::Down),
+            Button::DPadUp => Some(Nav::Up),
+            _ => None,
+        } {
+            self.navigate(nav, theme);
+        }
+    }
+
+    fn mapped_events(&mut self, actions: Vec<MappedEvent>, theme: &Theme) {
+        let navigation = self.profiles.as_mut().map_or_else(Vec::new, |profiles| {
+            profiles.mapper_mut().drain_navigation(get_time())
+        });
+        let mut used = Vec::new();
+        for action in actions {
+            if self.screen == Screen::Practice
+                && action.value > 0.0
+                && let Some(engine) = &self.transport.engine
+                && let Some(sample) = match action.action {
+                    Control::DrumKick => Some("drum_bass"),
+                    Control::DrumRed => Some("drum_snare"),
+                    Control::DrumYellow | Control::DrumYellowTom | Control::DrumYellowCymbal => {
+                        Some("drum_hi-hat")
+                    }
+                    Control::DrumBlue | Control::DrumBlueTom | Control::DrumBlueCymbal => {
+                        Some("drum_tom1")
+                    }
+                    Control::DrumGreen | Control::DrumGreenTom | Control::DrumGreenCymbal => {
+                        Some("drum_cymbal")
+                    }
+                    _ => None,
+                }
+            {
+                engine.play_sample(sample);
+            }
+            if self.instrument_event(&action, theme) {
+                used.push(action.source);
+            }
+        }
+        for event in navigation {
+            if self.joining.is_some_and(|source| source != event.source)
+                || (self.screen == Screen::Perform && used.contains(&event.source))
+                || (self.screen == Screen::Join && used.contains(&event.source))
+            {
+                continue;
+            }
+            if matches!(
+                event.button,
+                ControllerNav::VolumeUp | ControllerNav::VolumeDown
+            ) {
+                let key = if self.screen == Screen::Perform {
+                    "audio/music_volume"
+                } else {
+                    "audio/preview_volume"
+                };
+                self.settings.change(
+                    key,
+                    if event.button == ControllerNav::VolumeUp {
+                        1
+                    } else {
+                        -1
+                    },
+                );
+                self.flash(self.settings.display(key));
+                continue;
+            }
+            let nav = if self.screen == Screen::Songs
+                && let Some(menu) = event.menu
+            {
+                Some(match menu {
+                    MenuDirection::APrevious => Nav::Left,
+                    MenuDirection::ANext => Nav::Right,
+                    MenuDirection::BPrevious => Nav::Up,
+                    MenuDirection::BNext => Nav::Down,
+                })
+            } else {
+                match event.button {
+                    ControllerNav::Start => Some(Nav::Start),
+                    ControllerNav::Cancel => Some(Nav::Back),
+                    ControllerNav::Pause => Some(Nav::Pause),
+                    ControllerNav::Up => Some(Nav::Up),
+                    ControllerNav::Down => Some(Nav::Down),
+                    ControllerNav::Left => Some(Nav::Left),
+                    ControllerNav::Right => Some(Nav::Right),
+                    ControllerNav::MoreUp => Some(Nav::PageUp),
+                    ControllerNav::MoreDown => Some(Nav::PageDown),
+                    ControllerNav::Home => Some(Nav::First),
+                    ControllerNav::End => Some(Nav::Last),
+                    _ => None,
+                }
+            };
+            if let Some(nav) = nav {
+                self.navigate(nav, theme);
+            }
+        }
+    }
+
+    fn instrument_event(&mut self, event: &MappedEvent, theme: &Theme) -> bool {
+        if self.screen != Screen::Perform {
+            return false;
+        }
+        let Some(game) = &mut self.performance else {
+            return false;
+        };
+        if game.paused {
+            return false;
+        }
+        let MappedEvent {
+            source,
+            device_type,
+            value,
+            ..
+        } = *event;
+        if let Some((_, player)) = self.ensemble.iter_mut().find(|(owner, _)| *owner == source) {
+            return apply_instrument_action(player, event);
+        }
+        if controller_matches(game.mode, device_type)
+            && self.primary_controller.is_none_or(|owner| owner == source)
+            && apply_instrument_action(game, event)
+        {
+            self.primary_controller = Some(source);
+            return true;
+        }
+        if self.primary_controller == Some(source) || value == 0.0 || self.ensemble.len() >= 3 {
+            return false;
+        }
+        let joinable = !matches!(device_type, DeviceType::Generic | DeviceType::Vocals)
+            && event.action != Control::Cancel
+            && event.action != Control::Pause;
+        if joinable
+            && let Some(choice) = self
+                .track_choices
+                .iter()
+                .position(|choice| controller_matches(choice.mode, device_type))
+        {
+            game.paused = true;
+            self.transport.pause(true);
+            self.selected_track = choice;
+            self.join_device = Some(device_type);
+            self.joining = Some(source);
+            self.open(Screen::Join, theme);
+            return true;
+        }
+        false
+    }
+
+    pub fn join_choices(&self) -> impl Iterator<Item = (usize, &ModeChoice)> {
+        self.track_choices.iter().enumerate().filter(|(_, track)| {
+            self.joining.is_none()
+                || (track.mode != Mode::Vocals
+                    && self
+                        .join_device
+                        .is_none_or(|device_type| controller_matches(track.mode, device_type)))
+        })
+    }
+
+    fn move_join_selection(&mut self, direction: isize) {
+        let options: Vec<_> = self.join_choices().map(|(index, _)| index).collect();
+        if let Some(mut index) = options
+            .iter()
+            .position(|index| *index == self.selected_track)
+        {
+            cycle(&mut index, options.len(), direction);
+            self.selected_track = options[index];
+        }
+    }
+
+    fn close_join_menu(&mut self, confirm: bool, theme: &Theme) {
+        if let Some(id) = self.joining.take() {
+            if let Some(game) = &mut self.performance {
+                if confirm
+                    && let Some(choice) = self.track_choices.get(self.selected_track)
+                    && let Some(mut player) =
+                        Performance::new(game.song.clone(), choice, &self.settings, 0)
+                {
+                    player.report_device(if id.kind == SourceType::Midi {
+                        "midi"
+                    } else {
+                        "joystick"
+                    });
+                    player.begin_frame(self.transport.position(), &self.settings);
+                    self.ensemble.push((id, player));
+                }
+                game.paused = false;
+            }
+            self.join_device = None;
+            self.selected_track = self.primary_track;
+            self.transport.pause(false);
+            self.open(Screen::Perform, theme);
+        } else if confirm {
+            if let Some(song) = self.song_to_start.take() {
+                self.perform(song, theme);
+            }
+        } else {
+            self.song_to_start = None;
+            self.open(Screen::Songs, theme);
+        }
+    }
+
+    fn navigate(&mut self, nav: Nav, theme: &Theme) {
+        if nav == Nav::Pause {
+            let paused = !self.transport.paused();
+            self.transport.pause(paused);
+            if let Some(game) = &mut self.performance {
+                game.paused = paused;
+            }
+            return;
+        }
+        match self.screen {
+            Screen::Intro => match nav {
+                Nav::Up | Nav::Left | Nav::PageUp => {
+                    cycle(&mut self.selection, MAIN_MENU.len(), -1)
+                }
+                Nav::Down | Nav::Right | Nav::PageDown => {
+                    cycle(&mut self.selection, MAIN_MENU.len(), 1)
+                }
+                Nav::Back => self.selection = MAIN_MENU.len() - 1,
+                Nav::Start => match self.selection {
+                    0 => self.open(Screen::Songs, theme),
+                    1 => self.open(Screen::Practice, theme),
+                    2 => self.open(Screen::Configure, theme),
+                    _ => self.quit = true,
+                },
+                _ => {}
+            },
+            Screen::Configure => match nav {
+                Nav::Up | Nav::Left => cycle(&mut self.selection, self.settings.menu.len(), -1),
+                Nav::Down | Nav::Right => cycle(&mut self.selection, self.settings.menu.len(), 1),
+                Nav::Back => self.open(Screen::Intro, theme),
+                Nav::Start => {
+                    if let Some(item) = self.settings.menu.get(self.selection) {
+                        match item.name.as_str() {
+                            "Paths" => self.open(Screen::Paths, theme),
+                            "AudioDevices" => self.open(Screen::AudioDevices, theme),
+                            group => {
+                                self.menu = self.settings.group(group);
+                                self.open(Screen::Group, theme);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Screen::Group => match nav {
+                Nav::Up => cycle(&mut self.selection, self.menu.len(), -1),
+                Nav::Down => cycle(&mut self.selection, self.menu.len(), 1),
+                Nav::Left => self.change_value(-1),
+                Nav::Right | Nav::Start => self.change_value(1),
+                Nav::Back => self.open(Screen::Configure, theme),
+                _ => {}
+            },
+            Screen::AudioDevices => match nav {
+                Nav::Up | Nav::Left => cycle(&mut self.selection, self.devices.len(), -1),
+                Nav::Down | Nav::Right => cycle(&mut self.selection, self.devices.len(), 1),
+                Nav::Start => self.toggle_microphone(),
+                Nav::Back => self.open(Screen::Configure, theme),
+                _ => {}
+            },
+            Screen::Paths => match nav {
+                Nav::Start => match self.path_actions.get(self.selection).cloned() {
+                    Some(PathAction::ShowHidden) => {
+                        self.settings.change("paths/showhiddenfolders", 1);
+                        self.open_directory(self.current_directory.clone());
+                    }
+                    Some(PathAction::ToggleFolder) => self.set_song_folder(),
+                    Some(PathAction::Open(path)) => self.open_directory(path),
+                    None => {}
+                },
+                Nav::Up | Nav::Left => cycle(&mut self.selection, self.menu.len(), -1),
+                Nav::Down | Nav::Right => cycle(&mut self.selection, self.menu.len(), 1),
+                Nav::PageUp => cycle(&mut self.selection, self.menu.len(), -5),
+                Nav::PageDown => cycle(&mut self.selection, self.menu.len(), 5),
+                Nav::Back => {
+                    self.refresh_library();
+                    self.open(Screen::Intro, theme);
+                }
+                _ => {}
+            },
+            Screen::Practice => {
+                if matches!(nav, Nav::Back | Nav::Start) {
+                    self.open(Screen::Intro, theme);
+                } else if nav == Nav::Pause {
+                    self.transport.pause(!self.transport.paused());
+                }
+            }
+            Screen::Songs => self.songs_navigation(nav, theme),
+            Screen::Join => match nav {
+                Nav::Back => self.close_join_menu(false, theme),
+                Nav::Up | Nav::Left => self.move_join_selection(-1),
+                Nav::Down | Nav::Right => self.move_join_selection(1),
+                Nav::Start => self.close_join_menu(true, theme),
+                _ => {}
+            },
+            Screen::Perform => self.perform_navigation(nav, theme),
+            Screen::Results => {
+                if matches!(nav, Nav::Back | Nav::Start) {
+                    self.after_score(theme);
+                }
+            }
+            Screen::Players => match nav {
+                Nav::Up | Nav::Left => {
+                    if let Some(database) = &mut self.database {
+                        database.advance_player(-1);
+                    }
+                }
+                Nav::Down | Nav::Right => {
+                    if let Some(database) = &mut self.database {
+                        database.advance_player(1);
+                    }
+                }
+                Nav::Start => self.save_score(theme),
+                Nav::Back => self.next_score(theme),
+                _ => {}
+            },
+            Screen::Playlist => match nav {
+                Nav::Up | Nav::Left => cycle(&mut self.selection, self.playlist.len(), -1),
+                Nav::Down | Nav::Right => cycle(&mut self.selection, self.playlist.len(), 1),
+                Nav::Start => {
+                    self.playlist
+                        .rotate_left(self.selection.min(self.playlist.len().saturating_sub(1)));
+                    self.resume_playlist(theme);
+                }
+                Nav::Back => self.open(Screen::Songs, theme),
+                _ => {}
+            },
+        }
+    }
+
+    fn songs_navigation(&mut self, nav: Nav, theme: &Theme) {
+        self.last_navigation = Instant::now();
+        match nav {
+            Nav::Left | Nav::Right => {
+                let direction = if nav == Nav::Left { -1 } else { 1 };
+                match self.song_menu {
+                    1 => self.advance_song(direction),
+                    2 => self.change_sort(direction),
+                    3 => {
+                        cycle(&mut self.filter, TYPES.len(), direction);
+                        self.refresh_filter();
+                    }
+                    _ => {}
+                }
+            }
+            Nav::Up | Nav::Down if self.jukebox => {
+                self.transport
+                    .seek(self.transport.position() + if nav == Nav::Up { 5.0 } else { -5.0 });
+            }
+            Nav::Up => self.song_menu = (self.song_menu + 1).min(4),
+            Nav::Down => self.song_menu = self.song_menu.saturating_sub(1),
+            Nav::PageUp => self.advance_song(-10),
+            Nav::PageDown => self.advance_song(10),
+            Nav::First => self.selected_song = 0,
+            Nav::Last => self.selected_song = self.filtered.len().saturating_sub(1),
+            Nav::Start if self.song_menu == 4 => {
+                self.jukebox = self.song().is_some();
+                self.previewed = None;
+                self.song_menu = 1;
+            }
+            Nav::Start => {
+                if self.song_menu == 0 && !self.playlist.is_empty() {
+                    self.open(Screen::Playlist, theme);
+                } else if matches!(self.song_menu, 0 | 1)
+                    && let Some(index) = self.filtered.get(self.selected_song).copied()
+                {
+                    if self.song_menu == 0 || !self.playlist.is_empty() {
+                        self.playlist.push_back(index);
+                        self.song_menu = 1;
+                    } else if let Some(song) = self.library.songs.get(index).cloned() {
+                        self.choose_song(song, theme);
+                    }
+                }
+            }
+            Nav::Back if self.jukebox => {
+                self.jukebox = false;
+                self.previewed = None;
+            }
+            Nav::Back if self.song_menu != 1 => self.song_menu = 1,
+            Nav::Back if !self.search.is_empty() => {
+                self.search.clear();
+                self.refresh_filter();
+            }
+            Nav::Back if self.filter != 0 => {
+                self.filter = 0;
+                self.refresh_filter();
+            }
+            Nav::Back => self.open(Screen::Intro, theme),
+            Nav::Pause => {}
+        }
+    }
+
+    fn perform_navigation(&mut self, nav: Nav, theme: &Theme) {
+        let Some(game) = &mut self.performance else {
+            return;
+        };
+        if nav == Nav::Back {
+            game.paused = !game.paused;
+            self.transport.pause(game.paused);
+            self.pause_selection = 0;
+        } else if game.paused {
+            match nav {
+                Nav::Up | Nav::Left => {
+                    cycle(&mut self.pause_selection, pause_items(game.mode).len(), -1)
+                }
+                Nav::Down | Nav::Right => {
+                    cycle(&mut self.pause_selection, pause_items(game.mode).len(), 1)
+                }
+                Nav::Start => match self.pause_selection {
+                    0 => {
+                        game.paused = false;
+                        self.transport.pause(false);
+                    }
+                    1 => {
+                        let song = game.song.clone();
+                        self.perform(song, theme);
+                    }
+                    3 if game.mode != Mode::Vocals => {
+                        let message = match game.save_report(&self.directories.user, &self.settings)
+                        {
+                            Ok(path) => format!(
+                                "Saved for a bug report:\n{}",
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            ),
+                            Err(error) => format!("Cannot save the game report: {error}"),
+                        };
+                        self.flash(message);
+                    }
+                    _ => self.after_song(theme),
+                },
+                _ => {}
+            }
+        } else if nav == Nav::Start
+            && game.mode == Mode::Vocals
+            && let crate::performance::Chart::Vocals(vocals) = &game.chart
+            && let Some(note) = vocals.notes.iter().find(|note| note.begin > game.time)
+            && note.begin - game.time > 4.0
+        {
+            self.transport.seek(note.begin - 2.0);
+        }
+    }
+}
+
+fn select_device<'a>(devices: &'a [String], requested: &str) -> Option<&'a str> {
+    if let Ok(index) = requested.parse::<usize>() {
+        return devices.get(index).map(String::as_str);
+    }
+    let requested = requested.to_lowercase();
+    devices
+        .iter()
+        .find(|device| device.to_lowercase() == requested)
+        .or_else(|| {
+            devices
+                .iter()
+                .find(|device| device.to_lowercase().contains(&requested))
+        })
+        .map(String::as_str)
+}
+
+fn audio_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
+    let mut tail = options.trim();
+    while let Some((name, value)) = tail.split_once('=') {
+        let (token, rest) = if let Some(value) = value.trim_start().strip_prefix('"') {
+            value.split_once('"')?
+        } else {
+            let value = value.trim_start();
+            value.split_at(value.find(char::is_whitespace).unwrap_or(value.len()))
+        };
+        if name.trim() == key {
+            return Some(token);
+        }
+        tail = rest.trim_start();
+    }
+    None
+}
+
+fn controller_matches(mode: Mode, device: DeviceType) -> bool {
+    match device {
+        DeviceType::Dancepad => mode == Mode::Dance,
+        DeviceType::Guitar | DeviceType::Keytar | DeviceType::Piano => {
+            matches!(mode, Mode::Guitar | Mode::Bass)
+        }
+        DeviceType::Drums => mode == Mode::Drums,
+        DeviceType::Vocals => mode == Mode::Vocals,
+        DeviceType::Generic => false,
+    }
+}
+
+fn apply_instrument_action(game: &mut Performance, event: &MappedEvent) -> bool {
+    let pressed = event.value != 0.0;
+    match event.action {
+        Control::DanceLeft => game.dance(0, pressed),
+        Control::DanceDown => game.dance(1, pressed),
+        Control::DanceUp => game.dance(2, pressed),
+        Control::DanceRight => game.dance(3, pressed),
+        Control::DanceDownLeft => game.dance(4, pressed),
+        Control::DanceDownRight => game.dance(5, pressed),
+        Control::DanceUpLeft => game.dance(6, pressed),
+        Control::DanceUpRight => game.dance(7, pressed),
+        Control::GuitarGreen | Control::KeyC => game.fret(0, pressed),
+        Control::GuitarRed | Control::KeyD => game.fret(1, pressed),
+        Control::GuitarYellow | Control::KeyE => game.fret(2, pressed),
+        Control::GuitarBlue | Control::KeyF => game.fret(3, pressed),
+        Control::GuitarOrange | Control::KeyG => game.fret(4, pressed),
+        Control::GuitarPickDown => game.instrument_button(10, event.value),
+        Control::GuitarPickUp => game.instrument_button(11, event.value),
+        Control::GuitarGodMode | Control::KeytarGodMode => {
+            game.instrument_button(0x0f00, event.value)
+        }
+        Control::GuitarWhammy | Control::KeytarWhammy => {
+            game.instrument_button(0x0f01, event.value)
+        }
+        Control::DrumKick => game.instrument_button(0, event.value),
+        Control::DrumRed => game.instrument_button(1, event.value),
+        Control::DrumYellow => game.instrument_button(2, event.value),
+        Control::DrumBlue => game.instrument_button(3, event.value),
+        Control::DrumGreen => game.instrument_button(4, event.value),
+        Control::DrumYellowTom => game.instrument_button(0x102, event.value),
+        Control::DrumBlueTom => game.instrument_button(0x103, event.value),
+        Control::DrumGreenTom => game.instrument_button(0x104, event.value),
+        Control::DrumYellowCymbal => game.instrument_button(0x202, event.value),
+        Control::DrumBlueCymbal => game.instrument_button(0x203, event.value),
+        Control::DrumGreenCymbal => game.instrument_button(0x204, event.value),
+        _ => return false,
+    }
+    game.report_device(if event.source.kind == SourceType::Midi {
+        "midi"
+    } else {
+        "joystick"
+    });
+    true
+}
+
+fn controller_input(game: &mut Performance, button: Button, pressed: bool) -> bool {
+    match game.mode {
+        Mode::Dance => {
+            let panel = match button {
+                Button::DPadLeft => 0,
+                Button::DPadDown => 1,
+                Button::DPadUp => 2,
+                Button::DPadRight => 3,
+                Button::South => 4,
+                Button::East => 5,
+                Button::West => 6,
+                Button::North => 7,
+                _ => return false,
+            };
+            game.dance(panel, pressed);
+        }
+        Mode::Drums | Mode::Guitar | Mode::Bass => {
+            let fret = match button {
+                Button::South => 0,
+                Button::East => 1,
+                Button::North => 2,
+                Button::West => 3,
+                Button::LeftTrigger => 4,
+                Button::DPadUp | Button::DPadDown if game.mode != Mode::Drums => {
+                    if pressed {
+                        game.strum();
+                    }
+                    return true;
+                }
+                Button::Select if game.mode != Mode::Drums => {
+                    if pressed {
+                        game.instrument_button(0x0f00, 1.0);
+                    }
+                    return true;
+                }
+                _ => return false,
+            };
+            if game.mode == Mode::Drums {
+                if pressed {
+                    game.drum(fret);
+                }
+            } else {
+                game.fret(usize::from(fret), pressed);
+            }
+        }
+        Mode::Vocals => return false,
+    }
+    game.report_device("joystick");
+    true
+}
+
+fn stems(song: &Song) -> Vec<(String, PathBuf)> {
+    song.music
+        .iter()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("preview"))
+        .map(|(name, path)| (name.clone(), path.clone()))
+        .collect()
+}
+
+fn preview_stems(song: &Song, jukebox: bool) -> Vec<(String, PathBuf)> {
+    if !jukebox && let Some(path) = song.music.get("Preview") {
+        vec![("Preview".into(), path.clone())]
+    } else {
+        stems(song)
+    }
+}
+
+fn scan_songs(folders: Vec<PathBuf>, cache: PathBuf) -> Receiver<SongLibrary> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(SongLibrary::discover_cached(folders, cache));
+    });
+    receiver
+}
+
+fn theme_name(settings: &Settings, names: &[String]) -> String {
+    names
+        .get(settings.number("game/theme") as usize)
+        .cloned()
+        .unwrap_or_else(|| "default".into())
+}
+
+fn cycle(selection: &mut usize, length: usize, delta: isize) {
+    if length != 0 {
+        *selection = (*selection as isize + delta).rem_euclid(length as isize) as usize;
+    }
+}
+
+fn joystick(config: crate::desktop::window::Conf) -> Result<(), String> {
+    let mut controller = gilrs_core::Gilrs::new().ok();
+    crate::desktop::window::run(
+        config,
+        || {},
+        move || {
+            if is_key_pressed(KeyCode::Escape) || is_quit_requested() {
+                return false;
+            }
+            clear_background(BLACK);
+            draw_text(
+                "Touch your joystick to see buttons here",
+                20.0,
+                35.0,
+                26.0,
+                WHITE,
+            );
+            if let Some(controller) = &mut controller {
+                while let Some(event) = controller.next_event() {
+                    println!("{event:?}");
+                }
+            }
+            true
+        },
+    )
+}

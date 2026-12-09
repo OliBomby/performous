@@ -1,0 +1,62 @@
+name: Rust desktop
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "data/**"
+      - "lang/**"
+      - "testing/replays/**"
+      - "README.md"
+      - "rust/PORTING.md"
+      - ".github/workflows/rust-desktop.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "data/**"
+      - "lang/**"
+      - "testing/replays/**"
+      - "README.md"
+      - "rust/PORTING.md"
+      - ".github/workflows/rust-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            executable: performous
+          - os: macos-latest
+            executable: performous
+          - os: windows-latest
+            executable: performous.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build and runtime test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev ffmpeg
+      - name: Use stable Rust
+        run: rustup default stable
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - name: Lint desktop and test code
+        run: cargo clippy --manifest-path rust/Cargo.toml --locked --all-targets --all-features
+      - name: Test
+        run: cargo test --manifest-path rust/Cargo.toml --locked --all-features
+      - name: Build
+        run: cargo build --manifest-path rust/Cargo.toml --locked --release
+      - name: Check executable CLI
+        run: cargo run --manifest-path rust/Cargo.toml --locked --release -- --version
+      - name: Package
+        run: python rust/package/desktop.py rust/target/release/${{ matrix.executable }} out/performous --archive
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v4
+        with:
+          name: performous-rust-${{ matrix.os }}
+          path: out/performous.*
