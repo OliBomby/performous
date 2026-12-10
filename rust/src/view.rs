@@ -8,7 +8,7 @@ use performous::songs::{Note, NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_items};
 use crate::audio_devices::OUTPUT_COLUMN;
-use crate::performance::{Chart, Mode, Performance, Vocals};
+use crate::performance::{Chart, Mode, Performance, VocalStatus, Vocals};
 use crate::theme::{Theme, bottom, picture, picture_region, rectangle, screen_point};
 use crate::view_instrument::{dance, guitar};
 
@@ -1062,7 +1062,17 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
         );
     }
     let seconds = game.time.max(0.0) as u32;
-    let timer = format!("{:02}:{:02}", seconds / 60, seconds % 60);
+    let mut timer = format!("{:02}:{:02}", seconds / 60, seconds % 60);
+    if game.mode == Mode::Vocals
+        && !game.song.vocal_tracks.is_empty()
+        && !app
+            .ensemble
+            .iter()
+            .any(|(_, player)| player.mode != Mode::Vocals)
+        && game.vocal_status_at(app.transport.position()) == VocalStatus::InstrumentalBreak
+    {
+        timer.push_str("   ENTER to skip instrumental break");
+    }
     theme.text(
         "sing_timetxt.svg",
         &timer,

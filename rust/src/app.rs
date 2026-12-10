@@ -2401,13 +2401,15 @@ impl App {
                 },
                 _ => {}
             }
-        } else if nav == Nav::Start
-            && game.mode == Mode::Vocals
-            && let crate::performance::Chart::Vocals(vocals) = &game.chart
-            && let Some(note) = vocals.notes.iter().find(|note| note.begin > game.time)
-            && note.begin - game.time > 4.0
-        {
-            self.transport.seek(note.begin - 2.0);
+        } else if nav == Nav::Start && game.mode == Mode::Vocals {
+            let time = self.transport.position();
+            if game.vocal_status_at(time) == crate::performance::VocalStatus::InstrumentalBreak {
+                if time < 0.0 {
+                    self.transport.seek(0.0);
+                } else if let Some(diff) = game.instrumental_skip_at(time) {
+                    self.transport.seek(time + diff);
+                }
+            }
         }
     }
 }

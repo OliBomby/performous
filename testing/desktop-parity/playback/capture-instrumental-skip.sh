@@ -51,35 +51,31 @@ cpp_main += prompt + r'''
 # The extracted prompt block refers only to status/statustxt, matching its source body.
 (out / "cpp.cc").write_text(cpp_main)
 
-rust_path = repo / "rust/src/app.rs"
+rust_path = repo / "rust/src/performance.rs"
 rust = rust_path.read_text()
-needle = "} else if nav == Nav::Start\\n            && game.mode == Mode::Vocals"
-start = rust.index(needle.replace("\\n", "\n")) + 2
-rust_clause = block(rust, rust[start:rust.index("{", start)])
+status = block(rust, "fn vocal_status(")
+seek = block(rust, "fn instrumental_skip<")
+view = (repo / "rust/src/view.rs").read_text()
+prompt = view.split('timer.push_str("', 1)[1].split('"', 1)[0]
 rust_harness = r'''#![allow(dead_code)]
-#[derive(PartialEq)] enum Nav { Start, Back }
-#[derive(PartialEq)] enum Mode { Vocals }
-struct Note { begin: f64 }
-struct Vocals { notes: Vec<Note> }
-mod performance { pub enum Chart { Vocals(super::Vocals) } }
-struct Game { mode: Mode, chart: performance::Chart, time: f64, paused: bool }
-struct Transport { position: f64 }
-impl Transport { fn seek(&mut self, p: f64) { self.position = p; } }
-struct Harness { performance: Option<Game>, transport: Transport, pause_selection: usize }
-impl Harness {
-fn run(&mut self, nav: Nav) {
- let Some(game) = &mut self.performance else { return; };
- if nav == Nav::Back { game.paused = !game.paused; }
- else if game.paused { match nav { Nav::Start => {}, _ => {} } }
- ''' + rust_clause + r'''
-}
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] enum VocalStatus { Normal, InstrumentalBreak, Finished }
+struct Note { begin: f64, end: f64 }
+''' + status + seek + r'''
 fn main() {
- let mut h = Harness { performance: Some(Game { mode: Mode::Vocals,
-   chart: performance::Chart::Vocals(Vocals { notes: vec![Note { begin: 27.0 }, Note { begin: 30.0 }] }),
-   time: 20.0, paused: false }), transport: Transport { position: 20.0 }, pause_selection: 0 };
- h.run(Nav::Start);
- println!("rust_position={}", h.transport.position);
+ let notes = [Note { begin: 27.0, end: 28.0 }, Note { begin: 30.0, end: 31.0 }];
+ let status = vocal_status(20.0, &notes);
+ assert_eq!(status, VocalStatus::InstrumentalBreak);
+ assert_eq!(vocal_status(20.0, &[Note { begin: 24.0, end: 25.0 }]), VocalStatus::Normal);
+ let prompt = if status == VocalStatus::InstrumentalBreak { "''' + prompt + r'''" } else { "" };
+ let diff = instrumental_skip(20.0, [&notes[..]]).unwrap();
+ assert_eq!(diff, 4.0);
+ let lead = [Note { begin: 30.0, end: 31.0 }];
+ let harmony = [Note { begin: 27.0, end: 29.0 }];
+ assert_eq!(instrumental_skip(20.0, [&lead[..], &harmony[..]]), Some(4.0));
+ assert_eq!(instrumental_skip(-1.0, [&lead[..]]), Some(28.0));
+ assert_eq!(instrumental_skip(32.0, [&lead[..]]), None);
+ println!("prompt={prompt}");
+ println!("rust_position={}", 20.0 + diff);
 }
 '''
 (out / "rust.rs").write_text(rust_harness)
@@ -90,5 +86,14 @@ rustc --edition=2024 "$out/rust.rs" -o "$out/rust-capture"
   "$out/cpp-capture"
   "$out/rust-capture"
 } > "$out/actual.txt"
-diff -u "$repo/testing/desktop-parity/playback/instrumental-skip.expected.txt" "$out/actual.txt"
+python3 - "$repo" "$out/actual.txt" <<'PY'
+import pathlib, sys
+repo, actual = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+lines = actual.read_text().splitlines()
+baseline = (repo / "testing/desktop-parity/playback/instrumental-skip.expected.txt").read_text().splitlines()
+if lines[0] != baseline[0] or lines[1] != baseline[1]:
+    raise SystemExit("C++ capture differs from the recorded characterization")
+if lines[2] != lines[0] or lines[3] != "rust_position=24":
+    raise SystemExit("Rust production helpers differ from the C++ prompt or seek")
+PY
 cat "$out/actual.txt"

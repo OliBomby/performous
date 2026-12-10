@@ -102,6 +102,41 @@ pub enum Chart {
     Guitar(Box<guitar::GuitarEngine<Feedback>>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VocalStatus {
+    Normal,
+    InstrumentalBreak,
+    Finished,
+}
+
+fn vocal_status(time: f64, notes: &[Note]) -> VocalStatus {
+    let Some(note) = notes.iter().find(|note| note.end >= time) else {
+        return VocalStatus::Finished;
+    };
+    if note.begin > time + 4.0 {
+        VocalStatus::InstrumentalBreak
+    } else {
+        VocalStatus::Normal
+    }
+}
+
+fn instrumental_skip<'a>(
+    time: f64,
+    tracks: impl IntoIterator<Item = &'a [Note]>,
+) -> Option<f64> {
+    let earliest = tracks
+        .into_iter()
+        .filter_map(|notes| {
+            notes
+                .iter()
+                .find(|note| note.end >= time)
+                .map(|note| note.begin)
+        })
+        .min_by(f64::total_cmp)?;
+    let diff = earliest - 3.0 - time;
+    (diff > 0.0).then_some(diff)
+}
+
 pub struct Performance {
     pub song: Song,
     pub fallback_background_seed: usize,
@@ -121,6 +156,28 @@ pub struct Performance {
 }
 
 impl Performance {
+    /// Return the playback status used by the singing screen timer and START shortcut.
+    pub fn vocal_status_at(&self, time: f64) -> VocalStatus {
+        let Chart::Vocals(vocals) = &self.chart else {
+            return VocalStatus::Normal;
+        };
+        vocal_status(time, &vocals.notes)
+    }
+
+    /// Return the relative seek used to reach three seconds before the next lyric.
+    pub fn instrumental_skip_at(&self, time: f64) -> Option<f64> {
+        let Chart::Vocals(vocals) = &self.chart else {
+            return None;
+        };
+        instrumental_skip(
+            time,
+            std::iter::once(vocals.notes.as_slice()).chain(
+                self.other_singers
+                    .iter()
+                    .map(|singer| singer.notes.as_slice()),
+            ),
+        )
+    }
     pub fn new(
         song: Song,
         choice: &ModeChoice,
@@ -662,6 +719,48 @@ mod practice_note_tests {
         unstable.age = 1;
         assert!(PitchTrack::practice_note(&unstable).is_none());
         assert!(PitchTrack::practice_note(&tone(1.0)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod vocal_playback_status_tests {
+    use super::*;
+
+    fn note(begin: f64, end: f64) -> Note {
+        Note {
+            kind: NoteKind::Normal,
+            begin,
+            end,
+            pitch: 60,
+            syllable: String::new(),
+        }
+    }
+
+    #[test]
+    fn instrumental_break_status_matches_four_second_threshold() {
+        assert_eq!(vocal_status(20.0, &[note(24.0, 25.0)]), VocalStatus::Normal);
+        assert_eq!(
+            vocal_status(20.0, &[note(24.01, 25.0)]),
+            VocalStatus::InstrumentalBreak
+        );
+        assert_eq!(
+            vocal_status(20.0, &[note(20.0, 20.0), note(27.0, 28.0)]),
+            VocalStatus::Normal
+        );
+        assert_eq!(
+            vocal_status(30.0, &[note(20.0, 28.0)]),
+            VocalStatus::Finished
+        );
+    }
+
+    #[test]
+    fn instrumental_skip_uses_earliest_upcoming_vocal_track_and_three_second_anchor() {
+        let lead = [note(30.0, 31.0)];
+        let other = [note(27.0, 29.0)];
+        assert_eq!(instrumental_skip(20.0, [&lead[..], &other[..]]), Some(4.0));
+        assert_eq!(instrumental_skip(-1.0, [&lead[..]]), Some(28.0));
+        assert_eq!(instrumental_skip(25.0, [&lead[..]]), None);
+        assert_eq!(instrumental_skip(27.0, [&other[..]]), None);
     }
 }
 
