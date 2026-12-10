@@ -148,3 +148,32 @@ that decode. The C++ `AudioBuffer` instead allocates a 4,320,256-sample
 `int16_t` ring (8.64 MB, about 45 seconds at 48 kHz stereo) and fills it from
 its FFmpeg reader thread. These are source-derived memory sizes, not a
 whole-process memory profile. No production behavior was changed.
+
+## Texture-load thread characterization
+
+At `a9691b7f`, the source-backed C++ `TextureJobQueue` performs file reads and
+image decoding on its worker. `Texture::loader` first installs a 1x1 black
+texture, then queues the request; `updateTextures()` applies completed bitmaps
+on its calling thread, where OpenGL upload occurs. Rust `Theme::texture()` on a
+cache miss instead calls `read_texture()` inline: `fs::read`, image decode,
+optional resize, RGBA conversion, and `Texture2D::from_rgba8` all precede return
+from the caller. The song browser requests artwork from its draw path. Thus a
+cold Rust artwork miss can hold up that frame, while C++ can continue drawing
+its placeholder while the worker decodes.
+
+This environment did not have `rustc` or `cargo` on `PATH`, and no reusable
+Rust `image` crate library artifacts were present in the workspace target
+(the cached tree contained the existing executable but not `target/debug/deps`).
+So a comparable Rust `Theme::read_texture` timer could not be collected without
+a Cargo build, which was deliberately avoided to protect shared disk capacity.
+The existing fixture has four unique 1920-pixel JPEGs, each 280,545–703,019
+bytes; the eight-song fixture (two copies of each image) totals 3,677,864 bytes on disk.
+Those sizes describe input only and do not estimate decode latency.
+
+`texture_order.py` is a deterministic mocked-read recorder, not a latency
+benchmark. Run it with `python3 rust/bench/song-browser/texture_order.py`; it
+reports `decode-start -> decode-finish -> ui-tick` for synchronous loading and
+`decode-start -> ui-tick -> decode-finish -> main-thread-apply` for worker
+loading. This records the ordering consequence of the two implementations,
+not real frame durations. Windows cold-load timing remains unmeasured; obtaining
+that requires a Rust-enabled Windows runner or equivalent instrumented build.
