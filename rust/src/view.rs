@@ -3,6 +3,7 @@ use std::path::Path;
 use glam::{Mat4, Vec3, Vec4};
 
 use crate::desktop::prelude::*;
+use crate::desktop::render::draw_texture_cached;
 use performous::songs::{Note, NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_items};
@@ -903,10 +904,17 @@ fn backdrop(
         let ar = texture.width() / texture.height().max(1.0);
         let width = (2.0 * bottom() * ar).max(1.0);
         let height = width / ar;
-        picture(
+        let rect = far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height));
+        let point = screen_point(rect.x, rect.y);
+        draw_texture_cached(
             &texture,
-            far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height)),
+            point.x,
+            point.y,
             WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+                ..Default::default()
+            },
         );
     }
     if let Some(texture) = camera {

@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::desktop::prelude::*;
+use crate::desktop::render::{draw_texture_cached, draw_texture_matrix_cached};
 use resvg::{tiny_skia, usvg};
 
 use crate::catalog::Catalog;
@@ -261,7 +262,22 @@ impl Theme {
     }
 
     pub fn background(&mut self, name: &str, tint: Color) {
-        self.draw(name, 0.0, 0.0, 1.0, None, tint);
+        if let Some(texture) = self.asset(name) {
+            let width = 1.0;
+            let height = width * texture.height() / texture.width();
+            let rect = Rect::new(-0.5 * width, -0.5 * height, width, height);
+            let point = screen_point(rect.x, rect.y);
+            draw_texture_cached(
+                &texture,
+                point.x,
+                point.y,
+                tint,
+                DrawTextureParams {
+                    dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// Draw a full-screen background through a color matrix.
@@ -271,7 +287,7 @@ impl Theme {
             let height = width * texture.height() / texture.width();
             let rect = Rect::new(-0.5 * width, -0.5 * height, width, height);
             let point = screen_point(rect.x, rect.y);
-            draw_texture_matrix(
+            draw_texture_matrix_cached(
                 &texture,
                 point.x,
                 point.y,

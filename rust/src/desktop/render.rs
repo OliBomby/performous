@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 mod mesh;
 mod stereo;
@@ -7,7 +7,9 @@ mod text;
 pub use glam::{Vec2, vec2, vec3, vec4};
 pub use mesh::{Mesh, Vertex, draw_mesh};
 pub use stereo::{
-    StereoMode, StereoSettings, compose_in_place, far_plane_transform, render_frame,
+    FramePackedLayout, StereoMode, StereoSceneDepth, StereoSettings,
+    compose_frame_packed_over_under_in_place, compose_identical_anaglyph_in_place,
+    compose_in_place, far_plane_transform, frame_packed_over_under_layout, render_frame,
     world_z_disparity_pixels,
 };
 pub use text::{Font, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes, measure_text};
@@ -223,6 +225,7 @@ struct TextureData {
     height: usize,
     pixels: Vec<[u8; 4]>,
     opaque: bool,
+    revision: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -234,6 +237,37 @@ struct AxisSample {
 
 thread_local! {
     static TEXTURE_X_SAMPLES: RefCell<Vec<AxisSample>> = const { RefCell::new(Vec::new()) };
+    static TEXTURE_DRAW_CACHE: RefCell<Vec<TextureDrawCacheEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+const TEXTURE_DRAW_CACHE_LIMIT_BYTES: usize = 48 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TextureDrawCacheKey {
+    texture: usize,
+    revision: u64,
+    framebuffer_width: usize,
+    framebuffer_height: usize,
+    x: u32,
+    y: u32,
+    source_x: u32,
+    source_y: u32,
+    source_width: u32,
+    source_height: u32,
+    dest_width: u32,
+    dest_height: u32,
+    flip_x: bool,
+    flip_y: bool,
+}
+
+struct TextureDrawCacheEntry {
+    key: TextureDrawCacheKey,
+    texture: Weak<RefCell<TextureData>>,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    samples: Vec<[u8; 4]>,
 }
 
 #[inline]
@@ -314,6 +348,7 @@ impl Texture2D {
             height: 0,
             pixels: Vec::new(),
             opaque: false,
+            revision: 0,
         })));
         texture.update_from_bytes(u32::from(width), u32::from(height), bytes);
         texture
@@ -332,6 +367,7 @@ impl Texture2D {
         data.opaque = pixels.iter().all(|pixel| pixel[3] == 255);
         data.width = width;
         data.height = height;
+        data.revision = data.revision.wrapping_add(1);
     }
 
     pub fn set_filter(&self, _filter: FilterMode) {
@@ -371,7 +407,21 @@ pub fn draw_texture_ex(
     tint: Color,
     params: DrawTextureParams,
 ) {
-    draw_texture_transformed::<false>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
+    draw_texture_transformed::<false, false>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
+}
+
+/// Draw a texture with a bounded cache of its uncomposited resampled pixels.
+///
+/// The cache key includes the source revision, clipping geometry, and current
+/// framebuffer size. Tint and blending are applied on every draw.
+pub fn draw_texture_cached(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+) {
+    draw_texture_transformed::<false, true>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
 }
 
 /// Draw a texture through a color matrix after applying its tint.
@@ -386,10 +436,11 @@ pub fn draw_texture_matrix(
     params: DrawTextureParams,
     matrix: glam::Mat4,
 ) {
-    draw_texture_transformed::<true>(texture, x, y, tint, params, matrix);
+    draw_texture_transformed::<true, false>(texture, x, y, tint, params, matrix);
 }
 
-fn draw_texture_transformed<const APPLY_MATRIX: bool>(
+/// Draw a color-matrix texture while reusing its bounded uncomposited sample cache.
+pub fn draw_texture_matrix_cached(
     texture: &Texture2D,
     x: f32,
     y: f32,
@@ -397,6 +448,20 @@ fn draw_texture_transformed<const APPLY_MATRIX: bool>(
     params: DrawTextureParams,
     matrix: glam::Mat4,
 ) {
+    draw_texture_transformed::<true, true>(texture, x, y, tint, params, matrix);
+}
+
+fn draw_texture_transformed<const APPLY_MATRIX: bool, const USE_CACHE: bool>(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+    matrix: glam::Mat4,
+) {
+    if USE_CACHE && draw_cached_texture::<APPLY_MATRIX>(texture, x, y, tint, params, matrix) {
+        return;
+    }
     let source = params
         .source
         .unwrap_or_else(|| Rect::new(0.0, 0.0, texture.width(), texture.height()));
@@ -523,6 +588,180 @@ fn apply_color_matrix<const APPLY_MATRIX: bool>(color: [u8; 4], matrix: glam::Ma
             .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
     } else {
         color
+    }
+}
+
+fn draw_cached_texture<const APPLY_MATRIX: bool>(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+    matrix: glam::Mat4,
+) -> bool {
+    let color_tint = tint;
+    let source = params
+        .source
+        .unwrap_or_else(|| Rect::new(0.0, 0.0, texture.width(), texture.height()));
+    let size = params.dest_size.unwrap_or(vec2(source.w, source.h));
+    if !(size.x > 0.0 && size.y > 0.0) {
+        return true;
+    }
+    let tint: [u8; 4] = tint.into();
+    if tint[3] == 0 {
+        return true;
+    }
+    let (sx, sw) = if params.flip_x {
+        (source.x + source.w, -source.w)
+    } else {
+        (source.x, source.w)
+    };
+    let (sy, sh) = if params.flip_y {
+        (source.y + source.h, -source.h)
+    } else {
+        (source.y, source.h)
+    };
+    let x_step = sw / size.x;
+    let y_step = sh / size.y;
+    let key_geometry = [
+        x.to_bits(),
+        y.to_bits(),
+        source.x.to_bits(),
+        source.y.to_bits(),
+        source.w.to_bits(),
+        source.h.to_bits(),
+        size.x.to_bits(),
+        size.y.to_bits(),
+    ];
+    let texture_address = Rc::as_ptr(&texture.0) as usize;
+    let texture_weak = Rc::downgrade(&texture.0);
+
+    let cached = texture.with_pixels(|data| {
+        frame(|frame| {
+            if data.width == 0 || data.height == 0 {
+                return true;
+            }
+            let bounds = clip(frame, Rect::new(x, y, size.x, size.y));
+            if bounds.x.is_empty() || bounds.y.is_empty() {
+                return true;
+            }
+            let key = TextureDrawCacheKey {
+                texture: texture_address,
+                revision: data.revision,
+                framebuffer_width: frame.width,
+                framebuffer_height: frame.height,
+                x: key_geometry[0],
+                y: key_geometry[1],
+                source_x: key_geometry[2],
+                source_y: key_geometry[3],
+                source_width: key_geometry[4],
+                source_height: key_geometry[5],
+                dest_width: key_geometry[6],
+                dest_height: key_geometry[7],
+                flip_x: params.flip_x,
+                flip_y: params.flip_y,
+            };
+            TEXTURE_DRAW_CACHE.with_borrow_mut(|cache| {
+                if let Some(index) = cache.iter().position(|entry| {
+                    entry.key == key && Weak::ptr_eq(&entry.texture, &texture_weak)
+                }) {
+                    let entry = cache.remove(index);
+                    blend_cached_texture::<APPLY_MATRIX>(frame, &entry, tint, matrix);
+                    cache.push(entry);
+                    return true;
+                }
+
+                let width = bounds.x.len();
+                let height = bounds.y.len();
+                let Some(sample_count) = width.checked_mul(height) else {
+                    return false;
+                };
+                let Some(byte_count) = sample_count.checked_mul(std::mem::size_of::<[u8; 4]>())
+                else {
+                    return false;
+                };
+                if byte_count > TEXTURE_DRAW_CACHE_LIMIT_BYTES {
+                    return false;
+                }
+                let mut samples = Vec::new();
+                if samples.try_reserve_exact(sample_count).is_err() {
+                    return false;
+                }
+                for dst_y in bounds.y.clone() {
+                    let src_y = sy + (dst_y as f32 + 0.5 - y) * y_step;
+                    let y_sample = prepare_axis(src_y, data.height);
+                    for dst_x in bounds.x.clone() {
+                        let src_x = sx + (dst_x as f32 + 0.5 - x) * x_step;
+                        samples.push(sample_prepared(
+                            data,
+                            prepare_axis(src_x, data.width),
+                            y_sample,
+                        ));
+                    }
+                }
+                let entry = TextureDrawCacheEntry {
+                    key,
+                    texture: texture_weak.clone(),
+                    x: bounds.x.start,
+                    y: bounds.y.start,
+                    width,
+                    height,
+                    samples,
+                };
+                blend_cached_texture::<APPLY_MATRIX>(frame, &entry, tint, matrix);
+
+                let mut retained_bytes = cache.iter().fold(0_usize, |total, cached| {
+                    total.saturating_add(
+                        cached
+                            .samples
+                            .len()
+                            .saturating_mul(std::mem::size_of::<[u8; 4]>()),
+                    )
+                });
+                while retained_bytes.saturating_add(byte_count) > TEXTURE_DRAW_CACHE_LIMIT_BYTES
+                    || cache.len() >= 16
+                {
+                    let Some(evicted) = cache.first() else {
+                        break;
+                    };
+                    retained_bytes = retained_bytes.saturating_sub(
+                        evicted
+                            .samples
+                            .len()
+                            .saturating_mul(std::mem::size_of::<[u8; 4]>()),
+                    );
+                    cache.remove(0);
+                }
+                cache.push(entry);
+                true
+            })
+        })
+    });
+    if !cached {
+        draw_texture_transformed::<APPLY_MATRIX, false>(texture, x, y, color_tint, params, matrix);
+    }
+    cached
+}
+
+fn blend_cached_texture<const APPLY_MATRIX: bool>(
+    frame: &mut Framebuffer,
+    entry: &TextureDrawCacheEntry,
+    tint: [u8; 4],
+    matrix: glam::Mat4,
+) {
+    for row in 0..entry.height {
+        let destination_start = (entry.y + row) * frame.width + entry.x;
+        let destination = &mut frame.pixels[destination_start..destination_start + entry.width];
+        let sample_start = row * entry.width;
+        let samples = &entry.samples[sample_start..sample_start + entry.width];
+        for (pixel, &sample) in destination.iter_mut().zip(samples) {
+            let color = if tint == [255; 4] {
+                sample
+            } else {
+                std::array::from_fn(|channel| multiply(sample[channel], tint[channel]))
+            };
+            blend_pixel(pixel, apply_color_matrix::<APPLY_MATRIX>(color, matrix));
+        }
     }
 }
 
@@ -678,6 +917,25 @@ mod tests {
         }
         let scaled_elapsed = scaled_start.elapsed();
 
+        let cached_scaled_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            for texture in &scaled_layers {
+                draw_texture_cached(
+                    texture,
+                    0.0,
+                    0.0,
+                    WHITE,
+                    DrawTextureParams {
+                        dest_size: Some(vec2(WIDTH as f32, HEIGHT as f32)),
+                        ..Default::default()
+                    },
+                );
+            }
+            black_box(checksum());
+        }
+        let cached_scaled_elapsed = cached_scaled_start.elapsed();
+
         let text_start = Instant::now();
         for _ in 0..FRAMES {
             clear_background(Color::from_rgba(12, 16, 24, 255));
@@ -721,9 +979,10 @@ mod tests {
         }
         let combined_elapsed = combined_start.elapsed();
         println!(
-            "renderer benchmark ({FRAMES} frames each): 3 aligned texture layers {:.3} ms/frame; 3 scaled texture layers {:.3} ms/frame; 96 labels {:.3} ms/frame; combined {:.3} ms/frame; checksum={combined_checksum:016x}",
+            "renderer benchmark ({FRAMES} frames each): 3 aligned texture layers {:.3} ms/frame; 3 scaled texture layers {:.3} ms/frame; 3 cached scaled layers {:.3} ms/frame; 96 labels {:.3} ms/frame; combined {:.3} ms/frame; checksum={combined_checksum:016x}",
             texture_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             scaled_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            cached_scaled_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             text_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             combined_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
         );
@@ -880,5 +1139,66 @@ mod tests {
             matrix,
         );
         with_framebuffer(|pixels| assert_eq!(pixels, &[pack(40, 200, 80)]));
+    }
+
+    #[test]
+    fn cached_draw_matches_uncached_pixels_after_tint_matrix_and_source_update() {
+        resize_framebuffer(7, 5).unwrap();
+        let texture = Texture2D::from_rgba8(
+            3,
+            2,
+            &[
+                250, 10, 20, 255, 40, 220, 30, 96, 7, 17, 240, 181, 90, 50, 180, 203, 5, 245, 65,
+                137, 120, 35, 18, 74,
+            ],
+        );
+        let params = DrawTextureParams {
+            source: Some(Rect::new(0.25, 0.0, 2.5, 2.0)),
+            dest_size: Some(vec2(5.5, 4.0)),
+            flip_x: true,
+            ..Default::default()
+        };
+        let background = Color::from_rgba(12, 16, 24, 255);
+        let tint = Color::from_rgba(187, 211, 170, 223);
+        let capture = || with_framebuffer(<[u32]>::to_vec);
+
+        clear_background(background);
+        draw_texture_ex(&texture, -0.5, 0.25, tint, params);
+        let uncached = capture();
+        clear_background(background);
+        draw_texture_cached(&texture, -0.5, 0.25, tint, params);
+        assert_eq!(capture(), uncached);
+
+        let tint = Color::from_rgba(241, 97, 173, 151);
+        clear_background(background);
+        draw_texture_ex(&texture, -0.5, 0.25, tint, params);
+        let differently_tinted = capture();
+        clear_background(background);
+        draw_texture_cached(&texture, -0.5, 0.25, tint, params);
+        assert_eq!(capture(), differently_tinted);
+
+        let matrix = glam::Mat4::from_axis_angle(glam::Vec3::ONE.normalize(), 0.71);
+        clear_background(background);
+        draw_texture_matrix(&texture, -0.5, 0.25, tint, params, matrix);
+        let uncached_matrix = capture();
+        clear_background(background);
+        draw_texture_matrix_cached(&texture, -0.5, 0.25, tint, params, matrix);
+        assert_eq!(capture(), uncached_matrix);
+
+        texture.update_from_bytes(3, 2, &[1_u8, 200, 30, 55].repeat(6).as_slice());
+        clear_background(background);
+        draw_texture_ex(&texture, -0.5, 0.25, tint, params);
+        let updated_source = capture();
+        clear_background(background);
+        draw_texture_cached(&texture, -0.5, 0.25, tint, params);
+        assert_eq!(capture(), updated_source);
+
+        resize_framebuffer(4, 4).unwrap();
+        clear_background(background);
+        draw_texture_ex(&texture, -0.5, 0.25, tint, params);
+        let resized_uncached = capture();
+        clear_background(background);
+        draw_texture_cached(&texture, -0.5, 0.25, tint, params);
+        assert_eq!(capture(), resized_uncached);
     }
 }

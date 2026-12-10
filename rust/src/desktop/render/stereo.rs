@@ -17,6 +17,37 @@ pub enum StereoEye {
     Right,
 }
 
+/// Whether a scene contains geometry whose eye position depends on depth.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StereoSceneDepth {
+    /// The scene contains only 2D layers; both eye images are identical.
+    Flat2d,
+    /// The scene contains cover or far-plane transforms with eye disparity.
+    HasDepth,
+}
+
+/// A known HDMI frame-packed over/under output geometry from the C++ window path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FramePackedLayout {
+    pub eye_height: usize,
+    pub gap: usize,
+}
+
+/// Match the two exact physical resolutions handled by the original window code.
+pub fn frame_packed_over_under_layout(width: usize, height: usize) -> Option<FramePackedLayout> {
+    match (width, height) {
+        (1280, 1470) => Some(FramePackedLayout {
+            eye_height: 720,
+            gap: 30,
+        }),
+        (1920, 2205) => Some(FramePackedLayout {
+            eye_height: 1080,
+            gap: 45,
+        }),
+        _ => None,
+    }
+}
+
 /// Stereo settings normalized for the renderer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StereoSettings {
@@ -130,9 +161,10 @@ pub fn render_frame(
     settings: StereoSettings,
     width: usize,
     height: usize,
+    scene_depth: StereoSceneDepth,
     mut draw: impl FnMut(Option<StereoEye>),
     mut snapshot_into: impl FnMut(&mut Vec<u32>),
-    mut compose_current: impl FnMut(&[u32], StereoMode, usize, usize) -> Result<(), String>,
+    mut compose_current: impl FnMut(Option<&[u32]>, StereoMode, usize, usize) -> Result<(), String>,
 ) -> Result<(), String> {
     if !settings.active() {
         draw(None);
@@ -141,11 +173,24 @@ pub fn render_frame(
     }
     STEREO_BUFFERS.with_borrow_mut(|buffers| {
         let pixel_count = checked_pixel_count(width, height).map_err(str::to_owned)?;
-        if buffers.left.len() < pixel_count {
+        let needs_left_eye =
+            scene_depth == StereoSceneDepth::HasDepth || settings.mode == StereoMode::OverUnder;
+        if needs_left_eye && buffers.left.len() < pixel_count {
             buffers
                 .left
                 .try_reserve_exact(pixel_count - buffers.left.len())
                 .map_err(|error| format!("unable to reserve stereo eye buffer: {error}"))?;
+        }
+        if scene_depth == StereoSceneDepth::Flat2d {
+            draw(None);
+            if settings.mode == StereoMode::OverUnder {
+                snapshot_into(&mut buffers.left);
+                compose_current(Some(&buffers.left), settings.mode, width, height)?;
+            } else {
+                compose_current(None, settings.mode, width, height)?;
+            }
+            report_stereo_layout(settings, true);
+            return Ok(());
         }
         let render_eye = |eye,
                           target: &mut Vec<u32>,
@@ -163,7 +208,7 @@ pub fn render_frame(
         with_eye(StereoEye::Right, settings.separation, width as f32, || {
             draw(Some(StereoEye::Right));
         });
-        compose_current(&buffers.left, settings.mode, width, height)?;
+        compose_current(Some(&buffers.left), settings.mode, width, height)?;
         report_stereo_layout(settings, true);
         Ok(())
     })
@@ -255,6 +300,64 @@ pub fn compose_in_place(
     Ok(())
 }
 
+/// Apply identical-eye anaglyph composition in place without storing a second eye.
+pub fn compose_identical_anaglyph_in_place(
+    width: usize,
+    height: usize,
+    pixels: &mut [u32],
+    mode: StereoMode,
+) -> Result<(), &'static str> {
+    let pixel_count = checked_pixel_count(width, height)?;
+    if pixels.len() != pixel_count {
+        return Err("eye buffer dimensions do not match");
+    }
+    if mode == StereoMode::OverUnder {
+        return Err("over/under needs an eye snapshot");
+    }
+    for pixel in pixels {
+        let rgb = unpack(*pixel);
+        *pixel = pack(
+            filter_channel(rgb, 0),
+            filter_channel(rgb, 1),
+            filter_channel(rgb, 2),
+        );
+    }
+    Ok(())
+}
+
+/// Place full-size eyes in the C++ frame-packed over/under bands in place.
+pub fn compose_frame_packed_over_under_in_place(
+    width: usize,
+    output_height: usize,
+    eye_height: usize,
+    gap: usize,
+    left: &[u32],
+    output: &mut [u32],
+) -> Result<(), &'static str> {
+    let eye_pixels = width
+        .checked_mul(eye_height)
+        .ok_or("packed eye dimensions overflow")?;
+    let output_pixels = checked_pixel_count(width, output_height)?;
+    let Some(required_height) = eye_height
+        .checked_mul(2)
+        .and_then(|height| height.checked_add(gap))
+    else {
+        return Err("packed output dimensions overflow");
+    };
+    if left.len() != eye_pixels || output.len() != output_pixels {
+        return Err("packed eye/output buffer dimensions do not match");
+    }
+    if required_height != output_height {
+        return Err("packed output must exactly contain both eyes and the gap");
+    }
+
+    let right_start = (eye_height + gap) * width;
+    output.copy_within(0..eye_pixels, right_start);
+    output[..eye_pixels].copy_from_slice(left);
+    output[eye_pixels..right_start].fill(0);
+    Ok(())
+}
+
 fn checked_pixel_count(width: usize, height: usize) -> Result<usize, &'static str> {
     width
         .checked_mul(height)
@@ -330,7 +433,7 @@ fn copy_resampled_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     #[test]
     fn anaglyph_filters_apply_original_saturation_matrices() {
@@ -370,6 +473,31 @@ mod tests {
     }
 
     #[test]
+    fn frame_packed_layouts_match_cxx_eye_sizes_and_gap_rows() {
+        assert_eq!(
+            frame_packed_over_under_layout(1280, 1470),
+            Some(FramePackedLayout {
+                eye_height: 720,
+                gap: 30,
+            })
+        );
+        assert_eq!(
+            frame_packed_over_under_layout(1920, 2205),
+            Some(FramePackedLayout {
+                eye_height: 1080,
+                gap: 45,
+            })
+        );
+        assert_eq!(frame_packed_over_under_layout(1280, 1471), None);
+        assert_eq!(frame_packed_over_under_layout(1920, 1080), None);
+
+        let left = [1, 2, 3, 4, 5, 6];
+        let mut output = [11, 12, 13, 14, 15, 16, 99, 99, 99, 99, 99, 99, 99, 99];
+        compose_frame_packed_over_under_in_place(2, 7, 3, 1, &left, &mut output).unwrap();
+        assert_eq!(output, [1, 2, 3, 4, 5, 6, 0, 0, 11, 12, 13, 14, 15, 16]);
+    }
+
+    #[test]
     fn over_under_is_disabled_in_windowed_mode() {
         assert!(
             !StereoSettings {
@@ -395,6 +523,7 @@ mod tests {
             settings,
             1,
             1,
+            StereoSceneDepth::Flat2d,
             |_| draws.set(draws.get() + 1),
             |_| panic!("mono render must not snapshot"),
             |_, _, _, _| panic!("mono render must not compose the frame"),
@@ -418,6 +547,7 @@ mod tests {
             settings,
             1,
             1,
+            StereoSceneDepth::HasDepth,
             |_| {
                 eye_frame.set(if draw_count.get() == 0 {
                     0x00ff_0000
@@ -428,12 +558,76 @@ mod tests {
             },
             |snapshot| snapshot.resize(1, eye_frame.get()),
             |left, mode, width, height| {
-                compose_in_place(width, height, left, &mut right, mode).map_err(str::to_owned)
+                compose_in_place(width, height, left.unwrap(), &mut right, mode)
+                    .map_err(str::to_owned)
             },
         )
         .unwrap();
         assert_eq!(draw_count.get(), 2);
         assert_eq!(right, [0x00aa_2baa]);
+    }
+
+    #[test]
+    fn flat_scenes_match_two_eye_composition_for_all_modes_and_odd_sizes() {
+        for height in [4, 5] {
+            let width = 3;
+            let source: Vec<_> = (0..width * height)
+                .map(|index| 0xff00_0000 | (index as u32 * 0x0007_0b0d))
+                .collect();
+            for mode in [
+                StereoMode::RedCyan,
+                StereoMode::GreenMagenta,
+                StereoMode::OverUnder,
+            ] {
+                let settings = StereoSettings {
+                    enabled: true,
+                    mode,
+                    separation: 0.05,
+                    fullscreen: true,
+                };
+                let draws = Cell::new(0);
+                let snapshots = Cell::new(0);
+                let right = RefCell::new(Vec::new());
+                render_frame(
+                    settings,
+                    width,
+                    height,
+                    StereoSceneDepth::Flat2d,
+                    |_| {
+                        draws.set(draws.get() + 1);
+                        right.borrow_mut().clone_from(&source);
+                    },
+                    |snapshot| {
+                        snapshots.set(snapshots.get() + 1);
+                        snapshot.clone_from(&right.borrow());
+                    },
+                    |left, mode, width, height| {
+                        let mut right = right.borrow_mut();
+                        if let Some(left) = left {
+                            compose_in_place(width, height, left, &mut right, mode)
+                                .map_err(str::to_owned)
+                        } else {
+                            compose_identical_anaglyph_in_place(width, height, &mut right, mode)
+                                .map_err(str::to_owned)
+                        }
+                    },
+                )
+                .unwrap();
+                let mut dual_eye = Vec::new();
+                compose(width, height, &source, &source, mode, &mut dual_eye).unwrap();
+                assert_eq!(
+                    right.into_inner(),
+                    dual_eye,
+                    "mode={mode:?}, height={height}"
+                );
+                assert_eq!(draws.get(), 1, "flat {mode:?} scene should draw once");
+                assert_eq!(
+                    snapshots.get(),
+                    usize::from(mode == StereoMode::OverUnder),
+                    "flat {mode:?} snapshot count"
+                );
+            }
+        }
     }
 
     #[test]

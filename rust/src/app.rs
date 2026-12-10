@@ -200,6 +200,8 @@ pub fn run(
     #[cfg(feature = "desktop-smoke")]
     let mut smoke_test = desktop_smoke.then(smoke::DesktopSmoke::new);
     #[cfg(feature = "desktop-smoke")]
+    let mut packed_layout_reported = false;
+    #[cfg(feature = "desktop-smoke")]
     let (smoke_result, result) = mpsc::channel();
     crate::desktop::window::run(
         config,
@@ -243,19 +245,109 @@ pub fn run(
                     .clamp(0.0, 0.1),
                 fullscreen: app.settings.enabled("graphic/fullscreen"),
             };
-            if let Err(error) = crate::desktop::render::render_frame(
-                stereo,
-                crate::desktop::render::screen_width() as usize,
-                crate::desktop::render::screen_height() as usize,
-                |_| view::draw(&mut theme, &app),
-                crate::desktop::render::snapshot_framebuffer_into,
-                |left, mode, width, height| {
-                    crate::desktop::render::with_framebuffer_pixels_mut(|right| {
-                        crate::desktop::render::compose_in_place(width, height, left, right, mode)
-                            .map_err(str::to_owned)
-                    })
-                },
+            // These screens draw only 2D assets. Add a screen to HasDepth if it
+            // gains cover meshes, perspective instruments, or far-plane media.
+            let scene_depth = if matches!(
+                app.screen,
+                Screen::Intro
+                    | Screen::Configure
+                    | Screen::Group
+                    | Screen::Practice
+                    | Screen::Paths
+                    | Screen::AudioDevices
+                    | Screen::Players
             ) {
+                crate::desktop::render::StereoSceneDepth::Flat2d
+            } else {
+                crate::desktop::render::StereoSceneDepth::HasDepth
+            };
+            let physical_width = crate::desktop::render::screen_width() as usize;
+            let physical_height = crate::desktop::render::screen_height() as usize;
+            let packed_layout = (stereo.active()
+                && stereo.mode == crate::desktop::render::StereoMode::OverUnder)
+                .then(|| {
+                    crate::desktop::render::frame_packed_over_under_layout(
+                        physical_width,
+                        physical_height,
+                    )
+                })
+                .flatten();
+            let render_height = packed_layout.map_or(physical_height, |layout| layout.eye_height);
+            let prepared = packed_layout.map_or(Ok(()), |layout| {
+                crate::desktop::render::resize_framebuffer(
+                    physical_width as u32,
+                    layout.eye_height as u32,
+                )
+            });
+            let render_result = prepared.and_then(|()| {
+                crate::desktop::render::render_frame(
+                    stereo,
+                    physical_width,
+                    render_height,
+                    scene_depth,
+                    |_| view::draw(&mut theme, &app),
+                    crate::desktop::render::snapshot_framebuffer_into,
+                    |left, mode, width, height| {
+                        if let Some(layout) = packed_layout {
+                            crate::desktop::render::resize_framebuffer(
+                                width as u32,
+                                physical_height as u32,
+                            )?;
+                            return crate::desktop::render::with_framebuffer_pixels_mut(|output| {
+                                crate::desktop::render::compose_frame_packed_over_under_in_place(
+                                    width,
+                                    physical_height,
+                                    layout.eye_height,
+                                    layout.gap,
+                                    left.ok_or_else(|| {
+                                        "packed over/under needs the left eye".to_owned()
+                                    })?,
+                                    output,
+                                )
+                                .map_err(str::to_owned)
+                            });
+                        }
+                        crate::desktop::render::with_framebuffer_pixels_mut(|right| {
+                            if let Some(left) = left {
+                                crate::desktop::render::compose_in_place(
+                                    width, height, left, right, mode,
+                                )
+                            } else {
+                                crate::desktop::render::compose_identical_anaglyph_in_place(
+                                    width, height, right, mode,
+                                )
+                            }
+                            .map_err(str::to_owned)
+                        })
+                    },
+                )
+            });
+            let restored = packed_layout.map_or(Ok(()), |_| {
+                crate::desktop::render::resize_framebuffer(
+                    physical_width as u32,
+                    physical_height as u32,
+                )
+            });
+            #[cfg(feature = "desktop-smoke")]
+            if !packed_layout_reported {
+                if let Some(layout) = packed_layout
+                    && restored.is_ok()
+                    && render_result.is_ok()
+                {
+                    println!(
+                        "Frame-packed output selected: {}x{}, eyes {}x{} with {}-line gap",
+                        physical_width,
+                        physical_height,
+                        physical_width,
+                        layout.eye_height,
+                        layout.gap
+                    );
+                }
+                packed_layout_reported = true;
+            }
+            if let Err(error) = restored {
+                app.flash(error);
+            } else if let Err(error) = render_result {
                 app.flash(error);
             }
             #[cfg(feature = "desktop-smoke")]
