@@ -1,0 +1,42 @@
+{
+  "id": "intro-unselected-text-color-capture",
+  "comparison_type": "supplemental paired PNG raster observation plus source-derived interior compositor model",
+  "resolution": "1280x720",
+  "theme": "default",
+  "selected_row": "Perform",
+  "source_expectation": {
+    "baseline_commit": "50fd87da1a76657cd72f07226cc802292c013a2b",
+    "unselected_fill": "#ffffff",
+    "unselected_fill_opacity": 0.25098041,
+    "selected_fill": "#ffffff",
+    "selected_fill_opacity": 1.0,
+    "fully_covered_interior_over_rgb_32_60_98": [88, 109, 137],
+    "rationale": "Cairo fills the Pango glyph path, then strokes only its outline; a fully covered interior sample receives the translucent white fill."
+  },
+  "rust_observed_call_sequence": {
+    "source_revision_reported_by_parent": "68c5399e",
+    "sequence": "eight opaque full black glyph masks offset by 0.45 stroke widths, then the 25.1% white fill",
+    "fully_covered_interior_over_rgb_32_60_98": [64, 64, 64],
+    "rationale": "At a fully covered glyph interior, all offset black masks cover the sample before the translucent white fill."
+  },
+  "captures": {
+    "cpp": {
+      "path": "/tmp/performous-cpp-native-out/captures/run-05/intro.png",
+      "sha256": "4fe16c7caa78ecd698bdbce2e000d7abce24fc0cde761a3ad55ceee6ce6b71df",
+      "build_sha256": "c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e",
+      "capture_environment": "C++ baseline run-05: default theme; Xvfb :77; llvmpipe; 1280x720x24; English C locale",
+      "rgb_255_255_255_pixels_in_selected_perform_region": 1422,
+      "exact_rgb_64_64_64_pixels_in_practice_configure_quit_regions": 0
+    },
+    "rust_candidate": {
+      "path": "/tmp/performous-browser-bench/intro.png",
+      "sha256": "76f004b9210a719cf610382e951dfe2e62b41c5648749add1f8b3fd6372ff633",
+      "capture_to_executable_linkage": "unverified; capture metadata did not record the executable or source revision",
+      "source_revision_reported_by_parent_but_not_verified_from_capture": "68c5399e",
+      "rgb_255_255_255_pixels_in_selected_perform_region": 1000,
+      "exact_rgb_64_64_64_pixels_in_practice_configure_quit_regions": 2661
+    }
+  },
+  "pixel_metric": "Count exact RGB (64,64,64) pixels in fixed Practice, Configure, and Quit label regions. This is a supplemental raster observation, not a phase-aligned pixel diff; intro background matrix phases differ between captures.",
+  "reproduction": "python3 testing/desktop-parity/menus/intro_text_color.py"
+}
