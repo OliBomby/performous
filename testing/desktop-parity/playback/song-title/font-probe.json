@@ -1,0 +1,41 @@
+{
+  "baseline_commit": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "evidence_kind": "pinned-environment Pango font-selection probe plus source-level size/scaling comparison; not a glyph-raster comparison",
+  "theme": "data/themes/default/sing-songinfo.svg",
+  "theme_font_size_px": 12.45777512,
+  "cpp": {
+    "parser": "OpenGLText::parseTheme parses font-size into int, then stores it as float",
+    "requested_family": "Droid Sans Mono",
+    "requested_weight": "bold",
+    "pango_absolute_size_px": 12,
+    "pango_selected_family": "Droid Sans Mono",
+    "pango_selected_style": "Regular",
+    "pango_selected_file": "/src/data/fonts/DroidSansMono.ttf",
+    "pango_selected_pixel_size": 12.0,
+    "font_asset_sha256": "30512eadb46048e3dfaf048be0e0c276d111fc1de973711971049f425ebffa67"
+  },
+  "rust": {
+    "theme_parser": "rounded and clamped to u16",
+    "font_asset": "data/fonts/DroidSansMono.ttf",
+    "font_asset_sha256": "30512eadb46048e3dfaf048be0e0c276d111fc1de973711971049f425ebffa67",
+    "font_pixel_size": 12,
+    "scale": "screen_width / 1366"
+  },
+  "comparison": {
+    "theme_fractional_px": 12.45777512,
+    "cpp_integer_px": 12,
+    "rust_integer_px": 12,
+    "cpp_scale_basis": "TextRenderer quality multiplier is removed from returned texture dimensions; SvgTxtTheme uses normalized 1366-wide target",
+    "rust_scale_basis": "font_size multiplied by screen_width / 1366",
+    "face_asset_matches": true,
+    "integer_size_matches": true,
+    "layout_or_raster_difference_demonstrated": false,
+    "note": "C++ Pango receives bold as requested but selects the bundled Regular face. This probe does not establish whether Pango applies synthetic emboldening or whether glyph rasterization matches Rust. The earlier claimed 12.45777512-vs-12 size gap is incorrect: C++ truncates the text-node size to 12 and Rust rounds it to 12."
+  },
+  "probe_environment": {
+    "container": "performous-cpp-50fd87da-native",
+    "fontconfig_app_font": "/src/data/fonts/DroidSansMono.ttf",
+    "pango_requested_description": "Droid Sans Mono Bold at absolute 12 px",
+    "resolved_pattern": "Droid Sans Mono Regular, 12 px, /src/data/fonts/DroidSansMono.ttf"
+  }
+}
