@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 /// The media that was last committed by the browser's idle update.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SongBackground {
     pub music: Vec<PathBuf>,
     pub art: Option<PathBuf>,
