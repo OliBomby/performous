@@ -46,18 +46,10 @@ fn logo(theme: &mut Theme, app: &App) {
     let width = 0.1 * theme.aspect("logo.svg");
     let phase = (app.entered.elapsed().as_secs_f32() * 2.0).min(1.0);
     let offset = 0.11 * phase * phase * (3.0 - 2.0 * phase) - 0.1;
-    let vertical_center = if matches!(
-        app.screen,
-        Screen::Intro | Screen::Configure | Screen::Group
-    ) {
-        0.035
-    } else {
-        0.05
-    };
     theme.draw(
         "logo.svg",
         -0.45 + width * 0.5,
-        -bottom() + offset + vertical_center,
+        -bottom() + offset + 0.05,
         width,
         Some(0.1),
         WHITE,
