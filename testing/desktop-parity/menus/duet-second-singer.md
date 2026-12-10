@@ -39,15 +39,16 @@ receives, using the top anchor `-0.06` and the bottom screen anchor
 `bottom() - 0.07`. This source path accounts for distinct voice lyrics, but
 the recorded native frame has no P2 phrase to compare visually.
 
-The score path is visibly different in source. Rust calls one global
-`singer_scores` after drawing the vocal layouts. It chains the primary voice
-and `other_singers`, placing both score badges in the same upper score band
-with x positions derived from their index. Its colors come from
-`singer_color(index)`, rather than the input microphone IDs. The C++ duet
-layout instead associates scores to each vocal track and places the second
-track's badge/score in its bottom layout, tinted by that player's microphone
-color. This is a source-identified P2 score marker placement/tint parity gap;
-it is not a Rust screenshot comparison.
+The score path was visibly different in the characterized Rust source. It
+chained the primary voice and `other_singers`, placing both score badges in
+one upper band with x positions derived from their index, and used a separate
+index palette. C++ places the second vocal track's score in its `BOTTOM`
+layout and tints each badge with its microphone color. This is a P2 score
+badge and four-digit score placement/tint issue. The setup marker is the same
+player glyph tinted blue or red, not literal `P1`/`P2` text. P2 lyrics are
+separate: the source routes Harmony's lyric list to its bottom lyric layout,
+but the saved native frame has no active P2 phrase to verify its displayed
+text or highlight.
 
 ## Executable score draw checkpoint
 
@@ -56,11 +57,13 @@ and Rust `singer_scores` bodies with typed recorders for anchors, colors,
 badges, and score text. Its observations are stored in
 [`duet-score-component.json`](duet-score-component.json). This component
 checkpoint pairs score values `1234` and `5678` by singer. C++ records P1 at
-`screenTop(0.025)` and P2 at `center(0.025)`; Rust records both badges at the
-same bottom-relative y coordinate (`-0.19375` at 1280x720), with x positions
-from the singer index. C++ gets P2's red tint from the red microphone
-(`1,0,0`); Rust uses its singer-index palette (`1,0.2745,0.2353`). These are
-component observations, not pixel coordinates or a rendered Rust comparison.
+`screenTop(0.025)` and P2 at `center(0.025)`. The preserved
+`pre_port_rust_events` record the original same-band placement and wrong P2
+tint. After the port, the compiled Rust method records P1 at normalized
+`(0.125,-0.23125)` and P2 at `(0.125,0.025)`, with P2 red (`1,0,0`), matching
+the C++ anchor conversion and microphone tint. The score text values remain
+`1234` and `5678`. These are component observations, not pixel coordinates or
+a rendered Rust comparison.
 
 Run with the verified Rust toolchain on PATH:
 

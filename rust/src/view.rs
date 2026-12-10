@@ -1456,7 +1456,6 @@ fn singer_scores(theme: &mut Theme, app: &App, game: &Performance) {
     if app.inputs.is_empty() {
         return;
     }
-    let singers = app.microphone_tracks().count();
     let primary = match &game.chart {
         Chart::Vocals(voice) => Some(voice),
         _ => None,
@@ -1475,14 +1474,24 @@ fn singer_scores(theme: &mut Theme, app: &App, game: &Performance) {
             a: activity,
             ..singer_color(index)
         };
-        let width = if singers > 2 { 0.04 } else { 0.065 };
-        let x = -0.49 + width * (0.5 + 2.0 * index as f32);
-        let y = -bottom() + 0.055 + width * 0.5;
-        theme.draw("sing_pbox.svg", x, y, width, Some(width), color);
+        // LayoutSinger::drawScore places each vocal track in its own score
+        // band: the primary track is anchored from the top, duet partners
+        // from the center. Its right() dimensions are margins from screen
+        // edges, while Theme::draw takes the center of the texture.
+        let height = 0.05;
+        let width = height * theme.aspect("sing_pbox.svg");
+        let badge_right = 0.15;
+        let x = badge_right - width * 0.5;
+        let y = if index == 0 {
+            -bottom() + 0.025 + height * 0.5
+        } else {
+            0.025 + 0.05 * (index - 1) as f32
+        };
+        theme.draw("sing_pbox.svg", x, y, width, Some(height), color);
         theme.text(
             "sing_score_text.svg",
             &format!("{:04}", (voice.score * 10_000.0) as u32),
-            Some((x + width * 1.55, y)),
+            Some((0.05, y)),
         );
         if let Some((rank, fade)) = voice.phrase_rank(game.time) {
             let rank_color = Color {
@@ -1501,12 +1510,10 @@ fn singer_scores(theme: &mut Theme, app: &App, game: &Performance) {
 }
 
 fn singer_color(index: usize) -> Color {
-    [
-        Color::from_rgba(50, 130, 255, 255),
-        Color::from_rgba(255, 70, 60, 255),
-        Color::from_rgba(40, 220, 95, 255),
-        Color::from_rgba(220, 100, 235, 255),
-    ][index % 4]
+    microphone_tint(
+        crate::audio_devices::MICROPHONE_COLORS
+            [index % crate::audio_devices::MICROPHONE_COLORS.len()],
+    )
 }
 
 fn results(theme: &mut Theme, app: &App) {

@@ -7,7 +7,7 @@
   "capture_resolution": "1280x720",
   "coordinate_scopes": {
     "cpp": "screenTop anchor for P1 and center anchor for P2",
-    "rust": "bottom-relative Theme coordinates, using the extracted bottom() method at 1280x720"
+    "rust": "screen-relative Theme coordinates translated from C++ right/screenTop/center anchors"
   },
   "runtime_context": "/tmp/performous-cpp-native-out/captures/run-05/performance.png",
   "cpp_events": [
@@ -18,10 +18,16 @@
     "badge\tcenter\t0.025\t1\t0\t0\t1",
     "score\t5678\tcenter\t0.025\t1\t0\t0\t1"
   ],
-  "rust_events": [
+  "pre_port_rust_events": [
     "draw\tsing_pbox.svg\t-0.4575\t-0.19375\t0.065\t0.19607843\t0.50980395\t1\t1",
     "text\tsing_score_text.svg\t1234\t-0.35675\t-0.19375",
     "draw\tsing_pbox.svg\t-0.32750002\t-0.19375\t0.065\t1\t0.27450982\t0.23529412\t1",
     "text\tsing_score_text.svg\t5678\t-0.22675002\t-0.19375"
+  ],
+  "rust_events": [
+    "draw\tsing_pbox.svg\t0.125\t-0.23124999\t0.05\t0\t0.17156863\t1\t1",
+    "text\tsing_score_text.svg\t1234\t0.05\t-0.23124999",
+    "draw\tsing_pbox.svg\t0.125\t0.025\t0.05\t1\t0\t0\t1",
+    "text\tsing_score_text.svg\t5678\t0.05\t0.025"
   ]
 }
