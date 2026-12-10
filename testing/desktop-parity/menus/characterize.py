@@ -12,6 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 BASELINE = "50fd87da1a76657cd72f07226cc802292c013a2b"
+SCENARIO_MANIFESTS = (
+    "intro-title-color.json",
+    "startup-song-loading.json",
+    "duet-selectors.json",
+)
 
 
 def at(revision: str, path: str) -> str:
@@ -28,8 +33,9 @@ def require(source: str, needle: str, context: str) -> None:
 
 
 def main() -> None:
-    manifests = sorted(path for path in Path(__file__).parent.glob("*.json") if not path.name.endswith("-component.json"))
-    assert len(manifests) == 3, f"expected 3 scenarios, found {len(manifests)}"
+    manifests = [Path(__file__).with_name(name) for name in SCENARIO_MANIFESTS]
+    missing = [path.name for path in manifests if not path.is_file()]
+    assert not missing, f"scenario manifest(s) missing: {', '.join(missing)}"
     fixtures = {item.stem: json.loads(item.read_text()) for item in manifests}
     assert all(f["baseline"] == BASELINE for f in fixtures.values())
 
@@ -61,7 +67,7 @@ def main() -> None:
         "per-player vocal selectors and duet toggle": "Duet mode" not in rust and "sing_pbox.svg" not in rust,
     }
     print(f"C++ baseline source assertions: 16 passed ({BASELINE}; source hashes match pinned C++ baseline)")
-    print(f"Scenarios: {len(manifests)}; runtime captures: 0")
+    print(f"Scenarios: {len(manifests)} ({', '.join(path.name for path in manifests)}); runtime captures: 0")
     for label, divergent in known_rust_differences.items():
         print(f"Rust parity gap [{label}]: {'observed' if divergent else 'not detected by source check'}")
 
