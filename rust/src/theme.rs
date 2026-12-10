@@ -262,10 +262,15 @@ impl Theme {
     }
 
     pub fn background(&mut self, name: &str, tint: Color) {
+        self.background_offset(name, tint, 0.0);
+    }
+
+    /// Draw a full-screen background translated vertically in screen units.
+    pub fn background_offset(&mut self, name: &str, tint: Color, offset_y: f32) {
         if let Some(texture) = self.asset(name) {
             let width = 1.0;
             let height = width * texture.height() / texture.width();
-            let rect = Rect::new(-0.5 * width, -0.5 * height, width, height);
+            let rect = Rect::new(-0.5 * width, -0.5 * height + offset_y, width, height);
             let point = screen_point(rect.x, rect.y);
             draw_texture_cached(
                 &texture,

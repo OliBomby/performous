@@ -267,7 +267,86 @@ struct TextureDrawCacheEntry {
     y: usize,
     width: usize,
     height: usize,
-    samples: Vec<[u8; 4]>,
+    samples: CachedTextureSamples,
+}
+
+enum CachedTextureSamples {
+    Raw(Vec<[u8; 4]>),
+    Palette {
+        colors: Vec<[u8; 4]>,
+        indices: Vec<u16>,
+        transformed: Vec<[u8; 4]>,
+    },
+}
+
+impl CachedTextureSamples {
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Raw(samples) => samples.capacity().saturating_mul(4),
+            Self::Palette {
+                colors,
+                indices,
+                transformed,
+            } => colors
+                .capacity()
+                .saturating_add(transformed.capacity())
+                .saturating_mul(4)
+                .saturating_add(indices.capacity().saturating_mul(2)),
+        }
+    }
+}
+
+fn compact_sample_palette(samples: Vec<[u8; 4]>) -> CachedTextureSamples {
+    use std::collections::HashMap;
+
+    const MAX_COLORS: usize = 16_384;
+    if samples.len() < 32 {
+        return CachedTextureSamples::Raw(samples);
+    }
+    let mut lookup = HashMap::<u32, u16>::new();
+    let mut colors = Vec::new();
+    let mut indices = Vec::new();
+    if lookup.try_reserve(8).is_err()
+        || colors.try_reserve(8).is_err()
+        || indices.try_reserve_exact(samples.len()).is_err()
+    {
+        return CachedTextureSamples::Raw(samples);
+    }
+    for color in samples.iter().copied() {
+        let key = u32::from_be_bytes(color);
+        let index = if let Some(&index) = lookup.get(&key) {
+            index
+        } else {
+            if colors.len() == MAX_COLORS {
+                return CachedTextureSamples::Raw(samples);
+            }
+            if colors.len() == colors.capacity()
+                && (colors.try_reserve(1).is_err() || lookup.try_reserve(1).is_err())
+            {
+                return CachedTextureSamples::Raw(samples);
+            }
+            let index = colors.len() as u16;
+            colors.push(color);
+            lookup.insert(key, index);
+            index
+        };
+        indices.push(index);
+    }
+    let palette_bytes = indices.capacity().saturating_mul(2) + colors.capacity().saturating_mul(8);
+    let raw_bytes = samples.capacity().saturating_mul(4);
+    if palette_bytes >= raw_bytes {
+        return CachedTextureSamples::Raw(samples);
+    }
+    let mut transformed = Vec::new();
+    if transformed.try_reserve_exact(colors.len()).is_err() {
+        return CachedTextureSamples::Raw(samples);
+    }
+    transformed.resize(colors.len(), [0; 4]);
+    CachedTextureSamples::Palette {
+        colors,
+        indices,
+        transformed,
+    }
 }
 
 #[inline]
@@ -665,8 +744,8 @@ fn draw_cached_texture<const APPLY_MATRIX: bool>(
                 if let Some(index) = cache.iter().position(|entry| {
                     entry.key == key && Weak::ptr_eq(&entry.texture, &texture_weak)
                 }) {
-                    let entry = cache.remove(index);
-                    blend_cached_texture::<APPLY_MATRIX>(frame, &entry, tint, matrix);
+                    let mut entry = cache.remove(index);
+                    blend_cached_texture::<APPLY_MATRIX>(frame, &mut entry, tint, matrix);
                     cache.push(entry);
                     return true;
                 }
@@ -699,7 +778,12 @@ fn draw_cached_texture<const APPLY_MATRIX: bool>(
                         ));
                     }
                 }
-                let entry = TextureDrawCacheEntry {
+                let samples = if APPLY_MATRIX {
+                    compact_sample_palette(samples)
+                } else {
+                    CachedTextureSamples::Raw(samples)
+                };
+                let mut entry = TextureDrawCacheEntry {
                     key,
                     texture: texture_weak.clone(),
                     x: bounds.x.start,
@@ -708,28 +792,21 @@ fn draw_cached_texture<const APPLY_MATRIX: bool>(
                     height,
                     samples,
                 };
-                blend_cached_texture::<APPLY_MATRIX>(frame, &entry, tint, matrix);
+                blend_cached_texture::<APPLY_MATRIX>(frame, &mut entry, tint, matrix);
+
+                let entry_bytes = entry.samples.retained_bytes();
 
                 let mut retained_bytes = cache.iter().fold(0_usize, |total, cached| {
-                    total.saturating_add(
-                        cached
-                            .samples
-                            .len()
-                            .saturating_mul(std::mem::size_of::<[u8; 4]>()),
-                    )
+                    total.saturating_add(cached.samples.retained_bytes())
                 });
-                while retained_bytes.saturating_add(byte_count) > TEXTURE_DRAW_CACHE_LIMIT_BYTES
+                while retained_bytes.saturating_add(entry_bytes) > TEXTURE_DRAW_CACHE_LIMIT_BYTES
                     || cache.len() >= 16
                 {
                     let Some(evicted) = cache.first() else {
                         break;
                     };
-                    retained_bytes = retained_bytes.saturating_sub(
-                        evicted
-                            .samples
-                            .len()
-                            .saturating_mul(std::mem::size_of::<[u8; 4]>()),
-                    );
+                    retained_bytes =
+                        retained_bytes.saturating_sub(evicted.samples.retained_bytes());
                     cache.remove(0);
                 }
                 cache.push(entry);
@@ -745,22 +822,57 @@ fn draw_cached_texture<const APPLY_MATRIX: bool>(
 
 fn blend_cached_texture<const APPLY_MATRIX: bool>(
     frame: &mut Framebuffer,
-    entry: &TextureDrawCacheEntry,
+    entry: &mut TextureDrawCacheEntry,
     tint: [u8; 4],
     matrix: glam::Mat4,
 ) {
+    if APPLY_MATRIX {
+        if let CachedTextureSamples::Palette {
+            colors,
+            transformed,
+            ..
+        } = &mut entry.samples
+        {
+            for (output, &color) in transformed.iter_mut().zip(colors.iter()) {
+                let color = if tint == [255; 4] {
+                    color
+                } else {
+                    std::array::from_fn(|channel| multiply(color[channel], tint[channel]))
+                };
+                *output = apply_color_matrix::<true>(color, matrix);
+            }
+        }
+    }
     for row in 0..entry.height {
         let destination_start = (entry.y + row) * frame.width + entry.x;
         let destination = &mut frame.pixels[destination_start..destination_start + entry.width];
         let sample_start = row * entry.width;
-        let samples = &entry.samples[sample_start..sample_start + entry.width];
-        for (pixel, &sample) in destination.iter_mut().zip(samples) {
-            let color = if tint == [255; 4] {
-                sample
-            } else {
-                std::array::from_fn(|channel| multiply(sample[channel], tint[channel]))
-            };
-            blend_pixel(pixel, apply_color_matrix::<APPLY_MATRIX>(color, matrix));
+        match &entry.samples {
+            CachedTextureSamples::Raw(samples) => {
+                for (pixel, &sample) in destination
+                    .iter_mut()
+                    .zip(&samples[sample_start..sample_start + entry.width])
+                {
+                    let color = if tint == [255; 4] {
+                        sample
+                    } else {
+                        std::array::from_fn(|channel| multiply(sample[channel], tint[channel]))
+                    };
+                    blend_pixel(pixel, apply_color_matrix::<APPLY_MATRIX>(color, matrix));
+                }
+            }
+            CachedTextureSamples::Palette {
+                indices,
+                transformed,
+                ..
+            } => {
+                for (pixel, &index) in destination
+                    .iter_mut()
+                    .zip(&indices[sample_start..sample_start + entry.width])
+                {
+                    blend_pixel(pixel, transformed[usize::from(index)]);
+                }
+            }
         }
     }
 }
@@ -936,6 +1048,60 @@ mod tests {
         }
         let cached_scaled_elapsed = cached_scaled_start.elapsed();
 
+        let matrix_start = Instant::now();
+        for frame_index in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            draw_texture_matrix_cached(
+                &scaled_layers[0],
+                0.0,
+                0.0,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(WIDTH as f32, HEIGHT as f32)),
+                    ..Default::default()
+                },
+                glam::Mat4::from_axis_angle(
+                    glam::Vec3::ONE.normalize(),
+                    0.35 + frame_index as f32 * 0.01,
+                ),
+            );
+            black_box(checksum());
+        }
+        let matrix_elapsed = matrix_start.elapsed();
+
+        let data = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5);
+        let intro_start = Instant::now();
+        for frame_index in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            theme.background_matrix(
+                "intro_bg.svg",
+                glam::Mat4::from_axis_angle(
+                    glam::Vec3::ONE.normalize(),
+                    0.35 + frame_index as f32 * 0.01,
+                ),
+            );
+            black_box(checksum());
+        }
+        let intro_elapsed = intro_start.elapsed();
+
+        let overlay_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            draw_texture_cached(
+                &scaled_layers[1],
+                0.0,
+                0.0,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(WIDTH as f32, HEIGHT as f32)),
+                    ..Default::default()
+                },
+            );
+            black_box(checksum());
+        }
+        let overlay_elapsed = overlay_start.elapsed();
+
         let text_start = Instant::now();
         for _ in 0..FRAMES {
             clear_background(Color::from_rgba(12, 16, 24, 255));
@@ -979,13 +1145,44 @@ mod tests {
         }
         let combined_elapsed = combined_start.elapsed();
         println!(
-            "renderer benchmark ({FRAMES} frames each): 3 aligned texture layers {:.3} ms/frame; 3 scaled texture layers {:.3} ms/frame; 3 cached scaled layers {:.3} ms/frame; 96 labels {:.3} ms/frame; combined {:.3} ms/frame; checksum={combined_checksum:016x}",
+            "renderer benchmark ({FRAMES} frames each): 3 aligned texture layers {:.3} ms/frame; 3 scaled texture layers {:.3} ms/frame; 3 cached scaled layers {:.3} ms/frame; synthetic matrix layer {:.3} ms/frame; Intro SVG matrix {:.3} ms/frame; alpha overlay {:.3} ms/frame; 96 labels {:.3} ms/frame; combined {:.3} ms/frame; checksum={combined_checksum:016x}",
             texture_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             scaled_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             cached_scaled_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            matrix_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            intro_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            overlay_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             text_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
             combined_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
         );
+    }
+
+    #[test]
+    #[ignore = "manual release-mode intro raster cardinality measurement"]
+    fn intro_background_sample_cardinality() {
+        use std::{collections::HashSet, path::PathBuf};
+
+        resize_framebuffer(1366, 768).unwrap();
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5);
+        theme.background_matrix(
+            "intro_bg.svg",
+            glam::Mat4::from_axis_angle(glam::Vec3::ONE.normalize(), 0.71),
+        );
+        TEXTURE_DRAW_CACHE.with_borrow(|cache| {
+            let entry = cache.last().expect("intro matrix draw should be cached");
+            let (pixel_count, unique) = match &entry.samples {
+                CachedTextureSamples::Raw(samples) => {
+                    (samples.len(), samples.iter().copied().collect::<HashSet<_>>().len())
+                }
+                CachedTextureSamples::Palette { colors, indices, .. } => (indices.len(), colors.len()),
+            };
+            println!(
+                "intro background samples: {} pixels, {unique} distinct RGBA values ({:.1}% unique)",
+                pixel_count,
+                unique as f64 * 100.0 / pixel_count as f64,
+            );
+        });
     }
 
     #[test]
@@ -1200,5 +1397,42 @@ mod tests {
         clear_background(background);
         draw_texture_cached(&texture, -0.5, 0.25, tint, params);
         assert_eq!(capture(), resized_uncached);
+    }
+
+    #[test]
+    fn palette_cached_matrix_draw_matches_uncached_tint_and_matrix() {
+        resize_framebuffer(8, 8).unwrap();
+        let pixels = (0..64)
+            .flat_map(|index| {
+                let color = match index % 4 {
+                    0 => [240, 32, 90, 255],
+                    1 => [18, 220, 100, 177],
+                    2 => [80, 14, 240, 92],
+                    _ => [240, 32, 90, 255],
+                };
+                color
+            })
+            .collect::<Vec<_>>();
+        let texture = Texture2D::from_rgba8(8, 8, &pixels);
+        let matrix = glam::Mat4::from_axis_angle(glam::Vec3::ONE.normalize(), 0.71);
+        let tint = Color::from_rgba(187, 211, 170, 223);
+        let params = DrawTextureParams {
+            dest_size: Some(vec2(8.0, 8.0)),
+            ..Default::default()
+        };
+        let capture = || with_framebuffer(<[u32]>::to_vec);
+
+        clear_background(Color::from_rgba(12, 16, 24, 255));
+        draw_texture_matrix(&texture, 0.0, 0.0, tint, params, matrix);
+        let expected = capture();
+        clear_background(Color::from_rgba(12, 16, 24, 255));
+        draw_texture_matrix_cached(&texture, 0.0, 0.0, tint, params, matrix);
+        assert_eq!(capture(), expected);
+        TEXTURE_DRAW_CACHE.with_borrow(|cache| {
+            assert!(matches!(
+                cache.last().unwrap().samples,
+                CachedTextureSamples::Palette { .. }
+            ));
+        });
     }
 }

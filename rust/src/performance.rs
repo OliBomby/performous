@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use performous::audio::{Analyzer, Microphone, PitchFrame, Tone};
 use performous::gameplay::{dance, guitar, recording};
@@ -132,6 +133,7 @@ impl Performance {
         let chart = match choice.mode {
             Mode::Vocals => Chart::Vocals(Vocals::new(
                 song.vocal_tracks.get(&choice.track)?.notes.clone(),
+                settings.number("game/notegraphscalingmode") as u8,
             )),
             Mode::Dance => {
                 let track = song.dance_tracks.get(&choice.track)?;
@@ -201,7 +203,10 @@ impl Performance {
                 .map(|index| {
                     let pick =
                         (index + usize::from(choice.mode == Mode::Vocals)) % vocal_tracks.len();
-                    Vocals::new(vocal_tracks[pick].notes.clone())
+                    Vocals::new(
+                        vocal_tracks[pick].notes.clone(),
+                        settings.number("game/notegraphscalingmode") as u8,
+                    )
                 })
                 .collect()
         };
@@ -237,6 +242,12 @@ impl Performance {
     pub fn begin_frame(&mut self, time: f64, settings: &Settings) {
         self.time = time - settings.number("audio/video_delay");
         let input_time = time - settings.number("audio/controller_delay");
+        if let Chart::Vocals(vocals) = &mut self.chart {
+            vocals.update_graph_scale(self.time);
+        }
+        for singer in &mut self.other_singers {
+            singer.update_graph_scale(self.time);
+        }
         if !self.paused
             && let Some(recording) = &mut self.recording
         {
@@ -644,12 +655,138 @@ mod practice_note_tests {
     }
 }
 
+#[derive(Clone, Copy)]
+struct VocalGraphRange {
+    min1: f64,
+    min2: f64,
+    max2: f64,
+    max1: f64,
+}
+
+struct VocalGraphScale {
+    current_bottom: f64,
+    current_top: f64,
+    target_bottom: f64,
+    target_top: f64,
+    last_update: Instant,
+}
+
+impl VocalGraphScale {
+    fn new(notes: &[Note]) -> Self {
+        let limits = pitch_limits(notes).unwrap_or((0, 0));
+        Self {
+            current_bottom: f64::from(limits.0),
+            current_top: f64::from(limits.1),
+            target_bottom: f64::from(limits.0),
+            target_top: f64::from(limits.1),
+            last_update: Instant::now(),
+        }
+    }
+
+    fn update(&mut self, notes: &[Note], time: f64, mode: u8) {
+        let now = Instant::now();
+        let elapsed = now
+            .saturating_duration_since(self.last_update)
+            .as_secs_f64()
+            .min(1.0);
+        self.last_update = now;
+        self.advance(notes, time, mode, elapsed);
+    }
+
+    fn advance(&mut self, notes: &[Note], time: f64, mode: u8, elapsed: f64) {
+        if let Some(range) = vocal_graph_range(notes, time, mode) {
+            self.target_bottom = self.target_bottom.clamp(range.min1, range.min2);
+            self.target_top = self.target_top.clamp(range.max2, range.max1);
+        }
+        let distance = 4.0 * elapsed.clamp(0.0, 1.0);
+        self.current_bottom = move_toward(self.current_bottom, self.target_bottom, distance);
+        self.current_top = move_toward(self.current_top, self.target_top, distance);
+    }
+
+    fn bounds(&self) -> Option<(f32, f32)> {
+        (self.current_bottom <= self.current_top)
+            .then_some((self.current_bottom as f32, self.current_top as f32))
+    }
+}
+
+fn move_toward(value: f64, target: f64, distance: f64) -> f64 {
+    if value < target {
+        (value + distance).min(target)
+    } else {
+        (value - distance).max(target)
+    }
+}
+
+fn pitch_limits(notes: &[Note]) -> Option<(i32, i32)> {
+    notes
+        .iter()
+        .filter(|note| note.kind != NoteKind::Sleep)
+        .map(|note| note.pitch)
+        .fold(None, |bounds, pitch| {
+            Some(bounds.map_or((pitch, pitch), |(low, high)| {
+                (low.min(pitch), high.max(pitch))
+            }))
+        })
+}
+
+fn vocal_graph_range(notes: &[Note], time: f64, mode: u8) -> Option<VocalGraphRange> {
+    let (global_low, global_high) = pitch_limits(notes)?;
+    let fixed = match mode {
+        1 => true,
+        2 => global_high - global_low <= 12,
+        3 => global_high - global_low <= 18,
+        4 => global_high - global_low <= 24,
+        5 => global_high - global_low <= 30,
+        _ => false,
+    };
+    if fixed {
+        let low = f64::from(global_low);
+        let high = f64::from(global_high);
+        return Some(VocalGraphRange {
+            min1: low,
+            min2: low,
+            max2: high,
+            max1: high,
+        });
+    }
+
+    let start = notes.partition_point(|note| note.end < time - 1.5);
+    let mut extended: Option<(i32, i32)> = None;
+    let mut near: Option<(i32, i32)> = None;
+    for note in notes
+        .iter()
+        .skip(start)
+        .take_while(|note| note.begin < time + 15.0)
+        .filter(|note| note.kind != NoteKind::Sleep)
+    {
+        extend_pitch_limits(&mut extended, note.pitch);
+        if note.begin <= time + 8.0 {
+            extend_pitch_limits(&mut near, note.pitch);
+        }
+    }
+    let ((min1, max1), (min2, max2)) = (extended?, near?);
+    (min2 <= max2).then_some(VocalGraphRange {
+        min1: f64::from(min1),
+        min2: f64::from(min2),
+        max2: f64::from(max2),
+        max1: f64::from(max1),
+    })
+}
+
+fn extend_pitch_limits(bounds: &mut Option<(i32, i32)>, pitch: i32) {
+    *bounds = Some(bounds.map_or((pitch, pitch), |(low, high)| {
+        (low.min(pitch), high.max(pitch))
+    }));
+}
+
 pub struct Vocals {
     pub notes: Vec<Note>,
     pub pitch_history: VecDeque<(f64, f32)>,
     pub powers: Vec<f32>,
     pub stars: Vec<bool>,
     pub score: f64,
+    graph_scale: VocalGraphScale,
+    graph_scaling_mode: u8,
     cursor: usize,
     frame: u64,
     end_frame: u64,
@@ -662,9 +799,10 @@ pub struct Vocals {
 }
 
 impl Vocals {
-    fn new(notes: Vec<Note>) -> Self {
+    fn new(notes: Vec<Note>, graph_scaling_mode: u8) -> Self {
         let total: f64 = notes.iter().map(max_score).sum();
         let end_frame = notes.last().map_or(0, |note| (note.end / 0.01) as u64);
+        let graph_scale = VocalGraphScale::new(&notes);
         Self {
             powers: vec![0.0; notes.len()],
             stars: vec![false; notes.len()],
@@ -674,6 +812,8 @@ impl Vocals {
             frame: 0,
             end_frame,
             score: 0.0,
+            graph_scale,
+            graph_scaling_mode,
             factor: if total > 0.0 { 1.0 / total } else { 0.0 },
             note_score: 0.0,
             phrase_score: 0.0,
@@ -681,6 +821,15 @@ impl Vocals {
             phrase_feedback: None,
             activity: 0,
         }
+    }
+
+    fn update_graph_scale(&mut self, time: f64) {
+        self.graph_scale
+            .update(&self.notes, time, self.graph_scaling_mode);
+    }
+
+    pub fn graph_bounds(&self) -> Option<(f32, f32)> {
+        self.graph_scale.bounds()
     }
 
     fn score_until(&mut self, time: f64, pitch: Option<PitchFrame>, difficulty: u8) {
@@ -830,11 +979,14 @@ mod vocals_tests {
             pitch: 60,
             syllable: String::new(),
         };
-        let mut vocals = Vocals::new(vec![
-            note(NoteKind::Golden, 0.0, 0.1),
-            note(NoteKind::Sleep, 0.1, 0.2),
-            note(NoteKind::Normal, 0.2, 0.3),
-        ]);
+        let mut vocals = Vocals::new(
+            vec![
+                note(NoteKind::Golden, 0.0, 0.1),
+                note(NoteKind::Sleep, 0.1, 0.2),
+                note(NoteKind::Normal, 0.2, 0.3),
+            ],
+            0,
+        );
         let pitch = PitchFrame {
             hz: 523.251,
             note: 72.0,
@@ -848,5 +1000,91 @@ mod vocals_tests {
         assert_eq!(vocals.phrase_rank(0.7), None);
         vocals.score_until(0.31, None, 2);
         assert!((vocals.score - 2.0 / 3.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn vocal_graph_scale_starts_at_song_range_and_moves_at_four_semitones_per_second() {
+        let note = |begin, end, pitch| Note {
+            kind: NoteKind::Normal,
+            begin,
+            end,
+            pitch,
+            syllable: String::new(),
+        };
+        let notes = vec![
+            note(0.0, 1.0, 48),
+            note(9.0, 10.5, 60),
+            note(14.0, 15.5, 66),
+            // Keep the song's low extreme outside the dynamic 15-second range
+            // so the scaler has to move its lower target toward the near notes.
+            note(30.0, 31.0, 43),
+            note(30.0, 31.0, 80),
+        ];
+        let mut scale = VocalGraphScale::new(&notes);
+        assert_eq!(scale.bounds(), Some((43.0, 80.0)));
+
+        scale.advance(&notes, 10.0, 0, 0.5);
+        assert_eq!(scale.bounds(), Some((45.0, 78.0)));
+        scale.advance(&notes, 10.0, 0, 1.0);
+        assert_eq!(scale.bounds(), Some((49.0, 74.0)));
+    }
+
+    #[test]
+    fn vocal_graph_scale_keeps_fixed_modes_at_full_song_limits() {
+        let note = |begin, end, pitch| Note {
+            kind: NoteKind::Normal,
+            begin,
+            end,
+            pitch,
+            syllable: String::new(),
+        };
+        let notes = vec![note(0.0, 1.0, 48), note(20.0, 21.0, 60)];
+        let mut scale = VocalGraphScale::new(&notes);
+        scale.advance(&notes, 0.0, 1, 1.0);
+        assert_eq!(scale.bounds(), Some((48.0, 60.0)));
+    }
+
+    #[test]
+    fn automatic_fixed_mode_uses_cplusplus_span_threshold_and_eight_second_boundary() {
+        let note = |begin, pitch| Note {
+            kind: NoteKind::Normal,
+            begin,
+            end: begin + 1.0,
+            pitch,
+            syllable: String::new(),
+        };
+        let notes = vec![note(0.0, 48), note(8.0, 60), note(10.0, 67)];
+        let range = vocal_graph_range(&notes, 0.0, 2).unwrap();
+        assert_eq!(
+            (range.min1, range.min2, range.max2, range.max1),
+            (48.0, 48.0, 60.0, 67.0)
+        );
+
+        let wider = vec![note(0.0, 48), note(20.0, 61)];
+        let range = vocal_graph_range(&wider, 0.0, 2).unwrap();
+        assert_eq!(
+            (range.min1, range.min2, range.max2, range.max1),
+            (48.0, 48.0, 48.0, 48.0)
+        );
+    }
+
+    #[test]
+    fn automatic_fixed_mode_thresholds_match_cpp_scaler_factory() {
+        let note = |pitch| Note {
+            kind: NoteKind::Normal,
+            begin: 0.0,
+            end: 1.0,
+            pitch,
+            syllable: String::new(),
+        };
+        for (mode, span) in [(2, 12), (3, 18), (4, 24), (5, 30)] {
+            let notes = vec![note(48), note(48 + span)];
+            let range = vocal_graph_range(&notes, 0.0, mode).unwrap();
+            assert_eq!(
+                (range.min1, range.min2, range.max2, range.max1),
+                (48.0, 48.0, f64::from(48 + span), f64::from(48 + span)),
+                "mode {mode} must use its fixed threshold at exactly {span} semitones"
+            );
+        }
     }
 }

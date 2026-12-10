@@ -362,7 +362,7 @@ fn draw_cover_mesh(
     brightness: f32,
 ) {
     let (sin, cos) = angle.sin_cos();
-    let cover_bottom = bottom() - 0.035;
+    let cover_bottom = bottom();
     let corners = [
         (-0.5 * width, -height),
         (0.5 * width, -height),
@@ -421,6 +421,22 @@ fn draw_fullscreen_texture(texture: &Texture2D) {
         texture,
         far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height)),
         WHITE,
+    );
+}
+
+fn draw_static_song_background(texture: &Texture2D) {
+    let height = texture.height() / texture.width().max(1.0);
+    let rect = far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height));
+    let point = screen_point(rect.x, rect.y);
+    draw_texture_cached(
+        texture,
+        point.x,
+        point.y,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+            ..Default::default()
+        },
     );
 }
 
@@ -488,8 +504,8 @@ mod song_cover_tests {
             let front = pixels[..160 * 120]
                 .iter()
                 .any(|pixel| *pixel == 0x00ff_ffff);
-            let reflection_y =
-                (screen_height() * 0.5 + screen_width() * (bottom() - 0.035)) as usize;
+            let projected_bottom = bottom() * 1.5 / (1.5 + 0.2);
+            let reflection_y = (screen_height() * 0.5 + screen_width() * projected_bottom) as usize;
             let reflection = pixels[reflection_y * 160..]
                 .iter()
                 .any(|pixel| (0x0050_5050..0x00b0_b0b0).contains(pixel));
@@ -823,7 +839,7 @@ fn players(theme: &mut Theme, app: &App) {
 }
 
 fn playlist(theme: &mut Theme, app: &App) {
-    backdrop(theme, None, 0, None, app.camera.picture());
+    backdrop(theme, None, 0, None, app.camera.picture(), false);
     let names: Vec<_> = app
         .playlist
         .iter()
@@ -836,7 +852,7 @@ fn playlist(theme: &mut Theme, app: &App) {
 }
 
 fn join(theme: &mut Theme, app: &App) {
-    backdrop(theme, None, 1, None, None);
+    backdrop(theme, None, 1, None, None, false);
     let mut selected = 0;
     let labels: Vec<_> = app
         .join_choices()
@@ -893,29 +909,38 @@ fn backdrop(
     background_seed: usize,
     video: Option<&Texture2D>,
     camera: Option<&Texture2D>,
+    static_background: bool,
 ) {
     if let Some(texture) = path.and_then(|path| theme.texture(path)) {
-        draw_song_background(&texture);
+        if static_background {
+            draw_static_song_background(&texture);
+        } else {
+            draw_song_background(&texture);
+        }
     } else if let Some(texture) = theme
         .background_for_seed(background_seed)
         .and_then(|path| theme.texture(&path))
         .or_else(|| theme.asset("backgrounds/concert-3387324_1920.jpg"))
     {
-        let ar = texture.width() / texture.height().max(1.0);
-        let width = (2.0 * bottom() * ar).max(1.0);
-        let height = width / ar;
-        let rect = far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height));
-        let point = screen_point(rect.x, rect.y);
-        draw_texture_cached(
-            &texture,
-            point.x,
-            point.y,
-            WHITE,
-            DrawTextureParams {
-                dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
-                ..Default::default()
-            },
-        );
+        if static_background {
+            draw_static_song_background(&texture);
+        } else {
+            let ar = texture.width() / texture.height().max(1.0);
+            let width = (2.0 * bottom() * ar).max(1.0);
+            let height = width / ar;
+            let rect = far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height));
+            let point = screen_point(rect.x, rect.y);
+            draw_texture_cached(
+                &texture,
+                point.x,
+                point.y,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+                    ..Default::default()
+                },
+            );
+        }
     }
     if let Some(texture) = camera {
         let height = texture.height() / texture.width().max(1.0);
@@ -968,6 +993,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
         game.fallback_background_seed,
         app.video.picture(app.video_time()),
         app.camera.picture(),
+        true,
     );
     if app.screen == Screen::Perform {
         match &game.chart {
@@ -1064,7 +1090,6 @@ enum VocalLayout {
 
 fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, layout: VocalLayout) {
     let karaoke = app.settings.number("game/karaoke_mode");
-    let scaling_mode = app.settings.number("game/notegraphscalingmode") as u8;
     let start = vocals
         .notes
         .partition_point(|note| note.end < game.time - 1.5);
@@ -1082,8 +1107,9 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
             .fold((i32::MAX, i32::MIN), |(low, high), (_, note)| {
                 (low.min(note.pitch), high.max(note.pitch))
             });
-        let (low, high) =
-            vocal_pitch_bounds(&vocals.notes, game.time, scaling_mode).unwrap_or(visible_bounds);
+        let (low, high) = vocals
+            .graph_bounds()
+            .unwrap_or((visible_bounds.0 as f32, visible_bounds.1 as f32));
         let average = (f64::from(low) + f64::from(high)) as f32 * 0.5;
         let (center, height) = match layout {
             VocalLayout::Full => (0.0, 0.5),
@@ -1093,15 +1119,10 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         let unit =
             height / (f64::from(high) - f64::from(low) + 14.0).max(f64::from(48.0 * height)) as f32;
         let y = |pitch: f32| center + (average - pitch) * unit;
-        let octave = 12.0 * unit;
-        theme.draw(
-            "notelines.svg",
-            0.0,
-            y(average.div_euclid(12.0) * 12.0 + 5.5),
-            1.0,
-            Some(octave),
-            WHITE,
-        );
+        // The original graph crops the repeating octave texture to its pitch
+        // range. Draw the same octave strips so the range and semitone spacing
+        // stay tied to the scaler bounds.
+        draw_vocal_notelines(theme, low, high, unit, &y);
         for (index, note) in visible {
             let x = -0.2 + ((note.begin - game.time) * 0.2) as f32 - unit;
             let width = ((note.end - note.begin) * 0.2) as f32 + 2.0 * unit;
@@ -1136,18 +1157,22 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         }
         if app.settings.enabled("game/pitch") {
             let mut last: Option<(f64, Vec2)> = None;
+            let mut note_index = 0;
+            let mut previous_note = None;
             for (time, note) in &vocals.pitch_history {
-                let next_note = vocals.notes.iter().find(|chart_note| {
-                    chart_note.kind != NoteKind::Sleep && chart_note.end >= *time
-                });
-                let preceding = vocals
-                    .notes
-                    .partition_point(|chart_note| chart_note.begin <= *time);
-                let previous_note = vocals.notes[..preceding]
-                    .iter()
-                    .rev()
-                    .find(|chart_note| chart_note.kind != NoteKind::Sleep);
+                while let Some(chart_note) = vocals.notes.get(note_index) {
+                    if chart_note.kind == NoteKind::Sleep {
+                        note_index += 1;
+                    } else if chart_note.end < *time {
+                        previous_note = Some(chart_note);
+                        note_index += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let next_note = vocals.notes.get(note_index);
                 let target = match (previous_note, next_note) {
+                    (_, Some(next)) if next.begin <= *time => next.pitch as f32,
                     (Some(previous), Some(next)) => (previous.pitch + next.pitch) as f32 * 0.5,
                     (Some(previous), None) => previous.pitch as f32,
                     (None, Some(next)) => next.pitch as f32,
@@ -1221,57 +1246,103 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
     }
 }
 
-fn vocal_pitch_bounds(notes: &[Note], time: f64, mode: u8) -> Option<(i32, i32)> {
-    let global = notes
-        .iter()
-        .filter(|note| note.kind != NoteKind::Sleep)
-        .map(|note| note.pitch)
-        .fold(None, |bounds: Option<(i32, i32)>, pitch| {
-            Some(bounds.map_or((pitch, pitch), |(low, high)| {
-                (low.min(pitch), high.max(pitch))
-            }))
-        })?;
-    let octave_span = global.1 - global.0;
-    let fixed = match mode {
-        1 => true,
-        2 => octave_span <= 12,
-        3 => octave_span <= 18,
-        4 => octave_span <= 24,
-        5 => octave_span <= 30,
-        _ => false,
+fn draw_vocal_notelines(
+    theme: &mut Theme,
+    low: f32,
+    high: f32,
+    unit: f32,
+    y: &impl Fn(f32) -> f32,
+) {
+    let Some(texture) = theme.asset("notelines.svg") else {
+        return;
     };
-    if fixed {
-        return Some(global);
-    }
-
-    let start = notes.partition_point(|note| note.end < time - 1.5);
-    let mut extended: Option<(i32, i32)> = None;
-    let mut near: Option<(i32, i32)> = None;
-    for note in notes
-        .iter()
-        .skip(start)
-        .take_while(|note| note.begin < time + 15.0)
-    {
-        if note.kind == NoteKind::Sleep {
-            continue;
+    let source_octave = texture.height();
+    let source_c_line = vocal_grid_c_line(source_octave);
+    let semitone_pixels = source_octave / 12.0;
+    let range_low = low;
+    let range_high = high + 1.0;
+    let first_pitch = range_low.floor() as i32;
+    let last_pitch = range_high.ceil() as i32;
+    for pitch in first_pitch..last_pitch {
+        let lower = range_low.max(pitch as f32);
+        let upper = range_high.min((pitch + 1) as f32);
+        let pitch_class = pitch.rem_euclid(12);
+        if pitch_class == 11 {
+            // The C line is deliberately at 245.3/256px, so its texture seam
+            // falls a fraction of a semitone before pitch + 0.5.
+            let seam = pitch as f32 + source_c_line / semitone_pixels - pitch_class as f32;
+            let before_seam_end = upper.min(seam);
+            if before_seam_end > lower {
+                draw_vocal_grid_fragment(
+                    &texture,
+                    lower,
+                    before_seam_end,
+                    source_y_b_to_seam(before_seam_end, pitch, source_c_line, semitone_pixels),
+                    source_y_b_to_seam(lower, pitch, source_c_line, semitone_pixels),
+                    unit,
+                    y,
+                );
+            }
+            let after_seam_begin = lower.max(seam);
+            if upper > after_seam_begin {
+                draw_vocal_grid_fragment(
+                    &texture,
+                    after_seam_begin,
+                    upper,
+                    source_y_seam_to_c(upper, pitch, source_c_line, semitone_pixels),
+                    source_y_seam_to_c(after_seam_begin, pitch, source_c_line, semitone_pixels),
+                    unit,
+                    y,
+                );
+            }
+        } else if upper > lower {
+            let source_top = vocal_grid_source_y(upper, source_octave);
+            let source_bottom = vocal_grid_source_y(lower, source_octave);
+            draw_vocal_grid_fragment(&texture, lower, upper, source_top, source_bottom, unit, y);
         }
-        extend_pitch_bounds(&mut extended, note.pitch);
-        if note.begin < time + 8.0 {
-            extend_pitch_bounds(&mut near, note.pitch);
-        }
     }
-    let (extended_low, extended_high) = extended?;
-    let (near_low, near_high) = near?;
-    Some((
-        global.0.clamp(extended_low, near_low),
-        global.1.clamp(near_high, extended_high),
-    ))
 }
 
-fn extend_pitch_bounds(bounds: &mut Option<(i32, i32)>, pitch: i32) {
-    *bounds = Some(bounds.map_or((pitch, pitch), |(low, high)| {
-        (low.min(pitch), high.max(pitch))
-    }));
+fn vocal_grid_c_line(source_octave: f32) -> f32 {
+    source_octave * (245.3 / 256.0)
+}
+
+fn vocal_grid_source_y(pitch: f32, source_octave: f32) -> f32 {
+    let pitch_class = pitch.rem_euclid(12.0);
+    vocal_grid_c_line(source_octave) - pitch_class * source_octave / 12.0
+}
+
+fn source_y_b_to_seam(pitch: f32, start: i32, c_line: f32, semitone: f32) -> f32 {
+    c_line - start.rem_euclid(12) as f32 * semitone - (pitch - start as f32) * semitone
+}
+
+fn source_y_seam_to_c(pitch: f32, start: i32, c_line: f32, semitone: f32) -> f32 {
+    c_line + (start as f32 + 1.0 - pitch) * semitone
+}
+
+fn draw_vocal_grid_fragment(
+    texture: &Texture2D,
+    lower: f32,
+    upper: f32,
+    source_top: f32,
+    source_bottom: f32,
+    unit: f32,
+    y: &impl Fn(f32) -> f32,
+) {
+    let dest_y = y(upper);
+    let height = (upper - lower) * unit;
+    picture_region(
+        texture,
+        Rect::new(-0.5, dest_y, 1.0, height),
+        WHITE,
+        Some(Rect::new(
+            0.0,
+            source_top,
+            texture.width(),
+            source_bottom - source_top,
+        )),
+        false,
+    );
 }
 
 fn lyric_zoom(text_style: u8, time: f64, begin: f64, end: f64) -> f32 {
@@ -1293,33 +1364,6 @@ fn lyric_zoom(text_style: u8, time: f64, begin: f64, end: f64) -> f32 {
 mod singing_setting_tests {
     use super::*;
 
-    fn note(begin: f64, end: f64, pitch: i32) -> Note {
-        Note {
-            kind: NoteKind::Normal,
-            begin,
-            end,
-            pitch,
-            syllable: String::new(),
-        }
-    }
-
-    #[test]
-    fn graph_scaling_modes_choose_fixed_or_dynamic_bounds() {
-        let chart = vec![
-            note(0.0, 2.0, 48),
-            note(9.0, 10.5, 60),
-            note(14.0, 15.5, 66),
-            note(22.0, 23.0, 43),
-            note(30.0, 31.0, 80),
-        ];
-        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 1), Some((43, 80)));
-        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 0), Some((43, 66)));
-        assert_eq!(vocal_pitch_bounds(&chart, 10.0, 2), Some((43, 66)));
-
-        let one_octave = vec![note(0.0, 1.0, 48), note(2.0, 3.0, 60)];
-        assert_eq!(vocal_pitch_bounds(&one_octave, 0.0, 2), Some((48, 60)));
-    }
-
     #[test]
     fn western_lyric_highlight_decays_and_asian_highlight_persists() {
         assert_eq!(lyric_zoom(0, 1.0, 1.0, 3.0), 1.1);
@@ -1329,6 +1373,19 @@ mod singing_setting_tests {
         assert_eq!(lyric_zoom(1, 2.0, 1.0, 3.0), 1.075);
         assert_eq!(lyric_zoom(1, 3.0, 1.0, 3.0), 1.1);
         assert_eq!(lyric_zoom(1, 4.0, 1.0, 3.0), 1.1);
+    }
+
+    #[test]
+    fn note_grid_crop_uses_semitone_rows_and_stitches_the_octave_seam() {
+        let lower_c_source = vocal_grid_source_y(1.0, 256.0);
+        let seam = 245.3 / (256.0 / 12.0);
+        let b_to_c_semitone = source_y_b_to_seam(seam, 11, 245.3, 256.0 / 12.0);
+        let seam_to_c = source_y_seam_to_c(seam, 11, 245.3, 256.0 / 12.0);
+        let octave_seam = source_y_seam_to_c(12.0, 11, 245.3, 256.0 / 12.0);
+        assert!((lower_c_source - 223.96667).abs() < 0.001);
+        assert!(b_to_c_semitone.abs() < 0.001);
+        assert!((seam_to_c - 256.0).abs() < 0.001);
+        assert!((octave_seam - 245.3).abs() < 0.001);
     }
 }
 
@@ -1390,7 +1447,8 @@ fn singer_color(index: usize) -> Color {
 }
 
 fn results(theme: &mut Theme, app: &App) {
-    theme.background("score_window.svg", WHITE);
+    let vertical_offset = (0.8 - 2.0 * app.entered.elapsed().as_secs_f32()).max(0.0);
+    theme.background_offset("score_window.svg", WHITE, vertical_offset);
     let scores = app.all_scores();
     let rank = if let Some(winner) = scores.first() {
         let thresholds = match winner.mode {
@@ -1428,7 +1486,7 @@ fn results(theme: &mut Theme, app: &App) {
         theme.draw(
             "score_bar_bg.svg",
             x,
-            0.20 - height * 0.5,
+            0.20 - height * 0.5 + vertical_offset,
             0.09,
             Some(height),
             tint,
@@ -1437,7 +1495,12 @@ fn results(theme: &mut Theme, app: &App) {
             let ratio = (player.score as f32 / 10_000.0).clamp(0.0, 1.0);
             picture_region(
                 &fill,
-                Rect::new(x - 0.045, 0.20 - height * ratio, 0.09, height * ratio),
+                Rect::new(
+                    x - 0.045,
+                    0.20 - height * ratio + vertical_offset,
+                    0.09,
+                    height * ratio,
+                ),
                 tint,
                 Some(Rect::new(
                     0.0,
@@ -1448,9 +1511,17 @@ fn results(theme: &mut Theme, app: &App) {
                 false,
             );
         }
-        theme.text("score_txt.svg", &player.score.to_string(), Some((x, 0.26)));
-        theme.text("score_txt.svg", &player.track, Some((x, 0.22)));
+        theme.text(
+            "score_txt.svg",
+            &player.score.to_string(),
+            Some((x, 0.26 + vertical_offset)),
+        );
+        theme.text(
+            "score_txt.svg",
+            &player.track,
+            Some((x, 0.22 + vertical_offset)),
+        );
     }
-    theme.label("score_rank.svg", rank, None);
+    theme.label("score_rank.svg", rank, Some((0.0, vertical_offset)));
     logo(theme, app);
 }
