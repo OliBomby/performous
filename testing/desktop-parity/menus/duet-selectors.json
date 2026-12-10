@@ -1,0 +1,16 @@
+{
+  "id": "duet-selectors",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source": "game/screen_sing.cc + data/themes/default/sing_pbox.svg",
+  "reference_capture": null,
+  "capture_status": "blocked: no runnable exact-baseline desktop binary available",
+  "environment": {"resolution": "1280x720", "theme": "default", "locale": "en", "settings": {"players": 2}, "song": "two distinct named vocal tracks"},
+  "input": [{"at_ms": 0, "action": "open song"}, {"at_ms": 500, "action": "capture duet menu"}, {"at_ms": 750, "action": "toggle normal mode"}, {"at_ms": 1000, "action": "capture normal mode"}],
+  "assertions": [
+    "Two-player menu offers Duet mode and Normal mode.",
+    "In duet mode, each player's vocal selector is visible and initialized to its corresponding vocal track.",
+    "Normal mode selects the combined Together track and suppresses the redundant second-player selector.",
+    "The menu draws sing_pbox.svg beside each visible player selector, tinted with that player's microphone color when an analyzer exists."
+  ],
+  "source_map": ["game/screen_sing.cc:95-115", "game/screen_sing.cc:128-158", "game/screen_sing.cc:186", "game/screen_sing.cc:717-739", "data/themes/default/sing_pbox.svg"]
+}

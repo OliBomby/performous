@@ -1,0 +1,21 @@
+# Desktop parity contract
+
+## Boundary and comparison unit
+
+The unit is one desktop process replay: the same settings, theme and assets, song/chart, platform and window geometry, followed by the same ordered input actions at the same elapsed times. Compare observable screen state: active screen, menu labels and affordances, player/track assignments, loading stages, placement, appearance and transition timing. A replay record includes its source revision and build identity, settings, asset/chart hashes, resolution, theme, input timestamps and expected observations.
+
+The source baseline is C++ commit `50fd87da1a76657cd72f07226cc802292c013a2b`. The Rust worktree used when these fixtures were recorded was `0e6bf0f354db3ea60589acd3cc1133797345579a`; source checks compare the current Rust worktree without requiring that HEAD. The existing browser behavior is outside this contract. The target is safe Rust with behavior and speed matching C++; no visible behavior change is silently accepted. Source bugs and quirks remain part of the baseline until parity is established; fixes are separate follow-up work.
+
+## Differences and determinism
+
+No visible or input-observable difference is allowed. Pixel comparisons use a same-platform, same-size, same-theme, same-phase capture where possible; image-backend raster differences must be reported and investigated rather than waived by a broad tolerance. Animation timing is normalized by replaying the same input at the same elapsed time and sampling a specified stable phase. Normalization makes two runs comparable; it does not permit changed positions, colors, labels, progress, affordances or timing. Audio-device enumeration and frame scheduling are recorded as environment data and cannot be used to excuse missing UI behavior.
+
+## Characterization evidence
+
+`testing/desktop-parity/menus/` contains three scenario manifests, a source assertion script, and an executable `Game::drawLogo` component probe. The manifests are a source inventory of deterministic actions and expected observations, not executable desktop scenarios. `characterize.py` validates baseline C++ source assertions and compares selected behavior with the current Rust source; `probe_draw_logo.py` compiles the original C++ method body with recording stubs. Both are source/component evidence, not an executable visual comparison. `source-provenance.json` pins the SHA-256 digests of the C++ files used to the C++ baseline commit, so these checks do not depend on a particular checkout HEAD or a `/tmp` archive. At this capture, no reference_build executable was found. `/tmp/performous-reference-root/usr/games/performous` identifies itself as packaged 1.3.1 but cannot start because `libboost_program_options.so.1.88.0` is unavailable; its visuals are supplemental only and are not goldens. The checked-in `Performous.exe` files are Windows binaries and are not used as Linux reference evidence.
+
+## Existing replay coverage and verification
+
+The existing Rust replay tests reference 14 recorded gameplay replays in `testing/replays/`: 8 guitar/drum cases and 6 dance cases. They assert scoring and note state; they are not desktop UI parity tests and currently run only against Rust. The source C++ test host has unit/replay tests under `testing/`, but those do not capture menu rendering. Desktop smoke coverage is `rust/tests/desktop_smoke.py` and is a Rust-only startup check. The new menu source assertion runner reports scenario counts and divergent Rust observations; it must not be described as a C++/Rust runtime differential.
+
+Before production changes, qualify the exact C++ baseline with an executable desktop build or isolated source-level harness and preserve raw observations for each scenario. Once available, run each scenario against both executables and report the input count, observations compared, and differences. Executable C++ components currently cover logo placement, song navigation, preview-start selection, and song playback status. The playback `cases.json` further inventories source-derived screen update, lyric layout, input, and timing cases; those entries have no executable capture yet. The three menu manifests cover intro title/text color, startup/song loading, and duet selector/second-player cue. Full desktop runtime capture count remains zero until an exact source build can be launched.

@@ -1,0 +1,195 @@
+{
+  "schema": "performous.desktop-playback-parity.v1",
+  "reference": {
+    "language": "C++",
+    "revision": "50fd87da1a76657cd72f07226cc802292c013a2b",
+    "authority": "source-level behavior; runtime evidence must record the exact executable build",
+    "evidence_tiers": {
+      "executable-component": "Exact source method body extracted from checked-out C++ and compiled with local state/media stubs; scripts named per case.",
+      "source-derived": "Observed directly in the pinned C++ source; awaiting exact desktop process capture."
+    }
+  },
+  "cases": [
+    {
+      "id": "navigation.wrap.forward",
+      "inputs": {
+        "song_count": 4,
+        "target": 3,
+        "advance": 1
+      },
+      "expected": {
+        "target": 0
+      },
+      "source": "game/songs.cc:Songs::advance",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "navigation.wrap.backward",
+      "inputs": {
+        "song_count": 4,
+        "target": 0,
+        "advance": -1
+      },
+      "expected": {
+        "target": 3
+      },
+      "source": "game/songs.cc:Songs::advance",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "navigation.empty.noop",
+      "inputs": {
+        "song_count": 0,
+        "target": 7,
+        "advance": 1
+      },
+      "expected": {
+        "target": 7
+      },
+      "source": "game/songs.cc:Songs::advance",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "preview.explicit-start",
+      "inputs": {
+        "jukebox": false,
+        "preview_start_seconds": 17.5
+      },
+      "expected": {
+        "start_seconds": 17.5
+      },
+      "source": "game/screen_songs.cc:ScreenSongs::update",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "preview.fallback.short-or-ini",
+      "inputs": {
+        "jukebox": false,
+        "preview_start_seconds": null,
+        "ini_format": false,
+        "duration_seconds": 49.9
+      },
+      "expected": {
+        "start_seconds": 5.0
+      },
+      "source": "game/song_playback.cc:Song::getPreviewStart",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "preview.fallback-long",
+      "inputs": {
+        "jukebox": false,
+        "preview_start_seconds": null,
+        "ini_format": false,
+        "duration_seconds": 50.0
+      },
+      "expected": {
+        "start_seconds": 30.0
+      },
+      "source": "game/song_playback.cc:Song::getPreviewStart",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "preview.jukebox-start",
+      "inputs": {
+        "jukebox": true,
+        "preview_start_seconds": 17.5
+      },
+      "expected": {
+        "start_seconds": 0.0
+      },
+      "source": "game/screen_songs.cc:ScreenSongs::update",
+      "evidence": "executable-component"
+    },
+    {
+      "id": "lyrics.next-row-appearance-boundary",
+      "inputs": {
+        "time_seconds": 10.0,
+        "next_row_first_note_begin_seconds": 13.999
+      },
+      "expected": {
+        "row_exists": true
+      },
+      "source": "game/layout_singer.cc:LayoutSinger::draw",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "lyrics.next-row-not-yet-visible-boundary",
+      "inputs": {
+        "time_seconds": 10.0,
+        "next_row_first_note_begin_seconds": 14.0
+      },
+      "expected": {
+        "row_exists": false
+      },
+      "source": "game/layout_singer.cc:LayoutSinger::draw",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "lyrics.expiration-strict-boundary",
+      "inputs": {
+        "time_seconds": 12.001,
+        "last_note_end_seconds": 12.0
+      },
+      "expected": {
+        "row_expired": true
+      },
+      "source": "game/layout_singer.hh:LyricRow::expired",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "skip.instrumental-break",
+      "inputs": {
+        "status": "instrumental_break",
+        "time_seconds": 20.0,
+        "lyrics_begin_seconds": [
+          30.0,
+          27.0
+        ]
+      },
+      "expected": {
+        "seek_delta_seconds": 4.0
+      },
+      "source": "game/screen_sing.cc:ScreenSing::manageEvent",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "skip.instrumental-break-before-song",
+      "inputs": {
+        "status": "instrumental_break",
+        "time_seconds": -1.0
+      },
+      "expected": {
+        "seek_absolute_seconds": 0.0
+      },
+      "source": "game/screen_sing.cc:ScreenSing::manageEvent",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "restart.shift-restart-delay",
+      "inputs": {
+        "key": "Shift+R",
+        "position_seconds": 42.0
+      },
+      "expected": {
+        "pause_before_seek_restore": true,
+        "sleep_ms": 500,
+        "restored_position_seconds": 42.0
+      },
+      "source": "game/screen_sing.cc:ScreenSing::manageEvent",
+      "evidence": "source-derived"
+    },
+    {
+      "id": "song-title-format",
+      "inputs": {
+        "artist": "The Artist",
+        "title": "The Song"
+      },
+      "expected": {
+        "display": "The Artist - The Song"
+      },
+      "source": "game/screen_sing.cc:ScreenSing::prepare",
+      "evidence": "source-derived"
+    }
+  ]
+}

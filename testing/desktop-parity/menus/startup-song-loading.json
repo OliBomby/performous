@@ -1,0 +1,15 @@
+{
+  "id": "startup-song-loading",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source": "game/main.cc + game/game.cc + game/screen_sing.cc",
+  "reference_capture": null,
+  "capture_status": "blocked: no runnable exact-baseline desktop binary available",
+  "environment": {"resolution": "1280x720", "theme": "default", "locale": "en", "song": "two-vocal-track fixture with valid audio and chart"},
+  "input": [{"at_ms": 0, "action": "launch"}, {"at_ms": 3000, "action": "choose Perform"}, {"at_ms": 3500, "action": "choose fixture song"}],
+  "assertions": [
+    "Startup reports Loading audio samples (50%), Creating screens (70%), Entering main menu (80%), then Loading complete (100%).",
+    "Entering a song reports Initializing webcam (10%), Loading video (20%), Loading song (40%), Loading menu (70%), then Loading complete (100%).",
+    "Each loading() call updates the notification and immediately renders the logo, notification, and a 20-segment progress bar with the source's inclusive segment loop."
+  ],
+  "source_map": ["game/main.cc:118-145", "game/game.cc:57-85", "game/screen_sing.cc:47-87"]
+}
