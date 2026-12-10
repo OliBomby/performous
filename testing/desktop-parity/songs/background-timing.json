@@ -1,0 +1,40 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "kind": "source-characterization",
+  "scenario": "rapid selected-song changes while the song browser is open",
+  "initial": {"song": "A", "background": "art-A", "music": "music-A"},
+  "actions_seconds": [
+    {"at": 0.1, "song": "B", "background": "art-B", "music": "music-B"},
+    {"at": 0.2, "song": "C", "background": "art-C", "music": "music-C"}
+  ],
+  "samples_seconds": [0.0, 0.1, 0.2, 0.499, 0.501, 0.51, 0.799, 0.801, 0.9],
+  "expected": {
+    "cpp_background": ["art-A", "art-A", "art-A", "art-A", "art-C", "art-C", "art-C", "art-C", "art-C"],
+    "rust_background": ["art-A", "art-B", "art-C", "art-C", "art-C", "art-C", "art-C", "art-C", "art-C"],
+    "cpp_preview_song": ["A", "A", "A", "A", "C", "C", "C", "C", "C"],
+    "rust_preview_song": ["A", "A", "A", "A", "C", "C", "C", "C", "C"]
+  },
+  "same_music_case": {
+    "description": "After C preview is active, select D with the same music identity; C++ leaves C media active, Rust immediately selects D art/video.",
+    "cpp_media_change": false,
+    "rust_selected_art_change": true
+  },
+  "forced_playback_change": {
+    "condition": "after idle exceeds 1s, preview is not playing or its position exceeds its length",
+    "source_effect": "C++ sets songChange, advances selection, resets idle timer, then reloads media after the 300ms idle gate even if music identity is unchanged",
+    "rust_effect": "preview settle remains tied to last_navigation; a nonplaying/ended preview does not itself force selected media refresh"
+  },
+  "media_warmup": {
+    "cpp_static_texture": "constructor immediately supplies a 1x1 black texture; decode runs via TextureJobQueue and updateTextures applies the result",
+    "rust_static_texture": "Theme::texture synchronously reads/decodes on first request and inserts success or failure in its cache",
+    "cpp_video": "Video object is replaced after debounce; video render follows the preview clock",
+    "rust_video": "target changes immediately; old frame is cleared, worker decodes, and picture is absent until a matching frame is within 400ms"
+  },
+  "animation_clock": {
+    "cpp": "AnimValue m_clock has default rate 1, targets +infinity at ScreenSongs construction, and has no screen-enter reset; get() adds wall time since its prior read",
+    "rust": "get_time() is elapsed wall time from desktop Application.started, updated every frame; it is not reset on screen enter",
+    "large_art": "scale = 1.15 + 0.15*sin(clock)",
+    "small_art": "tile scroll = 0.05*clock (C++ unbounded texture coordinate; Rust modulo 1)",
+    "clock_origin": "C++ ScreenSongs construction versus Rust desktop Application start; equal song-browser elapsed times can therefore have different animation phases. C++ samples m_clock only in the static-background draw path; Rust absolute time continues through video and missing-art intervals"
+  }
+}
