@@ -845,6 +845,15 @@ fn playlist(theme: &mut Theme, app: &App) {
 
 fn join(theme: &mut Theme, app: &App) {
     backdrop(theme, None, 1, None, None, false);
+    if app.vocal_setup_active() {
+        let rows = app.vocal_setup_rows();
+        let labels: Vec<_> = rows.iter().map(|(label, _)| label.as_str()).collect();
+        let footer = rows
+            .get(app.vocal_setup_focus)
+            .map_or("", |(_, comment)| comment.as_str());
+        menu_box(theme, &labels, app.vocal_setup_focus, footer);
+        return;
+    }
     let mut selected = 0;
     let labels: Vec<_> = app
         .join_choices()

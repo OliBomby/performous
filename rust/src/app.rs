@@ -125,6 +125,10 @@ pub struct App {
     pub menu: Vec<MenuEntry>,
     pub playlist: VecDeque<usize>,
     pub selected_track: usize,
+    pub vocal_setup_focus: usize,
+    pub vocal_setup_duet: bool,
+    pub vocal_setup_tracks: [usize; 2],
+    vocal_setup_duet_tracks: [usize; 2],
     pub track_choices: Vec<ModeChoice>,
     pub performance: Option<Performance>,
     pub ensemble: Vec<(SourceId, Performance)>,
@@ -468,6 +472,10 @@ impl App {
             menu: Vec::new(),
             playlist: VecDeque::new(),
             selected_track: 0,
+            vocal_setup_focus: 0,
+            vocal_setup_duet: true,
+            vocal_setup_tracks: [0, 0],
+            vocal_setup_duet_tracks: [0, 0],
             track_choices: Vec::new(),
             performance: None,
             ensemble: Vec::new(),
@@ -1172,6 +1180,49 @@ impl App {
             Ok(()) => {
                 self.track_choices = choices(&song);
                 self.selected_track = 0;
+                self.vocal_setup_focus = 0;
+                self.vocal_setup_duet = true;
+                let vocal_tracks: Vec<_> = self
+                    .track_choices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, choice)| choice.mode == Mode::Vocals)
+                    .map(|(index, _)| index)
+                    .collect();
+                let lead = vocal_tracks
+                    .iter()
+                    .copied()
+                    .find(|index| {
+                        matches!(
+                            self.track_choices[*index].name.as_str(),
+                            "Lead" | "Player1" | "Vocals"
+                        )
+                    })
+                    .or_else(|| {
+                        vocal_tracks
+                            .iter()
+                            .copied()
+                            .find(|index| self.track_choices[*index].name != "Together")
+                    })
+                    .or_else(|| vocal_tracks.first().copied())
+                    .unwrap_or(0);
+                let harmony = vocal_tracks
+                    .iter()
+                    .copied()
+                    .find(|index| {
+                        matches!(
+                            self.track_choices[*index].name.as_str(),
+                            "Harmony" | "Player2"
+                        )
+                    })
+                    .or_else(|| {
+                        vocal_tracks.iter().copied().find(|index| {
+                            *index != lead && self.track_choices[*index].name != "Together"
+                        })
+                    })
+                    .unwrap_or(lead);
+                self.vocal_setup_tracks = [lead, harmony];
+                self.vocal_setup_duet_tracks = [lead, harmony];
                 match self.track_choices.len() {
                     0 => self.flash("No playable tracks found.".into()),
                     1 => self.perform(song, theme),
@@ -1198,6 +1249,14 @@ impl App {
             choice,
             &self.settings,
             self.microphone_tracks().count(),
+            self.track_choices
+                .get(if self.vocal_setup_duet {
+                    self.vocal_setup_tracks[1]
+                } else {
+                    self.vocal_setup_tracks[0]
+                })
+                .filter(|choice| choice.mode == Mode::Vocals)
+                .map(|choice| choice.name.as_str()),
         ) else {
             return;
         };
@@ -1950,7 +2009,7 @@ impl App {
                 if confirm
                     && let Some(choice) = self.track_choices.get(self.selected_track)
                     && let Some(mut player) =
-                        Performance::new(game.song.clone(), choice, &self.settings, 0)
+                        Performance::new(game.song.clone(), choice, &self.settings, 0, None)
                 {
                     player.report_device(if id.kind == SourceType::Midi {
                         "midi"
@@ -1967,12 +2026,125 @@ impl App {
             self.transport.pause(false);
             self.open(Screen::Perform, theme);
         } else if confirm {
+            if self.vocal_setup_active() {
+                self.selected_track = self.vocal_setup_tracks[0];
+            }
             if let Some(song) = self.song_to_start.take() {
                 self.perform(song, theme);
             }
         } else {
             self.song_to_start = None;
             self.open(Screen::Songs, theme);
+        }
+    }
+
+    pub fn vocal_setup_active(&self) -> bool {
+        self.song_to_start.is_some()
+            && self
+                .track_choices
+                .iter()
+                .all(|choice| choice.mode == Mode::Vocals)
+    }
+
+    pub fn vocal_setup_rows(&self) -> Vec<(String, String)> {
+        let mut rows = vec![("Start".into(), "Start performing".into())];
+        if self.vocal_setup_duet {
+            rows.push((
+                "Duet mode".into(),
+                "Switch between duet and regular singing mode".into(),
+            ));
+            for player in 0..2 {
+                let name = self
+                    .track_choices
+                    .get(self.vocal_setup_tracks[player])
+                    .map_or("", |choice| choice.name.as_str());
+                rows.push((name.into(), "Change vocal track".into()));
+                if !self.vocal_setup_duet {
+                    break;
+                }
+            }
+        } else {
+            rows.push((
+                "Normal mode".into(),
+                "Switch between duet and regular singing mode".into(),
+            ));
+            let name = self
+                .track_choices
+                .iter()
+                .find(|choice| choice.mode == Mode::Vocals && choice.name == "Together")
+                .or_else(|| self.track_choices.first())
+                .map_or("", |choice| choice.name.as_str());
+            rows.push((name.into(), "Change vocal track".into()));
+        }
+        rows.push(("Quit".into(), "Exit to song browser".into()));
+        rows
+    }
+
+    fn move_vocal_setup(&mut self, direction: isize) {
+        let len = if self.vocal_setup_duet { 5 } else { 4 };
+        self.vocal_setup_focus =
+            (self.vocal_setup_focus as isize + direction).rem_euclid(len as isize) as usize;
+    }
+
+    fn change_vocal_setup(&mut self, direction: isize) {
+        if self.vocal_setup_focus == 1 {
+            self.vocal_setup_duet = !self.vocal_setup_duet;
+            if self.vocal_setup_duet {
+                self.vocal_setup_tracks = self.vocal_setup_duet_tracks;
+            } else if let Some(index) = self
+                .track_choices
+                .iter()
+                .position(|choice| choice.mode == Mode::Vocals && choice.name == "Together")
+            {
+                self.vocal_setup_tracks[0] = index;
+            }
+        } else if self.vocal_setup_focus == 2
+            || (self.vocal_setup_duet && self.vocal_setup_focus == 3)
+        {
+            let player = if self.vocal_setup_duet && self.vocal_setup_focus == 3 {
+                1
+            } else {
+                0
+            };
+            let mut tracks: Vec<_> = self
+                .track_choices
+                .iter()
+                .enumerate()
+                .filter(|(_, choice)| choice.mode == Mode::Vocals)
+                .map(|(index, _)| index)
+                .collect();
+            if !self.vocal_setup_duet {
+                if let Some(together) = tracks
+                    .iter()
+                    .copied()
+                    .find(|index| self.track_choices[*index].name == "Together")
+                {
+                    tracks = vec![together];
+                }
+            }
+            if let Some(position) = tracks
+                .iter()
+                .position(|index| *index == self.vocal_setup_tracks[player])
+            {
+                let next =
+                    (position as isize + direction).rem_euclid(tracks.len() as isize) as usize;
+                self.vocal_setup_tracks[player] = tracks[next];
+            }
+        }
+    }
+
+    fn navigate_vocal_setup(&mut self, nav: Nav, theme: &Theme) {
+        match nav {
+            Nav::Back => self.close_join_menu(false, theme),
+            Nav::Up => self.move_vocal_setup(-1),
+            Nav::Down => self.move_vocal_setup(1),
+            Nav::Left => self.change_vocal_setup(-1),
+            Nav::Right => self.change_vocal_setup(1),
+            Nav::Start if self.vocal_setup_focus == 0 => self.close_join_menu(true, theme),
+            Nav::Start if self.vocal_setup_focus == (if self.vocal_setup_duet { 4 } else { 3 }) => {
+                self.close_join_menu(false, theme)
+            }
+            _ => {}
         }
     }
 
@@ -2084,6 +2256,7 @@ impl App {
                 }
             }
             Screen::Songs => self.songs_navigation(nav, theme),
+            Screen::Join if self.vocal_setup_active() => self.navigate_vocal_setup(nav, theme),
             Screen::Join => match nav {
                 Nav::Back => self.close_join_menu(false, theme),
                 Nav::Up | Nav::Left => self.move_join_selection(-1),

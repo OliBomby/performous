@@ -126,6 +126,7 @@ impl Performance {
         choice: &ModeChoice,
         settings: &Settings,
         microphones: usize,
+        selected_other_vocal_track: Option<&str>,
     ) -> Option<Self> {
         let miss_penalty = settings.enabled("game/instrument_miss_penalty");
         let mut recorded_chart = serde_json::Value::Null;
@@ -201,10 +202,19 @@ impl Performance {
             let count = other_count.min(8);
             (0..count)
                 .map(|index| {
-                    let pick =
-                        (index + usize::from(choice.mode == Mode::Vocals)) % vocal_tracks.len();
+                    let pick = if index == 0
+                        && let Some(name) = selected_other_vocal_track
+                        && let Some(selected) = song.vocal_tracks.get(name)
+                        && !selected.notes.is_empty()
+                    {
+                        selected
+                    } else {
+                        let pick =
+                            (index + usize::from(choice.mode == Mode::Vocals)) % vocal_tracks.len();
+                        vocal_tracks[pick]
+                    };
                     Vocals::new(
-                        vocal_tracks[pick].notes.clone(),
+                        pick.notes.clone(),
                         settings.number("game/notegraphscalingmode") as u8,
                     )
                 })

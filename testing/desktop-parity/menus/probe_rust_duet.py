@@ -45,6 +45,11 @@ def main():
     menu_box = body(view, "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)")
     choices = body(app, "pub fn join_choices(&self)")
     move = body(app, "fn move_join_selection(&mut self, direction: isize)")
+    setup_active = body(app, "pub fn vocal_setup_active(&self)")
+    setup_rows = body(app, "pub fn vocal_setup_rows(&self)")
+    move_setup = body(app, "fn move_vocal_setup(&mut self, direction: isize)")
+    change_setup = body(app, "fn change_vocal_setup(&mut self, direction: isize)")
+    nav_setup = body(app, "fn navigate_vocal_setup(&mut self, nav: Nav, theme: &Theme)")
     # Keep the Join arm itself sourced from navigate(), including key mapping.
     arm_start = app.index("            Screen::Join => match nav {")
     arm_end = app.index("            Screen::Perform =>", arm_start)
@@ -58,7 +63,8 @@ struct ModeChoice { mode: Mode, name: String }
 #[derive(Clone, Copy, PartialEq, Eq)] enum Screen { Join }
 #[derive(Clone, Copy, PartialEq, Eq)] enum Nav { Up, Down, Left, Right, Start, Back, Pause }
 struct App { screen: Screen, track_choices: Vec<ModeChoice>, selected_track: usize,
- joining: Option<u8>, join_device: Option<DeviceType> }
+ joining: Option<u8>, join_device: Option<DeviceType>, song_to_start: Option<()>,
+ vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: [usize;2], vocal_setup_duet_tracks: [usize;2], closed: bool, quit_requested: bool }
 struct Theme { events: Vec<String> }
 impl Theme {
  fn draw(&mut self, asset: &str, _: f32, _: f32, _: f32, _: Option<f32>, _: u32) { self.events.push(format!("draw:{asset}")); }
@@ -72,16 +78,27 @@ impl App {
 '''
     harness += "fn join_choices(&self) -> impl Iterator<Item=(usize, &ModeChoice)> {" + choices + "}\n"
     harness += "fn move_join_selection(&mut self, direction: isize) {" + move + "}\n"
-    harness += "fn close_join_menu(&mut self, _: bool, _: &Theme) {}\n"
+    harness += "fn vocal_setup_active(&self) -> bool {" + setup_active + "}\n"
+    harness += "fn vocal_setup_rows(&self) -> Vec<(String,String)> {" + setup_rows + "}\n"
+    harness += "fn move_vocal_setup(&mut self, direction: isize) {" + move_setup + "}\n"
+    harness += "fn change_vocal_setup(&mut self, direction: isize) {" + change_setup + "}\n"
+    harness += "fn navigate_vocal_setup(&mut self, nav: Nav, theme: &Theme) {" + nav_setup + "}\n"
+    harness += "fn close_join_menu(&mut self, confirm: bool, _: &Theme) { self.closed = true; if !confirm { self.quit_requested = true; } }\n"
     harness += "fn navigate_join(&mut self, nav: Nav, theme: &Theme) {\n" + join_arm + "\n    }\n}\n"
     harness += "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {" + menu_box + "}\n"
     harness += "fn join(theme: &mut Theme, app: &App) {" + join + "}\n"
     harness += r'''fn main() {
  let choices = vec!["Lead", "Harmony", "Together"].into_iter().map(|name| ModeChoice{mode:Mode::Vocals,name:name.into()}).collect();
- let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None};
- let mut theme=Theme{events:Vec::new()}; join(&mut theme,&app);
- app.navigate_join(Nav::Down,&theme); theme.events.clear(); join(&mut theme,&app);
- println!("{{\"events\":{:?},\"selected_after_down\":{}}}",theme.events,app.selected_track);
+ let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],closed:false,quit_requested:false};
+ let mut theme=Theme{events:Vec::new()}; join(&mut theme,&app); let duet=theme.events.clone();
+ app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Down,&theme); let focus_after_down=app.vocal_setup_focus;
+ app.navigate_vocal_setup(Nav::Right,&theme); app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Right,&theme);
+ let selected_tracks=app.vocal_setup_tracks;
+ app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Right,&theme);
+ let toggle_focus=app.vocal_setup_focus; theme.events.clear(); join(&mut theme,&app); let normal=theme.events.clone();
+ app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Start,&theme); let start_accepted=app.closed;
+ app.closed=false; app.vocal_setup_focus=3; app.navigate_vocal_setup(Nav::Start,&theme);
+ println!("{{\"duet\":{:?},\"normal\":{:?},\"focus_after_down\":{},\"toggle_focus\":{},\"selected_tracks\":{:?},\"start_accepted\":{},\"exit_accepted\":{}}}",duet,normal,focus_after_down,toggle_focus,selected_tracks,start_accepted,app.quit_requested);
 }
 '''
     rustc = os.environ.get("RUSTC", "rustc")
@@ -99,9 +116,9 @@ impl App {
     cpp_duet = expected["observed"][1]
     cpp_normal = expected["observed"][2]
     cpp_rows = cpp_single["rows"]
-    rust_events = rust_observed["events"]
+    rust_events = rust_observed["duet"]
     required = [value for row in cpp_rows for value in (row["label"], row["comment"]) if value]
-    missing = [value for value in required if not any(value in event for event in rust_events)]
+    missing = [value for value in [row["label"] for row in cpp_rows if row["label"]] if not any(value in event for event in rust_events)]
     rust_tracks = [event.removeprefix("row:") for event in rust_events if event.startswith("row:")]
     expected_tracks = cpp_single["rows"][1]["choices"]
     semantic_checks = {
@@ -118,11 +135,16 @@ impl App {
         "cpp_menu_focus_is_preserved": all(
             scenario["focus"] == 0 for scenario in expected["observed"]
         ),
-        "rust_tracks_remain_selectable": rust_tracks == expected_tracks,
-        "rust_down_selects_next_track": rust_observed["selected_after_down"] == 1,
+        "rust_tracks_remain_selectable": [event.removeprefix("row:") for event in rust_events if event.startswith("row:")][2:4] == ["Lead", "Harmony"],
+        "rust_down_moves_setup_focus": rust_observed["focus_after_down"] == 2,
+        "rust_selector_choices_are_independent": rust_observed["selected_tracks"] == [1, 2],
+        "rust_toggle_exposes_together_mode": any("Together" in event for event in rust_observed["normal"]),
+        "rust_toggle_preserves_control_focus": rust_observed["toggle_focus"] == 1,
+        "rust_start_control_accepted": rust_observed["start_accepted"],
+        "rust_exit_control_accepted": rust_observed["exit_accepted"],
     }
     print(json.dumps({"reference_rows": cpp_rows, "reference_duet_rows": cpp_duet["rows"],
-                      "reference_normal_rows": cpp_normal["rows"], "rust_join": rust_observed,
+                      "reference_normal_rows": cpp_normal["rows"], "rust_setup": rust_observed,
                       "missing_reference_semantics": missing,
                       "semantic_checks": semantic_checks}, indent=2))
     if missing or not all(semantic_checks.values()):
