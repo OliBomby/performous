@@ -324,6 +324,11 @@ impl Theme {
         self.draw_text(style, text, point.unwrap_or(style.point), 1.0)
     }
 
+    pub fn text_at_bottom(&mut self, name: &str, text: &str, offset: f32) -> f32 {
+        let style = self.style(name);
+        self.draw_text(style, text, (style.point.0, bottom() + offset), 1.0)
+    }
+
     pub fn text_scaled(&mut self, style: &str, text: &str, point: (f32, f32), scale: f32) -> f32 {
         let style = self.style(style);
         self.draw_text(style, text, point, scale)

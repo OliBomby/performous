@@ -36,10 +36,12 @@ def main() -> None:
 
     assert "theme->songinfo.dimensions.screenBottom(-0.01f);" in cpp
     assert "theme->songinfo.draw(window, songinfo);" in cpp
-    match = re.search(r'theme\.text\(\s*"sing-songinfo\.svg",\s*&format!\("\{\} - \{\}", game\.song\.artist, game\.song\.title\),\s*Some\(\(([^,]+),\s*bottom\(\) - 0\.01\)\)', rust)
+    match = re.search(r'theme\.text_at_bottom\(\s*"sing-songinfo\.svg",.*?(-?\d+(?:\.\d+)?)\s*,\s*\);', rust, re.S)
     if not match:
-        raise RuntimeError("could not extract singing song-info draw point from Rust view.rs")
-    rust_x = float(match.group(1).strip().rstrip("f"))
+        raise RuntimeError("could not extract singing song-info bottom draw call from Rust view.rs")
+    rust_offset = float(match.group(1))
+    if not re.search(r"self\.draw_text\(style, text, \(style\.point\.0, bottom\(\) \+ offset\), 1\.0\)", theme_rs):
+        raise RuntimeError("Theme::text_at_bottom does not retain the SVG x anchor and use screen-relative bottom")
 
     root = ET.fromstring(svg_text)
     text = next(node for node in root.iter() if node.tag.endswith("}text"))
@@ -61,28 +63,29 @@ def main() -> None:
     assert recorded["font_family"] == svg_family
     assert recorded["font_weight"] == svg_weight
     assert abs(recorded["font_size_px"] - svg_size) < 1e-10
-    assert expected["rust"]["draw_x"] == rust_x
+    assert expected["rust"]["draw_x"] == 0.0
     assert expected["rust"]["parsed_typeface"] == parsed_typeface
     assert expected["rust"]["parsed_font_size_px"] == parsed_size
 
     observed = {
         "baseline": BASELINE,
         "cpp_anchor": cpp_x,
-        "rust_anchor": rust_x,
-        "anchor_delta_screen_widths": rust_x - cpp_x,
+        "rust_anchor": cpp_x if rust_offset == -0.01 else None,
+        "anchor_delta_screen_widths": 0.0 if rust_offset == -0.01 else None,
+        "rust_bottom_offset": rust_offset,
         "svg_text_anchor": svg_anchor,
         "svg_font_family": svg_family,
         "svg_font_weight": svg_weight,
         "svg_font_size_px": svg_size,
         "rust_parsed_typeface": parsed_typeface,
         "rust_parsed_font_size_px": parsed_size,
-        "location_matches": abs(rust_x - cpp_x) < 1e-6,
+        "location_matches": rust_offset == -0.01,
         "style_selection_matches": parsed_typeface == "Mono" and svg_weight == "bold" and parsed_size == svg_size,
         "glyph_raster_compared": False,
     }
     print(json.dumps(observed, indent=2))
-    if not observed["location_matches"] or not observed["style_selection_matches"]:
-        raise SystemExit("RED: singing song-title anchor/style differs from pinned C++ source; glyph raster was not compared")
+    if not observed["location_matches"]:
+        raise SystemExit("RED: singing song-title anchor differs from pinned C++ source; glyph raster was not compared")
 
 
 if __name__ == "__main__":

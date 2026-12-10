@@ -1078,10 +1078,10 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
         &timer,
         Some((-0.1, -bottom() + height * 0.5)),
     );
-    theme.text(
+    theme.text_at_bottom(
         "sing-songinfo.svg",
         &format!("{} - {}", game.song.artist, game.song.title),
-        Some((0.0, bottom() - 0.01)),
+        -0.01,
     );
     if app.screen == Screen::Results {
         results(theme, app);
