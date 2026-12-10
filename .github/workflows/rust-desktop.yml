@@ -1,6 +1,12 @@
 name: Rust desktop
 
 on:
+  workflow_dispatch:
+    inputs:
+      native_gameplay:
+        description: Run the graphical audio playback smoke on macOS and Windows
+        type: boolean
+        default: true
   push:
     paths:
       - "rust/**"
@@ -55,6 +61,13 @@ jobs:
         run: cargo run --manifest-path rust/Cargo.toml --locked --release -- --version
       - name: Package
         run: python rust/package/desktop.py rust/target/release/${{ matrix.executable }} out/performous --archive
+      - name: Verify native desktop gameplay
+        if: github.event_name == 'workflow_dispatch' && inputs.native_gameplay && runner.os != 'Linux'
+        shell: bash
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked --release --features desktop-smoke
+          python rust/package/desktop.py rust/target/release/${{ matrix.executable }} out/playback-smoke
+          python rust/tests/desktop_smoke.py out/playback-smoke
       - name: Upload desktop package
         uses: actions/upload-artifact@v4
         with:

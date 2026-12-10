@@ -1,3 +1,6 @@
+#[cfg(feature = "desktop-smoke")]
+mod smoke;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -166,6 +169,7 @@ pub fn run(
     mut settings: Settings,
     folders: Vec<PathBuf>,
     joystick_test: bool,
+    #[cfg(feature = "desktop-smoke")] desktop_smoke: bool,
 ) -> Result<(), String> {
     if joystick_test {
         return joystick(config);
@@ -193,6 +197,10 @@ pub fn run(
         load_audio_samples(&theme, engine);
     }
     app.open(Screen::Intro, &theme);
+    #[cfg(feature = "desktop-smoke")]
+    let mut smoke_test = desktop_smoke.then(smoke::DesktopSmoke::new);
+    #[cfg(feature = "desktop-smoke")]
+    let (smoke_result, result) = mpsc::channel();
     crate::desktop::window::run(
         config,
         || {},
@@ -203,10 +211,57 @@ pub fn run(
                 }
                 return false;
             }
+            crate::desktop::window::set_benchmark_mode(app.settings.enabled("graphic/fps"));
             app.update(&mut theme);
             app.events(&theme, controllers.as_mut(), raw.as_mut());
+            #[cfg(feature = "desktop-smoke")]
+            if let Some(smoke) = &mut smoke_test {
+                match smoke.advance(&mut app, &theme) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        let _ = smoke_result.send(Ok(()));
+                        return false;
+                    }
+                    Err(error) => {
+                        let _ = smoke_result.send(Err(error));
+                        return false;
+                    }
+                }
+            }
             app.finish_frame();
-            view::draw(&mut theme, &app);
+            #[cfg(feature = "desktop-smoke")]
+            let draw_start = Instant::now();
+            let stereo_mode = match app.settings.number("graphic/stereo3dtype") as u32 {
+                1 => crate::desktop::render::StereoMode::GreenMagenta,
+                2 => crate::desktop::render::StereoMode::OverUnder,
+                _ => crate::desktop::render::StereoMode::RedCyan,
+            };
+            let stereo = crate::desktop::render::StereoSettings {
+                enabled: app.settings.enabled("graphic/stereo3d"),
+                mode: stereo_mode,
+                separation: (app.settings.number("graphic/stereo3dseparation") as f32 * 0.001)
+                    .clamp(0.0, 0.1),
+                fullscreen: app.settings.enabled("graphic/fullscreen"),
+            };
+            if let Err(error) = crate::desktop::render::render_frame(
+                stereo,
+                crate::desktop::render::screen_width() as usize,
+                crate::desktop::render::screen_height() as usize,
+                |_| view::draw(&mut theme, &app),
+                crate::desktop::render::snapshot_framebuffer_into,
+                |left, mode, width, height| {
+                    crate::desktop::render::with_framebuffer_pixels_mut(|right| {
+                        crate::desktop::render::compose_in_place(width, height, left, right, mode)
+                            .map_err(str::to_owned)
+                    })
+                },
+            ) {
+                app.flash(error);
+            }
+            #[cfg(feature = "desktop-smoke")]
+            if let Some(smoke) = &mut smoke_test {
+                smoke.rendered(app.screen, draw_start.elapsed());
+            }
             if std::mem::take(&mut app.take_screenshot) {
                 match save_screenshot(&app.directories.home) {
                     Ok(path) => println!("Screenshot saved to {}", path.display()),
@@ -215,7 +270,14 @@ pub fn run(
             }
             true
         },
-    )
+    )?;
+    #[cfg(feature = "desktop-smoke")]
+    if desktop_smoke {
+        return result
+            .try_recv()
+            .map_err(|_| "Window closed before desktop smoke finished")?;
+    }
+    Ok(())
 }
 
 fn load_audio_samples(theme: &Theme, engine: &mut performous::audio::AudioEngine) {

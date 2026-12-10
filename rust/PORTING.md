@@ -21,6 +21,12 @@ The game searches the original data directories. It can also use the `data` dire
 
 To stage a desktop package, run `python rust/package/desktop.py <path-to-release-executable> out/performous --archive`. This creates a macOS app bundle with microphone and camera permission descriptions and carries the game data beside the executable on Linux and Windows.
 
+## Native gameplay check
+
+The Rust desktop workflow has a manual gameplay check for its macOS and Windows jobs. The check opens a packaged window, loads a generated UltraStar chart, runs the native audio callback, and verifies that playback pauses and resumes. It needs a graphical desktop session and working audio output. A headless runner or one without a playback endpoint reports a failure.
+
+To run the same check in a desktop session, build with `--features desktop-smoke`, stage that executable with `rust/package/desktop.py`, and pass the package directory to `python rust/tests/desktop_smoke.py`. The script uses a temporary configuration and song directory. It reports first-frame and steady-state draw times for the menu, song browser, and performance.
+
 ## Source correspondence
 
 | Original area | Rust files |

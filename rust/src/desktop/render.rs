@@ -2,9 +2,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod mesh;
+mod stereo;
 mod text;
 pub use glam::{Vec2, vec2, vec3, vec4};
 pub use mesh::{Mesh, Vertex, draw_mesh};
+pub use stereo::{
+    StereoMode, StereoSettings, compose_in_place, far_plane_transform, render_frame,
+    world_z_disparity_pixels,
+};
 pub use text::{Font, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes, measure_text};
 
 #[derive(Clone, Copy, Debug)]
@@ -96,6 +101,19 @@ pub fn resize_framebuffer(width: u32, height: u32) -> Result<(), String> {
 
 pub fn with_framebuffer<T>(action: impl FnOnce(&[u32]) -> T) -> T {
     FRAMEBUFFER.with(|frame| action(&frame.borrow().pixels))
+}
+
+/// Mutably access the pixels of the current framebuffer for in-place composition.
+pub fn with_framebuffer_pixels_mut<T>(action: impl FnOnce(&mut [u32]) -> T) -> T {
+    FRAMEBUFFER.with(|frame| action(&mut frame.borrow_mut().pixels))
+}
+
+/// Copy the current framebuffer into reusable caller-owned storage.
+pub fn snapshot_framebuffer_into(snapshot: &mut Vec<u32>) {
+    FRAMEBUFFER.with(|frame| {
+        snapshot.clear();
+        snapshot.extend_from_slice(&frame.borrow().pixels);
+    });
 }
 
 pub fn screen_width() -> f32 {
@@ -204,6 +222,73 @@ struct TextureData {
     width: usize,
     height: usize,
     pixels: Vec<[u8; 4]>,
+    opaque: bool,
+}
+
+#[derive(Clone, Copy)]
+struct AxisSample {
+    low: usize,
+    high: usize,
+    weight: u8,
+}
+
+thread_local! {
+    static TEXTURE_X_SAMPLES: RefCell<Vec<AxisSample>> = const { RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn prepare_axis(coordinate: f32, extent: usize) -> AxisSample {
+    let coordinate = (coordinate - 0.5).clamp(0.0, (extent - 1) as f32);
+    let low = coordinate as usize;
+    AxisSample {
+        low,
+        high: (low + 1).min(extent - 1),
+        weight: ((coordinate - low as f32) * 255.0).round() as u8,
+    }
+}
+
+const CHANNEL_LANES: u64 = 0x00ff_00ff_00ff_00ff;
+const CHANNEL_ONES: u64 = 0x0001_0001_0001_0001;
+
+#[inline]
+fn expand_channels(rgba: [u8; 4]) -> u64 {
+    let rgba = u64::from(u32::from_le_bytes(rgba));
+    let pairs = (rgba | rgba << 16) & 0x0000_ffff_0000_ffff;
+    (pairs | pairs << 8) & CHANNEL_LANES
+}
+
+#[inline]
+fn collect_channels(lanes: u64) -> [u8; 4] {
+    let pairs = (lanes | lanes >> 8) & 0x0000_ffff_0000_ffff;
+    ((pairs | pairs >> 16) as u32).to_le_bytes()
+}
+
+// Bilinear sampling uses three RGB(A) lerps per pixel. Use four 16-bit
+// lanes so the byte weights, rounding, and division run once per lerp.
+#[inline]
+fn lerp_channels(from: u64, to: u64, weight: u8) -> u64 {
+    let weight = u64::from(weight);
+    let sum = from * (255 - weight) + to * weight + CHANNEL_ONES * 127;
+    // Each lane is at most 65152. This divides by 255 exactly without carry
+    // into the neighboring lane.
+    ((sum + CHANNEL_ONES + ((sum >> 8) & CHANNEL_LANES)) >> 8) & CHANNEL_LANES
+}
+
+#[inline]
+fn sample_prepared(texture: &TextureData, x: AxisSample, y: AxisSample) -> [u8; 4] {
+    let top = y.low * texture.width;
+    let bottom = y.high * texture.width;
+    let top = lerp_channels(
+        expand_channels(texture.pixels[top + x.low]),
+        expand_channels(texture.pixels[top + x.high]),
+        x.weight,
+    );
+    let bottom = lerp_channels(
+        expand_channels(texture.pixels[bottom + x.low]),
+        expand_channels(texture.pixels[bottom + x.high]),
+        x.weight,
+    );
+    collect_channels(lerp_channels(top, bottom, y.weight))
 }
 
 impl TextureData {
@@ -211,25 +296,11 @@ impl TextureData {
         if self.width == 0 || self.height == 0 {
             return [0; 4];
         }
-        let x = (x - 0.5).clamp(0.0, (self.width - 1) as f32);
-        let y = (y - 0.5).clamp(0.0, (self.height - 1) as f32);
-        let x0 = x as usize;
-        let y0 = y as usize;
-        let x1 = (x0 + 1).min(self.width - 1);
-        let y1 = (y0 + 1).min(self.height - 1);
-        let xf = ((x - x0 as f32) * 255.0).round() as u8;
-        let yf = ((y - y0 as f32) * 255.0).round() as u8;
-        let top_left = self.pixels[y0 * self.width + x0];
-        let top_right = self.pixels[y0 * self.width + x1];
-        let bottom_left = self.pixels[y1 * self.width + x0];
-        let bottom_right = self.pixels[y1 * self.width + x1];
-        std::array::from_fn(|i| {
-            lerp(
-                lerp(top_left[i], top_right[i], xf),
-                lerp(bottom_left[i], bottom_right[i], xf),
-                yf,
-            )
-        })
+        sample_prepared(
+            self,
+            prepare_axis(x, self.width),
+            prepare_axis(y, self.height),
+        )
     }
 }
 
@@ -242,6 +313,7 @@ impl Texture2D {
             width: 0,
             height: 0,
             pixels: Vec::new(),
+            opaque: false,
         })));
         texture.update_from_bytes(u32::from(width), u32::from(height), bytes);
         texture
@@ -257,6 +329,7 @@ impl Texture2D {
         let data = &mut *data;
         data.pixels.clear();
         data.pixels.extend_from_slice(pixels);
+        data.opaque = pixels.iter().all(|pixel| pixel[3] == 255);
         data.width = width;
         data.height = height;
     }
@@ -278,7 +351,7 @@ impl Texture2D {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct DrawTextureParams {
     pub dest_size: Option<Vec2>,
     pub source: Option<Rect>,
@@ -297,6 +370,32 @@ pub fn draw_texture_ex(
     y: f32,
     tint: Color,
     params: DrawTextureParams,
+) {
+    draw_texture_transformed::<false>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
+}
+
+/// Draw a texture through a color matrix after applying its tint.
+///
+/// This is intended for infrequent whole-texture effects such as the intro
+/// background; ordinary texture draws retain the optimized identity path.
+pub fn draw_texture_matrix(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+    matrix: glam::Mat4,
+) {
+    draw_texture_transformed::<true>(texture, x, y, tint, params, matrix);
+}
+
+fn draw_texture_transformed<const APPLY_MATRIX: bool>(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+    matrix: glam::Mat4,
 ) {
     let source = params
         .source
@@ -324,22 +423,107 @@ pub fn draw_texture_ex(
     let apply_tint = tint != [255; 4];
     texture.with_pixels(|data| {
         frame(|frame| {
+            if data.width == 0 || data.height == 0 {
+                return;
+            }
             let bounds = clip(frame, Rect::new(x, y, size.x, size.y));
-            for dst_y in bounds.y {
-                let src_y = sy + (dst_y as f32 + 0.5 - y) * y_step;
-                for dst_x in bounds.x.clone() {
-                    let src_x = sx + (dst_x as f32 + 0.5 - x) * x_step;
-                    let mut color = data.sample(src_x, src_y);
-                    if apply_tint {
-                        for (value, tint) in color.iter_mut().zip(tint) {
-                            *value = multiply(*value, tint);
+            if bounds.x.is_empty() || bounds.y.is_empty() {
+                return;
+            }
+            let aligned = !params.flip_x
+                && !params.flip_y
+                && x.is_finite()
+                && y.is_finite()
+                && x >= 0.0
+                && y >= 0.0
+                && x.fract() == 0.0
+                && y.fract() == 0.0
+                && sx.is_finite()
+                && sy.is_finite()
+                && sx >= 0.0
+                && sy >= 0.0
+                && sx.fract() == 0.0
+                && sy.fract() == 0.0
+                && x_step == 1.0
+                && y_step == 1.0
+                && sx + size.x <= data.width as f32
+                && sy + size.y <= data.height as f32;
+            if aligned {
+                let dst_x = x as usize;
+                let dst_y = y as usize;
+                let src_x = sx as usize;
+                let src_y = sy as usize;
+                for row in bounds.y {
+                    let source_y = src_y + row - dst_y;
+                    let source_start = source_y * data.width + src_x + bounds.x.start - dst_x;
+                    let source_end = source_start + bounds.x.len();
+                    let destination_start = row * frame.width + bounds.x.start;
+                    let destination_end = destination_start + bounds.x.len();
+                    let source = &data.pixels[source_start..source_end];
+                    let destination = &mut frame.pixels[destination_start..destination_end];
+                    if !APPLY_MATRIX && tint == [255; 4] && data.opaque {
+                        for (pixel, source) in destination.iter_mut().zip(source) {
+                            *pixel = pack(source[0], source[1], source[2]);
+                        }
+                    } else {
+                        for (pixel, source) in destination.iter_mut().zip(source) {
+                            let color = if apply_tint {
+                                std::array::from_fn(|channel| {
+                                    multiply(source[channel], tint[channel])
+                                })
+                            } else {
+                                *source
+                            };
+                            blend_pixel(pixel, apply_color_matrix::<APPLY_MATRIX>(color, matrix));
                         }
                     }
-                    blend_pixel(&mut frame.pixels[dst_y * frame.width + dst_x], color);
                 }
+                return;
             }
+            TEXTURE_X_SAMPLES.with_borrow_mut(|x_samples| {
+                x_samples.clear();
+                for dst_x in bounds.x.clone() {
+                    let src_x = sx + (dst_x as f32 + 0.5 - x) * x_step;
+                    x_samples.push(prepare_axis(src_x, data.width));
+                }
+                for dst_y in bounds.y {
+                    let src_y = sy + (dst_y as f32 + 0.5 - y) * y_step;
+                    let y_sample = prepare_axis(src_y, data.height);
+                    let start = dst_y * frame.width + bounds.x.start;
+                    let end = start + x_samples.len();
+                    let row = &mut frame.pixels[start..end];
+                    if !APPLY_MATRIX && data.opaque && !apply_tint {
+                        for (pixel, &x_sample) in row.iter_mut().zip(x_samples.iter()) {
+                            let [red, green, blue, _] = sample_prepared(data, x_sample, y_sample);
+                            *pixel = pack(red, green, blue);
+                        }
+                    } else {
+                        for (pixel, &x_sample) in row.iter_mut().zip(x_samples.iter()) {
+                            let mut color = sample_prepared(data, x_sample, y_sample);
+                            if apply_tint {
+                                for (value, tint) in color.iter_mut().zip(tint) {
+                                    *value = multiply(*value, tint);
+                                }
+                            }
+                            blend_pixel(pixel, apply_color_matrix::<APPLY_MATRIX>(color, matrix));
+                        }
+                    }
+                }
+            });
         })
     });
+}
+
+#[inline]
+fn apply_color_matrix<const APPLY_MATRIX: bool>(color: [u8; 4], matrix: glam::Mat4) -> [u8; 4] {
+    if APPLY_MATRIX {
+        let value = matrix * glam::Vec4::from_array(color.map(|channel| channel as f32 / 255.0));
+        value
+            .to_array()
+            .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
+    } else {
+        color
+    }
 }
 
 pub fn save_screenshot(directory: &std::path::Path) -> Result<std::path::PathBuf, String> {
@@ -384,6 +568,167 @@ pub fn save_screenshot(directory: &std::path::Path) -> Result<std::path::PathBuf
 mod tests {
     use super::*;
 
+    fn legacy_sample(data: &TextureData, x: f32, y: f32) -> [u8; 4] {
+        let x = (x - 0.5).clamp(0.0, (data.width - 1) as f32);
+        let y = (y - 0.5).clamp(0.0, (data.height - 1) as f32);
+        let x0 = x as usize;
+        let y0 = y as usize;
+        let x1 = (x0 + 1).min(data.width - 1);
+        let y1 = (y0 + 1).min(data.height - 1);
+        let xf = ((x - x0 as f32) * 255.0).round() as u8;
+        let yf = ((y - y0 as f32) * 255.0).round() as u8;
+        let top_left = data.pixels[y0 * data.width + x0];
+        let top_right = data.pixels[y0 * data.width + x1];
+        let bottom_left = data.pixels[y1 * data.width + x0];
+        let bottom_right = data.pixels[y1 * data.width + x1];
+        std::array::from_fn(|channel| {
+            lerp(
+                lerp(top_left[channel], top_right[channel], xf),
+                lerp(bottom_left[channel], bottom_right[channel], xf),
+                yf,
+            )
+        })
+    }
+
+    #[test]
+    #[ignore = "manual release-mode renderer benchmark"]
+    fn renderer_release_benchmark() {
+        use std::{hint::black_box, time::Instant};
+
+        const WIDTH: usize = 1366;
+        const HEIGHT: usize = 768;
+        const FRAMES: usize = 6;
+        resize_framebuffer(WIDTH as u32, HEIGHT as u32).unwrap();
+        let rgba = |width: usize, height: usize, alpha: u8, phase: u8| {
+            let mut bytes = Vec::with_capacity(width * height * 4);
+            for index in 0..width * height {
+                let value = (index as u8).wrapping_add(phase);
+                bytes.extend_from_slice(&[
+                    value,
+                    value.wrapping_mul(3),
+                    value.wrapping_mul(7),
+                    alpha,
+                ]);
+            }
+            bytes
+        };
+        let layers = [
+            Texture2D::from_rgba8(WIDTH as u16, HEIGHT as u16, &rgba(WIDTH, HEIGHT, 255, 0)),
+            Texture2D::from_rgba8(WIDTH as u16, HEIGHT as u16, &rgba(WIDTH, HEIGHT, 96, 41)),
+            Texture2D::from_rgba8(WIDTH as u16, HEIGHT as u16, &rgba(WIDTH, HEIGHT, 180, 107)),
+        ];
+        const TEXTURE_WIDTH: usize = 2048;
+        const TEXTURE_HEIGHT: usize = 1152;
+        let scaled_layers = [
+            Texture2D::from_rgba8(
+                TEXTURE_WIDTH as u16,
+                TEXTURE_HEIGHT as u16,
+                &rgba(TEXTURE_WIDTH, TEXTURE_HEIGHT, 255, 13),
+            ),
+            Texture2D::from_rgba8(
+                TEXTURE_WIDTH as u16,
+                TEXTURE_HEIGHT as u16,
+                &rgba(TEXTURE_WIDTH, TEXTURE_HEIGHT, 96, 57),
+            ),
+            Texture2D::from_rgba8(
+                TEXTURE_WIDTH as u16,
+                TEXTURE_HEIGHT as u16,
+                &rgba(TEXTURE_WIDTH, TEXTURE_HEIGHT, 180, 111),
+            ),
+        ];
+        let font =
+            load_ttf_font_from_bytes(include_bytes!("../../../data/fonts/FreeSans.ttf")).unwrap();
+        let labels = (0..96)
+            .map(|index| format!("Singer {index:02}  1234 points"))
+            .collect::<Vec<_>>();
+        let checksum = || {
+            with_framebuffer(|pixels| {
+                pixels
+                    .iter()
+                    .step_by(97)
+                    .fold(0_u64, |sum, pixel| sum.wrapping_add(u64::from(*pixel)))
+            })
+        };
+        let texture_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            for texture in &layers {
+                draw_texture_ex(texture, 0.0, 0.0, WHITE, DrawTextureParams::default());
+            }
+            black_box(checksum());
+        }
+        let texture_elapsed = texture_start.elapsed();
+
+        let scaled_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            for texture in &scaled_layers {
+                draw_texture_ex(
+                    texture,
+                    0.0,
+                    0.0,
+                    WHITE,
+                    DrawTextureParams {
+                        dest_size: Some(vec2(WIDTH as f32, HEIGHT as f32)),
+                        ..Default::default()
+                    },
+                );
+            }
+            black_box(checksum());
+        }
+        let scaled_elapsed = scaled_start.elapsed();
+
+        let text_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            for (index, label) in labels.iter().enumerate() {
+                draw_text_ex(
+                    label,
+                    16.0,
+                    24.0 + index as f32 * 7.0,
+                    TextParams {
+                        font: Some(&font),
+                        font_size: 16,
+                        ..Default::default()
+                    },
+                );
+            }
+            black_box(checksum());
+        }
+        let text_elapsed = text_start.elapsed();
+
+        let mut combined_checksum = 0;
+        let combined_start = Instant::now();
+        for _ in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            for texture in &layers {
+                draw_texture_ex(texture, 0.0, 0.0, WHITE, DrawTextureParams::default());
+            }
+            for (index, label) in labels.iter().enumerate() {
+                draw_text_ex(
+                    label,
+                    16.0,
+                    24.0 + index as f32 * 7.0,
+                    TextParams {
+                        font: Some(&font),
+                        font_size: 16,
+                        ..Default::default()
+                    },
+                );
+            }
+            combined_checksum = checksum();
+            black_box(combined_checksum);
+        }
+        let combined_elapsed = combined_start.elapsed();
+        println!(
+            "renderer benchmark ({FRAMES} frames each): 3 aligned texture layers {:.3} ms/frame; 3 scaled texture layers {:.3} ms/frame; 96 labels {:.3} ms/frame; combined {:.3} ms/frame; checksum={combined_checksum:016x}",
+            texture_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            scaled_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            text_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+            combined_elapsed.as_secs_f64() * 1000.0 / FRAMES as f64,
+        );
+    }
+
     #[test]
     fn composites_clipped_texture_regions_with_flip_and_alpha() {
         resize_framebuffer(3, 2).unwrap();
@@ -406,5 +751,134 @@ mod tests {
                 &[0x0000ff, 0x00ff00, 0x80007f, 0, 0x0000ff, 0x0000ff]
             )
         });
+    }
+
+    #[test]
+    fn pixel_aligned_texture_path_matches_bilinear_reference() {
+        resize_framebuffer(4, 3).unwrap();
+        let texture = Texture2D::from_rgba8(
+            3,
+            2,
+            &[
+                250, 10, 20, 255, 40, 220, 30, 96, 7, 17, 240, 181, 90, 50, 180, 203, 5, 245, 65,
+                137, 120, 35, 18, 74,
+            ],
+        );
+        let background = Color::from_rgba(12, 16, 24, 255);
+        let tint = Color::from_rgba(190, 220, 170, 230);
+        clear_background(background);
+        draw_texture_ex(&texture, 1.0, 1.0, tint, DrawTextureParams::default());
+        let rendered = with_framebuffer(<[u32]>::to_vec);
+
+        let [r, g, b, _] = background.into();
+        let mut expected = vec![pack(r, g, b); 12];
+        let tint: [u8; 4] = tint.into();
+        texture.with_pixels(|data| {
+            for y in 1..3 {
+                for x in 1..4 {
+                    let mut source = legacy_sample(data, x as f32 - 0.5, y as f32 - 0.5);
+                    for channel in 0..4 {
+                        source[channel] = multiply(source[channel], tint[channel]);
+                    }
+                    blend_pixel(&mut expected[y * 4 + x], source);
+                }
+            }
+        });
+        assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn packed_interpolation_matches_byte_rounding_across_the_channel_range() {
+        for from in 0..=u8::MAX {
+            for to in [0_u8, 1, 63, 127, 128, 191, 254, 255] {
+                let left = [from, to, u8::MAX - from, u8::MAX - to];
+                let right = [to, u8::MAX - to, from, u8::MAX - from];
+                for weight in 0..=u8::MAX {
+                    let actual = collect_channels(lerp_channels(
+                        expand_channels(left),
+                        expand_channels(right),
+                        weight,
+                    ));
+                    let expected = std::array::from_fn(|i| lerp(left[i], right[i], weight));
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scaled_sampler_matches_legacy_reference_with_flip_and_clipping() {
+        resize_framebuffer(7, 5).unwrap();
+        let texture = Texture2D::from_rgba8(
+            3,
+            2,
+            &[
+                250, 10, 20, 255, 40, 220, 30, 96, 7, 17, 240, 181, 90, 50, 180, 203, 5, 245, 65,
+                137, 120, 35, 18, 74,
+            ],
+        );
+        let params = DrawTextureParams {
+            source: Some(Rect::new(0.25, 0.0, 2.5, 2.0)),
+            dest_size: Some(vec2(5.5, 4.0)),
+            flip_x: true,
+            ..Default::default()
+        };
+        let dest_size = params.dest_size.unwrap();
+        let tint = Color::from_rgba(187, 211, 170, 223);
+        let background = Color::from_rgba(12, 16, 24, 255);
+        clear_background(background);
+        draw_texture_ex(&texture, -0.5, 0.25, tint, params);
+        let rendered = with_framebuffer(<[u32]>::to_vec);
+
+        let [red, green, blue, _] = background.into();
+        let mut expected = vec![pack(red, green, blue); 35];
+        let source = params.source.unwrap();
+        let tint: [u8; 4] = tint.into();
+        let (sx, sw) = (source.x + source.w, -source.w);
+        let (sy, sh) = (source.y, source.h);
+        let step_x = sw / dest_size.x;
+        let step_y = sh / dest_size.y;
+        for dst_y in 0..5 {
+            let center_y = dst_y as f32 + 0.5;
+            if center_y < 0.25 || center_y >= 4.25 {
+                continue;
+            }
+            let src_y = sy + (center_y - 0.25) * step_y;
+            for dst_x in 0..7 {
+                let center_x = dst_x as f32 + 0.5;
+                if center_x < -0.5 || center_x >= 5.0 {
+                    continue;
+                }
+                let src_x = sx + (center_x + 0.5) * step_x;
+                let mut color = legacy_sample(&texture.0.borrow(), src_x, src_y);
+                for (value, tint) in color.iter_mut().zip(tint) {
+                    *value = multiply(*value, tint);
+                }
+                blend_pixel(&mut expected[dst_y * 7 + dst_x], color);
+            }
+        }
+        assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn matrix_texture_draw_applies_color_transform_after_tint() {
+        resize_framebuffer(1, 1).unwrap();
+        clear_background(BLACK);
+        let texture = Texture2D::from_rgba8(1, 1, &[200, 80, 40, 255]);
+        let matrix = glam::Mat4::from_cols(
+            glam::Vec4::new(0.0, 1.0, 0.0, 0.0),
+            glam::Vec4::new(0.0, 0.0, 1.0, 0.0),
+            glam::Vec4::new(1.0, 0.0, 0.0, 0.0),
+            glam::Vec4::W,
+        );
+        draw_texture_matrix(
+            &texture,
+            0.0,
+            0.0,
+            WHITE,
+            DrawTextureParams::default(),
+            matrix,
+        );
+        with_framebuffer(|pixels| assert_eq!(pixels, &[pack(40, 200, 80)]));
     }
 }

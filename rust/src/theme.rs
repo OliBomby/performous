@@ -15,6 +15,7 @@ pub struct Theme {
     fonts: Fonts,
     svg_options: usvg::Options<'static>,
     svg_quality: f32,
+    backgrounds: Vec<PathBuf>,
     language: Option<usize>,
     catalog: Catalog,
 }
@@ -57,6 +58,7 @@ impl Theme {
                 }
             }
         }
+        let backgrounds = discover_backgrounds(&paths);
         Self {
             paths,
             name,
@@ -65,6 +67,7 @@ impl Theme {
             fonts,
             svg_options,
             svg_quality,
+            backgrounds,
             language: None,
             catalog: Catalog::default(),
         }
@@ -144,6 +147,13 @@ impl Theme {
             .into_iter()
             .find(|candidate| candidate.is_file())
         })
+    }
+
+    /// Return the background selected for a song/performance seed.
+    pub fn background_for_seed(&self, seed: usize) -> Option<PathBuf> {
+        self.backgrounds
+            .get(seed % self.backgrounds.len().max(1))
+            .cloned()
     }
 
     pub fn asset(&mut self, name: &str) -> Option<Texture2D> {
@@ -254,6 +264,27 @@ impl Theme {
         self.draw(name, 0.0, 0.0, 1.0, None, tint);
     }
 
+    /// Draw a full-screen background through a color matrix.
+    pub fn background_matrix(&mut self, name: &str, matrix: glam::Mat4) {
+        if let Some(texture) = self.asset(name) {
+            let width = 1.0;
+            let height = width * texture.height() / texture.width();
+            let rect = Rect::new(-0.5 * width, -0.5 * height, width, height);
+            let point = screen_point(rect.x, rect.y);
+            draw_texture_matrix(
+                &texture,
+                point.x,
+                point.y,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+                    ..Default::default()
+                },
+                matrix,
+            );
+        }
+    }
+
     fn style(&mut self, name: &str) -> TextStyle {
         if let Some(style) = self.styles.get(name) {
             return *style;
@@ -353,6 +384,40 @@ pub fn screen_point(x: f32, y: f32) -> Vec2 {
         screen_width() * (0.5 + x),
         screen_height() * 0.5 + screen_width() * y,
     )
+}
+
+fn discover_backgrounds(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut backgrounds = BTreeSet::new();
+    for path in paths {
+        scan_background_directory(&path.join("backgrounds"), 0, &mut backgrounds);
+    }
+    backgrounds.into_iter().collect()
+}
+
+fn scan_background_directory(path: &Path, depth: usize, output: &mut BTreeSet<PathBuf>) {
+    if depth >= 20 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            scan_background_directory(&path, depth + 1, output);
+        } else if path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                matches!(
+                    extension.to_ascii_lowercase().as_str(),
+                    "png" | "jpeg" | "jpg" | "webp" | "svg"
+                )
+            })
+        {
+            output.insert(path);
+        }
+    }
 }
 
 pub fn bottom() -> f32 {

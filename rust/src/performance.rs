@@ -103,6 +103,7 @@ pub enum Chart {
 
 pub struct Performance {
     pub song: Song,
+    pub fallback_background_seed: usize,
     pub chart: Chart,
     pub mode: Mode,
     pub track_name: String,
@@ -216,6 +217,7 @@ impl Performance {
             .fold(0.0, f64::max);
         Some(Self {
             song,
+            fallback_background_seed: fastrand::usize(..),
             chart,
             mode: choice.mode,
             track_name: name,

@@ -8,6 +8,9 @@ publish = false
 [lints.rust]
 unsafe_code = "forbid"
 
+[features]
+desktop-smoke = []
+
 [dependencies]
 cpal = "0.16.0"
 encoding_rs = "0.8.44"

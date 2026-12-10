@@ -90,7 +90,11 @@ pub fn dance(
         {
             continue;
         }
-        let x = panel_x(note.panel);
+        let depth = ((note.begin - game.chart_time - f64::from(DANCE_PAST))
+            / f64::from(DANCE_FUTURE - DANCE_PAST))
+        .clamp(0.0, 1.0) as f32;
+        let x =
+            panel_x(note.panel) + crate::desktop::render::world_z_disparity_pixels(-0.5 * depth);
         let mut begin_y = time_y(note.begin);
         let mut end_y = time_y(note.end);
         if played.is_hit && played.release_time.is_none() && note.end > note.begin {
@@ -237,7 +241,9 @@ pub fn guitar(
             / f64::from(GUITAR_FUTURE - GUITAR_PAST))
         .clamp(0.0, 1.0) as f32;
         let board_width = width * (1.0 - 0.68 * depth);
-        let center = center_x + ((lane as f32 + 0.5) / 5.0 - 0.5) * board_width;
+        let center = center_x
+            + ((lane as f32 + 0.5) / 5.0 - 0.5) * board_width
+            + crate::desktop::render::world_z_disparity_pixels(-0.5 * depth);
         (
             center,
             cursor_y + (top_y - cursor_y) * depth,
@@ -254,17 +260,25 @@ pub fn guitar(
         let near_left = center_x - width * 0.5;
         let near_right = center_x + width * 0.5;
         let far_width = width * 0.36;
+        let far_offset = crate::desktop::render::world_z_disparity_pixels(-0.5);
+        let near_offset = crate::desktop::render::world_z_disparity_pixels(0.0);
         let vertices = [
             (
-                screen_point(center_x - far_width * 0.5, top_y),
+                screen_point(center_x - far_width * 0.5, top_y) + vec2(far_offset, 0.0),
                 vec2(0.0, 0.0),
             ),
             (
-                screen_point(center_x + far_width * 0.5, top_y),
+                screen_point(center_x + far_width * 0.5, top_y) + vec2(far_offset, 0.0),
                 vec2(1.0, 0.0),
             ),
-            (screen_point(near_left, cursor_y), vec2(0.0, 1.0)),
-            (screen_point(near_right, cursor_y), vec2(1.0, 1.0)),
+            (
+                screen_point(near_left, cursor_y) + vec2(near_offset, 0.0),
+                vec2(0.0, 1.0),
+            ),
+            (
+                screen_point(near_right, cursor_y) + vec2(near_offset, 0.0),
+                vec2(1.0, 1.0),
+            ),
         ];
         draw_mesh(&Mesh {
             vertices: vertices

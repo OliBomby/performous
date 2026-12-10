@@ -15,6 +15,8 @@ use winit::keyboard::{KeyCode as WinitKey, PhysicalKey};
 use winit::platform::wayland::EventLoopBuilderExtWayland;
 use winit::window::{Fullscreen, Icon as WinitIcon, Window, WindowAttributes, WindowId};
 
+const FRAME_PERIOD: Duration = Duration::from_millis(10);
+
 /// Icon data for the platform's small, medium and large window icon slots.
 #[derive(Clone, Debug)]
 pub struct Icon {
@@ -206,6 +208,7 @@ thread_local! {
     static INPUT: RefCell<InputState> = RefCell::new(InputState::default());
     static WINDOW_REF: RefCell<Option<Weak<Window>>> = const { RefCell::new(None) };
     static FULLSCREEN: Cell<bool> = const { Cell::new(false) };
+    static BENCHMARK: Cell<bool> = const { Cell::new(false) };
     static TIME: Cell<f64> = const { Cell::new(0.0) };
     static FRAME_TIME: Cell<f32> = const { Cell::new(1.0 / 60.0) };
 }
@@ -236,6 +239,10 @@ pub fn get_time() -> f64 {
 pub fn get_frame_time() -> f32 {
     FRAME_TIME.with(Cell::get)
 }
+pub fn set_benchmark_mode(enabled: bool) {
+    BENCHMARK.with(|mode| mode.set(enabled));
+}
+
 pub fn is_quit_requested() -> bool {
     INPUT.with(|input| input.borrow().quit_requested)
 }
@@ -261,11 +268,10 @@ pub fn run(
     frame: impl FnMut() -> bool + 'static,
 ) -> Result<(), String> {
     let event_loop = create_event_loop()?;
-    event_loop.set_control_flow(ControlFlow::WaitUntil(
-        Instant::now() + Duration::from_millis(16),
-    ));
+    event_loop.set_control_flow(ControlFlow::Wait);
     INPUT.with(|state| *state.borrow_mut() = InputState::default());
     FULLSCREEN.with(|state| state.set(config.fullscreen));
+    set_benchmark_mode(false);
     let mut application = Application {
         config,
         initialize: Some(Box::new(initialize)),
@@ -276,6 +282,7 @@ pub fn run(
         surface_size: None,
         started: Instant::now(),
         previous_frame: Instant::now(),
+        benchmark: None,
         failure: None,
     };
     event_loop
@@ -335,6 +342,7 @@ struct Application {
     surface_size: Option<PhysicalSize<u32>>,
     started: Instant,
     previous_frame: Instant,
+    benchmark: Option<(Instant, usize)>,
     failure: Option<String>,
 }
 impl Application {
@@ -364,19 +372,6 @@ impl Application {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        let now = Instant::now();
-        TIME.with(|time| time.set(now.duration_since(self.started).as_secs_f64()));
-        FRAME_TIME.with(|time| time.set(now.duration_since(self.previous_frame).as_secs_f32()));
-        self.previous_frame = now;
-        let keep_running = (self.frame)();
-        INPUT.with(|state| {
-            let mut state = state.borrow_mut();
-            state.end_frame();
-        });
-        if !keep_running {
-            event_loop.exit();
-            return;
-        }
         let Some(surface) = self.surface.as_mut() else {
             return;
         };
@@ -387,6 +382,10 @@ impl Application {
         let (Some(width), Some(height)) =
             (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
+            if is_quit_requested() {
+                (self.frame)();
+                event_loop.exit();
+            }
             return;
         };
         if self.surface_size != Some(size) {
@@ -399,6 +398,19 @@ impl Application {
                 return;
             }
             self.surface_size = Some(size);
+        }
+        let now = Instant::now();
+        TIME.with(|time| time.set(now.duration_since(self.started).as_secs_f64()));
+        FRAME_TIME.with(|time| time.set(now.duration_since(self.previous_frame).as_secs_f32()));
+        self.previous_frame = now;
+        let keep_running = (self.frame)();
+        INPUT.with(|state| {
+            let mut state = state.borrow_mut();
+            state.end_frame();
+        });
+        if !keep_running {
+            event_loop.exit();
+            return;
         }
         let mut buffer = match surface.buffer_mut() {
             Ok(buffer) => buffer,
@@ -413,6 +425,18 @@ impl Application {
         });
         if let Err(error) = buffer.present() {
             self.fail(event_loop, error);
+            return;
+        }
+        if BENCHMARK.with(Cell::get) {
+            let (started, frames) = self.benchmark.get_or_insert((now, 0));
+            *frames += 1;
+            let elapsed = started.elapsed();
+            if elapsed >= Duration::from_secs(1) {
+                println!("{:.1} FPS", *frames as f64 / elapsed.as_secs_f64());
+                self.benchmark = Some((Instant::now(), 0));
+            }
+        } else {
+            self.benchmark = None;
         }
     }
 
@@ -528,11 +552,20 @@ impl ApplicationHandler for Application {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + Duration::from_millis(16),
-        ));
-        if let Some(window) = &self.window {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        let next_frame = self.previous_frame + FRAME_PERIOD;
+        if BENCHMARK.with(Cell::get) || Instant::now() >= next_frame {
+            event_loop.set_control_flow(ControlFlow::Wait);
             window.request_redraw();
+        } else {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame));
         }
     }
 }

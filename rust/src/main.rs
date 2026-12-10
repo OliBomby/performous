@@ -42,6 +42,8 @@ struct Arguments {
     audio_help: bool,
     audio: Vec<String>,
     joystick_test: bool,
+    #[cfg(feature = "desktop-smoke")]
+    desktop_smoke: bool,
 }
 
 impl Arguments {
@@ -80,6 +82,8 @@ impl Arguments {
                     options.audio.push(option[8..].into())
                 }
                 Some("--jstest") => options.joystick_test = true,
+                #[cfg(feature = "desktop-smoke")]
+                Some("--desktop-smoke") => options.desktop_smoke = true,
                 Some("--songdir") => options.folders.push(value(&mut input)?.into()),
                 Some("--songlist") => options.song_list = Some(value(&mut input)?.into()),
                 Some(option) if option.starts_with("--songdir=") => {
@@ -130,7 +134,17 @@ fn run() -> Result<(), String> {
     if !arguments.audio.is_empty() {
         settings.set_list("audio/devices", arguments.audio);
     }
+    #[cfg(feature = "desktop-smoke")]
+    let desktop_smoke = arguments.desktop_smoke;
     let mut folders = directories.song_paths(&settings);
+    #[cfg(feature = "desktop-smoke")]
+    if desktop_smoke {
+        if arguments.folders.is_empty() || arguments.joystick_test || arguments.song_list.is_some()
+        {
+            return Err("--desktop-smoke requires a folder with a playable song".into());
+        }
+        folders.clear();
+    }
     folders.extend(arguments.folders);
     if let Some(output) = arguments.song_list {
         std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
@@ -202,5 +216,7 @@ fn run() -> Result<(), String> {
         settings,
         folders,
         arguments.joystick_test,
+        #[cfg(feature = "desktop-smoke")]
+        desktop_smoke,
     )
 }

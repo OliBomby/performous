@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use glam::{Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 
 use crate::desktop::prelude::*;
 use performous::songs::{Note, NoteKind, Song};
@@ -64,14 +64,9 @@ fn logo(theme: &mut Theme, app: &App) {
 }
 
 fn intro(theme: &mut Theme, app: &App) {
-    let angle = get_time() as f32 * std::f32::consts::TAU / 20.0;
-    let tint = Color::new(
-        0.90 + 0.10 * angle.cos(),
-        0.90 + 0.10 * (angle - 2.1).cos(),
-        0.90 + 0.10 * (angle + 2.1).cos(),
-        1.0,
-    );
-    theme.background("intro_bg.svg", tint);
+    let angle = get_time() as f32 % 20.0 * std::f32::consts::TAU / 20.0;
+    let matrix = Mat4::from_axis_angle(Vec3::ONE.normalize(), angle);
+    theme.background_matrix("intro_bg.svg", matrix);
     let entries: Vec<(&str, &str)> = match app.screen {
         Screen::Configure => app
             .settings
@@ -349,7 +344,11 @@ fn cover_depth(position: f32) -> f32 {
 fn project_cover_point(x: f32, y: f32, z: f32) -> Vec3 {
     let projection = 1.5 / (1.5 - z);
     let point = screen_point(x * projection, y * projection);
-    Vec3::new(point.x, point.y, 0.0)
+    Vec3::new(
+        point.x + crate::desktop::render::world_z_disparity_pixels(z),
+        point.y,
+        0.0,
+    )
 }
 
 fn draw_cover_mesh(
@@ -417,7 +416,11 @@ fn draw_cover_mesh(
 
 fn draw_fullscreen_texture(texture: &Texture2D) {
     let height = texture.height() / texture.width().max(1.0);
-    picture(texture, Rect::new(-0.5, -0.5 * height, 1.0, height), WHITE);
+    picture(
+        texture,
+        far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height)),
+        WHITE,
+    );
 }
 
 fn draw_song_background(texture: &Texture2D) {
@@ -427,7 +430,7 @@ fn draw_song_background(texture: &Texture2D) {
         let height = width * texture.height() / texture.width().max(1.0);
         picture(
             texture,
-            Rect::new(-width * 0.5, -height * 0.5, width, height),
+            far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height)),
             WHITE,
         );
         return;
@@ -436,16 +439,37 @@ fn draw_song_background(texture: &Texture2D) {
     let tile_w = 0.2;
     let tile_h = 2.0 * bottom() / 5.0;
     let first_x = -0.5 - scroll * tile_w;
+    let (offset, scale) = crate::desktop::render::far_plane_transform();
     for row in 0..5 {
         for column in 0..6 {
             let x = first_x + column as f32 * tile_w;
+            let rect = Rect::new(x, -bottom() + row as f32 * tile_h, tile_w, tile_h);
+            let center_x = (rect.x + rect.w * 0.5 - 0.5) * scale + 0.5 + offset;
+            let center_y = (rect.y + rect.h * 0.5) * scale;
             picture(
                 texture,
-                Rect::new(x, -bottom() + row as f32 * tile_h, tile_w, tile_h),
+                Rect::new(
+                    center_x - rect.w * scale * 0.5,
+                    center_y - rect.h * scale * 0.5,
+                    rect.w * scale,
+                    rect.h * scale,
+                ),
                 WHITE,
             );
         }
     }
+}
+
+fn far_plane_rect(rect: Rect) -> Rect {
+    let (offset, scale) = crate::desktop::render::far_plane_transform();
+    let center_x = (rect.x + rect.w * 0.5 - 0.5) * scale + 0.5 + offset;
+    let center_y = (rect.y + rect.h * 0.5) * scale;
+    Rect::new(
+        center_x - rect.w * scale * 0.5,
+        center_y - rect.h * scale * 0.5,
+        rect.w * scale,
+        rect.h * scale,
+    )
 }
 
 #[cfg(test)]
@@ -798,7 +822,7 @@ fn players(theme: &mut Theme, app: &App) {
 }
 
 fn playlist(theme: &mut Theme, app: &App) {
-    backdrop(theme, None, None, app.camera.picture());
+    backdrop(theme, None, 0, None, app.camera.picture());
     let names: Vec<_> = app
         .playlist
         .iter()
@@ -811,7 +835,7 @@ fn playlist(theme: &mut Theme, app: &App) {
 }
 
 fn join(theme: &mut Theme, app: &App) {
-    backdrop(theme, None, None, None);
+    backdrop(theme, None, 1, None, None);
     let mut selected = 0;
     let labels: Vec<_> = app
         .join_choices()
@@ -865,11 +889,15 @@ fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
 fn backdrop(
     theme: &mut Theme,
     path: Option<&Path>,
+    background_seed: usize,
     video: Option<&Texture2D>,
     camera: Option<&Texture2D>,
 ) {
-    if let Some(texture) = path
-        .and_then(|path| theme.texture(path))
+    if let Some(texture) = path.and_then(|path| theme.texture(path)) {
+        draw_song_background(&texture);
+    } else if let Some(texture) = theme
+        .background_for_seed(background_seed)
+        .and_then(|path| theme.texture(&path))
         .or_else(|| theme.asset("backgrounds/concert-3387324_1920.jpg"))
     {
         let ar = texture.width() / texture.height().max(1.0);
@@ -877,20 +905,21 @@ fn backdrop(
         let height = width / ar;
         picture(
             &texture,
-            Rect::new(-width * 0.5, -height * 0.5, width, height),
+            far_plane_rect(Rect::new(-width * 0.5, -height * 0.5, width, height)),
             WHITE,
         );
     }
     if let Some(texture) = camera {
-        let width = screen_width();
-        let height = width * texture.height() / texture.width().max(1.0);
+        let height = texture.height() / texture.width().max(1.0);
+        let rect = far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height));
+        let point = screen_point(rect.x, rect.y);
         draw_texture_ex(
             texture,
-            0.0,
-            0.5 * (screen_height() - height),
+            point.x,
+            point.y,
             WHITE,
             DrawTextureParams {
-                dest_size: Some(vec2(width, height)),
+                dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
                 flip_x: true,
                 ..Default::default()
             },
@@ -898,7 +927,11 @@ fn backdrop(
     }
     if let Some(texture) = video {
         let height = texture.height() / texture.width().max(1.0);
-        picture(texture, Rect::new(-0.5, -0.5 * height, 1.0, height), WHITE);
+        picture(
+            texture,
+            far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height)),
+            WHITE,
+        );
     }
     let height = 1.0 / theme.aspect("sing_bg_top.svg");
     theme.draw(
@@ -924,6 +957,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
     backdrop(
         theme,
         game.song.background.as_deref(),
+        game.fallback_background_seed,
         app.video.picture(app.video_time()),
         app.camera.picture(),
     );
@@ -997,7 +1031,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
     theme.text(
         "sing_timetxt.svg",
         &timer,
-        Some((-0.48, -bottom() + height * 0.5)),
+        Some((-0.1, -bottom() + height * 0.5)),
     );
     theme.text(
         "sing-songinfo.svg",
@@ -1175,7 +1209,7 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
     }
     if let Some(next) = lines.next().filter(|line| line[0].begin - game.time < 4.0) {
         let text: String = next.iter().map(|note| note.syllable.as_str()).collect();
-        theme.text("sing_lyricsnext.svg", &text, Some((0.0, top - 0.04)));
+        theme.text("sing_lyricsnext.svg", &text, Some((0.0, top + 0.04)));
     }
 }
 
