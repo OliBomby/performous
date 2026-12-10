@@ -143,15 +143,16 @@
         "status": "instrumental_break",
         "time_seconds": 20.0,
         "lyrics_begin_seconds": [
-          30.0,
-          27.0
+          27.0,
+          30.0
         ]
       },
       "expected": {
         "seek_delta_seconds": 4.0
       },
       "source": "game/screen_sing.cc:ScreenSing::manageEvent",
-      "evidence": "source-derived"
+      "evidence": "executable-component",
+      "capture": "capture-instrumental-skip.sh"
     },
     {
       "id": "skip.instrumental-break-before-song",
@@ -190,6 +191,21 @@
       },
       "source": "game/screen_sing.cc:ScreenSing::prepare",
       "evidence": "source-derived"
+    },
+    {
+      "id": "skip.instrumental-break.prompt",
+      "inputs": {
+        "status": "instrumental_break",
+        "score_window": false,
+        "instrument_count": 0,
+        "singer_count": 1
+      },
+      "expected": {
+        "suffix": "   ENTER to skip instrumental break"
+      },
+      "source": "game/screen_sing.cc:ScreenSing::draw",
+      "evidence": "executable-component",
+      "capture": "capture-instrumental-skip.sh"
     }
   ]
 }
