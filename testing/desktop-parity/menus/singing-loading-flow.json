@@ -1,0 +1,27 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "scenario": "startup and singing loading flow",
+  "evidence": "source-characterization",
+  "cpp": {
+    "startup": [
+      ["Loading audio samples...", 0.5],
+      ["Creating screens...", 0.7],
+      ["Entering main menu...", 0.8],
+      ["Loading complete!", 1.0]
+    ],
+    "singing": [
+      ["Initializing webcam...", 0.1],
+      ["Loading video...", 0.2],
+      ["Loading song...", 0.4],
+      ["Loading menu...", 0.7],
+      ["Loading complete", 1.0]
+    ],
+    "startup_done_dialog_gate": "songs.doneLoading == true && songs.displayedAlert == false"
+  },
+  "rust": {
+    "startup_loading_overlay": false,
+    "singing_stages": [],
+    "song_note_loading": "synchronous choose_song call"
+  },
+  "runtime_capture": "Not captured: these stages are synchronous and transient; the available full desktop capture samples steady states."
+}
