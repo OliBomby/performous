@@ -49,10 +49,36 @@ track's badge/score in its bottom layout, tinted by that player's microphone
 color. This is a source-identified P2 score marker placement/tint parity gap;
 it is not a Rust screenshot comparison.
 
+## Executable score draw checkpoint
+
+`probe_duet_scores.py` compiles the actual C++ `LayoutSinger::drawScore`
+and Rust `singer_scores` bodies with typed recorders for anchors, colors,
+badges, and score text. Its observations are stored in
+[`duet-score-component.json`](duet-score-component.json). This component
+checkpoint pairs score values `1234` and `5678` by singer. C++ records P1 at
+`screenTop(0.025)` and P2 at `center(0.025)`; Rust records both badges at the
+same bottom-relative y coordinate (`-0.19375` at 1280x720), with x positions
+from the singer index. C++ gets P2's red tint from the red microphone
+(`1,0,0`); Rust uses its singer-index palette (`1,0.2745,0.2353`). These are
+component observations, not pixel coordinates or a rendered Rust comparison.
+
+Run with the verified Rust toolchain on PATH:
+
+```sh
+python3 testing/desktop-parity/menus/probe_duet_scores.py
+```
+
+The probe also requires the exact-baseline screenshot at
+`/tmp/performous-cpp-native-out/captures/run-05/performance.png`, recorded at
+1280x720. Its visible upper blue and lower red badges corroborate the two C++
+anchor scopes. It does not derive exact screen pixel positions from the image.
+
 ## Follow-up capture needed
 
 Capture the same duet runtime after the P2 phrase starts (chart beat 32, about
 16 seconds at 120 BPM), with both singers' score badges visible. Compare the
 P2 lyric text and highlight, badge tint, score text, and upper/lower placement
-against the exact-baseline C++ run. Until then, report lyric placement as
-source-derived and P2 lyric appearance as unobserved in the native capture.
+against the exact-baseline C++ run. A separate `:80` C++ capture was attempted
+in the Oracle container; it produced a black frame, so it is not lyric
+evidence. The P2 lyric appearance remains unobserved in a usable native
+capture; lyric placement is source-derived only.

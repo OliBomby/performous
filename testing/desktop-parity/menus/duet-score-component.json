@@ -1,0 +1,27 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "cpp_source_sha256": "95431ba76ba55e1489e287207b57eab8766fffe647703fd239ec3f78255cf709",
+  "cpp_method": "game/layout_singer.cc::LayoutSinger::drawScore",
+  "rust_method": "rust/src/view.rs::singer_scores",
+  "evidence": "compiled actual method bodies with typed anchor/color/score recorders; component-level, not a rendered desktop differential",
+  "capture_resolution": "1280x720",
+  "coordinate_scopes": {
+    "cpp": "screenTop anchor for P1 and center anchor for P2",
+    "rust": "bottom-relative Theme coordinates, using the extracted bottom() method at 1280x720"
+  },
+  "runtime_context": "/tmp/performous-cpp-native-out/captures/run-05/performance.png",
+  "cpp_events": [
+    "track\tLead",
+    "badge\tscreenTop\t0.025\t0\t0.171569\t1\t1",
+    "score\t1234\tscreenTop\t0.025\t0\t0.171569\t1\t1",
+    "track\tHarmony",
+    "badge\tcenter\t0.025\t1\t0\t0\t1",
+    "score\t5678\tcenter\t0.025\t1\t0\t0\t1"
+  ],
+  "rust_events": [
+    "draw\tsing_pbox.svg\t-0.4575\t-0.19375\t0.065\t0.19607843\t0.50980395\t1\t1",
+    "text\tsing_score_text.svg\t1234\t-0.35675\t-0.19375",
+    "draw\tsing_pbox.svg\t-0.32750002\t-0.19375\t0.065\t1\t0.27450982\t0.23529412\t1",
+    "text\tsing_score_text.svg\t5678\t-0.22675002\t-0.19375"
+  ]
+}

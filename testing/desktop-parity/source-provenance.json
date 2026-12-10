@@ -8,6 +8,7 @@
     "game/screen_intro.cc": "666ce9458eb5a5e800e1813a80ea4f43ed61cd424d2d046a4e6e1f551a4ba6ff",
     "game/main.cc": "888daa4164f5931712fb711a0763ab152b8e2909ce68787abe9bfa4d26dc864f",
     "game/screen_sing.cc": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+    "game/layout_singer.cc": "95431ba76ba55e1489e287207b57eab8766fffe647703fd239ec3f78255cf709",
     "data/themes/default/sing-songinfo.svg": "5a700fadd616a9642a74f3c9ad11cd8ee2f3decaba4bf7836373aaed798a7c5c"
   }
 }
