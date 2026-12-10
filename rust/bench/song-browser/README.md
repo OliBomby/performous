@@ -149,6 +149,23 @@ that decode. The C++ `AudioBuffer` instead allocates a 4,320,256-sample
 its FFmpeg reader thread. These are source-derived memory sizes, not a
 whole-process memory profile. No production behavior was changed.
 
+## Runtime measurement after preview handoff and crossfade
+
+The two-song Rust runtime check in
+[`preview-audio-runtime-28f97464.json`](preview-audio-runtime-28f97464.json)
+used a release binary built from `28f97464` (SHA-256
+`01cbe314ce67ee36a743ad7b84124a9f7698daa0fbcfe24cfbb71c584389eb09`). It
+captured the existing 8-second `Switch 00` (220 Hz) to 120-second
+`Switch 01` (230 Hz) handoff twice on a PulseAudio null sink monitor. In the two
+runs, the new tone crossed threshold at 800 and 900 ms, while the old tone
+remained audible until 1,500 and 1,600 ms: about 700 ms of measured overlap and
+no silent gap in either run. The old tone was full immediately before each key
+request. With the same 100 ms analysis window and 20-count threshold, the prior
+Rust short-to-long result above had a 400 ms measured silence gap. The onset
+timing remains uncertain by roughly 100–175 ms due to Pulse buffering and
+window quantization. This is a Rust before/after comparison; it does not claim a
+paired C++ short-to-long result.
+
 ## Texture-load thread characterization
 
 At `a9691b7f`, the source-backed C++ `TextureJobQueue` performs file reads and

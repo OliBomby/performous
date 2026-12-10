@@ -1,0 +1,43 @@
+{
+  "source_revision": "28f97464",
+  "binary_sha256": "01cbe314ce67ee36a743ad7b84124a9f7698daa0fbcfe24cfbb71c584389eb09",
+  "fixture": {
+    "old": {"title": "Switch 00", "duration_seconds": 8, "tone_hz": 220},
+    "new": {"title": "Switch 01", "duration_seconds": 120, "tone_hz": 230}
+  },
+  "capture": {
+    "backend": "PulseAudio null sink monitor",
+    "format": "s16le stereo, 44100 Hz",
+    "xvfb": "1280x720x24",
+    "analysis_window_ms": 100,
+    "amplitude_threshold": 20,
+    "timing_uncertainty_ms": "100-175; Pulse buffering and window quantization",
+    "raw_capture": "not committed; retained under /tmp/performous-cpp-native-out/captures/rust-preview-crossfade"
+  },
+  "runs": [
+    {
+      "event_byte": 27236952,
+      "old_pre_event_amplitude_min": 139.5,
+      "first_new_threshold_window_ms": 800,
+      "last_old_threshold_window_end_ms": 1500,
+      "gap_ms": 0,
+      "overlap_ms": 700
+    },
+    {
+      "event_byte": 34086976,
+      "old_pre_event_amplitude_min": 139.5,
+      "first_new_threshold_window_ms": 900,
+      "last_old_threshold_window_end_ms": 1600,
+      "gap_ms": 0,
+      "overlap_ms": 700
+    }
+  ],
+  "previous_rust_baseline": {
+    "artifact": "preview-audio-results.json",
+    "direction": "Switch 00 to Switch 01",
+    "first_new_threshold_window_ms": 900,
+    "last_old_threshold_window_end_ms": 500,
+    "measured_silence_gap_ms": 400
+  },
+  "comparison_limit": "Rust short-to-long before/after; not a paired C++ short-to-long measurement"
+}
