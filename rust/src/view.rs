@@ -172,20 +172,31 @@ fn intro(theme: &mut Theme, app: &App) {
 fn songs(theme: &mut Theme, app: &App) {
     let song = app.song();
     if app.jukebox {
-        theme.background("songs_bg_default.svg", WHITE);
+        if !app.filtered.is_empty() {
+            theme.background("songs_bg_default.svg", WHITE);
+        }
         let video = app.video.picture(app.video_time());
+        if !app.filtered.is_empty() && let Some(texture) = video {
+            draw_fullscreen_texture(texture);
+        } else if !app.filtered.is_empty()
+            && let Some(path) = app
+            .browser_background
+            .as_ref()
+            .and_then(|background| background.art.as_ref())
+            && let Some(texture) = theme.texture(path)
+        {
+            draw_song_background(&texture);
+        }
         if let Some(song) = song {
-            if let Some(texture) = video {
-                draw_fullscreen_texture(texture);
-            } else if let Some(path) = song.background.as_ref()
-                && let Some(texture) = theme.texture(path)
-            {
-                draw_song_background(&texture);
-            }
             let duration = app.transport.duration().unwrap_or(0.0);
             let position = app.transport.position();
             let mut remaining = position.min((duration - position).max(0.0));
-            if song.background.is_none() && video.is_none() {
+            if app
+                .browser_background
+                .as_ref()
+                .is_none_or(|background| background.art.is_none())
+                && video.is_none()
+            {
                 remaining = 0.0;
             }
             if remaining < 3.0 {
@@ -209,11 +220,14 @@ fn songs(theme: &mut Theme, app: &App) {
         }
         return;
     }
-    if let Some(song) = song {
+    if !app.filtered.is_empty() {
         theme.background("songs_bg_default.svg", WHITE);
         if let Some(texture) = app.video.picture(app.video_time()) {
             draw_fullscreen_texture(texture);
-        } else if let Some(path) = song.background.as_ref().or(song.cover.as_ref())
+        } else if let Some(path) = app
+            .browser_background
+            .as_ref()
+            .and_then(|background| background.art.as_ref())
             && let Some(texture) = theme.texture(path)
         {
             draw_song_background(&texture);

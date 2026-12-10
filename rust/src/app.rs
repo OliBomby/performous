@@ -22,6 +22,7 @@ use crate::controllers::{
 use crate::loading::LoadingOverlay;
 use crate::performance::{Mode, ModeChoice, Performance, PitchInput, choices};
 use crate::settings::{Directories, MenuEntry, Settings};
+use crate::song_background::{SongBackground, should_switch};
 use crate::theme::Theme;
 use crate::transport::Transport;
 use crate::view;
@@ -207,6 +208,7 @@ pub struct App {
     song_to_start: Option<Song>,
     pending_song_load: Option<PendingSongLoad>,
     previewed: Option<usize>,
+    pub(crate) browser_background: Option<SongBackground>,
     last_navigation: Instant,
     theme_names: Vec<String>,
     quit: bool,
@@ -600,6 +602,7 @@ impl App {
                 )
             }),
             previewed: None,
+            browser_background: None,
             last_navigation: entered,
             quit: false,
             take_screenshot: false,
@@ -651,6 +654,7 @@ impl App {
             }
             Screen::Songs => {
                 self.previewed = None;
+                self.browser_background = None;
                 self.song_menu = 1;
                 self.jukebox = false;
                 self.last_navigation = Instant::now();
@@ -1110,6 +1114,32 @@ impl App {
                     {
                         self.advance_song(1);
                     }
+                    // C++ ScreenSongs retains its currently displayed media while
+                    // browsing and switches only after the idle gate when the
+                    // ordered music-file identity changes. An ended preview is
+                    // the source's explicit same-music force-reload case.
+                    let selected_media = self.song().map(|song| SongBackground {
+                        music: song.music.values().cloned().collect(),
+                        art: song.background.clone().or_else(|| song.cover.clone()),
+                        video: song.video.clone(),
+                        video_gap: song.video_gap,
+                    });
+                    let empty_music = [];
+                    let selected_music = selected_media
+                        .as_ref()
+                        .map_or(&empty_music[..], |media| media.music.as_slice());
+                    let ended_force = self.last_navigation.elapsed().as_secs_f64() > 1.0
+                        && !self.transport.paused()
+                        && self.transport.duration().is_some_and(|duration| {
+                            self.transport.position() > duration
+                        });
+                    let current_music = self
+                        .browser_background
+                        .as_ref()
+                        .map_or(&[][..], |background| background.music.as_slice());
+                    if should_switch(current_music, selected_music, ended_force) {
+                        self.browser_background = selected_media;
+                    }
                 }
             }
             Screen::Perform => {
@@ -1172,7 +1202,10 @@ impl App {
                     .performance
                     .as_ref()
                     .and_then(|game| game.song.video.clone()),
-                Screen::Songs => self.song().and_then(|song| song.video.clone()),
+                Screen::Songs => self
+                    .browser_background
+                    .as_ref()
+                    .and_then(|background| background.video.clone()),
                 _ => self
                     .pending_song_load
                     .as_ref()
@@ -1284,7 +1317,10 @@ impl App {
             Screen::Perform | Screen::Results => {
                 self.performance.as_ref().map(|game| game.song.video_gap)
             }
-            Screen::Songs => self.song().map(|song| song.video_gap),
+            Screen::Songs => self
+                .browser_background
+                .as_ref()
+                .map(|background| background.video_gap),
             _ => None,
         };
         self.transport.position() - self.settings.number("audio/video_delay") + gap.unwrap_or(0.0)
