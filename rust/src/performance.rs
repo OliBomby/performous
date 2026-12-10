@@ -26,12 +26,12 @@ pub struct ModeChoice {
 
 pub fn choices(song: &Song) -> Vec<ModeChoice> {
     let mut choices = Vec::new();
-    for (name, track) in &song.vocal_tracks {
+    for (key, track) in &song.vocal_tracks {
         if !track.notes.is_empty() {
             choices.push(ModeChoice {
                 mode: Mode::Vocals,
-                name: name.clone(),
-                track: name.clone(),
+                name: track.name.clone(),
+                track: key.clone(),
                 difficulty: None,
             });
         }
