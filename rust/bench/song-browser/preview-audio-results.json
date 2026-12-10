@@ -1,0 +1,101 @@
+{
+  "fixture": {
+    "generator": "rust/bench/song-browser/generate_fixture.py",
+    "songs": [
+      {
+        "title": "Switch 00",
+        "duration_seconds": 8,
+        "tone_hz": 220,
+        "preview_start_seconds": 0
+      },
+      {
+        "title": "Switch 01",
+        "duration_seconds": 120,
+        "tone_hz": 230,
+        "preview_start_seconds": 0
+      }
+    ]
+  },
+  "capture": {
+    "display": "Xvfb 1280x720x24",
+    "audio_sink": "PulseAudio null sink named preview",
+    "monitor_format": "s16le stereo, 44100 Hz",
+    "analysis_window_ms": 100,
+    "dft_threshold_s16_counts": 20,
+    "timing_limit": "Pulse buffering plus 100 ms analysis windows; allow 100-175 ms uncertainty",
+    "input": "One Right key after more than 300 ms of navigation idle"
+  },
+  "binaries": {
+    "cpp": {
+      "source_commit": "50fd87da1a76657cd72f07226cc802292c013a2b",
+      "sha256": "c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e"
+    },
+    "rust": {
+      "source_revision": "68c5399e",
+      "sha256": "a8d6e44e4f448df854c8f7d7a0ee7e36ca07ab89f1668d98e3605b34e5f7344c",
+      "note": "Previous same-feature browser release; not a current-worktree build"
+    }
+  },
+  "observations": [
+    {
+      "runtime": "Rust",
+      "direction": "long-to-short",
+      "titles": "Switch 01 -> Switch 00",
+      "tone_hz": "230 -> 220",
+      "first_new_tone_ms": 400,
+      "new_tone_full_ms": 500,
+      "old_tone_last_detected_ms": 400,
+      "measured_silence_ms": 0,
+      "notes": "The first transition window contains both tones; the next window contains only the new tone."
+    },
+    {
+      "runtime": "Rust",
+      "direction": "short-to-long",
+      "titles": "Switch 00 -> Switch 01",
+      "tone_hz": "220 -> 230",
+      "first_new_tone_ms": 900,
+      "new_tone_full_ms": 1000,
+      "old_tone_last_detected_ms": 400,
+      "measured_silence_ms": 400,
+      "notes": "Neither tone crossed threshold in the 500, 600, 700, or 800 ms windows."
+    },
+    {
+      "runtime": "C++",
+      "direction": "long-to-short",
+      "titles": "Switch 03 -> Switch 06",
+      "tone_hz": "250 -> 280",
+      "durations_seconds": "120 -> 8",
+      "first_new_tone_ms_from_request_marker": 800,
+      "new_tone_full_ms_from_request_marker": 1600,
+      "old_tone_fade_range_ms_from_request_marker": [600, 1300],
+      "measured_silence_ms": 0,
+      "notes": "Exact C++ baseline and generated eight-song fixture. Marker was taken before focus/key delivery, so timing is conservative; title changed as expected. Not a paired same-song result with Rust."
+    }
+  ],
+  "source_characterization": {
+    "rust": {
+      "decoded_output": "48 kHz stereo f32 Vec",
+      "output_pcm_bytes_per_second": 384000,
+      "8_second_output_mib": 2.93,
+      "120_second_output_mib": 43.95,
+      "sym_phonia_source_vector": "44.1 kHz stereo f32 Vec retained during resampling",
+      "120_second_source_vector_mib": 40.37,
+      "minimum_two_vector_peak_mib": 84.32,
+      "sources": ["rust/src/audio/decode.rs", "rust/src/transport.rs"]
+    },
+    "cpp": {
+      "buffer": "4,320,256 int16_t samples in AudioBuffer ring",
+      "buffer_bytes": 8640512,
+      "buffer_mib": 8.24,
+      "buffer_seconds_at_48khz_stereo": 45.0,
+      "source": "game/ffmpeg.hh and game/ffmpeg.cc"
+    }
+  },
+  "limitations": [
+    "Rust runtime measurements use the previous same-feature browser release, not current HEAD.",
+    "Only Rust produced valid short-to-long data in the isolated two-song run; C++ reverse-direction automation did not keep selection and tone aligned.",
+    "C++ and Rust output sample rates differed before the common 44.1 kHz monitor resample.",
+    "No physical audio device was used; these are sink-monitor PCM observations, not acoustic latency measurements.",
+    "The source-derived PCM estimates exclude decoder, allocator, and mixer overhead."
+  ]
+}

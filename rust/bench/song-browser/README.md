@@ -95,3 +95,56 @@ first background texture request/decode/upload, preview request, decoder start
 and completion, and first audio output. This would separate synchronous image
 loading from the Rust full-file audio decode without changing song-browser
 behavior. No production code was changed for this characterization.
+
+## Audio preview characterization
+
+`measure_preview_audio.py` analyzes raw signed 16-bit stereo PCM captured from
+a PulseAudio sink monitor. Use distinct tones so a capture can identify the old
+and new preview separately. For example, with a null sink named `preview`,
+capture `parec --raw --format=s16le --rate=44100 --channels=2
+--device=preview.monitor > preview.raw`, note the capture byte offset at the
+key request, then run:
+
+```sh
+python3 rust/bench/song-browser/measure_preview_audio.py preview.raw \
+  --event-byte 176400 --old-hz 230 --new-hz 220
+```
+
+The tool reports the first new-tone window, final old-tone window, any measured
+silence between them, and 100 ms amplitude windows. Pulse monitor buffering and
+the window size bound these observations to roughly 100–175 ms; they do not
+measure acoustic output from a physical speaker.
+
+The captured fixture was made by the existing generator: `Switch 00` is an
+8-second 220 Hz WAV and `Switch 01` is a 120-second 230 Hz WAV. Both use
+`PREVIEWSTART:0`. The runs used the exact C++ baseline executable documented
+above and the previous Rust release from the same browser benchmark harness
+(revision `68c5399e`, SHA-256
+`a8d6e44e4f448df854c8f7d7a0ee7e36ca07ab89f1668d98e3605b34e5f7344c`). That
+Rust executable has the same song-browser implementation, but it is not a
+build of the current Rust worktree.
+
+On the Rust 120-second-to-8-second switch, the old tone was full through about
+300 ms after the Right request, the new tone was detectable at 400 ms and full
+at 500 ms, and the old tone was gone by 500 ms. On the reverse switch, the old
+tone began fading at 400 ms, neither tone crossed the 20-count threshold from
+500 through 800 ms, and the new 120-second tone was detectable at 900 ms and
+full at 1,000 ms. This is a roughly 400 ms measured silence window on the
+short-to-long switch. Both measurements include the 300 ms navigation debounce.
+
+For the exact C++ baseline, one full-fixture switch from `Switch 03` (120 s,
+250 Hz) to `Switch 06` (8 s, 280 Hz) showed the new tone at about 800 ms and
+full at 1,600 ms. The old tone faded from about 600 to 1,300 ms, so the two
+previews overlapped rather than leaving a measured gap. The screens confirmed
+the selected titles before and after that switch. This is a long-to-short
+characterization, not a paired same-song comparison with the Rust capture.
+
+The source explains why the reverse direction deserves follow-up. Rust
+`DecodedAudio` stores interleaved 48 kHz stereo `f32` samples; the 120-second
+output alone is 46.08 MB (43.9 MiB). Symphonia also builds a full 44.1 kHz
+stereo `f32` source vector while resampling, another 42.34 MB (40.4 MiB) for
+this fixture, so the two vectors together account for at least 84.3 MiB during
+that decode. The C++ `AudioBuffer` instead allocates a 4,320,256-sample
+`int16_t` ring (8.64 MB, about 45 seconds at 48 kHz stereo) and fills it from
+its FFmpeg reader thread. These are source-derived memory sizes, not a
+whole-process memory profile. No production behavior was changed.
