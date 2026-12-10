@@ -19,6 +19,7 @@ use crate::controllers::{
     Action as Control, ControllerMapper, DeviceType, MappedEvent, MenuDirection, MidiReceiver,
     Nav as ControllerNav, RawJoystick, SourceId, SourceType,
 };
+use crate::loading::LoadingOverlay;
 use crate::performance::{Mode, ModeChoice, Performance, PitchInput, choices};
 use crate::settings::{Directories, MenuEntry, Settings};
 use crate::theme::Theme;
@@ -67,6 +68,20 @@ pub struct PlayerScore {
     pub mode: Mode,
     pub track: String,
     pub score: u32,
+}
+
+#[derive(Clone, Copy)]
+enum SongLoadStage {
+    Webcam,
+    Video,
+    Parse,
+    Menu,
+    Complete,
+}
+
+struct PendingSongLoad {
+    song: Song,
+    stage: SongLoadStage,
 }
 
 pub const MAIN_MENU: [(&str, &str, &str); 4] = [
@@ -178,6 +193,7 @@ pub struct App {
     pub camera: CameraBackground,
     pub pause_selection: usize,
     pub message: Option<(String, Instant)>,
+    pub loading: Option<LoadingOverlay>,
     pub folders: Vec<PathBuf>,
     current_directory: PathBuf,
     path_actions: Vec<PathAction>,
@@ -187,6 +203,7 @@ pub struct App {
     scan: Option<Receiver<SongLibrary>>,
     shuffle: Vec<u32>,
     song_to_start: Option<Song>,
+    pending_song_load: Option<PendingSongLoad>,
     previewed: Option<usize>,
     last_navigation: Instant,
     theme_names: Vec<String>,
@@ -245,6 +262,7 @@ pub fn run(
                 return false;
             }
             crate::desktop::window::set_benchmark_mode(app.settings.enabled("graphic/fps"));
+            app.advance_song_loading(&theme);
             app.update(&mut theme);
             app.events(&theme, controllers.as_mut(), raw.as_mut());
             #[cfg(feature = "desktop-smoke")]
@@ -523,6 +541,8 @@ impl App {
             active_output,
             entered,
             song_to_start: None,
+            pending_song_load: None,
+            loading: None,
             message: missing_audio.then(|| {
                 (
                     "No playback devices could be used.\n\nPlease configure some before playing."
@@ -1089,16 +1109,20 @@ impl App {
                     .as_ref()
                     .and_then(|game| game.song.video.clone()),
                 Screen::Songs => self.song().and_then(|song| song.video.clone()),
-                _ => None,
+                _ => self
+                    .pending_song_load
+                    .as_ref()
+                    .and_then(|pending| pending.song.video.clone()),
             }
         } else {
             None
         };
         self.video.update(target.as_deref(), self.video_time());
-        let camera_index = (matches!(
+        let camera_index = ((matches!(
             self.screen,
             Screen::Perform | Screen::Results | Screen::Playlist
-        ) && self.settings.enabled("graphic/webcam"))
+        ) || self.pending_song_load.is_some())
+            && self.settings.enabled("graphic/webcam"))
         .then(|| self.settings.number("graphic/webcamid") as usize);
         self.camera.update(
             camera_index,
@@ -1202,10 +1226,53 @@ impl App {
         self.transport.position() - self.settings.number("audio/video_delay") + gap.unwrap_or(0.0)
     }
 
-    fn choose_song(&mut self, mut song: Song, theme: &Theme) {
-        match song.load_notes() {
-            Ok(()) => {
-                self.track_choices = choices(&song);
+    fn choose_song(&mut self, song: Song, _theme: &Theme) {
+        self.loading = Some(LoadingOverlay {
+            status: "Initializing webcam...".into(),
+            progress: 0.1,
+        });
+        self.pending_song_load = Some(PendingSongLoad {
+            song,
+            stage: SongLoadStage::Webcam,
+        });
+    }
+
+    fn advance_song_loading(&mut self, theme: &Theme) {
+        let Some(mut pending) = self.pending_song_load.take() else {
+            return;
+        };
+        match pending.stage {
+            SongLoadStage::Webcam => {
+                pending.stage = SongLoadStage::Video;
+                self.loading = Some(LoadingOverlay {
+                    status: "Loading video...".into(),
+                    progress: 0.2,
+                });
+                self.pending_song_load = Some(pending);
+            }
+            SongLoadStage::Video => {
+                pending.stage = SongLoadStage::Parse;
+                self.loading = Some(LoadingOverlay {
+                    status: "Loading song...".into(),
+                    progress: 0.4,
+                });
+                self.pending_song_load = Some(pending);
+            }
+            SongLoadStage::Parse => {
+                if let Err(error) = pending.song.load_notes() {
+                    self.loading = None;
+                    self.flash(format!("{}: {error}", pending.song.filename.display()));
+                    return;
+                }
+                pending.stage = SongLoadStage::Menu;
+                self.loading = Some(LoadingOverlay {
+                    status: "Loading menu...".into(),
+                    progress: 0.7,
+                });
+                self.pending_song_load = Some(pending);
+            }
+            SongLoadStage::Menu => {
+                self.track_choices = choices(&pending.song);
                 self.selected_track = 0;
                 self.vocal_setup_focus = 0;
                 self.vocal_setup_duet = true;
@@ -1250,17 +1317,25 @@ impl App {
                     .unwrap_or(lead);
                 self.vocal_setup_tracks = [lead, harmony];
                 self.vocal_setup_duet_tracks = [lead, harmony];
+                pending.stage = SongLoadStage::Complete;
+                self.loading = Some(LoadingOverlay {
+                    status: "Loading complete".into(),
+                    progress: 1.0,
+                });
+                self.pending_song_load = Some(pending);
+            }
+            SongLoadStage::Complete => {
+                self.loading = None;
                 match self.track_choices.len() {
                     0 => self.flash("No playable tracks found.".into()),
-                    1 => self.perform(song, theme),
+                    1 => self.perform(pending.song, theme),
                     _ => {
-                        self.song_to_start = Some(song);
+                        self.song_to_start = Some(pending.song);
                         self.transport.stop();
                         self.open(Screen::Join, theme);
                     }
                 }
             }
-            Err(error) => self.flash(format!("{}: {error}", song.filename.display())),
         }
     }
 
@@ -1528,6 +1603,9 @@ impl App {
         {
             self.settings.change("graphic/fullscreen", 1);
             set_fullscreen(self.settings.enabled("graphic/fullscreen"));
+            return;
+        }
+        if self.pending_song_load.is_some() {
             return;
         }
         if modifier {

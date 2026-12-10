@@ -43,13 +43,23 @@ def main() -> None:
     gate = fixture["cpp"]["startup_done_dialog_gate"]
     assert gate in main_cc
     choose_song = function_body(app_rs, "fn choose_song(")
-    assert "song.load_notes()" in choose_song
-    assert "loading(" not in choose_song
-    assert '"Initializing webcam..."' not in app_rs
-    assert '"Loading video..."' not in app_rs
-    assert '"Loading menu..."' not in app_rs
-    print("startup stages: 4; singing stages: 5; Rust staged overlay calls: 0")
-    print("Evidence: source characterization only; no runtime pixels compared.")
+    advance = function_body(app_rs, "fn advance_song_loading(")
+    assert "song.load_notes()" not in choose_song
+    assert "pending_song_load" in choose_song
+    assert f'status: "{fixture["rust"]["singing_stages"][0][0]}".into()' in choose_song
+    assert f'progress: {fixture["rust"]["singing_stages"][0][1]:.1f}' in choose_song
+    assert "pending.song.load_notes()" in advance
+    for message, progress in fixture["rust"]["singing_stages"][1:]:
+        assert f'status: "{message}".into()' in advance
+        assert f"progress: {progress:.1f}" in advance
+    assert "app.advance_song_loading(&theme)" in app_rs
+    assert '"Initializing webcam..."' in app_rs
+    assert '"Loading video..."' in app_rs
+    print("C++ stages: startup 4, singing 5")
+    assert "self.pending_song_load.is_some()" in app_rs
+    assert "pending.song.video.clone()" in app_rs
+    print("Rust native singing stages: 5 (camera/video setup, note parse, menu setup, complete)")
+    print("Evidence: pinned source characterization and Rust stage assertions; no full desktop runtime pixels compared.")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ mod camera_background;
 mod catalog;
 mod controllers;
 mod desktop;
+mod loading;
 mod performance;
 mod settings;
 mod theme;

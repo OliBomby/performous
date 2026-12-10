@@ -14,6 +14,11 @@ use crate::view_instrument::{dance, guitar};
 
 pub fn draw(theme: &mut Theme, app: &App) {
     clear_background(BLACK);
+    if let Some(loading) = &app.loading {
+        logo(theme, app);
+        crate::loading::draw(theme, loading);
+        return;
+    }
     match app.screen {
         Screen::Intro | Screen::Configure | Screen::Group => intro(theme, app),
         Screen::Songs => songs(theme, app),
