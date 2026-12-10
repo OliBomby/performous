@@ -63,6 +63,10 @@ impl From<super::DecodeError> for AudioError {
     }
 }
 
+fn preview_fade_step(output_rate: u32) -> f32 {
+    (f64::from(MIX_RATE) / f64::from(output_rate) / f64::from(MIX_RATE)) as f32
+}
+
 struct PlayingStem {
     name: String,
     audio: DecodedAudio,
@@ -72,6 +76,8 @@ struct PlayingStem {
 }
 struct Playback {
     stems: Vec<PlayingStem>,
+    preview_gain: f32,
+    fading_previews: Vec<FadingPreview>,
     frame: f64,
     song_end_frame: Option<usize>,
     paused: bool,
@@ -84,6 +90,15 @@ struct Playback {
     pass_through_enabled: bool,
     pass_through_ratio: f32,
     clock: AudioClock,
+}
+
+/// A browser preview kept audible while the next decoded preview fades in.
+struct FadingPreview {
+    stems: Vec<PlayingStem>,
+    frame: f64,
+    gain: f32,
+    looping: bool,
+    end_frame: Option<usize>,
 }
 
 /// Cross-platform output with one callback and one timeline for all stems.
@@ -170,6 +185,8 @@ impl AudioEngine {
         validate_stream_config(channels, sample_rate)?;
         let state = Arc::new(Mutex::new(Playback {
             stems: Vec::new(),
+            preview_gain: 1.0,
+            fading_previews: Vec::new(),
             frame: 0.0,
             song_end_frame: None,
             paused: false,
@@ -282,6 +299,28 @@ impl AudioEngine {
 
     pub fn play_stems_with_preview(&mut self, stems: Vec<Stem>, start: Duration, preview: bool) {
         if let Ok(mut state) = self.state.lock() {
+            state.fading_previews.retain(|fading| fading.gain > 0.0);
+            if preview && state.preview && !state.stems.is_empty() {
+                let old_stems = std::mem::take(&mut state.stems);
+                let end_frame = old_stems
+                    .iter()
+                    .filter(|stem| !stem.one_shot)
+                    .map(|stem| stem.audio.frames())
+                    .max();
+                let frame = state.frame;
+                let gain = state.preview_gain;
+                let looping = state.looping;
+                state.fading_previews.push(FadingPreview {
+                    stems: old_stems,
+                    frame,
+                    gain,
+                    looping,
+                    end_frame,
+                });
+            } else if !preview {
+                state.fading_previews.clear();
+            }
+            state.preview_gain = if preview { 0.0 } else { 1.0 };
             state.stems = stems
                 .into_iter()
                 .map(|stem| PlayingStem {
@@ -446,6 +485,8 @@ impl AudioEngine {
     pub fn stop(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.stems.clear();
+            state.fading_previews.clear();
+            state.preview_gain = 1.0;
             state.guide_tone = None;
             state.song_end_frame = None;
             state.frame = 0.0;
@@ -621,6 +662,39 @@ where
                             music_right += stem.audio.samples[right_index] * stem.gain;
                         }
                     }
+                }
+                let fade_step = preview_fade_step(rate);
+                if state.preview {
+                    state.preview_gain = (state.preview_gain + fade_step).min(1.0);
+                }
+                music_left *= state.preview_gain;
+                music_right *= state.preview_gain;
+                for fading in &mut state.fading_previews {
+                    fading.gain = (fading.gain - fade_step).max(0.0);
+                    let source_position = if fading.looping {
+                        fading
+                            .end_frame
+                            .filter(|end| *end > 0)
+                            .map_or(fading.frame, |end| fading.frame % end as f64)
+                    } else {
+                        fading.frame
+                    };
+                    if source_position >= 0.0 {
+                        let source_frame = source_position.floor() as usize;
+                        if let Some(i) = source_frame.checked_mul(MIX_CHANNELS)
+                            && let Some(right_index) = i.checked_add(1)
+                        {
+                            for stem in &fading.stems {
+                                if right_index < stem.audio.samples.len() {
+                                    music_left += stem.audio.samples[i] * stem.gain * fading.gain;
+                                    music_right += stem.audio.samples[right_index]
+                                        * stem.gain
+                                        * fading.gain;
+                                }
+                            }
+                        }
+                    }
+                    fading.frame += f64::from(MIX_RATE) / f64::from(rate);
                 }
                 if state.suppress_center_channel && !state.preview {
                     (music_left, music_right) = suppress_center(music_left, music_right);
@@ -1126,5 +1200,49 @@ mod capture_tests {
             queue.samples.iter().copied().collect::<Vec<_>>(),
             vec![-0.25, -0.5]
         );
+    }
+
+    #[test]
+    fn browser_preview_crossfade_matches_source_envelope_and_repeated_switches() {
+        // Pinned C++ audio.cc sets fadeRate to 1/srate/fadeTime in
+        // Audio::playMusic; callbackUpdate gives the previous stream its
+        // negative. Music::operator() steps before mixing, and callback visits
+        // new before old. screen_songs.cc requests fadeTime=1.0. Its stop path
+        // uses fadeTime=0 with an empty stream, ending the old stream at once;
+        // AudioEngine::stop likewise clears current and retiring previews.
+        let step = preview_fade_step(48_000);
+        let mut old = 1.0_f32;
+        let mut new = 0.0_f32;
+        for _ in 0..24_000 {
+            old = (old - step).max(0.0);
+            new = (new + step).min(1.0);
+        }
+        assert!((old - 0.5).abs() < 0.001);
+        assert!((new - 0.5).abs() < 0.001);
+        for _ in 24_000..48_000 {
+            old = (old - step).max(0.0);
+            new = (new + step).min(1.0);
+        }
+        assert!(old < 0.000001);
+        assert_eq!(new, 1.0);
+
+        // A later selection gives the active preview a fresh one-second fade;
+        // already-retiring previews continue their original fade.
+        let mut first = 1.0_f32;
+        let mut second = 0.0_f32;
+        for _ in 0..12_000 {
+            first = (first - step).max(0.0);
+            second = (second + step).min(1.0);
+        }
+        let mut third = 0.0_f32;
+        for _ in 12_000..24_000 {
+            first = (first - step).max(0.0);
+            second = (second - step).max(0.0);
+            third = (third + step).min(1.0);
+        }
+        assert!((first - 0.5).abs() < 0.001);
+        assert!(second < 0.000001);
+        assert!((third - 0.25).abs() < 0.001);
+        assert!((preview_fade_step(44_100) * 44_100.0 - 1.0).abs() < 0.0001);
     }
 }
