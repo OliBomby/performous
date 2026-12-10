@@ -919,6 +919,7 @@ impl App {
     }
 
     fn refresh_filter(&mut self) {
+        self.transport.invalidate_preview_request();
         let selected = self.filtered.get(self.selected_song).copied();
         let query = self.search.to_lowercase();
         self.filtered = self
@@ -1085,7 +1086,7 @@ impl App {
                     let current = self.filtered.get(self.selected_song).copied();
                     if self.previewed != current {
                         if let Some(song) = self.song() {
-                            self.transport.play(
+                            self.transport.play_preview(
                                 preview_stems(song, self.jukebox),
                                 if self.jukebox || song.music.contains_key("Preview") {
                                     0.0
@@ -1096,7 +1097,6 @@ impl App {
                                         30.0
                                     })
                                 },
-                                true,
                                 true,
                             );
                         } else {
@@ -1577,6 +1577,7 @@ impl App {
         // Songs::advance wraps its filtered-list target in both directions.
         self.selected_song =
             ((self.selected_song as i128 + direction as i128).rem_euclid(size as i128)) as usize;
+        self.transport.invalidate_preview_request();
         self.last_navigation = Instant::now();
     }
 
@@ -1845,6 +1846,7 @@ impl App {
         if self.screen == Screen::Songs {
             if is_key_pressed(KeyCode::F4) {
                 self.jukebox = !self.jukebox && self.song().is_some();
+                self.transport.invalidate_preview_request();
                 self.previewed = None;
             }
             if is_key_pressed(KeyCode::Tab) {
@@ -2504,10 +2506,17 @@ impl App {
             Nav::Down => self.song_menu = self.song_menu.saturating_sub(1),
             Nav::PageUp => self.advance_song(-10),
             Nav::PageDown => self.advance_song(10),
-            Nav::First => self.selected_song = 0,
-            Nav::Last => self.selected_song = self.filtered.len().saturating_sub(1),
+            Nav::First => {
+                self.selected_song = 0;
+                self.transport.invalidate_preview_request();
+            }
+            Nav::Last => {
+                self.selected_song = self.filtered.len().saturating_sub(1);
+                self.transport.invalidate_preview_request();
+            }
             Nav::Start if self.song_menu == 4 => {
                 self.jukebox = self.song().is_some();
+                self.transport.invalidate_preview_request();
                 self.previewed = None;
                 self.song_menu = 1;
             }
@@ -2527,6 +2536,7 @@ impl App {
             }
             Nav::Back if self.jukebox => {
                 self.jukebox = false;
+                self.transport.invalidate_preview_request();
                 self.previewed = None;
             }
             Nav::Back if self.song_menu != 1 => self.song_menu = 1,

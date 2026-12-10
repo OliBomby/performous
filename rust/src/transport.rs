@@ -21,6 +21,14 @@ struct Loaded {
     result: Result<Vec<Stem>, String>,
 }
 
+fn is_current_request(request_sequence: u64, current_sequence: u64) -> bool {
+    request_sequence == current_sequence
+}
+
+fn playback_start(queued: Option<&Loaded>, current_position: f64) -> f64 {
+    queued.map_or(current_position, |loaded| loaded.request.start)
+}
+
 pub struct Transport {
     pub engine: Option<AudioEngine>,
     requests: Sender<Request>,
@@ -151,6 +159,39 @@ impl Transport {
         preview: bool,
     ) {
         self.stop();
+        self.request_play(tracks, start, looping, preview);
+    }
+
+    /// Queue a browser preview without interrupting the preview currently
+    /// audible. The replacement takes over only after its tracks decode.
+    pub fn play_preview(&mut self, tracks: Vec<(String, PathBuf)>, start: f64, looping: bool) {
+        if tracks.is_empty() {
+            self.stop();
+            return;
+        }
+        self.sequence = self.sequence.wrapping_add(1);
+        self.waiting = false;
+        self.started = None;
+        self.position = 0.0;
+        self.queued = None;
+        self.paused = false;
+        self.request_play(tracks, start, looping, true);
+    }
+
+    /// Discard a pending browser decode while leaving the audible preview alone.
+    pub fn invalidate_preview_request(&mut self) {
+        self.sequence = self.sequence.wrapping_add(1);
+        self.waiting = false;
+        self.queued = None;
+    }
+
+    fn request_play(
+        &mut self,
+        tracks: Vec<(String, PathBuf)>,
+        start: f64,
+        looping: bool,
+        preview: bool,
+    ) {
         let start = if start.is_finite() { start } else { 0.0 };
         if self.engine.is_some() && !tracks.is_empty() {
             let request = Request {
@@ -171,7 +212,7 @@ impl Transport {
 
     pub fn poll(&mut self, music_volume: f32, preview_volume: f32) -> Option<String> {
         while let Ok(loaded) = self.results.try_recv() {
-            if loaded.request.sequence != self.sequence {
+            if !is_current_request(loaded.request.sequence, self.sequence) {
                 continue;
             }
             self.waiting = false;
@@ -179,7 +220,9 @@ impl Transport {
             self.started = Some(Instant::now());
             self.queued = Some(loaded);
         }
-        let position = self.position();
+        // A pending browser replacement leaves the old engine running, so
+        // start the decoded replacement at its own requested preview offset.
+        let position = playback_start(self.queued.as_ref(), self.position());
         if position >= 0.0
             && let Some(loaded) = self.queued.take()
         {
@@ -277,5 +320,38 @@ impl Transport {
     }
     pub fn loading(&self) -> bool {
         self.waiting
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Loaded, Request, is_current_request, playback_start};
+    use std::path::PathBuf;
+
+    #[test]
+    fn superseded_preview_decode_is_discarded() {
+        let first = 41;
+        let replacement = 42;
+
+        assert!(!is_current_request(first, replacement));
+        assert!(is_current_request(replacement, replacement));
+    }
+
+    #[test]
+    fn replacement_uses_its_requested_preview_offset_not_old_position() {
+        let queued = Loaded {
+            request: Request {
+                sequence: 42,
+                tracks: vec![("MAIN".into(), PathBuf::from("short.ogg"))],
+                start: 5.0,
+                looping: true,
+                preview: true,
+                normalize: false,
+            },
+            result: Err("test fixture".into()),
+        };
+
+        assert_eq!(playback_start(Some(&queued), 27.5), 5.0);
+        assert_eq!(playback_start(None, 27.5), 27.5);
     }
 }
