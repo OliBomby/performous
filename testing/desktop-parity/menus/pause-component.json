@@ -1,0 +1,126 @@
+{
+  "evidence": "executed pinned ScreenSing::createPauseMenu with recording Menu facade; pinned drawMenu body is compiled into the probe but not invoked; component evidence, not rendered desktop capture",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source": [
+    "game/screen_sing.cc::ScreenSing::createPauseMenu",
+    "game/screen_sing.cc::ScreenSing::drawMenu"
+  ],
+  "source_sha256": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+  "cpp_draw_layout_source": {
+    "step": "selected_option_height * 0.85",
+    "height": "option_count * step + step",
+    "initial_text_position": "x = -menu_width / 2 + step; y = -height / 2 + step",
+    "measured_width": "max(option_text_width + 2 * step)",
+    "selected_comment": "draw current option comment at horizontal center and 0.08 from screen bottom when nonempty",
+    "not_executed": "drawMenu was compiled, but the recording painter did not invoke it; no measured values or rendered pixels are claimed"
+  },
+  "cpp_open_condition": "only a non-participating device can open the global menu with PAUSE or CANCEL, and only while audio is not paused and menu is closed",
+  "observed": [
+    {
+      "playlist": false,
+      "autoplay": false,
+      "entries": [
+        {
+          "label": "Resume",
+          "comment": "Back to performing!"
+        },
+        {
+          "label": "Restart",
+          "comment": "Start the song\nfrom the beginning"
+        },
+        {
+          "label": "Abort",
+          "comment": "Exit to song browser and mark song broken"
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser"
+        }
+      ],
+      "layout": {
+        "selected": "Resume",
+        "comment": "Back to performing!",
+        "rows": 4
+      }
+    },
+    {
+      "playlist": true,
+      "autoplay": false,
+      "entries": [
+        {
+          "label": "Resume",
+          "comment": "Back to performing!"
+        },
+        {
+          "label": "Restart",
+          "comment": "Start the song\nfrom the beginning"
+        },
+        {
+          "label": "Skip",
+          "comment": "Skip current song"
+        },
+        {
+          "label": "Abort",
+          "comment": "Exit to song browser and mark song broken"
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser"
+        }
+      ],
+      "layout": {
+        "selected": "Resume",
+        "comment": "Back to performing!",
+        "rows": 5
+      }
+    },
+    {
+      "playlist": false,
+      "autoplay": true,
+      "entries": [
+        {
+          "label": "Resume",
+          "comment": "Back to performing!"
+        },
+        {
+          "label": "Restart",
+          "comment": "Start the song\nfrom the beginning"
+        },
+        {
+          "label": "Skip",
+          "comment": "Skip current song"
+        },
+        {
+          "label": "Abort",
+          "comment": "Exit to song browser and mark song broken"
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser"
+        }
+      ],
+      "layout": {
+        "selected": "Resume",
+        "comment": "Back to performing!",
+        "rows": 5
+      }
+    }
+  ],
+  "rust_source_observation": {
+    "pause_menu_constant": [
+      "Resume",
+      "Restart",
+      "Quit",
+      "Save for a bug report"
+    ],
+    "effective_pause_items_vocals": [
+      "Resume",
+      "Restart",
+      "Quit"
+    ],
+    "render_condition": "game.paused after results check; while not paused loading label is shown only when transport.loading()",
+    "render_call": "menu_box(theme, pause_items(game.mode), app.pause_selection, \"\")",
+    "layout": "fixed 0.62 width; height 0.1 + min(item_count, 7) * 0.044; centered selected highlight; empty footer comment",
+    "evidence_limit": "read from current Rust source, not executed or rendered"
+  }
+}
