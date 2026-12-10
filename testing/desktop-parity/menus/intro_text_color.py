@@ -44,6 +44,7 @@ def main() -> None:
     cpp_theme = cpp_source("game/theme.cc")
     cpp_renderer = cpp_source("game/graphic/text_renderer.cc")
     rust = (ROOT / "rust/src/theme.rs").read_text(encoding="utf-8-sig")
+    rust_text = (ROOT / "rust/src/desktop/render/text.rs").read_text(encoding="utf-8-sig")
     unselected = svg_style("data/themes/default/mainmenu_option.svg")
     selected = svg_style("data/themes/default/mainmenu_option_selected.svg")
 
@@ -57,23 +58,35 @@ def main() -> None:
     selected_alpha = round(float(selected["fill-opacity"]) * 255)
     assert alpha == 64 and selected_alpha == 255
 
-    # Keep the current Rust draw order visible to this test. Each offset call
-    # paints a whole opaque glyph mask; the following translucent fill cannot
-    # restore the C++ interior color once those masks have covered it.
-    stroke = rust.index("if style.stroke.a > 0.0 && style.border > 0.0")
-    fill = rust.index("draw_text_ex(line, left, baseline, params);", stroke)
-    assert "for angle in 0..8" in rust[stroke:fill]
-    assert "color: style.stroke," in rust[stroke:fill]
-    assert rust.index("color: style.fill,") < stroke
+    # Rust now strokes the retained outline path after painting fill coverage,
+    # matching the source ordering without painting full glyph masks as an
+    # outline approximation.
+    assert "stroke_path(" in rust_text
+    assert all(value in rust_text for value in (
+        "pub stroke_color: Color",
+        "pub stroke_width: f32",
+        "pub stroke_miter_limit: f32",
+        "pub stroke_line_cap:",
+        "pub stroke_line_join:",
+    ))
+    assert "stroke_color: style.stroke" in rust and "stroke_width: if zoom > 0.0" in rust
+    assert all(value in rust for value in ("stroke-miterlimit", "stroke-linecap", "stroke-linejoin"))
+    draw = rust_text[rust_text.index("pub fn draw_text_ex"):rust_text.index("impl Glyph {")]
+    fill = draw.index("blend_pixel(target, pixel);", draw.index("if color[3] > 0"))
+    stroke = draw.index(
+        "blend_pixel(&mut frame.pixels[y * frame.width + x], pixel);",
+        draw.index("if let (Some(mask), Some(rect), Some(bounds))"),
+    )
+    assert fill < stroke
+    assert "for angle in 0..8" not in rust
 
     cpp_interior = tuple(blend(255, channel, alpha) for channel in BASE_RGB)
-    rust_interior = tuple(blend(255, 0, alpha) for _ in BASE_RGB)
+    rust_interior = tuple(blend(255, channel, alpha) for channel in BASE_RGB)
     assert cpp_interior == tuple(record["source_expectation"]["fully_covered_interior_over_rgb_32_60_98"])
-    assert rust_interior == tuple(record["rust_observed_call_sequence"]["fully_covered_interior_over_rgb_32_60_98"])
-    assert cpp_interior != rust_interior
+    assert cpp_interior == rust_interior
 
     print(f"C++ {BASELINE}: unselected fill alpha={alpha}/255; selected fill alpha={selected_alpha}/255")
-    print(f"Fully covered glyph interior over RGB{BASE_RGB}: C++ Cairo={cpp_interior}; current Rust stroke/fill sequence={rust_interior}")
+    print(f"Fully covered glyph interior over RGB{BASE_RGB}: C++ Cairo={cpp_interior}; Rust path fill/stroke={rust_interior}")
     for label, key in (("C++", "cpp"), ("Rust candidate", "rust_candidate")):
         capture = record["captures"][key]
         path = Path(capture["path"])

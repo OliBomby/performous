@@ -381,23 +381,13 @@ impl Theme {
                 font_scale: scale,
                 font_scale_aspect: squeeze,
                 color: style.fill,
+                stroke_color: style.stroke,
+                stroke_width: if zoom > 0.0 { style.border / zoom } else { 0.0 },
+                stroke_miter_limit: style.stroke_miterlimit,
+                stroke_line_cap: style.stroke_linecap,
+                stroke_line_join: style.stroke_linejoin,
                 ..Default::default()
             };
-            if style.stroke.a > 0.0 && style.border > 0.0 {
-                let radius = style.border * scale * 0.45;
-                for angle in 0..8 {
-                    let angle = angle as f32 * std::f32::consts::TAU / 8.0;
-                    draw_text_ex(
-                        line,
-                        left + radius * angle.cos(),
-                        baseline + radius * angle.sin(),
-                        TextParams {
-                            color: style.stroke,
-                            ..params.clone()
-                        },
-                    );
-                }
-            }
             draw_text_ex(line, left, baseline, params);
             max_width = max_width.max(measure.width * squeeze);
         }
@@ -502,6 +492,9 @@ struct TextStyle {
     fill: Color,
     stroke: Color,
     border: f32,
+    stroke_miterlimit: f32,
+    stroke_linecap: tiny_skia::LineCap,
+    stroke_linejoin: tiny_skia::LineJoin,
 }
 
 impl Default for TextStyle {
@@ -514,6 +507,9 @@ impl Default for TextStyle {
             fill: WHITE,
             stroke: BLACK,
             border: 0.0,
+            stroke_miterlimit: 4.0,
+            stroke_linecap: tiny_skia::LineCap::Butt,
+            stroke_linejoin: tiny_skia::LineJoin::Miter,
         }
     }
 }
@@ -570,6 +566,18 @@ impl TextStyle {
                 BLACK,
             ),
             border: svg_number(prop("stroke-width"), 0.0),
+            stroke_miterlimit: svg_number(prop("stroke-miterlimit"), 4.0),
+            stroke_linecap: match prop("stroke-linecap") {
+                Some("round") => tiny_skia::LineCap::Round,
+                Some("square") => tiny_skia::LineCap::Square,
+                _ => tiny_skia::LineCap::Butt,
+            },
+            stroke_linejoin: match prop("stroke-linejoin") {
+                Some("round") => tiny_skia::LineJoin::Round,
+                Some("bevel") => tiny_skia::LineJoin::Bevel,
+                Some("miter-clip") => tiny_skia::LineJoin::MiterClip,
+                _ => tiny_skia::LineJoin::Miter,
+            },
         })
     }
 }

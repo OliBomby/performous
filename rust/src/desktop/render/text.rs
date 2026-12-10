@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont, shape};
-use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, PathSink, ScalerFont};
 
 use super::{Color, Rect, WHITE, blend_pixel, clip, frame, lerp, multiply};
@@ -31,6 +31,16 @@ struct Glyph {
     xmin: f32,
     ymin: f32,
     mask: Vec<u8>,
+    path: Option<resvg::tiny_skia::Path>,
+    strokes: RefCell<HashMap<(u32, u32, u8, u8), Rc<StrokeMask>>>,
+}
+
+struct StrokeMask {
+    width: usize,
+    height: usize,
+    xmin: f32,
+    ymin: f32,
+    pixels: Vec<u8>,
 }
 
 impl Font {
@@ -64,6 +74,8 @@ impl Font {
             xmin: 0.0,
             ymin: 0.0,
             mask: Vec::new(),
+            path: None,
+            strokes: RefCell::new(HashMap::new()),
         };
         if size == 0 || u32::from(size) > MAX_GLYPH_DIMENSION {
             return empty();
@@ -112,6 +124,8 @@ impl Font {
                 .chunks_exact(4)
                 .map(|pixel| pixel[3])
                 .collect(),
+            path: Some(path),
+            strokes: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -351,6 +365,13 @@ pub struct TextParams<'a> {
     pub font_scale: f32,
     pub font_scale_aspect: f32,
     pub color: Color,
+    /// SVG outline color, composited over the glyph fill.
+    pub stroke_color: Color,
+    /// SVG outline width in the same units as `font_size`.
+    pub stroke_width: f32,
+    pub stroke_miter_limit: f32,
+    pub stroke_line_cap: resvg::tiny_skia::LineCap,
+    pub stroke_line_join: resvg::tiny_skia::LineJoin,
 }
 
 impl Default for TextParams<'_> {
@@ -361,6 +382,11 @@ impl Default for TextParams<'_> {
             font_scale: 1.0,
             font_scale_aspect: 1.0,
             color: WHITE,
+            stroke_color: super::BLACK,
+            stroke_width: 0.0,
+            stroke_miter_limit: 4.0,
+            stroke_line_cap: resvg::tiny_skia::LineCap::Butt,
+            stroke_line_join: resvg::tiny_skia::LineJoin::Miter,
         }
     }
 }
@@ -382,7 +408,11 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
     let scale_y = params.font_scale;
     let scale_x = scale_y * params.font_scale_aspect;
     let color: [u8; 4] = params.color.into();
-    if !(scale_x > 0.0 && scale_y > 0.0 && color[3] > 0 && params.font_size > 0) {
+    let stroke_color: [u8; 4] = params.stroke_color.into();
+    let stroke_width = params.stroke_width;
+    if !(scale_x > 0.0 && scale_y > 0.0 && params.font_size > 0)
+        || (color[3] == 0 && (stroke_color[3] == 0 || stroke_width <= 0.0))
+    {
         return;
     }
     with_font(params.font, |font| {
@@ -401,13 +431,56 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
                         glyph.height as f32 * scale_y,
                     );
                     let bounds = clip(frame, rect);
+                    let stroke_mask = if stroke_color[3] > 0 {
+                        glyph.stroke_mask(
+                            stroke_width,
+                            params.stroke_miter_limit,
+                            params.stroke_line_cap,
+                            params.stroke_line_join,
+                        )
+                    } else {
+                        None
+                    };
+                    let stroke_rect = stroke_mask.as_ref().map(|mask| {
+                        Rect::new(
+                            rect.x + (mask.xmin - glyph.xmin) * scale_x,
+                            rect.y + (mask.ymin - glyph.ymin) * scale_y,
+                            mask.width as f32 * scale_x,
+                            mask.height as f32 * scale_y,
+                        )
+                    });
+                    let stroke_bounds = stroke_rect.map(|rect| clip(frame, rect));
                     for y in bounds.y {
                         let source_y = (y as f32 + 0.5 - rect.y) / scale_y - 0.5;
                         for x in bounds.x.clone() {
                             let source_x = (x as f32 + 0.5 - rect.x) / scale_x - 0.5;
-                            let mut pixel = color;
-                            pixel[3] = multiply(pixel[3], glyph.sample(source_x, source_y));
-                            blend_pixel(&mut frame.pixels[y * frame.width + x], pixel);
+                            let target = &mut frame.pixels[y * frame.width + x];
+                            let fill_coverage = glyph.sample(source_x, source_y);
+                            if color[3] > 0 {
+                                let mut pixel = color;
+                                pixel[3] = multiply(pixel[3], fill_coverage);
+                                blend_pixel(target, pixel);
+                            }
+                        }
+                    }
+                    if let (Some(mask), Some(rect), Some(bounds)) =
+                        (&stroke_mask, stroke_rect, stroke_bounds)
+                    {
+                        for y in bounds.y {
+                            let source_y = (y as f32 + 0.5 - rect.y) / scale_y - 0.5;
+                            for x in bounds.x.clone() {
+                                let source_x = (x as f32 + 0.5 - rect.x) / scale_x - 0.5;
+                                let coverage = sample_mask(
+                                    &mask.pixels,
+                                    mask.width,
+                                    mask.height,
+                                    source_x,
+                                    source_y,
+                                );
+                                let mut pixel = stroke_color;
+                                pixel[3] = multiply(pixel[3], coverage);
+                                blend_pixel(&mut frame.pixels[y * frame.width + x], pixel);
+                            }
                         }
                     }
                 }
@@ -416,7 +489,90 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
     });
 }
 
+fn sample_mask(mask: &[u8], width: usize, height: usize, x: f32, y: f32) -> u8 {
+    let fetch = |x: i32, y: i32| {
+        if x < 0 || y < 0 || x as usize >= width || y as usize >= height {
+            0
+        } else {
+            mask[y as usize * width + x as usize]
+        }
+    };
+    let x0 = x.floor() as i32;
+    let y0 = y.floor() as i32;
+    let fx = ((x - x0 as f32) * 255.0).round() as u8;
+    let fy = ((y - y0 as f32) * 255.0).round() as u8;
+    lerp(
+        lerp(fetch(x0, y0), fetch(x0.saturating_add(1), y0), fx),
+        lerp(
+            fetch(x0, y0.saturating_add(1)),
+            fetch(x0.saturating_add(1), y0.saturating_add(1)),
+            fx,
+        ),
+        fy,
+    )
+}
+
 impl Glyph {
+    fn stroke_mask(
+        &self,
+        width: f32,
+        miter_limit: f32,
+        line_cap: resvg::tiny_skia::LineCap,
+        line_join: resvg::tiny_skia::LineJoin,
+    ) -> Option<Rc<StrokeMask>> {
+        if !width.is_finite() || width <= 0.0 || !miter_limit.is_finite() || miter_limit <= 0.0 {
+            return None;
+        }
+        let cap = match line_cap {
+            resvg::tiny_skia::LineCap::Butt => 0,
+            resvg::tiny_skia::LineCap::Round => 1,
+            resvg::tiny_skia::LineCap::Square => 2,
+        };
+        let join = match line_join {
+            resvg::tiny_skia::LineJoin::Miter => 0,
+            resvg::tiny_skia::LineJoin::MiterClip => 1,
+            resvg::tiny_skia::LineJoin::Round => 2,
+            resvg::tiny_skia::LineJoin::Bevel => 3,
+        };
+        let key = (width.to_bits(), miter_limit.to_bits(), cap, join);
+        if let Some(mask) = self.strokes.borrow().get(&key) {
+            return Some(Rc::clone(mask));
+        }
+        let path = self.path.as_ref()?;
+        let padding = (width * 0.5).ceil();
+        let xmin = self.xmin - padding;
+        let ymin = self.ymin - padding;
+        let xmax = self.xmin + self.width as f32 + padding;
+        let ymax = self.ymin + self.height as f32 + padding;
+        let mask_width = (xmax - xmin) as u32;
+        let mask_height = (ymax - ymin) as u32;
+        let mut pixmap = Pixmap::new(mask_width, mask_height)?;
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(255, 255, 255, 255);
+        pixmap.stroke_path(
+            path,
+            &paint,
+            &Stroke {
+                width,
+                miter_limit,
+                line_cap,
+                line_join,
+                ..Stroke::default()
+            },
+            Transform::from_translate(-xmin, -ymin),
+            None,
+        );
+        let mask = Rc::new(StrokeMask {
+            width: mask_width as usize,
+            height: mask_height as usize,
+            xmin,
+            ymin,
+            pixels: pixmap.data().chunks_exact(4).map(|p| p[3]).collect(),
+        });
+        self.strokes.borrow_mut().insert(key, Rc::clone(&mask));
+        Some(mask)
+    }
+
     fn sample(&self, x: f32, y: f32) -> u8 {
         let fetch = |x: i32, y: i32| {
             if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
