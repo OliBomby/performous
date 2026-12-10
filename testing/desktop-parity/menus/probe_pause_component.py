@@ -126,35 +126,93 @@ int main(){
     rust_view = (HERE.parents[2] / "rust/src/view.rs").read_text()
     rust_evidence = (
         'pub const PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Quit", "Save for a bug report"];',
-        "if mode == Mode::Vocals {\n        &PAUSE_MENU[..3]",
-        'menu_box(theme, pause_items(game.mode), app.pause_selection, "");',
-        'let height = 0.1 + shown as f32 * 0.044;',
-        'theme.draw("instrumentmenu_bg.svg", 0.0, 0.0, 0.62, Some(height), WHITE);',
+        'const VOCAL_PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Abort", "Quit"];',
+        'const VOCAL_PAUSE_MENU_WITH_SKIP: [&str; 5] = ["Resume", "Restart", "Skip", "Abort", "Quit"];',
+        'let include_skip = !self.playlist.is_empty() || self.settings.enabled("game/autoplay");',
+        'fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)',
+        '"instrumentmenu_bg.svg",\n        0.0,\n        0.0,\n        width,\n        Some(height),\n        WHITE,',
     )
     missing = [item for item in rust_evidence if item not in rust_app + rust_view]
     if missing:
         raise SystemExit(f"Rust pause source evidence changed: {missing!r}")
-    draw_body = method_body(rust_view, "fn menu_box(")
-    rust_harness = r'''#[derive(Clone,Copy)] struct Color; const WHITE:Color=Color;
+    draw_body = method_body(rust_view, "fn vocal_pause_menu(")
+    app_end = rust_app.index("pub struct App {")
+    app_start = rust_app.index("pub const PAUSE_MENU:")
+    app_pause_code = rust_app[app_start:app_end]
+    rust_harness = r'''#![allow(dead_code, private_interfaces)]
+#[derive(Clone,Copy)] struct Color; const WHITE:Color=Color;
+#[derive(Clone,Copy,PartialEq)] enum Mode { Vocals, Guitar }
+''' + app_pause_code + r'''
 struct Theme;
-impl Theme { fn draw(&mut self,n:&str,x:f32,y:f32,w:f32,h:Option<f32>,_:Color){println!("draw|{}|{}|{}|{}|{}",n,x,y,w,h.map_or(-1.0,|v|v));}
+impl Theme {
+fn draw(&mut self,n:&str,x:f32,y:f32,w:f32,h:Option<f32>,_:Color){println!("draw|{}|{}|{}|{}|{}",n,x,y,w,h.map_or(-1.0,|v|v));}
+fn text_height(&mut self,_:&str)->f32{0.04}
+fn text_width(&mut self,_:&str,_:&str)->f32{0.10}
 fn text(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("text|{}|{}|{}|{}",n,t,x,y);}
 fn label(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("label|{}|{}|{}|{}",n,t,x,y);}}
-fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
+fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
 ''' + draw_body + r'''
 }
-fn main(){menu_box(&mut Theme,&["Resume","Restart","Quit"],0,"");}
+fn main(){
+ for skip in [false,true] {let items=pause_items(Mode::Vocals,skip); for (i,item) in items.iter().enumerate(){println!("entry|{}|{}|{}",skip,item,pause_comment(Mode::Vocals,i,skip).replace('\n',"\\n"));}
+ println!("--{}--",items.len()); vocal_pause_menu(&mut Theme,items,0,pause_comment(Mode::Vocals,0,skip));}
+}
 '''
     with tempfile.TemporaryDirectory() as tmp:
         rs, exe = Path(tmp) / "probe.rs", Path(tmp) / "probe"
         rs.write_text(rust_harness)
         subprocess.run(["rustc", "--edition=2024", str(rs), "-o", str(exe)], check=True)
-        rust_draw = subprocess.check_output([str(exe)], text=True).splitlines()
+        rust_output = subprocess.check_output([str(exe)], text=True).splitlines()
     cpp_draw = [line for line in output.splitlines() if not line.startswith("{")]
+    rust_entries = [line for line in rust_output if line.startswith("entry|")]
+    for scenario in observed:
+        skip = scenario["playlist"] or scenario["autoplay"]
+        rust_scenario = [line for line in rust_entries if line.startswith(f"entry|{str(skip).lower()}|")]
+        actual_entries = [line.split("|", 3)[2:] for line in rust_scenario]
+        actual_entries = [[label, comment.replace("\\n", "\n")] for label, comment in actual_entries]
+        if actual_entries != [[entry["label"], entry["comment"]] for entry in scenario["entries"]]:
+            raise SystemExit(f"Rust pause rows differ from C++ for skip={skip}: {actual_entries!r}")
+
+    def canonical_geometry(lines):
+        result = []
+        for line in lines:
+            parts = line.split("|")
+            if parts[0] == "texture":
+                result.append(("bg", *(float(value) for value in parts[1:])))
+            elif parts[0] == "draw" and parts[1] == "instrumentmenu_bg.svg":
+                result.append(("bg", *(float(value) for value in parts[2:])))
+            elif parts[0] == "drawtext":
+                result.append(("comment", parts[2], float(parts[3]), float(parts[4])) if parts[1] == "comment" else ("text", parts[1], parts[2], float(parts[3]), float(parts[4])))
+            elif parts[0] == "text":
+                result.append(("text", "selected" if "selected" in parts[1] else "normal", parts[2], float(parts[3]), float(parts[4])))
+            elif parts[0] == "label":
+                result.append(("comment", parts[2], float(parts[3]), float(parts[4])))
+        return result
+
+    rust_draw = []
+    cursor = 0
+    for rows in (4, 5):
+        marker = f"--{rows}--"
+        marker_at = rust_output.index(marker, cursor)
+        rust_lines = rust_output[marker_at + 1:]
+        if rows == 4:
+            rust_lines = rust_lines[:rust_output.index("--5--") - marker_at - 1]
+        else:
+            rust_lines = rust_lines[:]
+        cpp_lines = cpp_draw[0:6] if rows == 4 else cpp_draw[6:13]
+        rust_geo = canonical_geometry(rust_lines)
+        cpp_geo = canonical_geometry(cpp_lines)
+        if len(rust_geo) != len(cpp_geo) or any(
+            left[:3] != right[:3] or any(abs(a - b) > 1e-6 for a, b in zip(left[3:], right[3:]))
+            for left, right in zip(rust_geo, cpp_geo)
+        ):
+            raise SystemExit(f"Rust pause geometry differs for {rows} rows: {rust_geo!r} != {cpp_geo!r}")
+        rust_draw.append([list(command) for command in rust_geo])
+        cursor = marker_at + 1
     with open("/tmp/performous-cpp-native-out/captures/run-05/paused.png", "rb") as capture:
         capture_sha256 = hashlib.sha256(capture.read()).hexdigest()
     result = {
-        "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu with typed recording facades; separately compiled and executed current Rust menu_box body with a recorder; component evidence, not rendered desktop differential",
+        "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu plus production Rust vocal pause row/comment and geometry helpers with recording facades; matched 4-row and 5-row layouts under the same synthetic text metrics; component evidence, not rendered desktop differential",
         "baseline": BASELINE,
         "source": ["game/screen_sing.cc::ScreenSing::createPauseMenu", "game/screen_sing.cc::ScreenSing::drawMenu"],
         "source_sha256": digest,
@@ -167,24 +225,29 @@ fn main(){menu_box(&mut Theme,&["Resume","Restart","Quit"],0,"");}
             "recording_facade_metrics": "selected text height 0.04 and all option text widths 0.10 are test stubs; positions, row spacing and background/comment calls execute the original method body"
         },
         "cpp_draw_commands": cpp_draw,
-        "rust_menu_box_commands_vocals_selected_resume": rust_draw,
+        "rust_vocal_pause_menu_commands_4_and_5_rows": rust_draw,
         "runtime_reference": {"file": "/tmp/performous-cpp-native-out/captures/run-05/paused.png", "sha256": capture_sha256, "raster_comparison": "not performed; runtime screenshot is reference context only"},
         "cpp_open_condition": "only a non-participating device can open the global menu with PAUSE or CANCEL, and only while audio is not paused and menu is closed",
         "observed": observed,
         "rust_source_observation": {
             "pause_menu_constant": ["Resume", "Restart", "Quit", "Save for a bug report"],
-            "effective_pause_items_vocals": ["Resume", "Restart", "Quit"],
+            "effective_pause_items_vocals": ["Resume", "Restart", "Abort", "Quit"],
+            "effective_pause_items_vocals_with_skip": ["Resume", "Restart", "Skip", "Abort", "Quit"],
             "render_condition": "game.paused after results check; while not paused loading label is shown only when transport.loading()",
-            "render_call": "menu_box(theme, pause_items(game.mode), app.pause_selection, \"\")",
-            "layout": "fixed 0.62 width; height 0.1 + min(item_count, 7) * 0.044; centered selected highlight; empty footer comment",
-            "evidence_limit": "menu_box body executed in isolation with recording Theme facade; pause screen dispatch and rasterization were not executed"
+            "render_call": "vocal_pause_menu(theme, pause_items(game.mode, include_skip), app.pause_selection, pause_comment(...)) for vocals; existing menu_box for instruments",
+            "skip_condition": "nonempty Rust playlist or game/autoplay enabled in Settings",
+            "layout": "step = selected text height * 0.85; height = item_count * step + step; centered background and left-positioned rows using menu width; selected comment centered at y=-0.08",
+            "instrument_pause": "existing four-row PAUSE_MENU and existing menu_box drawing/action path are preserved",
+            "evidence_limit": "production Rust pause item/comment functions and vocal pause drawing helper executed with recording Theme facade; desktop dispatch and rasterization were not executed"
         }
     }
     if args.record:
         FIXTURE.write_text(json.dumps(result, indent=2) + "\n")
         print(f"recorded {FIXTURE}")
     elif json.loads(FIXTURE.read_text()) != result:
-        raise SystemExit("pause component output differs from fixture")
+        fixture = json.loads(FIXTURE.read_text())
+        changed = [key for key in result if fixture.get(key) != result[key]]
+        raise SystemExit(f"pause component output differs from fixture in: {changed}")
     else:
         print("ScreenSing pause menu component probe matches fixture")
 

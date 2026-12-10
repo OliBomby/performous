@@ -1,5 +1,5 @@
 {
-  "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu with typed recording facades; separately compiled and executed current Rust menu_box body with a recorder; component evidence, not rendered desktop differential",
+  "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu plus production Rust vocal pause row/comment and geometry helpers with recording facades; matched 4-row and 5-row layouts under the same synthetic text metrics; component evidence, not rendered desktop differential",
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
   "source": [
     "game/screen_sing.cc::ScreenSing::createPauseMenu",
@@ -36,13 +36,100 @@
     "drawtext|normal|Quit|-0.216|0.068|0|0",
     "drawtext|comment|Back to performing!|0|-0.08|0|0"
   ],
-  "rust_menu_box_commands_vocals_selected_resume": [
-    "draw|instrumentmenu_bg.svg|0|0|0.62|0.232",
-    "draw|instrumentmenu_back_highlight.svg|0|-0.08399999|0.56|0.038",
-    "text|instrumentmenu_option_selected.svg|Resume|0|-0.08399999",
-    "text|instrumentmenu_option.svg|Restart|0|-0.03999999",
-    "text|instrumentmenu_option.svg|Quit|0|0.004000008",
-    "label|instrumentmenu_comment.svg||0|0.085999995"
+  "rust_vocal_pause_menu_commands_4_and_5_rows": [
+    [
+      [
+        "bg",
+        0.0,
+        0.0,
+        0.5,
+        0.17000002
+      ],
+      [
+        "text",
+        "selected",
+        "Resume",
+        -0.21599999,
+        -0.051000006
+      ],
+      [
+        "text",
+        "normal",
+        "Restart",
+        -0.21599999,
+        -0.017000005
+      ],
+      [
+        "text",
+        "normal",
+        "Abort",
+        -0.21599999,
+        0.016999997
+      ],
+      [
+        "text",
+        "normal",
+        "Quit",
+        -0.21599999,
+        0.051
+      ],
+      [
+        "comment",
+        "Back to performing!",
+        0.0,
+        -0.08
+      ]
+    ],
+    [
+      [
+        "bg",
+        0.0,
+        0.0,
+        0.5,
+        0.20400003
+      ],
+      [
+        "text",
+        "selected",
+        "Resume",
+        -0.21599999,
+        -0.06800001
+      ],
+      [
+        "text",
+        "normal",
+        "Restart",
+        -0.21599999,
+        -0.03400001
+      ],
+      [
+        "text",
+        "normal",
+        "Skip",
+        -0.21599999,
+        -7.450581e-09
+      ],
+      [
+        "text",
+        "normal",
+        "Abort",
+        -0.21599999,
+        0.033999994
+      ],
+      [
+        "text",
+        "normal",
+        "Quit",
+        -0.21599999,
+        0.067999996
+      ],
+      [
+        "comment",
+        "Back to performing!",
+        0.0,
+        -0.08
+      ]
+    ]
   ],
   "runtime_reference": {
     "file": "/tmp/performous-cpp-native-out/captures/run-05/paused.png",
@@ -151,11 +238,21 @@
     "effective_pause_items_vocals": [
       "Resume",
       "Restart",
+      "Abort",
+      "Quit"
+    ],
+    "effective_pause_items_vocals_with_skip": [
+      "Resume",
+      "Restart",
+      "Skip",
+      "Abort",
       "Quit"
     ],
     "render_condition": "game.paused after results check; while not paused loading label is shown only when transport.loading()",
-    "render_call": "menu_box(theme, pause_items(game.mode), app.pause_selection, \"\")",
-    "layout": "fixed 0.62 width; height 0.1 + min(item_count, 7) * 0.044; centered selected highlight; empty footer comment",
-    "evidence_limit": "menu_box body executed in isolation with recording Theme facade; pause screen dispatch and rasterization were not executed"
+    "render_call": "vocal_pause_menu(theme, pause_items(game.mode, include_skip), app.pause_selection, pause_comment(...)) for vocals; existing menu_box for instruments",
+    "skip_condition": "nonempty Rust playlist or game/autoplay enabled in Settings",
+    "layout": "step = selected text height * 0.85; height = item_count * step + step; centered background and left-positioned rows using menu width; selected comment centered at y=-0.08",
+    "instrument_pause": "existing four-row PAUSE_MENU and existing menu_box drawing/action path are preserved",
+    "evidence_limit": "production Rust pause item/comment functions and vocal pause drawing helper executed with recording Theme facade; desktop dispatch and rasterization were not executed"
   }
 }

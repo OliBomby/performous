@@ -6,7 +6,7 @@ use crate::desktop::prelude::*;
 use crate::desktop::render::draw_texture_cached;
 use performous::songs::{Note, NoteKind, Song};
 
-use crate::app::{App, MAIN_MENU, Screen, pause_items};
+use crate::app::{App, MAIN_MENU, Screen, pause_comment, pause_items};
 use crate::audio_devices::OUTPUT_COLUMN;
 use crate::performance::{Chart, Mode, Performance, VocalStatus, Vocals};
 use crate::theme::{Theme, bottom, picture, picture_region, rectangle, screen_point};
@@ -904,6 +904,42 @@ fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
     );
 }
 
+fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
+    let step = theme.text_height("instrumentmenu_option_selected.svg") * 0.85;
+    let height = items.len() as f32 * step + step;
+    let mut width: f32 = 0.5;
+    for (index, item) in items.iter().enumerate() {
+        let style = if index == selected {
+            "instrumentmenu_option_selected.svg"
+        } else {
+            "instrumentmenu_option.svg"
+        };
+        width = width.max(theme.text_width(style, item) + 2.0 * step);
+    }
+    theme.draw(
+        "instrumentmenu_bg.svg",
+        0.0,
+        0.0,
+        width,
+        Some(height),
+        WHITE,
+    );
+    let mut y = -height * 0.5 + step;
+    let x = -width * 0.5 + step;
+    for (index, item) in items.iter().enumerate() {
+        let style = if index == selected {
+            "instrumentmenu_option_selected.svg"
+        } else {
+            "instrumentmenu_option.svg"
+        };
+        theme.text(style, item, Some((x, y)));
+        y += step;
+    }
+    if !footer.is_empty() {
+        theme.label("instrumentmenu_comment.svg", footer, Some((0.0, -0.08)));
+    }
+}
+
 fn backdrop(
     theme: &mut Theme,
     path: Option<&Path>,
@@ -1086,7 +1122,18 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
     if app.screen == Screen::Results {
         results(theme, app);
     } else if game.paused {
-        menu_box(theme, pause_items(game.mode), app.pause_selection, "");
+        let include_skip = !app.playlist.is_empty() || app.settings.enabled("game/autoplay");
+        let items = pause_items(game.mode, include_skip);
+        if game.mode == Mode::Vocals {
+            vocal_pause_menu(
+                theme,
+                items,
+                app.pause_selection,
+                pause_comment(game.mode, app.pause_selection, include_skip),
+            );
+        } else {
+            menu_box(theme, items, app.pause_selection, "");
+        }
     } else if app.transport.loading() {
         theme.label("message_text.svg", "Loading song...", Some((0.0, 0.0)));
     }

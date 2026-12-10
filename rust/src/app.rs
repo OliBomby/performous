@@ -99,13 +99,40 @@ const SORTS: [&str; 11] = [
 ];
 const TYPES: [&str; 5] = ["All songs", "Dance", "Vocals", "Guitar", "Drums"];
 pub const PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Quit", "Save for a bug report"];
+const VOCAL_PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Abort", "Quit"];
+const VOCAL_PAUSE_MENU_WITH_SKIP: [&str; 5] = ["Resume", "Restart", "Skip", "Abort", "Quit"];
+const VOCAL_PAUSE_COMMENTS: [&str; 4] = [
+    "Back to performing!",
+    "Start the song\nfrom the beginning",
+    "Exit to song browser and mark song broken",
+    "Exit to song browser",
+];
+const VOCAL_PAUSE_COMMENTS_WITH_SKIP: [&str; 5] = [
+    "Back to performing!",
+    "Start the song\nfrom the beginning",
+    "Skip current song",
+    "Exit to song browser and mark song broken",
+    "Exit to song browser",
+];
 
-pub fn pause_items(mode: Mode) -> &'static [&'static str] {
-    if mode == Mode::Vocals {
-        &PAUSE_MENU[..3]
-    } else {
-        &PAUSE_MENU
+pub fn pause_items(mode: Mode, include_skip: bool) -> &'static [&'static str] {
+    match (mode, include_skip) {
+        (Mode::Vocals, true) => &VOCAL_PAUSE_MENU_WITH_SKIP,
+        (Mode::Vocals, false) => &VOCAL_PAUSE_MENU,
+        (_, _) => &PAUSE_MENU,
     }
+}
+
+pub fn pause_comment(mode: Mode, selection: usize, include_skip: bool) -> &'static str {
+    if mode != Mode::Vocals {
+        return "";
+    }
+    let comments = if include_skip {
+        &VOCAL_PAUSE_COMMENTS_WITH_SKIP[..]
+    } else {
+        &VOCAL_PAUSE_COMMENTS[..]
+    };
+    comments.get(selection).copied().unwrap_or("")
 }
 
 pub struct App {
@@ -1378,6 +1405,16 @@ impl App {
         );
     }
 
+    fn leave_performance_for_songs(&mut self, theme: &Theme) {
+        self.transport.stop();
+        self.performance = None;
+        self.ensemble.clear();
+        self.pending_scores.clear();
+        self.joining = None;
+        self.join_device = None;
+        self.open(Screen::Songs, theme);
+    }
+
     fn resume_playlist(&mut self, theme: &Theme) {
         if let Some(index) = self.playlist.pop_front()
             && let Some(song) = self.library.songs.get(index)
@@ -2362,6 +2399,7 @@ impl App {
     }
 
     fn perform_navigation(&mut self, nav: Nav, theme: &Theme) {
+        let include_skip = !self.playlist.is_empty() || self.settings.enabled("game/autoplay");
         let Some(game) = &mut self.performance else {
             return;
         };
@@ -2371,22 +2409,50 @@ impl App {
             self.pause_selection = 0;
         } else if game.paused {
             match nav {
-                Nav::Up | Nav::Left => {
-                    cycle(&mut self.pause_selection, pause_items(game.mode).len(), -1)
-                }
-                Nav::Down | Nav::Right => {
-                    cycle(&mut self.pause_selection, pause_items(game.mode).len(), 1)
-                }
-                Nav::Start => match self.pause_selection {
-                    0 => {
+                Nav::Up | Nav::Left => cycle(
+                    &mut self.pause_selection,
+                    pause_items(game.mode, include_skip).len(),
+                    -1,
+                ),
+                Nav::Down | Nav::Right => cycle(
+                    &mut self.pause_selection,
+                    pause_items(game.mode, include_skip).len(),
+                    1,
+                ),
+                Nav::Start => match (game.mode, self.pause_selection, include_skip) {
+                    (Mode::Vocals, 0, _) => {
                         game.paused = false;
                         self.transport.pause(false);
                     }
-                    1 => {
+                    (Mode::Vocals, 1, _) => {
                         let song = game.song.clone();
                         self.perform(song, theme);
                     }
-                    3 if game.mode != Mode::Vocals => {
+                    (Mode::Vocals, 2, true) => self.after_song(theme),
+                    (Mode::Vocals, 2, false) | (Mode::Vocals, 3, true) => {
+                        let filename = game.song.filename.clone();
+                        if let Some(song) = self
+                            .library
+                            .songs
+                            .iter_mut()
+                            .find(|song| song.filename == filename)
+                        {
+                            song.broken = Some("Marked broken from the pause menu".into());
+                        }
+                        self.leave_performance_for_songs(theme);
+                    }
+                    (Mode::Vocals, 3, false) | (Mode::Vocals, 4, true) => {
+                        self.leave_performance_for_songs(theme);
+                    }
+                    (_, 0, _) => {
+                        game.paused = false;
+                        self.transport.pause(false);
+                    }
+                    (_, 1, _) => {
+                        let song = game.song.clone();
+                        self.perform(song, theme);
+                    }
+                    (_, 3, _) => {
                         let message = match game.save_report(&self.directories.user, &self.settings)
                         {
                             Ok(path) => format!(
@@ -2397,6 +2463,7 @@ impl App {
                         };
                         self.flash(message);
                     }
+                    (_, 2, _) => self.after_song(theme),
                     _ => self.after_song(theme),
                 },
                 _ => {}

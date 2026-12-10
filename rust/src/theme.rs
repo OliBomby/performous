@@ -339,6 +339,10 @@ impl Theme {
         self.measure(style, text)
     }
 
+    pub fn text_height(&mut self, style: &str) -> f32 {
+        self.style(style).size * 1.12 / 1366.0
+    }
+
     fn measure(&self, style: TextStyle, text: &str) -> f32 {
         let font = self.font(style.font);
         let size = style.size.round().clamp(1.0, 192.0) as u16;
