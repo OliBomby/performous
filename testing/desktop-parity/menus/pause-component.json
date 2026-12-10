@@ -1,5 +1,5 @@
 {
-  "evidence": "executed pinned ScreenSing::createPauseMenu with recording Menu facade; pinned drawMenu body is compiled into the probe but not invoked; component evidence, not rendered desktop capture",
+  "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu with typed recording facades; separately compiled and executed current Rust menu_box body with a recorder; component evidence, not rendered desktop differential",
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
   "source": [
     "game/screen_sing.cc::ScreenSing::createPauseMenu",
@@ -12,7 +12,42 @@
     "initial_text_position": "x = -menu_width / 2 + step; y = -height / 2 + step",
     "measured_width": "max(option_text_width + 2 * step)",
     "selected_comment": "draw current option comment at horizontal center and 0.08 from screen bottom when nonempty",
-    "not_executed": "drawMenu was compiled, but the recording painter did not invoke it; no measured values or rendered pixels are claimed"
+    "recording_facade_metrics": "selected text height 0.04 and all option text widths 0.10 are test stubs; positions, row spacing and background/comment calls execute the original method body"
+  },
+  "cpp_draw_commands": [
+    "texture|0|0|0.5|0.17",
+    "drawtext|selected|Resume|-0.216|-0.051|0|0",
+    "drawtext|normal|Restart|-0.216|-0.017|0|0",
+    "drawtext|normal|Abort|-0.216|0.017|0|0",
+    "drawtext|normal|Quit|-0.216|0.051|0|0",
+    "drawtext|comment|Back to performing!|0|-0.08|0|0",
+    "texture|0|0|0.5|0.204",
+    "drawtext|selected|Resume|-0.216|-0.068|0|0",
+    "drawtext|normal|Restart|-0.216|-0.034|0|0",
+    "drawtext|normal|Skip|-0.216|-7.45058e-09|0|0",
+    "drawtext|normal|Abort|-0.216|0.034|0|0",
+    "drawtext|normal|Quit|-0.216|0.068|0|0",
+    "drawtext|comment|Back to performing!|0|-0.08|0|0",
+    "texture|0|0|0.5|0.204",
+    "drawtext|selected|Resume|-0.216|-0.068|0|0",
+    "drawtext|normal|Restart|-0.216|-0.034|0|0",
+    "drawtext|normal|Skip|-0.216|-7.45058e-09|0|0",
+    "drawtext|normal|Abort|-0.216|0.034|0|0",
+    "drawtext|normal|Quit|-0.216|0.068|0|0",
+    "drawtext|comment|Back to performing!|0|-0.08|0|0"
+  ],
+  "rust_menu_box_commands_vocals_selected_resume": [
+    "draw|instrumentmenu_bg.svg|0|0|0.62|0.232",
+    "draw|instrumentmenu_back_highlight.svg|0|-0.08399999|0.56|0.038",
+    "text|instrumentmenu_option_selected.svg|Resume|0|-0.08399999",
+    "text|instrumentmenu_option.svg|Restart|0|-0.03999999",
+    "text|instrumentmenu_option.svg|Quit|0|0.004000008",
+    "label|instrumentmenu_comment.svg||0|0.085999995"
+  ],
+  "runtime_reference": {
+    "file": "/tmp/performous-cpp-native-out/captures/run-05/paused.png",
+    "sha256": "f26edb1e539ff4826323884f4eff736021a1e743f9a50e39c2f8a6125aaf0795",
+    "raster_comparison": "not performed; runtime screenshot is reference context only"
   },
   "cpp_open_condition": "only a non-participating device can open the global menu with PAUSE or CANCEL, and only while audio is not paused and menu is closed",
   "observed": [
@@ -121,6 +156,6 @@
     "render_condition": "game.paused after results check; while not paused loading label is shown only when transport.loading()",
     "render_call": "menu_box(theme, pause_items(game.mode), app.pause_selection, \"\")",
     "layout": "fixed 0.62 width; height 0.1 + min(item_count, 7) * 0.044; centered selected highlight; empty footer comment",
-    "evidence_limit": "read from current Rust source, not executed or rendered"
+    "evidence_limit": "menu_box body executed in isolation with recording Theme facade; pause screen dispatch and rasterization were not executed"
   }
 }

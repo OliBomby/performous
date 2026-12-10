@@ -37,17 +37,17 @@ HARNESS = r'''#include <algorithm>
 std::string q(const std::string& value){std::ostringstream out;for(char c:value){if(c=='\\'||c=='\"')out<<'\\'<<c;else if(c=='\n')out<<"\\n";else out<<c;}return out.str();}
 struct Window {};
 struct Dimensions {
-  float width=0;
-  Dimensions& middle(float){return *this;} Dimensions& center(float){return *this;}
-  Dimensions& stretch(float,float){return *this;} Dimensions& right(float){return *this;}
-  Dimensions& fixedHeight(float){return *this;} Dimensions& screenBottom(float){return *this;}
+  float width=0,x=0,y=0,height=0;
+  Dimensions& middle(float v){x=v;return *this;} Dimensions& center(float v){y=v;return *this;}
+  Dimensions& stretch(float w,float h){width=w;height=h;return *this;} Dimensions& right(float v){x=v;return *this;}
+  Dimensions& fixedHeight(float v){height=v;return *this;} Dimensions& screenBottom(float v){y=v;return *this;}
   float w()const{return width;}
 };
 struct DrawText { Dimensions dimensions; std::string style; float height=.04f;
-  float w()const{return .01f;} float h()const{return height;}
-  void draw(Window&,const std::string& value){std::cout<<"{\"op\":\"text\",\"style\":\""<<style<<"\",\"value\":\""<<value<<"\"}";}
+  float w()const{return .10f;} float h()const{return height;}
+  void draw(Window&,const std::string& value){std::cout<<"drawtext|"<<style<<"|"<<q(value)<<"|"<<dimensions.x<<"|"<<dimensions.y<<"|"<<dimensions.width<<"|"<<dimensions.height<<"\n";}
 };
-struct Texture { Dimensions dimensions; void draw(Window&){} };
+struct Texture { Dimensions dimensions; void draw(Window&){std::cout<<"texture|"<<dimensions.x<<"|"<<dimensions.y<<"|"<<dimensions.width<<"|"<<dimensions.height<<"\n";} };
 struct Color { int value=1; }; struct ColorTrans { ColorTrans(Window&,Color){} };
 Color getMicrophoneColor(int){return {};}
 struct Analyzer { int getId()const{return 0;} };
@@ -108,18 +108,18 @@ int main(){
   s.m_menu.selected=0;
   std::cout<<"],\"layout\":{";
   std::cout<<"\"selected\":\""<<q(s.m_menu.current().getName())<<"\",\"comment\":\""<<q(s.m_menu.current().getComment())<<"\",\"rows\":"<<s.m_menu.getOptions().size()<<"}}\n";
+  s.drawMenu();
  }
 }
 '''
-    # drawMenu is compiled as original code; observations focus on construction
-    # because the recording painter has no raster output.
+    # Keep the C++ JSON observations separate from typed draw recorder lines.
     with tempfile.TemporaryDirectory() as tmp:
         cpp, exe = Path(tmp) / "probe.cc", Path(tmp) / "probe"
         cpp.write_text(harness)
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", str(cpp), "-o", str(exe)], check=True)
         output = subprocess.check_output([str(exe)], text=True)
         try:
-            observed = [json.loads(line) for line in output.splitlines()]
+            observed = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
         except json.JSONDecodeError as error:
             raise SystemExit(f"component output was not valid JSON: {output}") from error
     rust_app = (HERE.parents[2] / "rust/src/app.rs").read_text()
@@ -134,8 +134,27 @@ int main(){
     missing = [item for item in rust_evidence if item not in rust_app + rust_view]
     if missing:
         raise SystemExit(f"Rust pause source evidence changed: {missing!r}")
+    draw_body = method_body(rust_view, "fn menu_box(")
+    rust_harness = r'''#[derive(Clone,Copy)] struct Color; const WHITE:Color=Color;
+struct Theme;
+impl Theme { fn draw(&mut self,n:&str,x:f32,y:f32,w:f32,h:Option<f32>,_:Color){println!("draw|{}|{}|{}|{}|{}",n,x,y,w,h.map_or(-1.0,|v|v));}
+fn text(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("text|{}|{}|{}|{}",n,t,x,y);}
+fn label(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("label|{}|{}|{}|{}",n,t,x,y);}}
+fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
+''' + draw_body + r'''
+}
+fn main(){menu_box(&mut Theme,&["Resume","Restart","Quit"],0,"");}
+'''
+    with tempfile.TemporaryDirectory() as tmp:
+        rs, exe = Path(tmp) / "probe.rs", Path(tmp) / "probe"
+        rs.write_text(rust_harness)
+        subprocess.run(["rustc", "--edition=2024", str(rs), "-o", str(exe)], check=True)
+        rust_draw = subprocess.check_output([str(exe)], text=True).splitlines()
+    cpp_draw = [line for line in output.splitlines() if not line.startswith("{")]
+    with open("/tmp/performous-cpp-native-out/captures/run-05/paused.png", "rb") as capture:
+        capture_sha256 = hashlib.sha256(capture.read()).hexdigest()
     result = {
-        "evidence": "executed pinned ScreenSing::createPauseMenu with recording Menu facade; pinned drawMenu body is compiled into the probe but not invoked; component evidence, not rendered desktop capture",
+        "evidence": "executed pinned ScreenSing::createPauseMenu and drawMenu with typed recording facades; separately compiled and executed current Rust menu_box body with a recorder; component evidence, not rendered desktop differential",
         "baseline": BASELINE,
         "source": ["game/screen_sing.cc::ScreenSing::createPauseMenu", "game/screen_sing.cc::ScreenSing::drawMenu"],
         "source_sha256": digest,
@@ -145,8 +164,11 @@ int main(){
             "initial_text_position": "x = -menu_width / 2 + step; y = -height / 2 + step",
             "measured_width": "max(option_text_width + 2 * step)",
             "selected_comment": "draw current option comment at horizontal center and 0.08 from screen bottom when nonempty",
-            "not_executed": "drawMenu was compiled, but the recording painter did not invoke it; no measured values or rendered pixels are claimed"
+            "recording_facade_metrics": "selected text height 0.04 and all option text widths 0.10 are test stubs; positions, row spacing and background/comment calls execute the original method body"
         },
+        "cpp_draw_commands": cpp_draw,
+        "rust_menu_box_commands_vocals_selected_resume": rust_draw,
+        "runtime_reference": {"file": "/tmp/performous-cpp-native-out/captures/run-05/paused.png", "sha256": capture_sha256, "raster_comparison": "not performed; runtime screenshot is reference context only"},
         "cpp_open_condition": "only a non-participating device can open the global menu with PAUSE or CANCEL, and only while audio is not paused and menu is closed",
         "observed": observed,
         "rust_source_observation": {
@@ -155,7 +177,7 @@ int main(){
             "render_condition": "game.paused after results check; while not paused loading label is shown only when transport.loading()",
             "render_call": "menu_box(theme, pause_items(game.mode), app.pause_selection, \"\")",
             "layout": "fixed 0.62 width; height 0.1 + min(item_count, 7) * 0.044; centered selected highlight; empty footer comment",
-            "evidence_limit": "read from current Rust source, not executed or rendered"
+            "evidence_limit": "menu_box body executed in isolation with recording Theme facade; pause screen dispatch and rasterization were not executed"
         }
     }
     if args.record:
