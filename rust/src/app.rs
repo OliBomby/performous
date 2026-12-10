@@ -201,6 +201,8 @@ pub struct App {
     active_output: Option<String>,
     pub entered: Instant,
     scan: Option<Receiver<SongLibrary>>,
+    pub done_loading_dialog: Option<(String, Instant)>,
+    displayed_done_loading: bool,
     shuffle: Vec<u32>,
     song_to_start: Option<Song>,
     pending_song_load: Option<PendingSongLoad>,
@@ -241,10 +243,10 @@ pub fn run(
         .profiles
         .as_ref()
         .and_then(|_| gilrs_core::Gilrs::new().ok());
-    if let Some(engine) = &mut app.transport.engine {
-        load_audio_samples(&theme, engine);
-    }
-    app.open(Screen::Intro, &theme);
+    // Keep source startup ordering visible in native frames: sample loading is
+    // delayed until after its 50% overlay has been presented, and Intro is not
+    // entered until after the 80% stage has been presented.
+    let mut startup_stage = 0_u8;
     #[cfg(feature = "desktop-smoke")]
     let mut smoke_test = desktop_smoke.then(smoke::DesktopSmoke::new);
     #[cfg(feature = "desktop-smoke")]
@@ -262,11 +264,56 @@ pub fn run(
                 return false;
             }
             crate::desktop::window::set_benchmark_mode(app.settings.enabled("graphic/fps"));
-            app.advance_song_loading(&theme);
-            app.update(&mut theme);
-            app.events(&theme, controllers.as_mut(), raw.as_mut());
+            let startup_frame = startup_stage < 5;
+            match startup_stage {
+                0 => {
+                    app.loading = Some(LoadingOverlay {
+                        status: "Loading audio samples...".into(),
+                        progress: 0.5,
+                    });
+                    startup_stage = 1;
+                }
+                1 => {
+                    if let Some(engine) = &mut app.transport.engine {
+                        load_audio_samples(&theme, engine);
+                    }
+                    app.loading = Some(LoadingOverlay {
+                        status: "Creating screens...".into(),
+                        progress: 0.7,
+                    });
+                    startup_stage = 2;
+                }
+                2 => {
+                    // Screens are represented by the native Screen enum, so
+                    // there is no separate construction call at this point.
+                    app.loading = Some(LoadingOverlay {
+                        status: "Entering main menu...".into(),
+                        progress: 0.8,
+                    });
+                    startup_stage = 3;
+                }
+                3 => {
+                    app.open(Screen::Intro, &theme);
+                    app.update(&mut theme);
+                    app.loading = Some(LoadingOverlay {
+                        status: "Loading complete!".into(),
+                        progress: 1.0,
+                    });
+                    startup_stage = 4;
+                }
+                4 => {
+                    app.loading = None;
+                    startup_stage = 5;
+                }
+                _ => {}
+            }
+            if !startup_frame {
+                app.advance_song_loading(&theme);
+                app.update(&mut theme);
+                app.events(&theme, controllers.as_mut(), raw.as_mut());
+            }
             #[cfg(feature = "desktop-smoke")]
-            if let Some(smoke) = &mut smoke_test {
+            if !startup_frame && let Some(smoke) = &mut smoke_test {
                 match smoke.advance(&mut app, &theme) {
                     Ok(true) => {}
                     Ok(false) => {
@@ -400,7 +447,7 @@ pub fn run(
                 app.flash(error);
             }
             #[cfg(feature = "desktop-smoke")]
-            if let Some(smoke) = &mut smoke_test {
+            if !startup_frame && let Some(smoke) = &mut smoke_test {
                 smoke.rendered(app.screen, draw_start.elapsed());
             }
             if std::mem::take(&mut app.take_screenshot) {
@@ -496,6 +543,8 @@ impl App {
             transport,
             theme_names,
             scan,
+            done_loading_dialog: None,
+            displayed_done_loading: false,
             video: BackgroundVideo::new(),
             camera: CameraBackground::default(),
             database,
@@ -985,6 +1034,7 @@ impl App {
         );
         if let Some(library) = self.scan.as_ref().and_then(|scan| scan.try_recv().ok()) {
             let cache = self.directories.song_cache();
+            let loaded_songs = library.songs.len();
             if let Some(directory) = cache.parent() {
                 let _ =
                     std::fs::create_dir_all(directory).and_then(|()| library.write_cache(cache));
@@ -996,6 +1046,20 @@ impl App {
             self.playlist.clear();
             self.scan = None;
             self.refresh_filter();
+            if !self.displayed_done_loading {
+                self.done_loading_dialog = Some((
+                    format!("Done Loading!\n Loaded {loaded_songs} songs."),
+                    Instant::now(),
+                ));
+                self.displayed_done_loading = true;
+            }
+        }
+        if self
+            .done_loading_dialog
+            .as_ref()
+            .is_some_and(|(_, shown)| shown.elapsed() >= std::time::Duration::from_secs(10))
+        {
+            self.done_loading_dialog = None;
         }
         self.transport.configure_audio(&self.settings, &self.inputs);
         let music = (self.settings.number("audio/music_volume") / 100.0) as f32;
@@ -2264,6 +2328,9 @@ impl App {
     }
 
     fn navigate(&mut self, nav: Nav, theme: &Theme) {
+        if self.done_loading_dialog.take().is_some() {
+            return;
+        }
         if self.screen == Screen::Players {
             self.players_interacted = true;
         }

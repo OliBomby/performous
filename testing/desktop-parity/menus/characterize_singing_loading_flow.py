@@ -42,6 +42,29 @@ def main() -> None:
     ordered(function_body(sing_cc, "void ScreenSing::enter()"), fixture["cpp"]["singing"])
     gate = fixture["cpp"]["startup_done_dialog_gate"]
     assert gate in main_cc
+    native_startup = function_body(app_rs, "pub fn run(")
+    startup_stages = fixture["rust"]["startup_stages"]
+    previous = -1
+    for (message, progress) in startup_stages:
+        marker = f'status: "{message}".into()'
+        found = native_startup.find(marker, previous + 1)
+        assert found >= 0, f"missing or out-of-order Rust startup stage: {message}"
+        assert f"progress: {progress:.1f}" in native_startup[found:found + 180]
+        previous = found
+    assert native_startup.index("load_audio_samples(&theme, engine)") > native_startup.index(
+        'status: "Loading audio samples...".into()'
+    )
+    assert native_startup.index("app.open(Screen::Intro, &theme)") > native_startup.index(
+        'status: "Entering main menu...".into()'
+    )
+    assert native_startup.index("app.update(&mut theme)") > native_startup.index(
+        'status: "Entering main menu...".into()'
+    )
+    update = function_body(app_rs, "fn update(&mut self, theme: &mut Theme)")
+    assert "self.scan.as_ref().and_then(|scan| scan.try_recv().ok())" in update
+    assert "if !self.displayed_done_loading" in update
+    assert '"Done Loading!\\n Loaded {loaded_songs} songs."' in update
+    assert "self.done_loading_dialog = Some" in update
     choose_song = function_body(app_rs, "fn choose_song(")
     advance = function_body(app_rs, "fn advance_song_loading(")
     assert "song.load_notes()" not in choose_song

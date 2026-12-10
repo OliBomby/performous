@@ -19,7 +19,13 @@
     "startup_done_dialog_gate": "songs.doneLoading == true && songs.displayedAlert == false"
   },
   "rust": {
-    "startup_loading_overlay": false,
+    "startup_stages": [
+      ["Loading audio samples...", 0.5],
+      ["Creating screens...", 0.7],
+      ["Entering main menu...", 0.8],
+      ["Loading complete!", 1.0]
+    ],
+    "startup_lifecycle": "App setup and song scan precede the loading stages; samples load after 0.5 is presented; native Screen enum has no separate screen-construction work; Intro opens after 0.8; first update precedes 1.0",
     "singing_stages": [
       ["Initializing webcam...", 0.1],
       ["Loading video...", 0.2],
@@ -30,5 +36,5 @@
     "song_note_loading": "deferred song activation stage",
     "webcam_video_work": "camera opening is requested in app.update when enabled; background video decoding is requested when a song video is enabled"
   },
-  "runtime_capture": "No full desktop runtime capture. The Rust component model is differentially checked against the pinned C++ drawing method. Startup stages still precede the Rust window loop."
+  "runtime_capture": "No full desktop runtime capture. Rust startup stages are presented through native window frames. The Rust component model is differentially checked against the pinned compiled C++ drawing method."
 }

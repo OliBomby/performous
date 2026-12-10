@@ -45,6 +45,11 @@ pub fn draw(theme: &mut Theme, app: &App) {
         );
         theme.label("dialog_txt.svg", message, Some((0.0, 0.0)));
     }
+    if let Some((message, _)) = &app.done_loading_dialog {
+        let width = 0.15 * theme.aspect("warning.svg");
+        theme.draw("warning.svg", 0.425, 0.01, width, Some(0.15), WHITE);
+        theme.label("dialog_txt.svg", message, Some((0.35, 0.09)));
+    }
 }
 
 fn logo(theme: &mut Theme, app: &App) {
