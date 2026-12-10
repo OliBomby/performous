@@ -26,7 +26,8 @@ main = r'''
 fn main() {
     let cases = [("forward", 4usize, 3usize, 1isize),
                  ("backward", 4, 0, -1),
-                 ("empty", 0, 7, 1)];
+                 ("empty", 0, 7, 1),
+                 ("multiple", 4, 1, 10)];
     for (name, count, selected, direction) in cases {
         let mut app = App { filtered: vec![0; count], selected_song: selected,
                             last_navigation: Instant::now() };

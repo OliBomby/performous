@@ -1334,13 +1334,15 @@ impl App {
     }
 
     fn advance_song(&mut self, direction: isize) {
-        if !self.filtered.is_empty() {
-            self.selected_song = self
-                .selected_song
-                .saturating_add_signed(direction)
-                .min(self.filtered.len() - 1);
-            self.last_navigation = Instant::now();
+        let size = self.filtered.len();
+        if size == 0 {
+            return;
         }
+
+        // Songs::advance wraps its filtered-list target in both directions.
+        self.selected_song =
+            ((self.selected_song as i128 + direction as i128).rem_euclid(size as i128)) as usize;
+        self.last_navigation = Instant::now();
     }
 
     fn change_value(&mut self, direction: i32) {

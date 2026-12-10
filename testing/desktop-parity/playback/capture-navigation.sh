@@ -40,6 +40,8 @@ int main() {
   std::cout << "backward=" << backward.math_cover.target << '\n';
   Songs empty; empty.math_cover.target = 7; empty.advance(1);
   std::cout << "empty=" << empty.math_cover.target << '\n';
+  Songs multiple; multiple.count = 4; multiple.math_cover.target = 1; multiple.advance(10);
+  std::cout << "multiple=" << multiple.math_cover.target << '\n';
 }
 '''
 method = method.replace("m_filtered.size()", "count")
