@@ -1,0 +1,31 @@
+{
+  "evidence": "source-level component differential: pinned C++ SVG text-theme placement and current Rust draw call; not a desktop or glyph-raster capture",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "theme": "data/themes/default/sing-songinfo.svg",
+  "source": "game/screen_sing.cc::ScreenSing::draw",
+  "cpp": {
+    "svg_x": 5.0858607,
+    "svg_width": 1000.0,
+    "svg_x_anchor": -0.4949141393,
+    "screen_y_offset": -0.01,
+    "text_anchor": "start",
+    "font_family": "Droid Sans Mono",
+    "font_weight": "bold",
+    "font_size_px": 12.45777512
+  },
+  "rust": {
+    "draw_x": 0.0,
+    "svg_text_anchor": "start",
+    "svg_font_family": "Droid Sans Mono",
+    "svg_font_weight": "bold",
+    "svg_font_size_px": 12.45777512,
+    "parsed_typeface": "Mono",
+    "parsed_font_size_px": 12
+  },
+  "comparison": {
+    "anchor_delta_screen_widths": 0.4949141393,
+    "location_matches": false,
+    "style_selection_matches": false,
+    "glyph_raster_compared": false
+  }
+}
