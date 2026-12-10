@@ -71,6 +71,59 @@ pub fn choices(song: &Song) -> Vec<ModeChoice> {
     choices
 }
 
+#[cfg(test)]
+mod duet_track_choice_tests {
+    use super::*;
+    use performous::songs::Track;
+
+    #[test]
+    fn duet_choices_display_chart_names_and_keep_internal_track_keys() {
+        let note = Note {
+            kind: NoteKind::Normal,
+            begin: 0.0,
+            end: 1.0,
+            pitch: 60,
+            syllable: "test".into(),
+        };
+        let mut song = Song::default();
+        song.vocal_tracks.insert(
+            "Vocals".into(),
+            Track {
+                name: "Lead Singer".into(),
+                notes: vec![note.clone()],
+            },
+        );
+        song.vocal_tracks.insert(
+            "Vocals backing".into(),
+            Track {
+                name: "Harmony Singer".into(),
+                notes: vec![note],
+            },
+        );
+
+        let choices = choices(&song);
+        let vocal_choices: Vec<_> = choices
+            .iter()
+            .filter(|choice| choice.mode == Mode::Vocals)
+            .collect();
+
+        assert_eq!(
+            vocal_choices
+                .iter()
+                .map(|choice| choice.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Lead Singer", "Harmony Singer"]
+        );
+        assert_eq!(
+            vocal_choices
+                .iter()
+                .map(|choice| choice.track.as_str())
+                .collect::<Vec<_>>(),
+            ["Vocals", "Vocals backing"]
+        );
+    }
+}
+
 #[derive(Default)]
 pub struct Feedback {
     pub streak: Option<i32>,
