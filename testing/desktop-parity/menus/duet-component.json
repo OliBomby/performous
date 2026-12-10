@@ -1,0 +1,137 @@
+{
+  "evidence": "executed pinned C++ method with recording Menu/Config/Song facades; component-level, not rendered desktop capture",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source": "game/screen_sing.cc::ScreenSing::prepareVoicesMenu",
+  "observed": [
+    {
+      "players": 1,
+      "duet_selection": 0,
+      "focus": 0,
+      "opened": true,
+      "rows": [
+        {
+          "label": "Start",
+          "comment": "Start performing",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        },
+        {
+          "label": "",
+          "comment": "Change vocal track",
+          "config": "",
+          "choices": [
+            "Lead",
+            "Harmony",
+            "Together"
+          ],
+          "selected": 0
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        }
+      ]
+    },
+    {
+      "players": 2,
+      "duet_selection": 0,
+      "focus": 0,
+      "opened": true,
+      "rows": [
+        {
+          "label": "Start",
+          "comment": "Start performing",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        },
+        {
+          "label": "",
+          "comment": "Switch between duet and regular singing mode",
+          "config": "song/duet",
+          "choices": [
+            "Duet mode",
+            "Normal mode"
+          ],
+          "selected": 0
+        },
+        {
+          "label": "",
+          "comment": "Change vocal track",
+          "config": "",
+          "choices": [
+            "Lead",
+            "Harmony",
+            "Together"
+          ],
+          "selected": 0
+        },
+        {
+          "label": "",
+          "comment": "Change vocal track",
+          "config": "",
+          "choices": [
+            "Lead",
+            "Harmony",
+            "Together"
+          ],
+          "selected": 1
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        }
+      ]
+    },
+    {
+      "players": 2,
+      "duet_selection": 1,
+      "focus": 0,
+      "opened": true,
+      "rows": [
+        {
+          "label": "Start",
+          "comment": "Start performing",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        },
+        {
+          "label": "",
+          "comment": "Switch between duet and regular singing mode",
+          "config": "song/duet",
+          "choices": [
+            "Duet mode",
+            "Normal mode"
+          ],
+          "selected": 1
+        },
+        {
+          "label": "",
+          "comment": "Change vocal track",
+          "config": "",
+          "choices": [
+            "Lead",
+            "Harmony",
+            "Together"
+          ],
+          "selected": 2
+        },
+        {
+          "label": "Quit",
+          "comment": "Exit to song browser",
+          "config": "",
+          "choices": [],
+          "selected": 0
+        }
+      ]
+    }
+  ]
+}
