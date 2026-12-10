@@ -9,6 +9,9 @@
     "game/main.cc": "888daa4164f5931712fb711a0763ab152b8e2909ce68787abe9bfa4d26dc864f",
     "game/screen_sing.cc": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
     "game/layout_singer.cc": "95431ba76ba55e1489e287207b57eab8766fffe647703fd239ec3f78255cf709",
-    "data/themes/default/sing-songinfo.svg": "5a700fadd616a9642a74f3c9ad11cd8ee2f3decaba4bf7836373aaed798a7c5c"
+    "data/themes/default/sing-songinfo.svg": "5a700fadd616a9642a74f3c9ad11cd8ee2f3decaba4bf7836373aaed798a7c5c",
+    "game/screen_songs.cc": "535e453bfe1a7823cf6c2bdf08c2c19051746f94e5d4c25695704cdae5cd741b",
+    "testing/desktop-parity/songs/probe_background_cpp.cc": "a0ef6a7b968571a76c0e1c731b09a18b175812c86c122d12fdf7990fd8dd0fcd",
+    "testing/desktop-parity/songs/background-cpp.expected.txt": "0f5cd986e215a57eeb24a0b9e051dfccfd0bd1c285b748c25d840144df1d2e3e"
   }
 }

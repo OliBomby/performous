@@ -1,0 +1,12 @@
+t=0 selected=A active=A bg=art-A
+t=0.1 selected=B active=A bg=art-A
+t=0.2 selected=C active=A bg=art-A
+t=0.499 selected=C active=A bg=art-A
+t=0.501 selected=C active=C bg=art-C
+t=0.51 selected=C active=C bg=art-C
+t=0.799 selected=C active=C bg=art-C
+t=0.801 selected=C active=C bg=art-C
+t=0.9 selected=C active=C bg=art-C
+switch_calls=C:art-C:music-C
+same_music_active=C:art-C switch_calls=0
+ended_same_music_active=D:art-D switch_calls=1
