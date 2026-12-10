@@ -1,0 +1,404 @@
+{
+  "evidence": "exact extracted Rust view::logo method executed with typed recording stubs; paired against executable C++ component fixture; not desktop capture; pre-fix Rust output retained as historical provenance",
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "resolution": {
+    "width": 2000,
+    "height": 1000,
+    "aspect": 2.0
+  },
+  "source": {
+    "rust": "rust/src/view.rs::logo",
+    "cpp": "game/game.cc::Game::drawLogo",
+    "cpp_fixture_baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+    "pre_fix_rust_sha256": "2bebf54f2fe12db082bea7874b36d5ba04969f6dfe93dec2224267a4cb9840a2",
+    "rust_source_state": "pre-fix characterization captured before parity edit"
+  },
+  "observed": [
+    {
+      "animation": 0.0,
+      "screen": "Intro",
+      "draw": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Intro",
+      "draw": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Intro",
+      "draw": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Songs",
+      "draw": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Songs",
+      "draw": {
+        "x": -0.35,
+        "y": -0.282812,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Songs",
+      "draw": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Configure",
+      "draw": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Configure",
+      "draw": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Configure",
+      "draw": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Group",
+      "draw": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Group",
+      "draw": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Group",
+      "draw": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      }
+    }
+  ],
+  "paired": [
+    {
+      "animation": 0.0,
+      "screen": "Intro",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Intro",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.28281300000000004,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.014999,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Intro",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Songs",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Songs",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.28281300000000004,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.282812,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": 1e-06,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Songs",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Configure",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Configure",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.28281300000000004,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.014999,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Configure",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.0,
+      "screen": "Group",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.3,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.315,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.25,
+      "screen": "Group",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.28281300000000004,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.297812,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.014999,
+        "width": 0.0,
+        "height": 0.0
+      }
+    },
+    {
+      "animation": 0.5,
+      "screen": "Group",
+      "cpp": {
+        "x": -0.35,
+        "y": -0.245,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "rust": {
+        "x": -0.35,
+        "y": -0.26,
+        "width": 0.2,
+        "height": 0.1
+      },
+      "delta_rust_minus_cpp": {
+        "x": 0.0,
+        "y": -0.015,
+        "width": 0.0,
+        "height": 0.0
+      }
+    }
+  ]
+}
