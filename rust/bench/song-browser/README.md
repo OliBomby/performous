@@ -1,0 +1,97 @@
+# Song-browser switching measurement
+
+This benchmark measures the time from an X11 `Right` key request to the first
+captured frame whose selected-song title glyphs change. It also samples a
+moving background while idle. It is an external screen observation, not an
+internal render timer or an audio-start timer.
+
+## Fixture and run
+
+Generate eight songs with four 1920-pixel JPEGs and alternating 8-second and
+120-second stereo WAVs:
+
+```sh
+python3 rust/bench/song-browser/generate_fixture.py /tmp/song-browser/songs
+```
+
+Point each app's `paths/songs` setting at that directory. Use the same theme,
+1280x720 window, audio sink, display, and software-rendering settings for both
+executables. Open the song browser, focus its X11 window, and run:
+
+```sh
+DISPLAY=:78 python3 rust/bench/song-browser/measure.py --window 0x200002 --mode switch
+DISPLAY=:78 python3 rust/bench/song-browser/measure.py --window 0x200002 --mode quiet
+```
+
+The switch run calibrates title-band pixel noise, sends eight `Right` events,
+and samples 36 times per event at a nominal 16.67 ms interval. It waits 360 ms
+between events. Each sample window is nominally 600 ms, so it includes the
+300 ms preview debounce. The quiet run takes 120 samples at the same interval.
+The script requires `xwd` and `xdotool` on `PATH`; `XWD` and `XDOTOOL` can set
+their executable paths explicitly.
+
+For the captured run, the fixture was `/tmp/performous-browser-bench/songs` on
+the Rust host and `/out/browser-bench/songs` in the C++ container. Both were
+generated from this script. The Rust config used
+`<entry name="paths/songs" type="string_list"><stringvalue>/tmp/performous-browser-bench/songs</stringvalue></entry>`;
+the C++ config used the same entry with `/out/browser-bench/songs`. Both used
+`game/theme=1`, 1280x720, windowed mode, and a PulseAudio null sink. The Rust
+run used `LIBGL_ALWAYS_SOFTWARE=1` and `MESA_GL_VERSION_OVERRIDE=3.3`; the C++
+container used `LIBGL_ALWAYS_SOFTWARE=1` and `GALLIUM_DRIVER=llvmpipe`.
+The Rust browser initially selected `Switch 00`; the C++ browser initially
+selected `Switch 04`. Each run then sent the same eight `Right` events over
+the eight-song library, so the exact per-event artwork order differed.
+
+## Captured result
+
+The C++ executable was built from exact source commit
+`50fd87da1a76657cd72f07226cc802292c013a2b` in
+`performous-cpp-50fd87da-native`, CMake Release, SHA-256
+`c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e`.
+The Rust release executable SHA-256 was
+`a8d6e44e4f448df854c8f7d7a0ee7e36ca07ab89f1668d98e3605b34e5f7344c`; it was
+built at source revision `68c5399e` while unrelated vocal-screen edits were
+in progress. The song-browser implementation was unchanged by those edits.
+Both runs used Xvfb at 1280x720x24 and the same generated songs and screen
+sampling script.
+
+| Run | Title response median / p95 / max (ms) | XWD completion interval median / p95 / max (ms) | XWD command max (ms) |
+| --- | ---: | ---: | ---: |
+| Rust, initial | 67.1 / 81.8 / 85.5 | 16.61 / 25.52 / 862.0 | 857.2 |
+| Rust, warm 1 | 51.4 / 68.4 / 69.4 | 16.87 / 28.40 / 374.5 | 369.7 |
+| Rust, warm 2 | 61.0 / 70.5 / 72.1 | 16.49 / 24.67 / 244.8 | 241.1 |
+| C++, pass 1 | 105.8 / 238.8 / 293.2 | 19.71 / 39.08 / 232.9 | 249.0 |
+| C++, pass 2 | 96.9 / 190.7 / 232.9 | 22.52 / 41.39 / 238.9 | 230.3 |
+
+In a separate quiet sample, the moving-background region changed in 62 of 120
+Rust captures and 53 of 120 C++ captures. Completion intervals were 16.26 ms
+median (25.06 ms p95) for Rust and 20.75 ms median (32.82 ms p95) for C++.
+These are screenshot sampling observations; they do not establish application
+FPS or predict performance on a real GPU, another display server, or Windows.
+
+The title-response clock starts immediately before launching `xdotool` and
+ends when `xwd` returns the first changed title mask. The actual X event is
+delivered inside the `xdotool` call, so the reported value is a conservative
+upper bound from request start. It includes event delivery, the app's update
+and draw, X server capture, and host scheduling. Long XWD calls account for
+some observed tails; this benchmark cannot assign those delays to app rendering
+alone. Title detection uses the pale-blue glyph mask in `(28,405)-(300,470)`.
+The quiet background ROI is `(800,180)-(1200,380)`. Pixel coordinates are for
+the 1280x720 capture.
+
+## Relevant source behavior
+
+Both implementations defer preview changes until navigation has been idle for
+about 300 ms. Rust updates the selected song immediately, asks `Theme::texture`
+for its background in the draw path, and queues preview decoding through
+`Transport`; playback waits for that decode worker to finish. C++ waits through
+the same idle interval before rebuilding `m_songbg` and calling
+`Audio::playMusic`; its `AudioBuffer` then decodes into a ring buffer on a
+reader thread. The screen benchmark observes the title only, so it does not
+measure either preview's audible start or decode completion.
+
+The most useful production profiling seam is to timestamp the selection event,
+first background texture request/decode/upload, preview request, decoder start
+and completion, and first audio output. This would separate synchronous image
+loading from the Rust full-file audio decode without changing song-browser
+behavior. No production code was changed for this characterization.
