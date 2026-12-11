@@ -180,6 +180,17 @@ const DECODE_CHUNK_FRAMES: usize = 4096;
 /// this decode; this is deliberately not a seekable playback source yet.
 fn decode_symphonia_chunks(
     path: &Path,
+    emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
+) -> Result<(), DecodeError> {
+    decode_symphonia_chunks_from(path, 0, emit)
+}
+
+/// Decode chunks beginning at an absolute output frame. Seeking is deliberately
+/// limited to PCM WAV, whose packet timestamps and decoder reset behavior have
+/// been checked against full-file decoding.
+fn decode_symphonia_chunks_from(
+    path: &Path,
+    start_frame: usize,
     mut emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
 ) -> Result<(), DecodeError> {
     let mut file = File::open(path).map_err(DecodeError::Open)?;
@@ -204,6 +215,27 @@ fn decode_symphonia_chunks(
         .find(|track| track.codec_params.channels.is_some())
         .ok_or_else(|| DecodeError::InvalidAudio("no decodable audio track".into()))?;
     let track_id = track.id;
+    let codec = track.codec_params.codec;
+    let params = track.codec_params.clone();
+    let is_wav = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave"));
+    if start_frame > 0 && (!is_wav || codec != symphonia::core::codecs::CODEC_TYPE_PCM_S16LE) {
+        return Err(DecodeError::Unsupported(
+            "seeked Symphonia decode currently supports PCM S16LE WAV only".into(),
+        ));
+    }
+    if start_frame > 0
+        && let (Some(source_frames), Some(rate)) = (params.n_frames, params.sample_rate)
+    {
+        let output_frames =
+            usize::try_from(u128::from(source_frames) * u128::from(MIX_RATE) / u128::from(rate))
+                .map_err(|_| DecodeError::InvalidAudio("decoded audio is too large".into()))?;
+        if start_frame >= output_frames {
+            return Ok(());
+        }
+    }
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
@@ -212,8 +244,28 @@ fn decode_symphonia_chunks(
     let mut source_rate = None;
     let mut source_base_frame = 0_usize;
     let mut source_frames = 0_usize;
-    let mut output_frame = 0_usize;
+    let mut output_frame = start_frame;
     let mut output = Vec::with_capacity(DECODE_CHUNK_FRAMES * MIX_CHANNELS);
+    if start_frame > 0 {
+        let target_seconds = start_frame as f64 / f64::from(MIX_RATE);
+        let whole_seconds = target_seconds.floor() as u64;
+        let seeked = format
+            .seek(
+                symphonia::core::formats::SeekMode::Accurate,
+                symphonia::core::formats::SeekTo::Time {
+                    time: symphonia::core::units::Time::new(
+                        whole_seconds,
+                        target_seconds - whole_seconds as f64,
+                    ),
+                    track_id: Some(track_id),
+                },
+            )
+            .map_err(|error| DecodeError::Unsupported(format!("PCM WAV seek failed: {error}")))?;
+        source_base_frame = usize::try_from(seeked.actual_ts)
+            .map_err(|_| DecodeError::InvalidAudio("PCM WAV seek timestamp is too large".into()))?;
+        source_frames = source_base_frame;
+        decoder.reset();
+    }
     loop {
         let packet = match format.next_packet() {
             Ok(packet) => packet,
@@ -235,6 +287,12 @@ fn decode_symphonia_chunks(
             Err(SymphoniaError::DecodeError(_)) => continue,
             Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
         };
+        if start_frame > 0 && source.is_empty() {
+            source_base_frame = usize::try_from(packet.ts()).map_err(|_| {
+                DecodeError::InvalidAudio("PCM WAV packet timestamp is too large".into())
+            })?;
+            source_frames = source_base_frame;
+        }
         let spec = *decoded.spec();
         let count = spec.channels.count();
         if count == 0 || count > 64 || spec.rate == 0 {
@@ -557,11 +615,6 @@ fn interpolate_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use symphonia::core::{
-        formats::{SeekMode, SeekTo},
-        units::Time,
-    };
-
     #[test]
     fn zero_sample_rate_has_zero_duration_without_panicking() {
         let audio = DecodedAudio {
@@ -650,14 +703,20 @@ mod tests {
             let total_frames = whole.frames();
             // Deliberately move backward after the first seek, then restart
             // after having reached a later position.
-            let seeks = [17_777_usize, 137, 4_099, total_frames - 23, total_frames / 2];
+            let seeks = [
+                17_777_usize,
+                137,
+                4_099,
+                total_frames - 23,
+                total_frames / 2,
+            ];
 
             for output_frame in seeks {
                 let expected_end = (output_frame + 257).min(total_frames);
                 let actual = decode_seeked_slice(&path, output_frame, expected_end)
                     .expect("seeked WAV decode");
-                let expected = &whole.samples[output_frame * MIX_CHANNELS
-                    ..expected_end * MIX_CHANNELS];
+                let expected =
+                    &whole.samples[output_frame * MIX_CHANNELS..expected_end * MIX_CHANNELS];
                 assert_eq!(
                     actual.len(),
                     expected.len(),
@@ -673,10 +732,13 @@ mod tests {
             // A second backward seek is performed by opening a new reader, which
             // also proves restart semantics without reusing stale decoder state.
             let back = decode_seeked_slice(&path, 113, 401).expect("backward restart");
-            assert_eq!(
-                back,
-                whole.samples[113 * MIX_CHANNELS..401 * MIX_CHANNELS]
-            );
+            assert_eq!(back, whole.samples[113 * MIX_CHANNELS..401 * MIX_CHANNELS]);
+            let eof = decode_seeked_slice(&path, total_frames, total_frames + 1)
+                .expect("seek exactly to EOF");
+            assert!(eof.is_empty());
+            let past_eof = decode_seeked_slice(&path, total_frames + 1_000, total_frames + 1_001)
+                .expect("seek beyond EOF");
+            assert!(past_eof.is_empty());
             std::fs::remove_file(path).expect("remove generated WAV");
         }
     }
@@ -686,112 +748,14 @@ mod tests {
         output_start: usize,
         output_end: usize,
     ) -> Result<Vec<f32>, DecodeError> {
-        use symphonia::core::{
-            audio::SampleBuffer,
-            codecs::DecoderOptions,
-            errors::Error as SymphoniaError,
-            formats::FormatOptions,
-            io::MediaSourceStream,
-            meta::MetadataOptions,
-            probe::Hint,
-        };
-
-        let source = MediaSourceStream::new(
-            Box::new(File::open(path).map_err(DecodeError::Open)?),
-            Default::default(),
-        );
-        let probed = symphonia::default::get_probe()
-            .format(
-                &Hint::new(),
-                source,
-                &FormatOptions::default(),
-                &MetadataOptions::default(),
-            )
-            .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
-        let mut format = probed.format;
-        let track = format
-            .tracks()
-            .iter()
-            .find(|track| track.codec_params.channels.is_some())
-            .ok_or_else(|| DecodeError::InvalidAudio("test WAV has no audio track".into()))?;
-        let track_id = track.id;
-        let params = track.codec_params.clone();
-        let rate = params.sample_rate.unwrap();
-        let target_seconds = output_start as f64 / f64::from(MIX_RATE);
-        let whole_seconds = target_seconds.floor() as u64;
-        let seeked = format
-            .seek(
-                SeekMode::Accurate,
-                SeekTo::Time {
-                    time: Time::new(whole_seconds, target_seconds - whole_seconds as f64),
-                    track_id: Some(track_id),
-                },
-            )
-            .map_err(|error| DecodeError::InvalidAudio(format!("WAV seek failed: {error}")))?;
-        assert!(seeked.actual_ts as f64 <= target_seconds * f64::from(rate));
-        let mut decoder = symphonia::default::get_codecs()
-            .make(&params, &DecoderOptions::default())
-            .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
-        decoder.reset();
-
-        let wanted_high = (((output_end.saturating_sub(1)) as f64)
-            * f64::from(rate)
-            / f64::from(MIX_RATE))
-            .floor() as usize
-            + 2;
-        let mut source_base = usize::try_from(seeked.actual_ts).unwrap_or(0);
-        let mut source = Vec::<f32>::new();
-        let mut channels = 0;
-        loop {
-            let packet = match format.next_packet() {
-                Ok(packet) => packet,
-                Err(SymphoniaError::IoError(error))
-                    if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
-            };
-            if packet.track_id() != track_id {
-                continue;
-            }
-            let decoded = match decoder.decode(&packet) {
-                Ok(decoded) => decoded,
-                Err(SymphoniaError::DecodeError(_)) => continue,
-                Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
-            };
-            let spec = *decoded.spec();
-            channels = spec.channels.count();
-            let packet_base = usize::try_from(packet.ts()).unwrap_or(source_base);
-            if source.is_empty() {
-                source_base = packet_base;
-            }
-            let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-            buffer.copy_interleaved_ref(decoded);
-            source.extend_from_slice(buffer.samples());
-            let decoded_end = packet_base + buffer.samples().len() / channels;
-            if decoded_end > wanted_high {
-                break;
-            }
-        }
-
-        if source.is_empty() || channels == 0 {
-            return Ok(Vec::new());
-        }
-        let available_frames = source.len() / channels;
-        let mut result = Vec::with_capacity((output_end - output_start) * MIX_CHANNELS);
-        for out_frame in output_start..output_end {
-            let src = out_frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
-            let low = src.floor() as usize;
-            let high = (low + 1).min(source_base + available_frames - 1);
-            let local_low = low - source_base;
-            let local_high = high - source_base;
-            let blend = (src - low as f64) as f32;
-            let left = interpolate_channel(&source, channels, local_low, local_high, blend, 0);
-            let right = if channels == 1 {
-                left
-            } else {
-                interpolate_channel(&source, channels, local_low, local_high, blend, 1)
-            };
-            result.extend([left, right]);
-        }
+        let mut result = Vec::new();
+        decode_symphonia_chunks_from(path, output_start, |chunk| {
+            let remaining = output_end.saturating_sub(output_start) * MIX_CHANNELS;
+            result.extend_from_slice(
+                &chunk[..chunk.len().min(remaining.saturating_sub(result.len()))],
+            );
+            Ok(())
+        })?;
         Ok(result)
     }
 
