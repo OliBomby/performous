@@ -1,0 +1,35 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "evidence": "executed exact C++ LyricRow declaration and AnimValue; compiled extracted current Rust lyric_zoom; source-asserted row removal/spacing and Rust draw calls",
+  "cpp_observations": [
+    "t=0 alpha=0",
+    "t=0.15 alpha=0.09",
+    "t=0.3 alpha=0.18",
+    "t=0.599 alpha=0.3594",
+    "t=0.6 alpha=0.36",
+    "t=1 alpha=0.6",
+    "t=1.666 alpha=0.9996",
+    "t=1.667 alpha=1",
+    "expired_at_end=0 expired_after=1",
+    "spacing_t0=1",
+    "spacing_t025=0.5",
+    "spacing_t050=0"
+  ],
+  "rust_observations": [
+    "t=0.000 lyric_zoom=1.100000 rendered_alpha=1.000000",
+    "t=0.150 lyric_zoom=1.085000 rendered_alpha=1.000000",
+    "t=0.300 lyric_zoom=1.070000 rendered_alpha=1.000000",
+    "t=0.599 lyric_zoom=1.040100 rendered_alpha=1.000000",
+    "t=0.600 lyric_zoom=1.040000 rendered_alpha=1.000000",
+    "t=1.000 lyric_zoom=1.000000 rendered_alpha=1.000000",
+    "t=1.666 lyric_zoom=1.000000 rendered_alpha=1.000000",
+    "t=1.667 lyric_zoom=1.000000 rendered_alpha=1.000000",
+    "row_step_state=absent row_expiry_state=stateless"
+  ],
+  "differences": [
+    "C++ row alpha ramps from 0 at 0.6 units per second, reaching 1 after about 1.667 seconds; Rust lyric drawing has no row alpha and remains opaque.",
+    "C++ row expires only when time > final note end; Rust recomputes lines from current time without persistent row expiry state.",
+    "C++ row removal moves the next row's extraspacing by prior spacing + 1.0; Rust has no corresponding row spacing state/transition."
+  ],
+  "limitations": "component methods only; no GPU, glyph rasterization, or desktop frame comparison"
+}
