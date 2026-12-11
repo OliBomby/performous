@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read, Seek},
+    ops::ControlFlow,
     path::Path,
     process::{Command, Stdio},
     time::Duration,
@@ -180,19 +181,25 @@ const DECODE_CHUNK_FRAMES: usize = 4096;
 /// this decode; this is deliberately not a seekable playback source yet.
 fn decode_symphonia_chunks(
     path: &Path,
-    emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
+    mut emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
 ) -> Result<(), DecodeError> {
-    decode_symphonia_chunks_from(path, 0, emit)
+    decode_symphonia_chunks_from(path, 0, |chunk| {
+        emit(chunk)?;
+        Ok(ControlFlow::Continue(()))
+    })
+    .map(|_| ())
 }
 
-/// Decode chunks beginning at an absolute output frame. Seeking is deliberately
-/// limited to PCM WAV, whose packet timestamps and decoder reset behavior have
-/// been checked against full-file decoding.
+/// Decode chunks beginning at an absolute output frame. The callback can stop
+/// decoding after any emitted chunk; chunk positions are `start_frame` plus
+/// the frame counts of earlier chunks. Seeking is deliberately limited to PCM
+/// WAV, whose packet timestamps and decoder reset behavior have been checked
+/// against full-file decoding.
 fn decode_symphonia_chunks_from(
     path: &Path,
     start_frame: usize,
-    mut emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
-) -> Result<(), DecodeError> {
+    mut emit: impl FnMut(&[f32]) -> Result<ControlFlow<(), ()>, DecodeError>,
+) -> Result<ControlFlow<(), ()>, DecodeError> {
     let mut file = File::open(path).map_err(DecodeError::Open)?;
     file.rewind().map_err(DecodeError::Open)?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -233,7 +240,7 @@ fn decode_symphonia_chunks_from(
             usize::try_from(u128::from(source_frames) * u128::from(MIX_RATE) / u128::from(rate))
                 .map_err(|_| DecodeError::InvalidAudio("decoded audio is too large".into()))?;
         if start_frame >= output_frames {
-            return Ok(());
+            return Ok(ControlFlow::Continue(()));
         }
     }
     let mut decoder = symphonia::default::get_codecs()
@@ -319,7 +326,7 @@ fn decode_symphonia_chunks_from(
             })?;
         source.extend_from_slice(buffer.samples());
         source_frames += buffer.samples().len() / count;
-        emit_resampled_available(
+        if let ControlFlow::Break(()) = emit_resampled_available(
             &mut source,
             &mut source_base_frame,
             source_frames,
@@ -329,7 +336,9 @@ fn decode_symphonia_chunks_from(
             false,
             &mut output,
             &mut emit,
-        )?;
+        )? {
+            return Ok(ControlFlow::Break(()));
+        }
     }
     let channels = channels
         .ok_or_else(|| DecodeError::InvalidAudio("audio stream contains no samples".into()))?;
@@ -341,7 +350,7 @@ fn decode_symphonia_chunks_from(
             "audio stream contains no samples".into(),
         ));
     }
-    emit_resampled_available(
+    if let ControlFlow::Break(()) = emit_resampled_available(
         &mut source,
         &mut source_base_frame,
         source_frames,
@@ -351,11 +360,15 @@ fn decode_symphonia_chunks_from(
         true,
         &mut output,
         &mut emit,
-    )?;
-    if !output.is_empty() {
-        emit(&output)?;
+    )? {
+        return Ok(ControlFlow::Break(()));
     }
-    Ok(())
+    if !output.is_empty() {
+        if let ControlFlow::Break(()) = emit(&output)? {
+            return Ok(ControlFlow::Break(()));
+        }
+    }
+    Ok(ControlFlow::Continue(()))
 }
 
 fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
@@ -383,8 +396,8 @@ fn emit_resampled_available(
     rate: u32,
     eof: bool,
     output: &mut Vec<f32>,
-    emit: &mut impl FnMut(&[f32]) -> Result<(), DecodeError>,
-) -> Result<(), DecodeError> {
+    emit: &mut impl FnMut(&[f32]) -> Result<ControlFlow<(), ()>, DecodeError>,
+) -> Result<ControlFlow<(), ()>, DecodeError> {
     let output_limit = if eof {
         usize::try_from((source_frames as u128 * u128::from(MIX_RATE)) / u128::from(rate))
             .map_err(|_| DecodeError::InvalidAudio("decoded audio is too large".into()))?
@@ -411,7 +424,9 @@ fn emit_resampled_available(
         output.extend([left, right]);
         *output_frame += 1;
         if output.len() == DECODE_CHUNK_FRAMES * MIX_CHANNELS {
-            emit(output)?;
+            if let ControlFlow::Break(()) = emit(output)? {
+                return Ok(ControlFlow::Break(()));
+            }
             output.clear();
         }
     }
@@ -424,7 +439,7 @@ fn emit_resampled_available(
             *source_base_frame = retain_from;
         }
     }
-    Ok(())
+    Ok(ControlFlow::Continue(()))
 }
 
 /// Decode through a child process to keep FFmpeg's native codecs isolated.
@@ -657,39 +672,45 @@ mod tests {
             for packet in source.chunks(packet_frames * channels) {
                 buffered.extend_from_slice(packet);
                 let available_frames = base + buffered.len() / channels;
+                assert!(matches!(
+                    emit_resampled_available(
+                        &mut buffered,
+                        &mut base,
+                        available_frames,
+                        &mut output_frame,
+                        channels,
+                        rate,
+                        false,
+                        &mut output_chunk,
+                        &mut |chunk| {
+                            assert!(chunk.len() <= DECODE_CHUNK_FRAMES * MIX_CHANNELS);
+                            actual.extend_from_slice(chunk);
+                            Ok(ControlFlow::Continue(()))
+                        },
+                    )
+                    .unwrap(),
+                    ControlFlow::Continue(())
+                ));
+            }
+            assert!(matches!(
                 emit_resampled_available(
                     &mut buffered,
                     &mut base,
-                    available_frames,
+                    frames,
                     &mut output_frame,
                     channels,
                     rate,
-                    false,
+                    true,
                     &mut output_chunk,
                     &mut |chunk| {
                         assert!(chunk.len() <= DECODE_CHUNK_FRAMES * MIX_CHANNELS);
                         actual.extend_from_slice(chunk);
-                        Ok(())
+                        Ok(ControlFlow::Continue(()))
                     },
                 )
-                .unwrap();
-            }
-            emit_resampled_available(
-                &mut buffered,
-                &mut base,
-                frames,
-                &mut output_frame,
-                channels,
-                rate,
-                true,
-                &mut output_chunk,
-                &mut |chunk| {
-                    assert!(chunk.len() <= DECODE_CHUNK_FRAMES * MIX_CHANNELS);
-                    actual.extend_from_slice(chunk);
-                    Ok(())
-                },
-            )
-            .unwrap();
+                .unwrap(),
+                ControlFlow::Continue(())
+            ));
             actual.extend_from_slice(&output_chunk);
             assert_eq!(actual, expected, "rate={rate}, channels={channels}");
         }
@@ -743,19 +764,51 @@ mod tests {
         }
     }
 
+    #[test]
+    fn chunk_decode_stops_after_cancel_with_absolute_positions() {
+        // Use a rate not shared with the other generated-WAV tests, whose
+        // temporary names are process-scoped and can otherwise race in parallel.
+        let path = write_test_wav(32_000, 2, 160_000);
+        let whole = decode_symphonia(&path).expect("full WAV decode");
+        for start_frame in [0, 17_777] {
+            let mut observed = Vec::new();
+            let result = decode_symphonia_chunks_from(&path, start_frame, |chunk| {
+                let chunk_start = start_frame
+                    + observed
+                        .iter()
+                        .map(|(_, samples): &(usize, Vec<f32>)| samples.len() / MIX_CHANNELS)
+                        .sum::<usize>();
+                observed.push((chunk_start, chunk.to_vec()));
+                Ok(ControlFlow::Break(()))
+            })
+            .expect("cancelled WAV decode");
+            assert!(matches!(result, ControlFlow::Break(())));
+            assert_eq!(observed.len(), 1, "decoder should stop at the first chunk");
+            let (chunk_start, chunk) = &observed[0];
+            assert_eq!(*chunk_start, start_frame);
+            let end = start_frame + chunk.len() / MIX_CHANNELS;
+            assert_eq!(
+                chunk.as_slice(),
+                &whole.samples[start_frame * MIX_CHANNELS..end * MIX_CHANNELS]
+            );
+        }
+        std::fs::remove_file(path).expect("remove generated WAV");
+    }
+
     fn decode_seeked_slice(
         path: &Path,
         output_start: usize,
         output_end: usize,
     ) -> Result<Vec<f32>, DecodeError> {
         let mut result = Vec::new();
-        decode_symphonia_chunks_from(path, output_start, |chunk| {
+        let control = decode_symphonia_chunks_from(path, output_start, |chunk| {
             let remaining = output_end.saturating_sub(output_start) * MIX_CHANNELS;
             result.extend_from_slice(
                 &chunk[..chunk.len().min(remaining.saturating_sub(result.len()))],
             );
-            Ok(())
+            Ok(ControlFlow::Continue(()))
         })?;
+        assert!(matches!(control, ControlFlow::Continue(())));
         Ok(result)
     }
 
