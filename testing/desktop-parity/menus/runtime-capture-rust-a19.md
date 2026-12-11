@@ -63,3 +63,59 @@ PNG SHA-256 values:
 - `performance-t4.2s.png`: `940be7226d5364bbe5d5bc1315602e3ecd5058c924a37c31b3607706b86cf5c4`
 - `performance-t5.2s.png`: `fa494f27a95ad45b54c64c26885b25868b925e3784fca0a7c097aa0beca3174e`
 - `performance-t5.9s.png`: `e94e7a260bcc43d533a9e8902f39c921efc5977aedeb7c19aa8827cb8181840d`
+
+## Four-channel runtime follow-up at `633b2d16`
+
+This follow-up leaves the two-microphone captures above unchanged. It ran the
+release binary at exact source commit `633b2d16a250cd60dd92223aa9d64303d06452a2`
+without rebuilding it (SHA-256
+`d28f473a37073af4af4865474dc1dee6fcef1a58d9ca469c8075133e6c621a51`). The
+chart remains the pinned duet fixture: `song.txt` SHA-256
+`039a35b7d2538148d104f681d77807832d01b3201572bde6293adb33b525d165`, and
+`song.wav` SHA-256
+`b86ab4834b132fda9592a33f50f47e148fb1decca6fe3d7f7861c3bfcbb59979`.
+
+The host Rust process used Xvfb `:103` in
+`performous-cpp-50fd87da-native` over TCP, and that container's private
+PulseAudio server on TCP port 4722. PulseAudio exposed a 44.1 kHz, four-channel
+null source (`four_mics`) and a two-channel null sink (`four_output`). The
+client ALSA configuration selected `pcm.!default { type pulse }` directly;
+`ALSA_PLUGIN_DIR` was `/tmp/performous-reference-root/usr/lib/x86_64-linux-gnu/alsa-lib`.
+The launch route was exactly
+`dev=default out=2 mics=blue,red,green,yellow`. During both chooser and play,
+Pulse reported the source `RUNNING` at `s16le 4ch 44100Hz` and one active ALSA
+capture stream negotiated as `float32le 4ch 44100Hz`, channel map
+`front-left,front-right,rear-left,rear-right`.
+
+Reproduction used Pulse modules `module-native-protocol-tcp` on port 4722,
+`module-null-source source_name=four_mics format=s16le rate=44100 channels=4`,
+and `module-null-sink sink_name=four_output rate=44100 channels=2`, then set
+`four_mics` and `four_output` as the default source and sink. The host app was
+launched after `source /tmp/performous-rust/verify-env` with
+`PULSE_SERVER=tcp:172.17.0.2:4722`, `DISPLAY=172.17.0.2:103`, the ALSA settings
+above, and `PERFORMOUS_ROOT=/workspaces/performous`; its command was
+`/tmp/performous-port-target/release/performous --audio 'dev=default out=2 mics=blue,red,green,yellow' /tmp/performous-rust-duet-a19-full/chart-duet`.
+
+The chooser capture shows four rows and their microphone markers in order:
+blue P1 Lead Singer, red P2 Harmony Singer, green P3 Lead Singer, and yellow
+P4 Harmony Singer. The exact chart metadata names are `Lead Singer` and
+`Harmony Singer` (`#DUETSINGERP1` and `#DUETSINGERP2` in `song.txt`). The
+performance capture shows the chart's two distinct vocal tracks. It does not
+show four distinct lyric lanes: P3 and P4 repeat the two track identities in
+this duet fixture, and the performance view collapses repeated selected track
+identities. This run therefore proves four analyzer inputs and chooser
+assignments, while four separate lane or score values are not evidenced by
+this two-track chart.
+
+Screenshots, run logs, and Pulse stream snapshots remain outside the repo in
+`/tmp/performous-four-mic-633/`:
+
+- `chooser.png` SHA-256 `be8058de2422a850e40226b34cf91b72b25079f1ab7320c11506073c791254c9`
+- `performance-start.png` SHA-256 `26d259ad8f1f2e9cb4320119cfe561d19489f8b38caf1f01001c579e5fbcffb9`
+- `performance-t4s.png` SHA-256 `9f8ee91c8249732ea4b5e243daa28d8dfe5f1905971315bb4ece695391483d94`
+- `pulse-source-outputs-performance.txt` SHA-256 `3735f92cf91a13546f7bbc1b672c632cd2e5218e661833e26812cf0b9191ce0d`
+- `game-retry.log` SHA-256 `886e815f5ad9920905a590df7465672f50b35d94688c7e32834fe34d6de2f271`
+
+The run used the launch route above and the same setup actions as the duet
+capture: Return to the song browser, Return to the singer chooser, then Return
+to start play. No source file or screenshot was added to the repository.
