@@ -1,7 +1,7 @@
 //! Native loading overlay geometry for startup and song activation.
 
 use crate::desktop::prelude::*;
-use crate::theme::{rectangle, Theme};
+use crate::theme::{Theme, rectangle};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoadingOverlay {
@@ -89,8 +89,10 @@ mod tests {
                 // C++ computes these coordinates with float literals, while
                 // the fixture records their decimal serialization as f64.
                 let close = |actual: f32, expected: f64| {
-                    assert!((f64::from(actual) - expected).abs() <= 1.0e-7,
-                        "{actual} differs from pinned C++ value {expected}");
+                    assert!(
+                        (f64::from(actual) - expected).abs() <= 1.0e-7,
+                        "{actual} differs from pinned C++ value {expected}"
+                    );
                 };
                 close(segment.left, vertices[0][0].as_f64().unwrap());
                 close(segment.right, vertices[1][0].as_f64().unwrap());

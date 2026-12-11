@@ -1145,9 +1145,10 @@ impl App {
                         .map_or(&empty_music[..], |media| media.music.as_slice());
                     let ended_force = self.last_navigation.elapsed().as_secs_f64() > 1.0
                         && !self.transport.paused()
-                        && self.transport.duration().is_some_and(|duration| {
-                            self.transport.position() > duration
-                        });
+                        && self
+                            .transport
+                            .duration()
+                            .is_some_and(|duration| self.transport.position() > duration);
                     let current_music = self
                         .browser_background
                         .as_ref()

@@ -219,10 +219,7 @@ fn vocal_status(time: f64, notes: &[Note]) -> VocalStatus {
     }
 }
 
-fn instrumental_skip<'a>(
-    time: f64,
-    tracks: impl IntoIterator<Item = &'a [Note]>,
-) -> Option<f64> {
+fn instrumental_skip<'a>(time: f64, tracks: impl IntoIterator<Item = &'a [Note]>) -> Option<f64> {
     let earliest = tracks
         .into_iter()
         .filter_map(|notes| {

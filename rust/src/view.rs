@@ -229,9 +229,9 @@ fn songs(theme: &mut Theme, app: &App) {
             draw_fullscreen_texture_alpha(texture, alpha);
         } else if !app.video.is_selected()
             && let Some(path) = app
-            .browser_background
-            .as_ref()
-            .and_then(|background| background.art.as_ref())
+                .browser_background
+                .as_ref()
+                .and_then(|background| background.art.as_ref())
             && let Some(texture) = theme.browser_texture(path)
         {
             draw_song_background(&texture);
@@ -872,14 +872,7 @@ fn playlist(theme: &mut Theme, app: &App) {
 }
 
 fn join(theme: &mut Theme, app: &App) {
-    backdrop(
-        theme,
-        None,
-        1,
-        app.video.render_target(),
-        None,
-        false,
-    );
+    backdrop(theme, None, 1, app.video.render_target(), None, false);
     if app.vocal_setup_active() {
         let rows = app.vocal_setup_rows();
         let labels: Vec<_> = rows.iter().map(|(label, _)| label.as_str()).collect();

@@ -687,9 +687,8 @@ where
                             for stem in &fading.stems {
                                 if right_index < stem.audio.samples.len() {
                                     music_left += stem.audio.samples[i] * stem.gain * fading.gain;
-                                    music_right += stem.audio.samples[right_index]
-                                        * stem.gain
-                                        * fading.gain;
+                                    music_right +=
+                                        stem.audio.samples[right_index] * stem.gain * fading.gain;
                                 }
                             }
                         }
