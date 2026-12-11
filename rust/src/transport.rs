@@ -11,8 +11,8 @@ use performous::audio::preview_ring::{
     Consumer as PreviewConsumer, PREVIEW_RING_SAMPLES, PrepareResult, spsc_ring_at,
 };
 use performous::audio::{
-    AudioEngine, AudioError, MIX_RATE, Stem, decode_file_with_normalization,
-    pcm_s16le_wav_duration, stream_pcm_preview,
+    AudioEngine, AudioError, MIX_RATE, Stem, compressed_preview_duration,
+    decode_file_with_normalization, pcm_s16le_wav_duration, stream_pcm_preview,
 };
 
 use crate::{performance::PitchInput, settings::Settings};
@@ -230,7 +230,10 @@ impl Transport {
                 path.extension()
                     .and_then(|ext| ext.to_str())
                     .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave")
+                        ext.eq_ignore_ascii_case("wav")
+                            || ext.eq_ignore_ascii_case("wave")
+                            || ext.eq_ignore_ascii_case("mp3")
+                            || ext.eq_ignore_ascii_case("ogg")
                     })
             })
             && self.engine.is_some()
@@ -268,7 +271,12 @@ impl Transport {
             let durations = request
                 .tracks
                 .iter()
-                .map(|(_, path)| pcm_s16le_wav_duration(path))
+                .map(|(_, path)| {
+                    pcm_s16le_wav_duration(path).and_then(|duration| match duration {
+                        Some(duration) => Ok(Some(duration)),
+                        None => compressed_preview_duration(path),
+                    })
+                })
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap_or_else(|_| vec![None; request.tracks.len()]);
             if durations.iter().any(Option::is_none) {
@@ -334,17 +342,6 @@ impl Transport {
                 });
             }
         });
-    }
-
-    /// Discard a pending browser decode while leaving the audible preview alone.
-    pub fn invalidate_preview_request(&mut self) {
-        self.sequence = self.sequence.wrapping_add(1);
-        self.waiting = false;
-        self.queued = None;
-        self.queued_preview = None;
-        if let Some(cancelled) = self.pending_preview_cancel.take() {
-            cancelled.store(true, Ordering::Release);
-        }
     }
 
     fn request_play(

@@ -63,6 +63,59 @@ pub fn pcm_s16le_wav_duration(path: &Path) -> Result<Option<f64>, DecodeError> {
     Ok(duration.is_finite().then_some(duration))
 }
 
+/// Return a bounded duration for the compressed preview codecs whose packet
+/// timestamps and gapless trim metadata Symphonia can use reliably.
+pub fn compressed_preview_duration(path: &Path) -> Result<Option<f64>, DecodeError> {
+    let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
+        return Ok(None);
+    };
+    let extension = extension.to_ascii_lowercase();
+    let codec = match extension.as_str() {
+        "mp3" => symphonia::core::codecs::CODEC_TYPE_MP3,
+        "ogg" => symphonia::core::codecs::CODEC_TYPE_VORBIS,
+        _ => return Ok(None),
+    };
+    let file = File::open(path).map_err(DecodeError::Open)?;
+    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension(&extension);
+    let options = FormatOptions {
+        enable_gapless: true,
+        ..FormatOptions::default()
+    };
+    let Ok(probed) = symphonia::default::get_probe().format(
+        &hint,
+        source,
+        &options,
+        &MetadataOptions::default(),
+    ) else {
+        return Ok(None);
+    };
+    let Some(track) = probed
+        .format
+        .tracks()
+        .iter()
+        .find(|track| track.codec_params.channels.is_some())
+    else {
+        return Ok(None);
+    };
+    if track.codec_params.codec != codec {
+        return Ok(None);
+    }
+    let (Some(frames), Some(rate), Some(_time_base)) = (
+        track.codec_params.n_frames,
+        track.codec_params.sample_rate,
+        track.codec_params.time_base,
+    ) else {
+        return Ok(None);
+    };
+    if frames == 0 || rate == 0 {
+        return Ok(None);
+    }
+    let duration = frames as f64 / f64::from(rate);
+    Ok(duration.is_finite().then_some(duration))
+}
+
 /// Stream an eligible preview from an absolute mix-rate frame into its ring.
 /// Backpressure sleeps only on this decode worker; the audio callback remains
 /// nonblocking. A canceled generation stops at the next emitted chunk.
@@ -72,8 +125,28 @@ pub fn stream_pcm_preview(
     producer: &mut super::preview_ring::Producer,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<(), DecodeError> {
-    let mut position = (start_frame as i64) * MIX_CHANNELS as i64;
-    let result = decode_symphonia_chunks_from(path, start_frame, |chunk| {
+    let start_sample = start_frame.saturating_mul(MIX_CHANNELS);
+    let mut source_position = 0_usize;
+    let mut position = start_sample as i64;
+    let compressed_from_zero = start_frame > 0
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3") || ext.eq_ignore_ascii_case("ogg"));
+    let decode_start = if compressed_from_zero { 0 } else { start_frame };
+    let result = decode_symphonia_chunks_from(path, decode_start, true, |chunk| {
+        let skip = if compressed_from_zero {
+            start_sample
+                .saturating_sub(source_position)
+                .min(chunk.len())
+        } else {
+            0
+        };
+        source_position += chunk.len();
+        let chunk = &chunk[skip..];
+        if chunk.is_empty() {
+            return Ok(ControlFlow::Continue(()));
+        }
         loop {
             if cancelled.load(Ordering::Acquire) {
                 return Ok(ControlFlow::Break(()));
@@ -190,6 +263,13 @@ pub fn decode_file(path: impl AsRef<Path>) -> Result<DecodedAudio, DecodeError> 
     }
 }
 
+/// Decode a compressed preview with Symphonia gapless trims enabled.
+pub fn decode_gapless_preview_reference(
+    path: impl AsRef<Path>,
+) -> Result<DecodedAudio, DecodeError> {
+    decode_symphonia_mode(path.as_ref(), true)
+}
+
 /// Decode audio and apply a file's track ReplayGain/R128 metadata when enabled.
 /// The metadata lookup is opt-in to match `audio/normalize_songs` and avoid
 /// adding a probe subprocess to ordinary playback.
@@ -267,16 +347,12 @@ fn parse_track_gain_db(tags: &str) -> Option<f32> {
 
 const DECODE_CHUNK_FRAMES: usize = 4096;
 
-/// Decode Symphonia packets into bounded, ordered mix-rate chunks.
-///
-/// The callback receives interleaved stereo chunks of at most
-/// `DECODE_CHUNK_FRAMES` frames. The source cursor and EOF flush are local to
-/// this decode; this is deliberately not a seekable playback source yet.
-fn decode_symphonia_chunks(
+fn decode_symphonia_chunks_mode(
     path: &Path,
+    gapless: bool,
     mut emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
 ) -> Result<(), DecodeError> {
-    decode_symphonia_chunks_from(path, 0, |chunk| {
+    decode_symphonia_chunks_from(path, 0, gapless, |chunk| {
         emit(chunk)?;
         Ok(ControlFlow::Continue(()))
     })
@@ -291,6 +367,7 @@ fn decode_symphonia_chunks(
 fn decode_symphonia_chunks_from(
     path: &Path,
     start_frame: usize,
+    enable_gapless: bool,
     mut emit: impl FnMut(&[f32]) -> Result<ControlFlow<(), ()>, DecodeError>,
 ) -> Result<ControlFlow<(), ()>, DecodeError> {
     let mut file = File::open(path).map_err(DecodeError::Open)?;
@@ -304,7 +381,10 @@ fn decode_symphonia_chunks_from(
         .format(
             &hint,
             source,
-            &FormatOptions::default(),
+            &FormatOptions {
+                enable_gapless,
+                ..FormatOptions::default()
+            },
             &MetadataOptions::default(),
         )
         .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
@@ -321,7 +401,12 @@ fn decode_symphonia_chunks_from(
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave"));
-    if start_frame > 0 && (!is_wav || codec != symphonia::core::codecs::CODEC_TYPE_PCM_S16LE) {
+    let is_compressed_preview = matches!(
+        codec,
+        symphonia::core::codecs::CODEC_TYPE_MP3 | symphonia::core::codecs::CODEC_TYPE_VORBIS
+    );
+    let can_seek = is_wav && codec == symphonia::core::codecs::CODEC_TYPE_PCM_S16LE;
+    if start_frame > 0 && !can_seek && !is_compressed_preview {
         return Err(DecodeError::Unsupported(
             "seeked Symphonia decode currently supports PCM S16LE WAV only".into(),
         ));
@@ -346,7 +431,7 @@ fn decode_symphonia_chunks_from(
     let mut source_frames = 0_usize;
     let mut output_frame = start_frame;
     let mut output = Vec::with_capacity(DECODE_CHUNK_FRAMES * MIX_CHANNELS);
-    if start_frame > 0 {
+    if start_frame > 0 && can_seek {
         let target_seconds = start_frame as f64 / f64::from(MIX_RATE);
         let whole_seconds = target_seconds.floor() as u64;
         let seeked = format
@@ -387,7 +472,7 @@ fn decode_symphonia_chunks_from(
             Err(SymphoniaError::DecodeError(_)) => continue,
             Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
         };
-        if start_frame > 0 && source.is_empty() {
+        if start_frame > 0 && can_seek && source.is_empty() {
             source_base_frame = usize::try_from(packet.ts()).map_err(|_| {
                 DecodeError::InvalidAudio("PCM WAV packet timestamp is too large".into())
             })?;
@@ -465,8 +550,12 @@ fn decode_symphonia_chunks_from(
 }
 
 fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
+    decode_symphonia_mode(path, false)
+}
+
+fn decode_symphonia_mode(path: &Path, gapless: bool) -> Result<DecodedAudio, DecodeError> {
     let mut samples = Vec::new();
-    decode_symphonia_chunks(path, |chunk| {
+    decode_symphonia_chunks_mode(path, gapless, |chunk| {
         samples.try_reserve(chunk.len()).map_err(|error| {
             DecodeError::InvalidAudio(format!("cannot reserve resampled audio: {error}"))
         })?;
@@ -864,7 +953,7 @@ mod tests {
         let whole = decode_symphonia(&path).expect("full WAV decode");
         for start_frame in [0, 17_777] {
             let mut observed = Vec::new();
-            let result = decode_symphonia_chunks_from(&path, start_frame, |chunk| {
+            let result = decode_symphonia_chunks_from(&path, start_frame, false, |chunk| {
                 let chunk_start = start_frame
                     + observed
                         .iter()
@@ -965,7 +1054,7 @@ mod tests {
         output_end: usize,
     ) -> Result<Vec<f32>, DecodeError> {
         let mut result = Vec::new();
-        let control = decode_symphonia_chunks_from(path, output_start, |chunk| {
+        let control = decode_symphonia_chunks_from(path, output_start, false, |chunk| {
             let remaining = output_end.saturating_sub(output_start) * MIX_CHANNELS;
             result.extend_from_slice(
                 &chunk[..chunk.len().min(remaining.saturating_sub(result.len()))],

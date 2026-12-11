@@ -17,7 +17,10 @@ pub use analyzer::{Analyzer, Tone};
 pub use clock::AudioClock;
 pub use decode::{DecodeError, DecodedAudio, decode_file, decode_file_with_normalization};
 #[doc(hidden)]
-pub use decode::{MIX_RATE, pcm_s16le_wav_duration, stream_pcm_preview};
+pub use decode::{
+    MIX_RATE, compressed_preview_duration, decode_gapless_preview_reference,
+    pcm_s16le_wav_duration, stream_pcm_preview,
+};
 pub use device::{AudioDeviceInfo, AudioEngine, AudioError, AudioFrame, Microphone};
 pub use pitch::{PitchFrame, PitchTracker};
 
