@@ -11,5 +11,10 @@ in `background-cpp.expected.txt`.
 desktop C++ baseline and the extracted probe/capture bytes. This is executable
 evidence for the extracted debounce and media-switch decisions; it does not
 compile `ScreenSongs::update()` itself, invoke media decoders, or compare the
-Rust selection path. No Rust runtime probe is included, so this is not a
-C++/Rust differential result.
+Rust media-loading path. `characterize_background_timing.py` compiles a
+standalone harness with `rustc` that imports the current production
+`song_background::should_switch` and runs it against the same 12 observations;
+the harness output is compared with this compiled C++ probe's raw output. The
+same script points to the existing `browser_texture_worker_preserves_request_order_and_caches_decode_errors`
+test for the asynchronous artwork route. These are component and operation
+order evidence only, not desktop runtime or visual parity.

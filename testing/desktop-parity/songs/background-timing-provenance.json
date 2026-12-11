@@ -1,0 +1,22 @@
+{
+  "cpp_baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "historical_fixture": {
+    "created_by": "a9691b7f5b052ba9efee66456141b107ef0d2069",
+    "meaning": "background-timing.json preserves the original pre-port timeline model and observations.",
+    "rust_background": "Immediate selected-art behavior observed before production media-identity dispatch was corrected; not a current-code expectation.",
+    "rust_preview_song": "The preview debounce model; not a current background implementation assertion.",
+    "same_music_case": "Pre-port distinction: C++ retained existing media for same music identity while Rust selected new art. This is historical and is not required of current code."
+  },
+  "current_rust": {
+    "dispatch_fix": "28f97464",
+    "production_comparator": "rust/src/song_background.rs::should_switch",
+    "verification": "characterize_background_timing.py compiles a temporary rustc harness importing the production module and compares its 12 observations with the pinned compiled C++ probe."
+  },
+  "worker_evidence": {
+    "introduced_by": "9f52c362",
+    "test": "browser_texture_worker_preserves_request_order_and_caches_decode_errors",
+    "location": "rust/src/theme.rs",
+    "meaning": "Component operation-order/cache evidence for async artwork decode. It does not assert rendered or pixel equality."
+  },
+  "scope": "C++ source/component and current Rust comparator evidence only; not a desktop runtime, image decode parity, or visual comparison."
+}
