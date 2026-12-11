@@ -176,14 +176,16 @@ fn songs(theme: &mut Theme, app: &App) {
             theme.background("songs_bg_default.svg", WHITE);
         }
         let video = app.video.picture(app.video_time());
-        if !app.filtered.is_empty() && let Some(texture) = video {
+        if !app.filtered.is_empty()
+            && let Some(texture) = video
+        {
             draw_fullscreen_texture(texture);
         } else if !app.filtered.is_empty()
             && let Some(path) = app
-            .browser_background
-            .as_ref()
-            .and_then(|background| background.art.as_ref())
-            && let Some(texture) = theme.texture(path)
+                .browser_background
+                .as_ref()
+                .and_then(|background| background.art.as_ref())
+            && let Some(texture) = theme.browser_texture(path)
         {
             draw_song_background(&texture);
         }
@@ -201,7 +203,7 @@ fn songs(theme: &mut Theme, app: &App) {
             }
             if remaining < 3.0 {
                 if let Some(path) = song.cover.as_ref()
-                    && let Some(texture) = theme.texture(path)
+                    && let Some(texture) = theme.browser_texture(path)
                 {
                     let width = 0.15 * (texture.width() / texture.height().max(1.0)).min(1.0);
                     let height = width * texture.height() / texture.width().max(1.0);
@@ -228,7 +230,7 @@ fn songs(theme: &mut Theme, app: &App) {
             .browser_background
             .as_ref()
             .and_then(|background| background.art.as_ref())
-            && let Some(texture) = theme.texture(path)
+            && let Some(texture) = theme.browser_texture(path)
         {
             draw_song_background(&texture);
         }
@@ -326,7 +328,7 @@ fn cover(theme: &mut Theme, song: &Song) -> Option<Texture2D> {
     song.cover
         .as_ref()
         .or(song.background.as_ref())
-        .and_then(|path| theme.texture(path))
+        .and_then(|path| theme.browser_texture(path))
         .or_else(|| {
             let fallback = if song.has_dance() {
                 "dance_cover.svg"

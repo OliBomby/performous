@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 use crate::desktop::prelude::*;
 use crate::desktop::render::{draw_texture_cached, draw_texture_matrix_cached};
@@ -8,10 +9,102 @@ use resvg::{tiny_skia, usvg};
 
 use crate::catalog::Catalog;
 
+type DecodedTexture = (u16, u16, Vec<u8>);
+
+struct BrowserTextureLoader {
+    requests: SyncSender<PathBuf>,
+    finished: Receiver<(PathBuf, Option<DecodedTexture>)>,
+    pending: HashSet<PathBuf>,
+    ready: BTreeMap<PathBuf, Option<DecodedTexture>>,
+    cache: BTreeMap<PathBuf, Option<Texture2D>>,
+}
+
+impl BrowserTextureLoader {
+    fn new(svg_quality: f32, svg_options: usvg::Options<'static>) -> Self {
+        let (request_tx, request_rx) = mpsc::sync_channel::<PathBuf>(16);
+        let (finish_tx, finish_rx) = mpsc::sync_channel::<(PathBuf, Option<DecodedTexture>)>(16);
+        std::thread::Builder::new()
+            .name("browser-artwork-decode".into())
+            .spawn(move || {
+                while let Ok(path) = request_rx.recv() {
+                    let decoded = decode_texture_file(&path, svg_quality, &svg_options);
+                    if finish_tx.send((path, decoded)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("browser artwork worker thread");
+        Self {
+            requests: request_tx,
+            finished: finish_rx,
+            pending: HashSet::new(),
+            ready: BTreeMap::new(),
+            cache: BTreeMap::new(),
+        }
+    }
+
+    fn texture(&mut self, path: &Path) -> Option<Texture2D> {
+        while let Ok((path, decoded)) = self.finished.try_recv() {
+            self.pending.remove(&path);
+            self.ready.insert(path, decoded);
+        }
+        if let Some(decoded) = self.ready.remove(path) {
+            let texture = decoded.map(|(w, h, rgba)| {
+                let texture = Texture2D::from_rgba8(w, h, &rgba);
+                texture.set_filter(FilterMode::Linear);
+                texture
+            });
+            self.cache.insert(path.to_owned(), texture);
+        }
+        while self.cache.len() > 64 {
+            let Some(evict) = self
+                .cache
+                .keys()
+                .find(|cached| cached.as_path() != path && !self.pending.contains(*cached))
+                .cloned()
+            else {
+                break;
+            };
+            self.cache.remove(&evict);
+        }
+        while self.ready.len() > 16 {
+            let Some(evict) = self
+                .ready
+                .keys()
+                .find(|cached| cached.as_path() != path)
+                .cloned()
+            else {
+                break;
+            };
+            self.ready.remove(&evict);
+        }
+        if !self.cache.contains_key(path) && !self.pending.contains(path) {
+            if self.ready.contains_key(path) {
+                return None;
+            }
+            if self.pending.len() >= 16 {
+                return None;
+            }
+            match self.requests.try_send(path.to_owned()) {
+                Ok(()) => {
+                    self.pending.insert(path.to_owned());
+                    self.cache.insert(
+                        path.to_owned(),
+                        Some(Texture2D::from_rgba8(1, 1, &[0, 0, 0, 255])),
+                    );
+                }
+                Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => return None,
+            }
+        }
+        self.cache.get(path).cloned().flatten()
+    }
+}
+
 pub struct Theme {
     paths: Vec<PathBuf>,
     name: String,
     textures: BTreeMap<PathBuf, Option<Texture2D>>,
+    browser_textures: BrowserTextureLoader,
     styles: BTreeMap<String, TextStyle>,
     fonts: Fonts,
     svg_options: usvg::Options<'static>,
@@ -59,11 +152,14 @@ impl Theme {
                 }
             }
         }
+        let mut browser_svg_options = usvg::Options::default();
+        browser_svg_options.fontdb = svg_options.fontdb.clone();
         let backgrounds = discover_backgrounds(&paths);
         Self {
             paths,
             name,
             textures: BTreeMap::new(),
+            browser_textures: BrowserTextureLoader::new(svg_quality, browser_svg_options),
             styles: BTreeMap::new(),
             fonts,
             svg_options,
@@ -92,6 +188,11 @@ impl Theme {
     pub fn select(&mut self, name: String, quality: f32) {
         if self.name != name || quality != self.svg_quality {
             self.name = name;
+            if quality != self.svg_quality {
+                let mut svg_options = usvg::Options::default();
+                svg_options.fontdb = self.svg_options.fontdb.clone();
+                self.browser_textures = BrowserTextureLoader::new(quality, svg_options);
+            }
             self.svg_quality = quality;
             self.textures.clear();
             self.styles.clear();
@@ -179,59 +280,13 @@ impl Theme {
         texture
     }
 
+    /// Request song artwork asynchronously; decoded pixels are applied on this thread.
+    pub fn browser_texture(&mut self, path: &Path) -> Option<Texture2D> {
+        self.browser_textures.texture(path)
+    }
+
     fn read_texture(&self, path: &Path) -> Option<Texture2D> {
-        let bytes = fs::read(path).ok()?;
-        let (width, height, rgba) = if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
-        {
-            let tree = usvg::Tree::from_data(&bytes, &self.svg_options).ok()?;
-            let natural = tree.size();
-            let scale = self
-                .svg_quality
-                .min(3072.0 / natural.width().max(natural.height()));
-            let width = (natural.width() * scale).ceil() as u16;
-            let height = (natural.height() * scale).ceil() as u16;
-            let mut pixmap = tiny_skia::Pixmap::new(u32::from(width), u32::from(height))?;
-            resvg::render(
-                &tree,
-                tiny_skia::Transform::from_scale(scale, scale),
-                &mut pixmap.as_mut(),
-            );
-            let mut rgba = pixmap.take();
-            for [r, g, b, a] in rgba.as_chunks_mut::<4>().0 {
-                let alpha = u32::from(*a);
-                if (1..255).contains(&alpha) {
-                    let straighten = |component: u8| {
-                        ((u32::from(component) * 255 + alpha / 2) / alpha).min(255) as u8
-                    };
-                    *r = straighten(*r);
-                    *g = straighten(*g);
-                    *b = straighten(*b);
-                }
-            }
-            (width, height, rgba)
-        } else {
-            let mut reader = image::io::Reader::new(std::io::Cursor::new(bytes))
-                .with_guessed_format()
-                .ok()?;
-            let mut limits = image::io::Limits::default();
-            limits.max_alloc = Some(256 * 1024 * 1024);
-            limits.max_image_width = Some(16384);
-            limits.max_image_height = Some(16384);
-            reader.limits(limits);
-            let image = reader.decode().ok()?;
-            let image = if image.width().max(image.height()) > 4096 {
-                image.resize(4096, 4096, image::imageops::FilterType::Lanczos3)
-            } else {
-                image
-            };
-            (
-                u16::try_from(image.width()).ok()?,
-                u16::try_from(image.height()).ok()?,
-                image.into_rgba8().into_raw(),
-            )
-        };
+        let (width, height, rgba) = decode_texture_file(path, self.svg_quality, &self.svg_options)?;
         let texture = Texture2D::from_rgba8(width, height, &rgba);
         texture.set_filter(FilterMode::Linear);
         Some(texture)
@@ -397,6 +452,64 @@ impl Theme {
         }
         max_width / screen_width().max(1.0)
     }
+}
+
+fn decode_texture_file(
+    path: &Path,
+    svg_quality: f32,
+    svg_options: &usvg::Options<'_>,
+) -> Option<DecodedTexture> {
+    let bytes = fs::read(path).ok()?;
+    let (width, height, rgba) = if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    {
+        let tree = usvg::Tree::from_data(&bytes, svg_options).ok()?;
+        let natural = tree.size();
+        let scale = svg_quality.min(3072.0 / natural.width().max(natural.height()));
+        let width = (natural.width() * scale).ceil() as u16;
+        let height = (natural.height() * scale).ceil() as u16;
+        let mut pixmap = tiny_skia::Pixmap::new(u32::from(width), u32::from(height))?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        let mut rgba = pixmap.take();
+        for [r, g, b, a] in rgba.as_chunks_mut::<4>().0 {
+            let alpha = u32::from(*a);
+            if (1..255).contains(&alpha) {
+                let straighten = |component: u8| {
+                    ((u32::from(component) * 255 + alpha / 2) / alpha).min(255) as u8
+                };
+                *r = straighten(*r);
+                *g = straighten(*g);
+                *b = straighten(*b);
+            }
+        }
+        (width, height, rgba)
+    } else {
+        let mut reader = image::io::Reader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?;
+        let mut limits = image::io::Limits::default();
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        limits.max_image_width = Some(16384);
+        limits.max_image_height = Some(16384);
+        reader.limits(limits);
+        let image = reader.decode().ok()?;
+        let image = if image.width().max(image.height()) > 4096 {
+            image.resize(4096, 4096, image::imageops::FilterType::Lanczos3)
+        } else {
+            image
+        };
+        (
+            u16::try_from(image.width()).ok()?,
+            u16::try_from(image.height()).ok()?,
+            image.into_rgba8().into_raw(),
+        )
+    };
+    Some((width, height, rgba))
 }
 
 pub fn screen_point(x: f32, y: f32) -> Vec2 {
@@ -615,4 +728,78 @@ fn svg_color(raw: Option<&str>, alpha: f32, color: Color) -> Color {
         Color::from_rgba((value >> 16) as u8, (value >> 8) as u8, value as u8, 255)
     });
     Color::new(base.r, base.g, base.b, alpha.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod browser_texture_tests {
+    use super::*;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn browser_texture_worker_preserves_request_order_and_caches_decode_errors() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!("performous-browser-art-{nonce}"));
+        fs::create_dir(&directory).unwrap();
+        let first = directory.join("01.svg");
+        let second = directory.join("02.svg");
+        let broken = directory.join("03.svg");
+        fs::write(
+            &first,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"><rect width="2" height="1" fill="#ff0000"/></svg>"##,
+        )
+        .unwrap();
+        fs::write(
+            &second,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="3"><rect width="1" height="3" fill="#00ff00"/></svg>"##,
+        )
+        .unwrap();
+        fs::write(&broken, "not an svg").unwrap();
+        let mut loader = BrowserTextureLoader::new(1.0, usvg::Options::default());
+        for path in [&first, &second, &broken] {
+            loader.requests.try_send(path.clone()).unwrap();
+            loader.pending.insert(path.clone());
+            loader.cache.insert(
+                path.clone(),
+                Some(Texture2D::from_rgba8(1, 1, &[0, 0, 0, 255])),
+            );
+            let placeholder = loader.cache.get(path).unwrap().as_ref().unwrap();
+            assert_eq!((placeholder.width(), placeholder.height()), (1.0, 1.0));
+        }
+        let request_order = [first.clone(), second.clone(), broken.clone()];
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut completed_order = Vec::new();
+        while completed_order.len() < request_order.len() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "worker did not complete queued artwork"
+            );
+            let (path, decoded) = loader.finished.recv_timeout(remaining).unwrap();
+            completed_order.push(path.clone());
+            loader.pending.remove(&path);
+            loader.ready.insert(path, decoded);
+        }
+        assert_eq!(completed_order, request_order);
+        assert!(loader.ready.contains_key(&first));
+        assert!(loader.ready.contains_key(&second));
+        assert_eq!(loader.ready.get(&broken), Some(&None));
+
+        let second_texture = loader.texture(&second).unwrap();
+        assert_eq!(
+            (second_texture.width(), second_texture.height()),
+            (1.0, 3.0)
+        );
+        let first_texture = loader.texture(&first).unwrap();
+        assert_eq!((first_texture.width(), first_texture.height()), (2.0, 1.0));
+        assert!(loader.texture(&broken).is_none());
+        assert!(loader.cache.get(&broken).is_some_and(Option::is_none));
+        assert!(loader.pending.is_empty());
+        assert!(loader.texture(&broken).is_none());
+        assert!(loader.pending.is_empty());
+        drop(loader);
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
