@@ -171,7 +171,17 @@ fn parse_track_gain_db(tags: &str) -> Option<f32> {
     r128_gain.or(replay_gain)
 }
 
-fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
+const DECODE_CHUNK_FRAMES: usize = 4096;
+
+/// Decode Symphonia packets into bounded, ordered mix-rate chunks.
+///
+/// The callback receives interleaved stereo chunks of at most
+/// `DECODE_CHUNK_FRAMES` frames. The source cursor and EOF flush are local to
+/// this decode; this is deliberately not a seekable playback source yet.
+fn decode_symphonia_chunks(
+    path: &Path,
+    mut emit: impl FnMut(&[f32]) -> Result<(), DecodeError>,
+) -> Result<(), DecodeError> {
     let mut file = File::open(path).map_err(DecodeError::Open)?;
     file.rewind().map_err(DecodeError::Open)?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -200,6 +210,10 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
     let mut source = Vec::<f32>::new();
     let mut channels = None;
     let mut source_rate = None;
+    let mut source_base_frame = 0_usize;
+    let mut source_frames = 0_usize;
+    let mut output_frame = 0_usize;
+    let mut output = Vec::with_capacity(DECODE_CHUNK_FRAMES * MIX_CHANNELS);
     loop {
         let packet = match format.next_packet() {
             Ok(packet) => packet,
@@ -246,44 +260,113 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
                 DecodeError::InvalidAudio(format!("cannot reserve decoded audio: {error}"))
             })?;
         source.extend_from_slice(buffer.samples());
+        source_frames += buffer.samples().len() / count;
+        emit_resampled_available(
+            &mut source,
+            &mut source_base_frame,
+            source_frames,
+            &mut output_frame,
+            count,
+            spec.rate,
+            false,
+            &mut output,
+            &mut emit,
+        )?;
     }
     let channels = channels
         .ok_or_else(|| DecodeError::InvalidAudio("audio stream contains no samples".into()))?;
     let rate = source_rate.ok_or_else(|| {
         DecodeError::InvalidAudio("audio stream contains no valid sample rate".into())
     })?;
-    let frames = source.len() / channels;
-    if frames == 0 {
+    if source_frames == 0 {
         return Err(DecodeError::InvalidAudio(
             "audio stream contains no samples".into(),
         ));
     }
-    let output_frames = usize::try_from((frames as u128 * u128::from(MIX_RATE)) / u128::from(rate))
-        .map_err(|_| DecodeError::InvalidAudio("decoded audio is too large".into()))?;
-    let output_samples = output_frames
-        .checked_mul(MIX_CHANNELS)
-        .ok_or_else(|| DecodeError::InvalidAudio("decoded audio is too large".into()))?;
-    let mut samples = Vec::new();
-    samples.try_reserve_exact(output_samples).map_err(|error| {
-        DecodeError::InvalidAudio(format!("cannot reserve resampled audio: {error}"))
-    })?;
-    for frame in 0..output_frames {
-        let src = frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
-        let low = (src.floor() as usize).min(frames - 1);
-        let high = (low + 1).min(frames - 1);
-        let blend = (src - low as f64) as f32;
-        let left = interpolate_channel(&source, channels, low, high, blend, 0);
-        let right = if channels == 1 {
-            left
-        } else {
-            interpolate_channel(&source, channels, low, high, blend, 1)
-        };
-        samples.extend([left, right]);
+    emit_resampled_available(
+        &mut source,
+        &mut source_base_frame,
+        source_frames,
+        &mut output_frame,
+        channels,
+        rate,
+        true,
+        &mut output,
+        &mut emit,
+    )?;
+    if !output.is_empty() {
+        emit(&output)?;
     }
+    Ok(())
+}
+
+fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
+    let mut samples = Vec::new();
+    decode_symphonia_chunks(path, |chunk| {
+        samples.try_reserve(chunk.len()).map_err(|error| {
+            DecodeError::InvalidAudio(format!("cannot reserve resampled audio: {error}"))
+        })?;
+        samples.extend_from_slice(chunk);
+        Ok(())
+    })?;
     Ok(DecodedAudio {
         samples,
         sample_rate: MIX_RATE,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_resampled_available(
+    source: &mut Vec<f32>,
+    source_base_frame: &mut usize,
+    source_frames: usize,
+    output_frame: &mut usize,
+    channels: usize,
+    rate: u32,
+    eof: bool,
+    output: &mut Vec<f32>,
+    emit: &mut impl FnMut(&[f32]) -> Result<(), DecodeError>,
+) -> Result<(), DecodeError> {
+    let output_limit = if eof {
+        usize::try_from((source_frames as u128 * u128::from(MIX_RATE)) / u128::from(rate))
+            .map_err(|_| DecodeError::InvalidAudio("decoded audio is too large".into()))?
+    } else {
+        usize::MAX
+    };
+    while *output_frame < output_limit {
+        let src = *output_frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
+        let source_low = src.floor() as usize;
+        if !eof && source_low + 1 >= source_frames {
+            break;
+        }
+        let low = source_low.min(source_frames - 1);
+        let high = (low + 1).min(source_frames - 1);
+        let local_low = low - *source_base_frame;
+        let local_high = high - *source_base_frame;
+        let blend = (src - low as f64) as f32;
+        let left = interpolate_channel(source, channels, local_low, local_high, blend, 0);
+        let right = if channels == 1 {
+            left
+        } else {
+            interpolate_channel(source, channels, local_low, local_high, blend, 1)
+        };
+        output.extend([left, right]);
+        *output_frame += 1;
+        if output.len() == DECODE_CHUNK_FRAMES * MIX_CHANNELS {
+            emit(output)?;
+            output.clear();
+        }
+    }
+    if !eof && *output_frame > 0 {
+        let next_src = *output_frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
+        let retain_from = next_src.floor() as usize;
+        if retain_from > *source_base_frame {
+            let discard_frames = retain_from - *source_base_frame;
+            source.drain(..discard_frames * channels);
+            *source_base_frame = retain_from;
+        }
+    }
+    Ok(())
 }
 
 /// Decode through a child process to keep FFmpeg's native codecs isolated.
@@ -482,6 +565,77 @@ mod tests {
             sample_rate: 0,
         };
         assert_eq!(audio.duration(), Duration::ZERO);
+    }
+
+    #[test]
+    fn chunked_resampler_matches_whole_buffer_samples_and_length() {
+        for (rate, channels, packet_frames) in [(44_100, 2, 137), (96_000, 1, 251), (48_000, 2, 64)]
+        {
+            let frames = 10_003;
+            let source = (0..frames * channels)
+                .map(|index| ((index * 37 % 2001) as f32 - 1000.0) / 1000.0)
+                .collect::<Vec<_>>();
+            let expected_frames =
+                (frames as u128 * u128::from(MIX_RATE) / u128::from(rate)) as usize;
+            let mut expected = Vec::with_capacity(expected_frames * MIX_CHANNELS);
+            for frame in 0..expected_frames {
+                let src = frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
+                let low = (src.floor() as usize).min(frames - 1);
+                let high = (low + 1).min(frames - 1);
+                let blend = (src - low as f64) as f32;
+                let left = interpolate_channel(&source, channels, low, high, blend, 0);
+                let right = if channels == 1 {
+                    left
+                } else {
+                    interpolate_channel(&source, channels, low, high, blend, 1)
+                };
+                expected.extend([left, right]);
+            }
+
+            let mut buffered = Vec::new();
+            let mut base = 0;
+            let mut output_frame = 0;
+            let mut output_chunk = Vec::new();
+            let mut actual = Vec::new();
+            for packet in source.chunks(packet_frames * channels) {
+                buffered.extend_from_slice(packet);
+                let available_frames = base + buffered.len() / channels;
+                emit_resampled_available(
+                    &mut buffered,
+                    &mut base,
+                    available_frames,
+                    &mut output_frame,
+                    channels,
+                    rate,
+                    false,
+                    &mut output_chunk,
+                    &mut |chunk| {
+                        assert!(chunk.len() <= DECODE_CHUNK_FRAMES * MIX_CHANNELS);
+                        actual.extend_from_slice(chunk);
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            }
+            emit_resampled_available(
+                &mut buffered,
+                &mut base,
+                frames,
+                &mut output_frame,
+                channels,
+                rate,
+                true,
+                &mut output_chunk,
+                &mut |chunk| {
+                    assert!(chunk.len() <= DECODE_CHUNK_FRAMES * MIX_CHANNELS);
+                    actual.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            actual.extend_from_slice(&output_chunk);
+            assert_eq!(actual, expected, "rate={rate}, channels={channels}");
+        }
     }
 
     #[test]
