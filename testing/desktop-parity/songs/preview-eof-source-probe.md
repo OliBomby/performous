@@ -15,17 +15,14 @@ transport states. It deliberately does not compile Cargo or simulate the
 browser decision/timer recorder, which remains in
 `characterize_preview_auto_advance.py`.
 
-The exact-end observation is semantic-red: the Rust audio predicate correctly
-reports the finite stem exhausted at the exact final frame, but transport
-reports not-finished because the output clock is clamped at the duration and
-the transport predicate uses strict `position > duration`. The C++ getter is
-true while the final track remains in the active list, true during preload, and
-false once EOF has retired the track. The separate browser decision recorder
-retains the paused guard, so paused EOF does not advance; pending preparation
-also remains non-finished. Stopped transport is finished.
-Raw source-level observations are recorded in
-`preview-eof-source-observations.json`; source provenance is pinned separately
-in `preview-eof-source-provenance.json`.
+The compiled production transport now reports finished when its engine reports
+that the finite stem is exhausted, even though the output clock remains clamped
+at the exact duration. Paused and pending preparation still report not-finished;
+stopped transport remains finished. The observation record preserves the
+archival pre-fix false result alongside this compiled current-green result. The
+C++ getter is true while the final track remains in the active list, true during
+preload, and false once EOF has retired the track. Source provenance is pinned
+separately in `preview-eof-source-provenance.json`.
 
 This finding is separate from the logical auto-advance decision probe and from
 runtime timing. The Linux native capture at

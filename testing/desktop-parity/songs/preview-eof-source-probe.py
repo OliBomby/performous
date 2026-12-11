@@ -93,7 +93,7 @@ struct AudioEngine { state: Mutex<EngineState>, duration: Duration }
 impl AudioEngine { fn duration(&self) -> Duration { self.duration } fn position(&self) -> Duration { self.state.lock().unwrap().clock.position() }
 """ + rust_playing + """
 }
-struct Transport { waiting: bool, pending_preview_cancel: Option<()>, queued: Option<()>, queued_preview: Option<()>, engine: Option<AudioEngine> }
+struct Transport { waiting: bool, pending_preview_cancel: Option<()>, queued: Option<()>, queued_preview: Option<()>, paused: bool, engine: Option<AudioEngine> }
 impl Transport {
 """ + rust_finished + """
 }
@@ -112,7 +112,7 @@ fn main() {
  ];
  for (name, eng, pending) in cases {
    if let Some(ref e) = eng { println!("{} engine_playing={} ", name, if e.is_playing() {1} else {0}); }
-   let t = Transport { waiting: false, pending_preview_cancel: if pending {Some(())} else {None}, queued: None, queued_preview: None, engine: eng };
+   let t = Transport { waiting: false, pending_preview_cancel: if pending {Some(())} else {None}, queued: None, queued_preview: None, paused: name == "paused_end", engine: eng };
    println!("{} finished={}", name, if t.preview_finished_or_stopped() {1} else {0});
  }
 }
@@ -123,7 +123,7 @@ fn main() {
 
     expected_cpp = ["last_buffer_active=1", "preloading=1", "eof_retired=0"]
     expected_rust = [
-        "exact_end engine_playing=0 ", "exact_end finished=0",
+        "exact_end engine_playing=0 ", "exact_end finished=1",
         "paused_end engine_playing=0 ", "paused_end finished=0",
         "pending_end engine_playing=0 ", "pending_end finished=0",
         "stopped finished=1",
@@ -131,20 +131,20 @@ fn main() {
     if cpp_lines != expected_cpp or rust_lines != expected_rust:
         raise SystemExit("source EOF observations changed; review and update the semantic-red checkpoint")
 
-    # This is deliberately red semantic evidence: physical audio ends at the
-    # exact stem frame, but the Rust transport compares a clock clamped to 10s
-    # with a strict > 10s check. The separate decision probe remains logical.
+    # Keep both the original semantic-red observation and the current compiled
+    # production result so this regression proves the actual source method.
     record = {
         "case": "finite_preview_exact_end",
         "cpp_last_buffer_active_is_playing": cpp_lines[0].endswith("=1"),
         "cpp_preloading_is_playing": cpp_lines[1].endswith("=1"),
         "cpp_eof_retired_is_playing": cpp_lines[2].endswith("=1"),
         "rust_engine_playing_at_frame_equals_stem_frames": rust_lines[0].endswith("engine_playing=1 "),
+        "archival_pre_fix_rust_transport_finished_at_clamped_exact_duration": False,
         "rust_transport_finished_at_clamped_exact_duration": rust_lines[1].endswith("finished=1"),
         "rust_paused_engine_playing": rust_lines[2].endswith("engine_playing=1 "),
         "rust_pending_transport_finished": rust_lines[5].endswith("finished=1"),
         "rust_stopped_transport_finished": rust_lines[6].endswith("finished=1"),
-        "classification": "semantic-red: actual output is exhausted while finite transport EOF remains false at exact clamped duration",
+        "classification": "compiled-production-green: exhausted finite audio is finished at exact clamped duration; paused and pending states remain protected",
         "cpp_lines": cpp_lines,
         "rust_lines": rust_lines,
     }

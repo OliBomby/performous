@@ -4,11 +4,12 @@
   "cpp_preloading_is_playing": true,
   "cpp_eof_retired_is_playing": false,
   "rust_engine_playing_at_frame_equals_stem_frames": false,
-  "rust_transport_finished_at_clamped_exact_duration": false,
+  "archival_pre_fix_rust_transport_finished_at_clamped_exact_duration": false,
+  "rust_transport_finished_at_clamped_exact_duration": true,
   "rust_paused_engine_playing": false,
   "rust_pending_transport_finished": false,
   "rust_stopped_transport_finished": true,
-  "classification": "semantic-red: actual output is exhausted while finite transport EOF remains false at exact clamped duration",
+  "classification": "compiled-production-green: exhausted finite audio is finished at exact clamped duration; paused and pending states remain protected",
   "cpp_lines": [
     "last_buffer_active=1",
     "preloading=1",
@@ -16,7 +17,7 @@
   ],
   "rust_lines": [
     "exact_end engine_playing=0 ",
-    "exact_end finished=0",
+    "exact_end finished=1",
     "paused_end engine_playing=0 ",
     "paused_end finished=0",
     "pending_end engine_playing=0 ",

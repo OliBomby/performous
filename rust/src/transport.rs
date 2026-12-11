@@ -522,6 +522,7 @@ impl Transport {
             || self.pending_preview_cancel.is_some()
             || self.queued.is_some()
             || self.queued_preview.is_some()
+            || self.paused
         {
             return false;
         }
@@ -529,7 +530,7 @@ impl Transport {
             return true;
         };
         let duration = engine.duration().as_secs_f64();
-        duration == 0.0 || engine.position().as_secs_f64() > duration
+        duration == 0.0 || !engine.is_playing() || engine.position().as_secs_f64() > duration
     }
 
     pub fn pause(&mut self, paused: bool) {
