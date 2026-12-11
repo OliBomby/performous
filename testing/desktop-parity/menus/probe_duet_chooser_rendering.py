@@ -116,6 +116,7 @@ def rust_probe():
     join = body(view, "fn join(theme: &mut Theme, app: &App)")
     menu = body(view, "fn vocal_menu(")
     chooser = body(view, "fn vocal_chooser_menu(")
+    stateful_menu = body(view, "fn vocal_stateful_menu(")
     tint = body(view, "fn microphone_marker_tint(")
     row_fns = "\n".join(
         rust_signature + " {" + body(app, source_signature) + "}"
@@ -160,6 +161,9 @@ impl App{
 ''' + analyzer_ids + "\n" + grouped_routes + r'''
 fn vocal_menu(theme:&mut Theme,items:&[&str],selected:usize,footer:&str,markers:&[Option<&str>],previous_width:f32,minimum_width:f32)->f32{
 ''' + menu + r'''
+}
+fn vocal_stateful_menu(theme:&mut Theme,items:&[&str],selected:usize,footer:&str,markers:&[Option<&str>],width:&Cell<f32>){
+''' + stateful_menu + r'''
 }
 fn vocal_chooser_menu(theme:&mut Theme,items:&[&str],selected:usize,footer:&str,markers:&[Option<&str>],width:&Cell<f32>){
 ''' + chooser + r'''

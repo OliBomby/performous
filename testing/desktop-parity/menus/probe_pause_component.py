@@ -129,13 +129,14 @@ int main(){
         'const VOCAL_PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Abort", "Quit"];',
         'const VOCAL_PAUSE_MENU_WITH_SKIP: [&str; 5] = ["Resume", "Restart", "Skip", "Abort", "Quit"];',
         'let include_skip = !self.playlist.is_empty() || self.settings.enabled("game/autoplay");',
-        'fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)',
+        'fn vocal_pause_menu(',
         '"instrumentmenu_bg.svg",\n        0.0,\n        0.0,\n        previous_width,\n        Some(height),\n        WHITE,',
     )
     missing = [item for item in rust_evidence if item not in rust_app + rust_view]
     if missing:
         raise SystemExit(f"Rust pause source evidence changed: {missing!r}")
     draw_body = method_body(rust_view, "fn vocal_pause_menu(")
+    stateful_body = method_body(rust_view, "fn vocal_stateful_menu(")
     shared_draw_body = method_body(rust_view, "fn vocal_menu(")
     app_end = rust_app.index("pub struct App {")
     app_start = rust_app.index("pub const PAUSE_MENU:")
@@ -156,12 +157,15 @@ fn microphone_marker_tint(_: &str)->Color{WHITE}
 fn vocal_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], previous_width: f32, minimum_width: f32) -> f32 {
 ''' + shared_draw_body + r'''
 }
-fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
+fn vocal_stateful_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], width: &std::cell::Cell<f32>) {
+''' + stateful_body + r'''
+}
+fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, width: &std::cell::Cell<f32>) {
 ''' + draw_body + r'''
 }
 fn main(){
  for skip in [false,true] {let items=pause_items(Mode::Vocals,skip); for (i,item) in items.iter().enumerate(){println!("entry|{}|{}|{}",skip,item,pause_comment(Mode::Vocals,i,skip).replace('\n',"\\n"));}
- println!("--{}--",items.len()); vocal_pause_menu(&mut Theme,items,0,pause_comment(Mode::Vocals,0,skip));}
+ println!("--{}--",items.len()); vocal_pause_menu(&mut Theme,items,0,pause_comment(Mode::Vocals,0,skip),&std::cell::Cell::new(0.5));}
 }
 '''
     with tempfile.TemporaryDirectory() as tmp:

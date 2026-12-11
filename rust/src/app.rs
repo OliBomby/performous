@@ -640,9 +640,6 @@ impl App {
     }
 
     fn open(&mut self, screen: Screen, theme: &Theme) {
-        if screen == Screen::Join {
-            self.vocal_chooser_width.set(0.5);
-        }
         self.screen = screen;
         self.entered = Instant::now();
         self.selection = 0;

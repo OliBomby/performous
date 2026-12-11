@@ -947,11 +947,28 @@ fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
     );
 }
 
-fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
-    vocal_menu(theme, items, selected, footer, &[], 0.5, 0.5);
+fn vocal_pause_menu(
+    theme: &mut Theme,
+    items: &[&str],
+    selected: usize,
+    footer: &str,
+    width: &std::cell::Cell<f32>,
+) {
+    vocal_stateful_menu(theme, items, selected, footer, &[], width);
 }
 
 fn vocal_chooser_menu(
+    theme: &mut Theme,
+    items: &[&str],
+    selected: usize,
+    footer: &str,
+    markers: &[Option<&str>],
+    width: &std::cell::Cell<f32>,
+) {
+    vocal_stateful_menu(theme, items, selected, footer, markers, width);
+}
+
+fn vocal_stateful_menu(
     theme: &mut Theme,
     items: &[&str],
     selected: usize,
@@ -1227,6 +1244,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
                 items,
                 app.pause_selection,
                 pause_comment(game.mode, app.pause_selection, include_skip),
+                &app.vocal_chooser_width,
             );
         } else {
             menu_box(theme, items, app.pause_selection, "");
