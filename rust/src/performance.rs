@@ -6,6 +6,7 @@ use performous::audio::{Analyzer, Microphone, PitchFrame, Tone};
 use performous::gameplay::{dance, guitar, recording};
 use performous::songs::{Note, NoteKind, Song};
 
+use crate::lyric_lifecycle::{LyricLifecycle, LyricNote};
 use crate::settings::Settings;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -367,6 +368,19 @@ impl Performance {
         }
         for singer in &mut self.other_singers {
             singer.update_graph_scale(self.time);
+        }
+        // C++ advances lyric rows during draw. Keep the queue on the
+        // performance so the immutable view can read the matching row state.
+        let wall_time = crate::desktop::window::get_time();
+        if let Chart::Vocals(vocals) = &mut self.chart {
+            vocals
+                .lyric_lifecycle
+                .advance(&vocals.notes, self.time, wall_time, self.paused);
+        }
+        for singer in &mut self.other_singers {
+            singer
+                .lyric_lifecycle
+                .advance(&singer.notes, self.time, wall_time, self.paused);
         }
         if !self.paused
             && let Some(recording) = &mut self.recording
@@ -943,6 +957,7 @@ fn extend_pitch_limits(bounds: &mut Option<(i32, i32)>, pitch: i32) {
 
 pub struct Vocals {
     pub notes: Vec<Note>,
+    pub lyric_lifecycle: LyricLifecycle,
     pub pitch_history: VecDeque<(f64, f32)>,
     pub powers: Vec<f32>,
     pub stars: Vec<bool>,
@@ -969,6 +984,7 @@ impl Vocals {
             powers: vec![0.0; notes.len()],
             stars: vec![false; notes.len()],
             notes,
+            lyric_lifecycle: LyricLifecycle::default(),
             pitch_history: VecDeque::new(),
             cursor: 0,
             frame: 0,
@@ -1113,6 +1129,20 @@ impl Vocals {
             return None;
         };
         (fade > 0.0).then_some((rank, fade))
+    }
+}
+
+impl LyricNote for Note {
+    fn lyric_begin(&self) -> f64 {
+        self.begin
+    }
+
+    fn lyric_end(&self) -> f64 {
+        self.end
+    }
+
+    fn lyric_is_sleep(&self) -> bool {
+        self.kind == NoteKind::Sleep
     }
 }
 

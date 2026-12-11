@@ -9,6 +9,7 @@ mod catalog;
 mod controllers;
 mod desktop;
 mod loading;
+mod lyric_lifecycle;
 mod performance;
 mod settings;
 mod theme;

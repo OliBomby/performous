@@ -4,7 +4,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::desktop::prelude::*;
 use crate::desktop::render::draw_texture_cached;
-use performous::songs::{Note, NoteKind, Song};
+use performous::songs::{NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_comment, pause_items};
 use crate::audio_devices::OUTPUT_COLUMN;
@@ -1285,21 +1285,18 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
     if game.paused {
         return;
     }
-    let active = vocals.notes.partition_point(|note| note.end < game.time);
-    let first = vocals.notes[..active]
-        .iter()
-        .rposition(|note| note.kind == NoteKind::Sleep)
-        .map_or(0, |index| index + 1);
-    let mut lines = vocals.notes[first..]
-        .split(|note| note.kind == NoteKind::Sleep)
-        .filter(|line| !line.is_empty());
     let top = match layout {
         VocalLayout::Top => -0.06,
         VocalLayout::Full if karaoke == 2.0 => 0.0,
         _ => bottom() - 0.07,
     };
     let text_style = app.settings.number("game/Textstyle") as u8;
-    if let Some(line) = lines.next().filter(|line| line[0].begin - game.time < 4.0) {
+    let rows = vocals.lyric_lifecycle.rows();
+    let line_spacing = 0.04;
+    if let Some(row) = rows.first()
+        && let Some(line) = vocals.notes.get(row.note_start..row.note_end)
+    {
+        let line_top = top + row.extra_spacing * line_spacing;
         let widths: Vec<_> = line
             .iter()
             .map(|note| theme.text_width("sing_lyricscurrent.svg", &note.syllable))
@@ -1315,18 +1312,25 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
             } else {
                 "sing_lyricscurrent.svg"
             };
-            theme.text_scaled(
-                style,
-                &note.syllable,
-                (x + width * zoom * factor * 0.5, top),
-                zoom * factor,
-            );
+            let point = (x + width * zoom * factor * 0.5, line_top);
+            if row.opacity >= 1.0 {
+                theme.text_scaled(style, &note.syllable, point, zoom * factor);
+            } else {
+                theme.text_scaled_alpha(style, &note.syllable, point, zoom * factor, row.opacity);
+            }
             x += width * zoom * 1.1;
         }
     }
-    if let Some(next) = lines.next().filter(|line| line[0].begin - game.time < 4.0) {
+    if let Some(row) = rows.get(1)
+        && let Some(next) = vocals.notes.get(row.note_start..row.note_end)
+    {
         let text: String = next.iter().map(|note| note.syllable.as_str()).collect();
-        theme.text("sing_lyricsnext.svg", &text, Some((0.0, top + 0.04)));
+        let y = top + line_spacing + row.extra_spacing * line_spacing;
+        if row.opacity >= 1.0 {
+            theme.text_scaled("sing_lyricsnext.svg", &text, (0.0, y), 1.0);
+        } else {
+            theme.text_scaled_alpha("sing_lyricsnext.svg", &text, (0.0, y), 1.0, row.opacity);
+        }
     }
 }
 

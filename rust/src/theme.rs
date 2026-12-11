@@ -389,6 +389,21 @@ impl Theme {
         self.draw_text(style, text, point, scale)
     }
 
+    /// Draw text with a uniform opacity applied to both its fill and outline.
+    pub fn text_scaled_alpha(
+        &mut self,
+        name: &str,
+        text: &str,
+        point: (f32, f32),
+        scale: f32,
+        alpha: f32,
+    ) -> f32 {
+        let mut style = self.style(name);
+        style.fill.a *= alpha;
+        style.stroke.a *= alpha;
+        self.draw_text(style, text, point, scale)
+    }
+
     pub fn text_width(&mut self, style: &str, text: &str) -> f32 {
         let style = self.style(style);
         self.measure(style, text)
