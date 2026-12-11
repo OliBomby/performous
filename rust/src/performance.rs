@@ -712,6 +712,28 @@ impl PitchInput {
         Self::from_microphone(microphone, Some(name.into()), Some(channel))
     }
 
+    pub fn with_device_channels(name: &str, channels: usize) -> Option<Self> {
+        Self::with_device_channels_and_selection(name, channels, None)
+    }
+
+    pub fn with_device_channel_span(name: &str, channels: usize, channel: usize) -> Option<Self> {
+        Self::with_device_channels_and_selection(name, channels, Some(channel))
+    }
+
+    pub fn with_device_default_channel(name: &str, channel: usize) -> Option<Self> {
+        let microphone = Microphone::with_device(name).ok()?;
+        Self::from_microphone(microphone, Some(name.into()), Some(channel))
+    }
+
+    fn with_device_channels_and_selection(
+        name: &str,
+        channels: usize,
+        selected: Option<usize>,
+    ) -> Option<Self> {
+        let microphone = Microphone::with_device_channels(name, channels).ok()?;
+        Self::from_microphone(microphone, Some(name.into()), selected)
+    }
+
     fn from_microphone(
         microphone: Microphone,
         device: Option<String>,

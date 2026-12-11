@@ -741,10 +741,19 @@ impl App {
             let count = if channels == "*" {
                 1
             } else {
-                channels.split(',').count().min(*available)
+                channels
+                    .split(',')
+                    .count()
+                    .min(*available)
+                    .min(MAX_VOCAL_ANALYZERS)
             };
             let analyzer_ids = analyzer_ids_for_channels(channels, count);
-            if let Some(mut input) = PitchInput::with_device_channel(name, 0) {
+            let opened = if channels == "*" {
+                PitchInput::with_device_default_channel(name, 0)
+            } else {
+                PitchInput::with_device_channel_span(name, count, 0)
+            };
+            if let Some(mut input) = opened {
                 for (channel, id) in analyzer_ids.into_iter().enumerate() {
                     if channel == 0 || input.toggle_channel(channel) {
                         self.selected_mics.push((name.into(), channel));
@@ -2812,11 +2821,14 @@ fn build_microphone_inputs(
                 .get(device_row)
                 .ok_or_else(|| "Selected microphone device is no longer available.".to_owned())?
                 .name;
-            let first = routes
-                .first()
+            let span = routes
+                .iter()
                 .map(|(channel, _)| *channel)
+                .max()
+                .map(|channel| channel + 1)
                 .ok_or_else(|| "Selected microphone route has no input channels.".to_owned())?;
-            let mut input = PitchInput::with_device_channel(name, first)
+            let first = routes.first().map(|(channel, _)| *channel).unwrap_or(0);
+            let mut input = PitchInput::with_device_channel_span(name, span, first)
                 .ok_or_else(|| format!("Unable to open microphone {name}."))?;
             for (channel, _) in routes.iter().skip(1) {
                 if !input.toggle_channel(*channel) {
@@ -2852,6 +2864,28 @@ fn group_microphone_routes(
         routes.dedup_by_key(|(channel, _)| *channel);
     }
     routes_by_device
+}
+
+#[cfg(test)]
+mod microphone_route_span_tests {
+    use super::group_microphone_routes;
+
+    #[test]
+    fn grouped_routes_keep_order_and_open_sparse_highest_channel_span() {
+        let grouped = group_microphone_routes([(0, 3, "blue"), (0, 0, "red"), (0, 2, "green")]);
+        let routes = &grouped[&0];
+        assert_eq!(
+            routes
+                .iter()
+                .map(|(channel, _)| *channel)
+                .collect::<Vec<_>>(),
+            [0, 2, 3]
+        );
+        assert_eq!(
+            routes.iter().map(|(channel, _)| *channel).max().unwrap() + 1,
+            4
+        );
+    }
 }
 
 fn audio_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {

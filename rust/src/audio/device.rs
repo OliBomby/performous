@@ -196,9 +196,20 @@ impl AudioEngine {
             .filter_map(|device| {
                 let name = device.name().ok()?;
                 let input_channels = device
-                    .default_input_config()
+                    .supported_input_configs()
                     .ok()
-                    .map_or(0, |config| usize::from(config.channels()));
+                    .into_iter()
+                    .flatten()
+                    .filter(|config| is_supported_capture_format(config.sample_format()))
+                    .map(|config| usize::from(config.channels()))
+                    .max()
+                    .unwrap_or_else(|| {
+                        device
+                            .default_input_config()
+                            .ok()
+                            .map_or(0, |c| usize::from(c.channels()))
+                    })
+                    .min(11);
                 let output_channels = device
                     .default_output_config()
                     .ok()
@@ -959,7 +970,7 @@ impl Microphone {
         let device = cpal::default_host()
             .default_input_device()
             .ok_or(AudioError::NoInputDevice)?;
-        Self::from_device(device, None)
+        Self::from_device(device, None, None)
     }
 
     /// Return names reported by the active host API's microphone devices.
@@ -982,20 +993,41 @@ impl Microphone {
             .map_err(|error| AudioError::Backend(error.to_string()))?
             .filter_map(|device| {
                 let name = device.name().ok()?;
-                let channels = device.default_input_config().ok()?.channels();
-                Some((name, usize::from(channels)))
+                let channels = device
+                    .supported_input_configs()
+                    .ok()?
+                    .filter(|config| is_supported_capture_format(config.sample_format()))
+                    .map(|config| usize::from(config.channels()))
+                    .max()
+                    .or_else(|| {
+                        device
+                            .default_input_config()
+                            .ok()
+                            .map(|config| usize::from(config.channels()))
+                    })?;
+                Some((name, channels.min(11)))
             })
             .collect())
     }
 
     /// Open a microphone by its host-reported name.
     pub fn with_device(name: &str) -> Result<Self, AudioError> {
-        Self::from_device(find_input_device(name)?, None)
+        Self::from_device(find_input_device(name)?, None, None)
     }
 
     /// Open one channel of a named input device as mono capture.
     pub fn with_device_channel(name: &str, channel: usize) -> Result<Self, AudioError> {
-        Self::from_device(find_input_device(name)?, Some(channel))
+        Self::from_device(find_input_device(name)?, None, Some(channel))
+    }
+
+    /// Open exactly the requested input channel span for multi-channel routing.
+    pub fn with_device_channels(name: &str, channels: usize) -> Result<Self, AudioError> {
+        if channels == 0 || channels > u16::MAX as usize {
+            return Err(AudioError::Backend(format!(
+                "invalid requested input channel count {channels}"
+            )));
+        }
+        Self::from_device(find_input_device(name)?, Some(channels), None)
     }
 
     pub fn channel_count(&self) -> usize {
@@ -1007,11 +1039,33 @@ impl Microphone {
 
     fn from_device(
         device: cpal::Device,
+        requested_channels: Option<usize>,
         selected_channel: Option<usize>,
     ) -> Result<Self, AudioError> {
-        let supported = device
+        let default = device
             .default_input_config()
             .map_err(|error| AudioError::Backend(error.to_string()))?;
+        let supported = if let Some(requested) = requested_channels {
+            if usize::from(default.channels()) == requested {
+                default
+            } else {
+                select_capture_config(
+                    device
+                        .supported_input_configs()
+                        .map_err(|error| AudioError::Backend(error.to_string()))?,
+                    requested as u16,
+                    default.sample_rate().0,
+                )
+                .or_else(|| (usize::from(default.channels()) >= requested).then_some(default))
+                .ok_or_else(|| {
+                    AudioError::Backend(format!(
+                        "input device does not support {requested} channels"
+                    ))
+                })?
+            }
+        } else {
+            default
+        };
         let config = supported.config();
         let channels = usize::from(config.channels);
         let rate = config.sample_rate.0;
@@ -1108,6 +1162,48 @@ impl Microphone {
     }
 }
 
+fn is_supported_capture_format(format: cpal::SampleFormat) -> bool {
+    matches!(
+        format,
+        cpal::SampleFormat::F32
+            | cpal::SampleFormat::F64
+            | cpal::SampleFormat::I16
+            | cpal::SampleFormat::I32
+            | cpal::SampleFormat::U16
+    )
+}
+
+fn select_capture_config(
+    configs: impl IntoIterator<Item = cpal::SupportedStreamConfigRange>,
+    requested_channels: u16,
+    preferred_rate: u32,
+) -> Option<cpal::SupportedStreamConfig> {
+    configs
+        .into_iter()
+        .filter(|config| {
+            config.channels() == requested_channels
+                && is_supported_capture_format(config.sample_format())
+        })
+        .map(|config| {
+            let rate = preferred_rate.clamp(config.min_sample_rate().0, config.max_sample_rate().0);
+            let rank = match config.sample_format() {
+                cpal::SampleFormat::F32 => 0,
+                cpal::SampleFormat::F64 => 1,
+                cpal::SampleFormat::I16 => 2,
+                cpal::SampleFormat::I32 => 3,
+                cpal::SampleFormat::U16 => 4,
+                _ => u8::MAX,
+            };
+            (
+                rank,
+                rate.abs_diff(preferred_rate),
+                config.with_sample_rate(cpal::SampleRate(rate)),
+            )
+        })
+        .min_by_key(|(rank, distance, _)| (*rank, *distance))
+        .map(|(_, _, config)| config)
+}
+
 fn build_input<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -1201,6 +1297,69 @@ fn find_input_device(name: &str) -> Result<cpal::Device, AudioError> {
 #[cfg(test)]
 mod capture_tests {
     use super::*;
+
+    fn input_config(
+        channels: u16,
+        rate: u32,
+        format: cpal::SampleFormat,
+    ) -> cpal::SupportedStreamConfigRange {
+        cpal::SupportedStreamConfigRange::new(
+            channels,
+            cpal::SampleRate(rate),
+            cpal::SampleRate(rate),
+            cpal::SupportedBufferSize::Unknown,
+            format,
+        )
+    }
+
+    #[test]
+    fn capture_config_selects_exact_supported_span_and_rate() {
+        let selected = select_capture_config(
+            [
+                input_config(2, 44_100, cpal::SampleFormat::F32),
+                input_config(4, 44_100, cpal::SampleFormat::F32),
+            ],
+            4,
+            44_100,
+        )
+        .expect("advertised four channel config");
+        assert_eq!(selected.channels(), 4);
+        assert_eq!(selected.sample_rate().0, 44_100);
+        assert_eq!(selected.sample_format(), cpal::SampleFormat::F32);
+    }
+
+    #[test]
+    fn capture_config_rejects_unavailable_span_and_unsupported_format() {
+        assert!(
+            select_capture_config(
+                [input_config(2, 44_100, cpal::SampleFormat::F32)],
+                4,
+                44_100
+            )
+            .is_none()
+        );
+        assert!(
+            select_capture_config([input_config(4, 44_100, cpal::SampleFormat::U8)], 4, 44_100)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn capture_config_selects_exact_one_two_and_four_channel_spans() {
+        let configs = [
+            input_config(1, 44_100, cpal::SampleFormat::F32),
+            input_config(2, 44_100, cpal::SampleFormat::F32),
+            input_config(4, 44_100, cpal::SampleFormat::F32),
+        ];
+        for requested in [1, 2, 4] {
+            assert_eq!(
+                select_capture_config(configs, requested, 44_100)
+                    .unwrap()
+                    .channels(),
+                requested
+            );
+        }
+    }
 
     #[test]
     fn contiguous_audio_source_exposes_interleaved_frames_bit_for_bit() {
