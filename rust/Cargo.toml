@@ -35,5 +35,8 @@ glam = "0.27.0"
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 winit = { version = "0.30.12", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 
+[patch.crates-io]
+skrifa = { path = "vendor/skrifa" }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 xkbcommon-dl = { version = "0.4.2", features = ["x11"] }

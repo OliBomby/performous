@@ -384,7 +384,11 @@ impl Theme {
 
     pub fn text_at_bottom(&mut self, name: &str, text: &str, offset: f32) -> f32 {
         let style = self.style(name);
-        let advance_device_scale = if name == "sing-songinfo.svg" && text.is_ascii() {
+        let advance_device_scale = if name == "sing-songinfo.svg"
+            && style.bold
+            && style.font == Typeface::Mono
+            && text.is_ascii()
+        {
             Some(self.text_lod * 2.0)
         } else {
             None
@@ -482,6 +486,7 @@ impl Theme {
                 font_scale: scale,
                 font_scale_aspect: squeeze,
                 advance_device_scale,
+                hint_scale: advance_device_scale,
                 color: style.fill,
                 stroke_color: style.stroke,
                 stroke_width: if zoom > 0.0 { style.border / zoom } else { 0.0 },
@@ -632,7 +637,7 @@ pub fn picture_region(
     );
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Typeface {
     Regular,
     Bold,
@@ -649,6 +654,7 @@ struct TextStyle {
     anchor: f32,
     size: f32,
     font: Typeface,
+    bold: bool,
     fill: Color,
     stroke: Color,
     border: f32,
@@ -664,6 +670,7 @@ impl Default for TextStyle {
             anchor: 0.5,
             size: 15.0,
             font: Typeface::Regular,
+            bold: false,
             fill: WHITE,
             stroke: BLACK,
             border: 0.0,
@@ -719,6 +726,7 @@ impl TextStyle {
             },
             size: svg_number(prop("font-size"), 15.0).floor(),
             font,
+            bold,
             fill: svg_color(prop("fill"), svg_number(prop("fill-opacity"), 1.0), WHITE),
             stroke: svg_color(
                 prop("stroke"),

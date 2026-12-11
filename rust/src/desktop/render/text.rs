@@ -8,6 +8,9 @@ use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, PathSink, ScalerFont};
 
 use super::{Color, Rect, WHITE, blend_pixel, clip, frame, lerp, multiply};
 
+#[path = "title_embolden.rs"]
+mod title_embolden;
+
 const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_GLYPH_DIMENSION: u32 = 512;
 const MAX_GLYPH_CACHE_BYTES: usize = 16 * 1024 * 1024;
@@ -21,7 +24,7 @@ pub struct Font {
 
 #[derive(Default)]
 struct GlyphCache {
-    entries: HashMap<(u32, u16), Rc<Glyph>>,
+    entries: HashMap<(u32, u16, u16), Rc<Glyph>>,
     bytes: usize,
 }
 
@@ -44,12 +47,13 @@ struct StrokeMask {
 }
 
 impl Font {
-    fn glyph(&self, glyph_id: u32, size: u16) -> Rc<Glyph> {
+    fn glyph(&self, glyph_id: u32, size: u16, hint_ppem: Option<u16>) -> Rc<Glyph> {
+        let key = (glyph_id, size, hint_ppem.unwrap_or(0));
         let mut glyphs = self.glyphs.borrow_mut();
-        if let Some(glyph) = glyphs.entries.get(&(glyph_id, size)) {
+        if let Some(glyph) = glyphs.entries.get(&key) {
             return Rc::clone(glyph);
         }
-        let glyph = Rc::new(self.rasterize(glyph_id, size));
+        let glyph = Rc::new(self.rasterize(glyph_id, size, hint_ppem));
         let bytes = glyph.mask.len();
         if bytes == 0 || bytes > MAX_GLYPH_CACHE_BYTES || glyphs.entries.try_reserve(1).is_err() {
             return glyph;
@@ -63,11 +67,11 @@ impl Font {
             }
         }
         glyphs.bytes += bytes;
-        glyphs.entries.insert((glyph_id, size), Rc::clone(&glyph));
+        glyphs.entries.insert(key, Rc::clone(&glyph));
         glyph
     }
 
-    fn rasterize(&self, glyph_id: u32, size: u16) -> Glyph {
+    fn rasterize(&self, glyph_id: u32, size: u16, hint_ppem: Option<u16>) -> Glyph {
         let empty = || Glyph {
             width: 0,
             height: 0,
@@ -80,17 +84,35 @@ impl Font {
         if size == 0 || u32::from(size) > MAX_GLYPH_DIMENSION {
             return empty();
         }
-        let scaler = ScalerFont::unhinted(self.font.clone(), Some(f32::from(size)));
+        let scaler = if let Some(ppem) = hint_ppem {
+            ScalerFont::hinted(self.font.clone(), f32::from(ppem), skrifa::HintOptions::interpreter())
+        } else {
+            ScalerFont::unhinted(self.font.clone(), Some(f32::from(size)))
+        };
         let Some(outline) = scaler.outline(GlyphId::new(glyph_id)) else {
             return empty();
         };
         let mut sink = TinyPathSink::default();
-        if outline.draw(DrawMemory::Scratch, &mut sink).is_err() || sink.exceeded {
+        let draw_result = if hint_ppem.is_some() {
+            outline.draw_with_point_hook(DrawMemory::Scratch, &mut sink, &mut title_embolden::hook)
+        } else {
+            outline.draw(DrawMemory::Scratch, &mut sink)
+        };
+        if draw_result.is_err() || sink.exceeded {
             return empty();
         }
-        let Some(path) = sink.builder.finish() else {
+        let Some(mut path) = sink.builder.finish() else {
             return empty();
         };
+        if let Some(ppem) = hint_ppem {
+            let factor = f32::from(ppem) / f32::from(size.max(1));
+            if factor > 1.0 {
+                let Some(scaled) = path.transform(Transform::from_scale(1.0 / factor, 1.0 / factor)) else {
+                    return empty();
+                };
+                path = scaled;
+            }
+        }
         let bounds = path.bounds();
         let xmin = bounds.left().floor();
         let ymin = bounds.top().floor();
@@ -351,7 +373,7 @@ pub fn measure_text_with_device_rounding(
             let mut low = f32::INFINITY;
             let mut high = f32::NEG_INFINITY;
             for positioned in &glyphs {
-                let glyph = positioned.font.glyph(positioned.id, font_size);
+                let glyph = positioned.font.glyph(positioned.id, font_size, None);
                 if glyph.width > 0 && glyph.height > 0 {
                     let top = -positioned.y + glyph.ymin;
                     low = low.min(top);
@@ -404,6 +426,8 @@ pub struct TextParams<'a> {
     pub font_scale_aspect: f32,
     /// Round each glyph advance at this offscreen device scale before drawing.
     pub advance_device_scale: Option<f32>,
+    /// Render glyph outlines at this multiple of the layout size, then scale them back.
+    pub hint_scale: Option<f32>,
     pub color: Color,
     /// SVG outline color, composited over the glyph fill.
     pub stroke_color: Color,
@@ -422,6 +446,7 @@ impl Default for TextParams<'_> {
             font_scale: 1.0,
             font_scale_aspect: 1.0,
             advance_device_scale: None,
+            hint_scale: None,
             color: WHITE,
             stroke_color: super::BLACK,
             stroke_width: 0.0,
@@ -466,7 +491,14 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
             );
             frame(|frame| {
                 for positioned in glyphs {
-                    let glyph = positioned.font.glyph(positioned.id, params.font_size);
+                    let hint_ppem = params.hint_scale
+                        .filter(|scale| scale.is_finite() && *scale > 1.0)
+                        .map(|scale| {
+                            (f32::from(params.font_size) * scale)
+                                .round()
+                                .clamp(1.0, MAX_GLYPH_DIMENSION as f32) as u16
+                        });
+                    let glyph = positioned.font.glyph(positioned.id, params.font_size, hint_ppem);
                     if glyph.width == 0 || glyph.height == 0 {
                         continue;
                     }
@@ -669,6 +701,26 @@ mod tests {
         for (index, glyph) in glyphs.iter().enumerate() {
             assert!((glyph.x * 3.0 - index as f32 * 22.0).abs() < 0.01);
         }
+        let hinted = font.glyph(51, 12, Some(36));
+        assert!(!hinted.mask.is_empty());
+        assert!(font.glyphs.borrow().entries.contains_key(&(51, 12, 36)));
+        super::super::resize_framebuffer(640, 80).unwrap();
+        super::super::clear_background(super::super::BLACK);
+        draw_text_ex(
+            title,
+            4.0,
+            50.0,
+            TextParams {
+                font: Some(&font),
+                font_size: 12,
+                advance_device_scale: Some(3.0),
+                hint_scale: Some(3.0),
+                ..Default::default()
+            },
+        );
+        super::super::with_framebuffer(|pixels| {
+            assert!(pixels.iter().any(|pixel| *pixel != 0));
+        });
     }
 
     #[test]
@@ -716,10 +768,10 @@ mod tests {
     fn glyph_cache_and_raster_dimensions_have_byte_limits() {
         let font = load_ttf_font_from_bytes(include_bytes!("../../../../data/fonts/FreeSans.ttf"))
             .unwrap();
-        let oversized = font.glyph(1, u16::MAX);
+        let oversized = font.glyph(1, u16::MAX, None);
         assert!(oversized.mask.is_empty());
         for glyph in 0..256 {
-            let _ = font.glyph(glyph, 128);
+            let _ = font.glyph(glyph, 128, None);
         }
         assert!(font.glyphs.borrow().bytes <= MAX_GLYPH_CACHE_BYTES);
     }
