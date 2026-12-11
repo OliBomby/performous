@@ -132,12 +132,12 @@ anchor scopes. It does not derive exact screen pixel positions from the image.
 
 ## Runtime follow-up
 
-The requested two-channel runtime was captured, but it exposes a P2 routing
-failure: the chooser shows both colored selectors, while the performance shows
-only P1 at timer `00:00` and still has no P2 lyric at timer `00:04`. See
-[`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md) for PNG hashes,
-timings, source routing, and the failing `App::perform` to `Performance::new`
-handoff. A separate `:80` C++ capture was attempted in the Oracle container;
-it produced a black frame and is not lyric evidence. The P2 active highlight
-appearance remains unobserved because the Rust runtime never draws the P2
-lane.
+The first two-channel runtime exposed a P2 routing failure: the chooser showed
+both colored selectors, while performance showed only P1. After the stable
+track-key fix in `bce309e1` / `3b845cde`, the follow-up runtime shows a distinct
+lower P2 lane, queued `Good/evening` at the start, and active `Good` at timer
+`00:04`. See [`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md) for
+the run provenance, Pulse source evidence, capture timings, and PNG hashes.
+This verifies the P2 live lane and active lyric; it does not claim pixel-level
+glyph parity with C++. The separate `:80` C++ capture attempted in the Oracle
+container produced a black frame and is not lyric evidence.
