@@ -83,7 +83,7 @@ int main(void) {
       "\"fontconfig_weight\":%d,\"fontconfig_slant\":%d,\"fontconfig_embolden\":%s,"
       "\"fontconfig_embolden_property_present\":%s,\"pixel_size\":%.3f,\"pango_face_name\":\"%s\","
       "\"pango_face_synthesized\":%s,\"ink\":[%d,%d,%d,%d],\"logical\":[%d,%d,%d,%d],"
-      "\"cairo_path\":[%.3f,%.3f,%.3f,%.3f]}\n",
+      "\"cairo_path\":[%.3f,%.3f,%.3f,%.3f],\"glyphs\":[",
       i ? "bold" : "normal", pango_font_description_to_string(desc), text,
       file, family, style, index, weight, slant, embolden ? "true" : "false",
       embolden_result == FcResultMatch ? "true" : "false",
@@ -91,6 +91,17 @@ int main(void) {
       pango_font_face_is_synthesized(face) ? "true" : "false",
       ink.x, ink.y, ink.width, ink.height, logical.x, logical.y, logical.width, logical.height,
       x0, y0, x1 - x0, y1 - y0);
+    int pen_x = logical.x;
+    for (int j = 0; j < run->glyphs->num_glyphs; ++j) {
+      PangoGlyphInfo *glyph = &run->glyphs->glyphs[j];
+      if (j) printf(",");
+      printf("{\"glyph_id\":%u,\"log_cluster\":%d,\"pen_x\":%d,"
+        "\"pen_y\":%d,\"advance\":%d,\"x_offset\":%d,\"y_offset\":%d}",
+        glyph->glyph, run->glyphs->log_clusters[j], pen_x, 0,
+        glyph->geometry.width, glyph->geometry.x_offset, glyph->geometry.y_offset);
+      pen_x += glyph->geometry.width;
+    }
+    printf("]}\n");
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     pango_layout_iter_free(iter);
@@ -206,6 +217,8 @@ def main() -> None:
     if [row["request"] for row in bolded] != ["normal", "bold"]:
         raise SystemExit("Pango probe returned an unexpected case set")
     normal, bold = bolded
+    if normal["glyphs"] != bold["glyphs"]:
+        raise SystemExit("normal/bold Pango glyph IDs or positions changed; update characterization")
     expected_font = "/src/data/fonts/DroidSansMono.ttf"
     for row in bolded:
         if row["font_file"] != expected_font or row["pixel_size"] != RENDER_SIZE_PX:
@@ -258,6 +271,47 @@ def main() -> None:
             "evidence": "Ubuntu source package pango1.0 1.52.1+ds-1build1 and cairo 1.18.0 inspected in the exact reference container",
         },
         "rust": rust_evidence(),
+        "shaping_positions": {
+            "pango": {
+                "source": "the single PangoLayoutRun for each normal/bold 36px C++ case above",
+                "units": "PANGO_SCALE (1024 units per pixel)",
+                "position_rule": "pen_x is the cumulative preceding glyph advance; offsets are per-glyph Pango geometry",
+                "run_count_per_case": 1,
+                "cases": {
+                    row["request"]: {
+                        "glyph_count": len(row["glyphs"]),
+                        "total_advance_units": sum(glyph["advance"] for glyph in row["glyphs"]),
+                        "glyphs": row["glyphs"],
+                    }
+                    for row in bolded
+                },
+            },
+            "rust_cases": {
+                "harfrust_nominal": {
+                    "crate": "harfrust 0.15.0",
+                    "input": "the captured title text, measured with nominal HarfRust advances at 36px",
+                    "advance_px": 583.2949,
+                    "delta_from_pango_logical_advance_px": round(583.2949 - bold["logical"][2] / 1024, 4),
+                    "limitation": "nominal shaping comparison only; not Pango positioning or rendered bounds",
+                },
+                "skrifa_pango_positions": {
+                    "crate": "skrifa 0.49.0",
+                    "input": "same captured Pango glyph IDs and exact Pango advances/positions at 36px",
+                    "hinting": "HintOptions::interpreter with RasterTarget::Normal",
+                    "size_px": [588.453, 27.0],
+                    "pango_cairo_path_bounds_px": normal["cairo_path"][2:4],
+                    "width_delta_px": round(588.453 - normal["cairo_path"][2], 3),
+                    "height_delta_px": round(27.0 - normal["cairo_path"][3], 3),
+                    "limitation": "normal hinted outline size comparison only; raster pixels and bold weight parity are not established",
+                },
+            },
+            "rust_measurement_provenance": {
+                "harness": "standalone /tmp/title-probe Cargo project; not production code",
+                "source_inputs": "HarfRust nominal text metric and Pango glyph IDs/positions; Skrifa outline loop in /tmp/title-probe/src/main.rs",
+                "dependency_lock": "/tmp/title-probe/Cargo.lock (HarfRust 0.15.0, Skrifa 0.49.0)",
+                "reproducibility": "measurement transcription; temporary harness source is not checked in",
+            },
+        },
         "raster_differential": "not run: this probe compares Pango path metrics with Rust source selection only",
     }
     if args.record:
