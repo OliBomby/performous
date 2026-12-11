@@ -4,8 +4,11 @@ use std::{
     ops::ControlFlow,
     path::Path,
     process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
 };
 
 use opus_pure::{MAX_PACKET_SAMPLES, OggOpusReader, OggPacket, Trim};
@@ -21,9 +24,10 @@ pub const MIX_CHANNELS: usize = 2;
 /// Return source duration only for the exact bounded preview format. Other
 /// formats are left to the existing complete-file decoder.
 pub fn pcm_s16le_wav_duration(path: &Path) -> Result<Option<f64>, DecodeError> {
-    let is_wav = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave")
-    });
+    let is_wav = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave"));
     if !is_wav {
         return Ok(None);
     }
@@ -32,17 +36,24 @@ pub fn pcm_s16le_wav_duration(path: &Path) -> Result<Option<f64>, DecodeError> {
     let mut hint = Hint::new();
     hint.with_extension("wav");
     let Ok(probed) = symphonia::default::get_probe().format(
-        &hint, source, &FormatOptions::default(), &MetadataOptions::default(),
+        &hint,
+        source,
+        &FormatOptions::default(),
+        &MetadataOptions::default(),
     ) else {
         return Ok(None);
     };
-    let track = probed.format.tracks().iter()
+    let track = probed
+        .format
+        .tracks()
+        .iter()
         .find(|track| track.codec_params.channels.is_some());
     let Some(track) = track else { return Ok(None) };
     if track.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_PCM_S16LE {
         return Ok(None);
     }
-    let (Some(frames), Some(rate)) = (track.codec_params.n_frames, track.codec_params.sample_rate) else {
+    let (Some(frames), Some(rate)) = (track.codec_params.n_frames, track.codec_params.sample_rate)
+    else {
         return Ok(None);
     };
     if rate == 0 {
@@ -86,7 +97,9 @@ pub fn stream_pcm_preview(
                     return Ok(ControlFlow::Break(()));
                 }
                 Err(super::preview_ring::WriteError::InvalidPosition) => {
-                    return Err(DecodeError::InvalidAudio("preview ring rejected chunk position".into()));
+                    return Err(DecodeError::InvalidAudio(
+                        "preview ring rejected chunk position".into(),
+                    ));
                 }
             }
         }
@@ -904,9 +917,11 @@ mod tests {
             assert_eq!(consumer.prepare((start * 2) as i64), PrepareResult::Ready);
             for output_frame in 0..2_000_usize {
                 let source_frame = start
-                    + (output_frame as f64 * f64::from(MIX_RATE) / f64::from(output_rate))
-                        .floor() as usize;
-                let got = consumer.read_frame_at(source_frame as i64).expect("frame available");
+                    + (output_frame as f64 * f64::from(MIX_RATE) / f64::from(output_rate)).floor()
+                        as usize;
+                let got = consumer
+                    .read_frame_at(source_frame as i64)
+                    .expect("frame available");
                 let index = source_frame * MIX_CHANNELS;
                 assert_eq!(got, (full.samples[index], full.samples[index + 1]));
             }
@@ -924,8 +939,12 @@ mod tests {
         stream_pcm_preview(&path, seek, &mut second_writer, &cancelled).expect("second stem");
         let index = seek * MIX_CHANNELS;
         let expected = (full.samples[index], full.samples[index + 1]);
-        let first = first_reader.read_frame_at(seek as i64).expect("first stem frame");
-        let second = second_reader.read_frame_at(seek as i64).expect("second stem frame");
+        let first = first_reader
+            .read_frame_at(seek as i64)
+            .expect("first stem frame");
+        let second = second_reader
+            .read_frame_at(seek as i64)
+            .expect("second stem frame");
         assert_eq!(first, expected);
         assert_eq!(second, expected);
         assert_eq!(
@@ -933,7 +952,10 @@ mod tests {
             (full.samples[index] * 2.0, full.samples[index + 1] * 2.0)
         );
         let end = full.frames() as i64;
-        assert_eq!(first_reader.read_frame_at(end), Err(ReadResult::EndOfStream));
+        assert_eq!(
+            first_reader.read_frame_at(end),
+            Err(ReadResult::EndOfStream)
+        );
         std::fs::remove_file(path).expect("remove generated WAV");
     }
 
@@ -957,8 +979,7 @@ mod tests {
     fn write_test_wav(rate: u32, channels: usize, frames: usize) -> std::path::PathBuf {
         use std::io::Write;
 
-        static NEXT_WAV_ID: std::sync::atomic::AtomicUsize =
-            std::sync::atomic::AtomicUsize::new(0);
+        static NEXT_WAV_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let id = NEXT_WAV_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "performous-seek-parity-{}-{id}-{rate}-{channels}.wav",

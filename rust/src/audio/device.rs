@@ -399,11 +399,7 @@ impl AudioEngine {
     /// rings. Callers must wait until every ring reports ready before routing
     /// here, so the existing source remains audible during preparation.
     #[doc(hidden)]
-    pub fn play_preview_rings(
-        &mut self,
-        stems: Vec<(String, PreviewConsumer)>,
-        start: Duration,
-    ) {
+    pub fn play_preview_rings(&mut self, stems: Vec<(String, PreviewConsumer)>, start: Duration) {
         if let Ok(mut state) = self.state.lock() {
             state.fading_previews.retain(|fading| fading.gain > 0.0);
             if state.preview && !state.stems.is_empty() {
@@ -435,11 +431,7 @@ impl AudioEngine {
                     start_frame: 0.0,
                 })
                 .collect();
-            state.song_end_frame = state
-                .stems
-                .iter()
-                .map(|stem| stem.audio.frames())
-                .max();
+            state.song_end_frame = state.stems.iter().map(|stem| stem.audio.frames()).max();
             state.frame = start.as_secs_f64() * f64::from(MIX_RATE);
             state.paused = false;
             state.preview = true;

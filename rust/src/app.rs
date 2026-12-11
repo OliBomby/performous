@@ -1178,9 +1178,7 @@ impl App {
                     let selected_music = selected_media
                         .as_ref()
                         .map_or(&empty_music[..], |media| media.music.as_slice());
-                    let ended_force = idle > 1.0
-                        && !self.transport.paused()
-                        && finished_or_stopped;
+                    let ended_force = idle > 1.0 && !self.transport.paused() && finished_or_stopped;
                     let current_music = self
                         .browser_background
                         .as_ref()

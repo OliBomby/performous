@@ -1,14 +1,18 @@
 use std::path::PathBuf;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, Sender}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, Sender},
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use performous::audio::{
-    AudioEngine, AudioError, Stem, decode_file_with_normalization, pcm_s16le_wav_duration,
-    stream_pcm_preview, MIX_RATE,
-};
 use performous::audio::preview_ring::{
-    Consumer as PreviewConsumer, PrepareResult, PREVIEW_RING_SAMPLES, spsc_ring_at,
+    Consumer as PreviewConsumer, PREVIEW_RING_SAMPLES, PrepareResult, spsc_ring_at,
+};
+use performous::audio::{
+    AudioEngine, AudioError, MIX_RATE, Stem, decode_file_with_normalization,
+    pcm_s16le_wav_duration, stream_pcm_preview,
 };
 
 use crate::{performance::PitchInput, settings::Settings};
@@ -223,10 +227,15 @@ impl Transport {
             && Duration::try_from_secs_f64(start).is_ok()
             && !self.normalize_songs
             && tracks.iter().all(|(_, path)| {
-            path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave")
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave")
+                    })
             })
-        }) && self.engine.is_some() && !tracks.is_empty() {
+            && self.engine.is_some()
+            && !tracks.is_empty()
+        {
             self.request_pcm_preview(tracks, start);
             return;
         }
@@ -235,7 +244,11 @@ impl Transport {
 
     fn request_pcm_preview(&mut self, tracks: Vec<(String, PathBuf)>, start: f64) {
         let sequence = self.sequence;
-        let requested_start = if start.is_finite() { start.max(0.0) } else { 0.0 };
+        let requested_start = if start.is_finite() {
+            start.max(0.0)
+        } else {
+            0.0
+        };
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending_preview_cancel = Some(cancelled.clone());
         self.waiting = true;
@@ -252,16 +265,25 @@ impl Transport {
             normalize,
         };
         thread::spawn(move || {
-            let durations = request.tracks.iter()
+            let durations = request
+                .tracks
+                .iter()
                 .map(|(_, path)| pcm_s16le_wav_duration(path))
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap_or_else(|_| vec![None; request.tracks.len()]);
             if durations.iter().any(Option::is_none) {
-                let result = request.tracks.iter().map(|(name, path)| {
-                    decode_file_with_normalization(path, request.normalize)
-                        .map(|audio| Stem { name: name.clone(), audio })
-                        .map_err(|error| format!("{}: {error}", path.display()))
-                }).collect();
+                let result = request
+                    .tracks
+                    .iter()
+                    .map(|(name, path)| {
+                        decode_file_with_normalization(path, request.normalize)
+                            .map(|audio| Stem {
+                                name: name.clone(),
+                                audio,
+                            })
+                            .map_err(|error| format!("{}: {error}", path.display()))
+                    })
+                    .collect();
                 let _ = loaded_sender.send(Loaded { request, result });
                 return;
             }
@@ -277,38 +299,37 @@ impl Transport {
             let mut producers = Vec::with_capacity(request.tracks.len());
             let mut consumers = Vec::with_capacity(request.tracks.len());
             for ((name, path), duration) in request.tracks.into_iter().zip(durations) {
-                let (producer, consumer) = spsc_ring_at(
-                    PREVIEW_RING_SAMPLES,
-                    duration,
-                    sequence,
-                    start_sample,
-                );
+                let (producer, consumer) =
+                    spsc_ring_at(PREVIEW_RING_SAMPLES, duration, sequence, start_sample);
                 producers.push((path, producer));
                 consumers.push((name, consumer));
             }
             if cancelled.load(Ordering::Acquire) {
-                for (_, producer) in &producers { producer.cancel(); }
+                for (_, producer) in &producers {
+                    producer.cancel();
+                }
                 return;
             }
-            if sender.send(PreviewLoaded {
-                sequence,
-                start,
-                stems: consumers,
-                cancelled: cancelled.clone(),
-            }).is_err() {
+            if sender
+                .send(PreviewLoaded {
+                    sequence,
+                    start,
+                    stems: consumers,
+                    cancelled: cancelled.clone(),
+                })
+                .is_err()
+            {
                 return;
             }
             for (path, mut producer) in producers {
                 let cancelled = cancelled.clone();
                 let error_sender = error_sender.clone();
                 thread::spawn(move || {
-                    if let Err(error) = stream_pcm_preview(
-                        &path,
-                        start_frame,
-                        &mut producer,
-                        &cancelled,
-                    ) {
-                        let _ = error_sender.send((sequence, format!("{}: {error}", path.display())));
+                    if let Err(error) =
+                        stream_pcm_preview(&path, start_frame, &mut producer, &cancelled)
+                    {
+                        let _ =
+                            error_sender.send((sequence, format!("{}: {error}", path.display())));
                     }
                 });
             }
@@ -426,12 +447,15 @@ impl Transport {
         }
         if let Some(loaded) = &self.queued_preview {
             let start_sample = (loaded.start * f64::from(MIX_RATE) * 2.0) as i64;
-            let readiness = loaded.stems.iter()
+            let readiness = loaded
+                .stems
+                .iter()
                 .map(|(_, consumer)| consumer.prepare(start_sample))
                 .collect::<Vec<_>>();
-            if readiness.iter().all(|result| {
-                matches!(result, PrepareResult::Ready | PrepareResult::EndOfStream)
-            }) {
+            if readiness
+                .iter()
+                .all(|result| matches!(result, PrepareResult::Ready | PrepareResult::EndOfStream))
+            {
                 let Some(loaded) = self.queued_preview.take() else {
                     return None;
                 };
