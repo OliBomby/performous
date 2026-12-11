@@ -154,7 +154,8 @@ impl Theme{
  fn label(&mut self,a:&str,t:&str,p:Option<(f32,f32)>){let(x,y)=p.unwrap_or((0.0,0.0));self.events.push(format!("label|{a}|{t}|{x}|{y}"));}
 }
 struct ModeChoice{name:String}
-struct App{track_choices:Vec<ModeChoice>,vocal_setup_tracks:[usize;2],vocal_setup_duet:bool,analyzer_ids:Vec<String>,vocal_chooser_width:Cell<f32>}
+const MAX_VOCAL_ANALYZERS: usize = 11;
+struct App{track_choices:Vec<ModeChoice>,vocal_setup_tracks:Vec<usize>,vocal_setup_duet:bool,analyzer_ids:Vec<String>,vocal_chooser_width:Cell<f32>}
 impl App{
 ''' + row_fns + r'''
 }
@@ -177,7 +178,7 @@ fn main(){
  println!("route-order|{}",ordered.join(","));
  let scenarios=[("duet","blue,red",2,true,[0,1]),("normal","blue,red",2,false,[2,1]),("single","blue",1,true,[0,1]),("unknown","future-color",1,true,[0,1]),("wildcard","*",1,true,[0,1])];
  for(name,channels,count,duet,tracks) in scenarios{
-  let app=App{track_choices:["Lead","Harmony","Together"].into_iter().map(|name|ModeChoice{name:name.into()}).collect(),vocal_setup_tracks:tracks,vocal_setup_duet:duet,analyzer_ids:analyzer_ids_for_channels(channels,count),vocal_chooser_width:Cell::new(0.5)};
+  let app=App{track_choices:["Lead","Harmony","Together"].into_iter().map(|name|ModeChoice{name:name.into()}).collect(),vocal_setup_tracks:tracks.to_vec(),vocal_setup_duet:duet,analyzer_ids:analyzer_ids_for_channels(channels,count),vocal_chooser_width:Cell::new(0.5)};
   let rows=app.vocal_setup_rows();let labels:Vec<_>=rows.iter().map(|(label,_)|label.as_str()).collect();let markers=app.vocal_setup_marker_colors();let footer=rows.first().map_or("",|(_,comment)|comment.as_str());
   let mut theme=Theme{events:vec![]};println!("scenario|{name}\nframe|first");vocal_chooser_menu(&mut theme,&labels,0,footer,&markers,&app.vocal_chooser_width);for event in theme.events.drain(..){println!("{event}");}println!("frame|second");vocal_chooser_menu(&mut theme,&labels,0,footer,&markers,&app.vocal_chooser_width);for event in theme.events{println!("{event}");}
  }

@@ -6,7 +6,7 @@
     "game/audio.cc": "b1112bfdd8244b655ffa52ac116ae9f0788a180ad3322fc8bb888ecc4f53af29",
     "game/engine.cc": "450effc0a69bfa28841596a1ab95df1dc39b3ec875aaea9c42e3cbe6994b62ba"
   },
-  "evidence": "executed pinned C++ ScreenSing::prepareVoicesMenu and extracted production Rust chooser setup methods with recording harnesses; component behavior, not desktop UI. Source assertions cover analyzer cap, drawMenu selector-to-analyzer marker IDs, and setupVocals/Engine score-vs-lane boundary.",
+  "evidence": "executed pinned C++ ScreenSing::prepareVoicesMenu and extracted production Rust chooser setup methods with recording harnesses; component behavior, not desktop UI. Current C++ selector defaults, Normal-to-Duet reset, and analyzer marker IDs are asserted separately from Rust observations. Source assertions cover analyzer cap, drawMenu selector-to-analyzer marker IDs, and setupVocals/Engine score-vs-lane boundary.",
   "supported_analyzer_cap": 11,
   "cap_provenance": {
     "definition": "game/audio.hh: AUDIO_MAX_ANALYZERS = 11",
@@ -20,8 +20,139 @@
       "engine_mapping": "game/engine.cc:17-24",
       "visual_lane_dedup": "game/screen_sing.cc:126-144"
     },
-    "rust": "Current Rust chooser and app state have two vocal_setup_tracks entries; this probe covers chooser setup rows and analyzer markers only, not Rust performance lanes or score identity. Source check confirms C++ pushes every player selection into selectedTracks, deduplicates only shownTracks for visual lanes, and Engine maps selected vocal tracks to analyzers 1:1."
+    "rust": "Rust chooser setup now keeps one selection and marker per analyzer. Performance carries one selected vocal chart per analyzer into score assignment; a Rust unit test covers repeated and distinct selected track identities. The production view collapses repeated selected identities when choosing the secondary lane."
   },
+  "historical_rust_observations": [
+    {
+      "count": 3,
+      "mode": "duet",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Duet mode",
+        "Lead",
+        "Harmony",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        },
+        {
+          "row": 3,
+          "id": "mic-2"
+        }
+      ]
+    },
+    {
+      "count": 3,
+      "mode": "normal",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Normal mode",
+        "Together",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "mode": "duet",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Duet mode",
+        "Lead",
+        "Harmony",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        },
+        {
+          "row": 3,
+          "id": "mic-2"
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "mode": "normal",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Normal mode",
+        "Together",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        }
+      ]
+    },
+    {
+      "count": 11,
+      "mode": "duet",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Duet mode",
+        "Lead",
+        "Harmony",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        },
+        {
+          "row": 3,
+          "id": "mic-2"
+        }
+      ]
+    },
+    {
+      "count": 11,
+      "mode": "normal",
+      "player_count": 2,
+      "toggle": true,
+      "focus": 0,
+      "rows": [
+        "Start",
+        "Normal mode",
+        "Together",
+        "Quit"
+      ],
+      "markers": [
+        {
+          "row": 2,
+          "id": "mic-1"
+        }
+      ]
+    }
+  ],
   "observations": [
     {
       "count": 3,
@@ -93,7 +224,7 @@
       "rust": {
         "count": 3,
         "mode": "duet",
-        "player_count": 2,
+        "player_count": 3,
         "toggle": true,
         "focus": 0,
         "rows": [
@@ -101,6 +232,7 @@
           "Duet mode",
           "Lead",
           "Harmony",
+          "Lead",
           "Quit"
         ],
         "markers": [
@@ -111,6 +243,10 @@
           {
             "row": 3,
             "id": "mic-2"
+          },
+          {
+            "row": 4,
+            "id": "mic-3"
           }
         ]
       },
@@ -121,9 +257,10 @@
       ],
       "rust_selector_tracks": [
         "Lead",
-        "Harmony"
+        "Harmony",
+        "Lead"
       ],
-      "matches": false
+      "matches": true
     },
     {
       "count": 3,
@@ -173,7 +310,7 @@
       "rust": {
         "count": 3,
         "mode": "normal",
-        "player_count": 2,
+        "player_count": 3,
         "toggle": true,
         "focus": 0,
         "rows": [
@@ -278,12 +415,14 @@
       "rust": {
         "count": 4,
         "mode": "duet",
-        "player_count": 2,
+        "player_count": 4,
         "toggle": true,
         "focus": 0,
         "rows": [
           "Start",
           "Duet mode",
+          "Lead",
+          "Harmony",
           "Lead",
           "Harmony",
           "Quit"
@@ -296,6 +435,14 @@
           {
             "row": 3,
             "id": "mic-2"
+          },
+          {
+            "row": 4,
+            "id": "mic-3"
+          },
+          {
+            "row": 5,
+            "id": "mic-4"
           }
         ]
       },
@@ -307,9 +454,11 @@
       ],
       "rust_selector_tracks": [
         "Lead",
+        "Harmony",
+        "Lead",
         "Harmony"
       ],
-      "matches": false
+      "matches": true
     },
     {
       "count": 4,
@@ -359,7 +508,7 @@
       "rust": {
         "count": 4,
         "mode": "normal",
-        "player_count": 2,
+        "player_count": 4,
         "toggle": true,
         "focus": 0,
         "rows": [
@@ -541,7 +690,7 @@
       "rust": {
         "count": 11,
         "mode": "duet",
-        "player_count": 2,
+        "player_count": 11,
         "toggle": true,
         "focus": 0,
         "rows": [
@@ -549,6 +698,15 @@
           "Duet mode",
           "Lead",
           "Harmony",
+          "Lead",
+          "Harmony",
+          "Lead",
+          "Harmony",
+          "Lead",
+          "Harmony",
+          "Lead",
+          "Harmony",
+          "Lead",
           "Quit"
         ],
         "markers": [
@@ -559,6 +717,42 @@
           {
             "row": 3,
             "id": "mic-2"
+          },
+          {
+            "row": 4,
+            "id": "mic-3"
+          },
+          {
+            "row": 5,
+            "id": "mic-4"
+          },
+          {
+            "row": 6,
+            "id": "mic-5"
+          },
+          {
+            "row": 7,
+            "id": "mic-6"
+          },
+          {
+            "row": 8,
+            "id": "mic-7"
+          },
+          {
+            "row": 9,
+            "id": "mic-8"
+          },
+          {
+            "row": 10,
+            "id": "mic-9"
+          },
+          {
+            "row": 11,
+            "id": "mic-10"
+          },
+          {
+            "row": 12,
+            "id": "mic-11"
           }
         ]
       },
@@ -577,9 +771,18 @@
       ],
       "rust_selector_tracks": [
         "Lead",
-        "Harmony"
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead"
       ],
-      "matches": false
+      "matches": true
     },
     {
       "count": 11,
@@ -629,7 +832,7 @@
       "rust": {
         "count": 11,
         "mode": "normal",
-        "player_count": 2,
+        "player_count": 11,
         "toggle": true,
         "focus": 0,
         "rows": [

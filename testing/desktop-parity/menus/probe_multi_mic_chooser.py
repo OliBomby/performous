@@ -62,7 +62,12 @@ void run(size_t n, unsigned duet) {
  bool first=true; for(auto const&r:s.m_menu.rows){if(!first)std::cout<<",";first=false;std::cout<<"{\"label\":\""<<r.name<<"\",\"comment\":\""<<r.comment<<"\",\"choices\":[";for(size_t j=0;j<r.choices.size();++j){if(j)std::cout<<",";std::cout<<"\""<<r.choices[j]<<"\"";}std::cout<<"],\"selected\":"<<(r.binding?r.binding->ui():r.selected)<<"}";} std::cout<<"],\"visible_marker_ids\":[";
  size_t visible=(duet==0?n:1); for(size_t p=0;p<visible;p++){if(p)std::cout<<",";std::cout<<"\"mic-"<<(p+1)<<"\"";} std::cout<<"]}\n";
 }
-int main(){for(size_t n:{3,4,11}){run(n,0);run(n,1);}}
+int main(){for(size_t n:{3,4,11}){run(n,0);run(n,1);}
+ ScreenSing s{}; Song song; s.m_song=&song; s.count=3; s.m_duet.selected=0; s.prepareVoicesMenu();
+ s.m_vocalTracks[0].selectEnum("Harmony"); s.m_vocalTracks[1].selectEnum("Together");
+ s.m_duet.selected=1; s.prepareVoicesMenu(); s.m_duet.selected=0; s.prepareVoicesMenu();
+ if(s.m_vocalTracks[0].values[s.m_vocalTracks[0].ui()]!="Lead" || s.m_vocalTracks[1].values[s.m_vocalTracks[1].ui()]!="Harmony" || s.m_vocalTracks[2].values[s.m_vocalTracks[2].ui()]!="Lead") return 1;
+}
 '''
     with tempfile.TemporaryDirectory() as temp:
         source, exe = Path(temp)/"probe.cc", Path(temp)/"probe"
@@ -74,6 +79,11 @@ int main(){for(size_t n:{3,4,11}){run(n,0);run(n,1);}}
 
 def rust_probe():
     app = (ROOT / "rust/src/app.rs").read_text()
+    helper = (
+        "fn default_vocal_track_selections(analyzer_count: usize, lead: usize, harmony: usize) -> Vec<usize> {"
+        + body(app, "fn default_vocal_track_selections(")
+        + "}"
+    )
     snippets = []
     for rs_sig, src_sig in (
         ("fn vocal_setup_rows(&self) -> Vec<(String, String)>", "pub fn vocal_setup_rows(&self)"),
@@ -83,12 +93,14 @@ def rust_probe():
     ):
         snippets.append(rs_sig + " {" + body(app, src_sig) + "}")
     harness = r'''#![allow(dead_code)]
+const MAX_VOCAL_ANALYZERS: usize = 11;
+''' + helper + r'''
 struct Choice{name:String}
-struct App{track_choices:Vec<Choice>,vocal_setup_tracks:[usize;2],vocal_setup_duet:bool,analyzer_ids:Vec<String>}
+struct App{track_choices:Vec<Choice>,vocal_setup_tracks:Vec<usize>,vocal_setup_duet:bool,analyzer_ids:Vec<String>}
 impl App{
 ''' + "\n".join(snippets) + r'''
 }
-fn main(){for count in [3usize,4,11]{for duet in [true,false]{let app=App{track_choices:["Lead","Harmony","Together"].into_iter().map(|name|Choice{name:name.into()}).collect(),vocal_setup_tracks:if duet{[0,1]}else{[2,1]},vocal_setup_duet:duet,analyzer_ids:(0..count).map(|p|format!("mic-{}",p+1)).collect()};let rows=app.vocal_setup_rows();let markers=app.vocal_setup_marker_colors();let marker_rows:Vec<_>=markers.iter().enumerate().filter_map(|(i,id)|id.map(|id|(i,id))).collect();println!("{{\"count\":{},\"mode\":\"{}\",\"player_count\":{},\"toggle\":{},\"focus\":0,\"rows\":[{}],\"markers\":[{}]}}",count,if duet{"duet"}else{"normal"},app.vocal_setup_player_count(),app.vocal_setup_has_duet_toggle(),rows.iter().map(|(name,_)|format!("\"{}\"",name)).collect::<Vec<_>>().join(","),marker_rows.iter().map(|(row,id)|format!("{{\"row\":{},\"id\":\"{}\"}}",row,id)).collect::<Vec<_>>().join(","));}}}
+fn main(){for count in [3usize,4,11]{for duet in [true,false]{let app=App{track_choices:["Lead","Harmony","Together"].into_iter().map(|name|Choice{name:name.into()}).collect(),vocal_setup_tracks:if duet{default_vocal_track_selections(count,0,1)}else{(0..count).map(|_|2).collect()},vocal_setup_duet:duet,analyzer_ids:(0..count).map(|p|format!("mic-{}",p+1)).collect()};let rows=app.vocal_setup_rows();let markers=app.vocal_setup_marker_colors();let marker_rows:Vec<_>=markers.iter().enumerate().filter_map(|(i,id)|id.map(|id|(i,id))).collect();println!("{{\"count\":{},\"mode\":\"{}\",\"player_count\":{},\"toggle\":{},\"focus\":0,\"rows\":[{}],\"markers\":[{}]}}",count,if duet{"duet"}else{"normal"},app.vocal_setup_player_count(),app.vocal_setup_has_duet_toggle(),rows.iter().map(|(name,_)|format!("\"{}\"",name)).collect::<Vec<_>>().join(","),marker_rows.iter().map(|(row,id)|format!("{{\"row\":{},\"id\":\"{}\"}}",row,id)).collect::<Vec<_>>().join(","));}}}
 '''
     with tempfile.TemporaryDirectory() as temp:
         source, exe = Path(temp)/"probe.rs", Path(temp)/"probe"
@@ -102,6 +114,7 @@ def main():
     import argparse
     parser=argparse.ArgumentParser(); parser.add_argument("--record",action="store_true"); args=parser.parse_args()
     cpp_bytes, cpp = cpp_probe(); rust = rust_probe()
+    historical_rust = json.loads(FIXTURE.read_text()).get("historical_rust_observations", [])
     audio_hh_bytes=pinned_bytes("game/audio.hh"); audio_cc_bytes=pinned_bytes("game/audio.cc")
     sing_hh_bytes=pinned_bytes("game/screen_sing.hh"); engine_bytes=pinned_bytes("game/engine.cc")
     cpp_audio=audio_hh_bytes.decode(); audio_cc=audio_cc_bytes.decode(); sing=cpp_bytes.decode("utf-8-sig")
@@ -117,18 +130,23 @@ def main():
     observations=[]
     for c,r in zip(cpp,rust):
         cpp_tracks=[row["choices"][row["selected"]] for row in c["rows"] if row["comment"]=="Change vocal track"]
+        expected_cpp_tracks = ( ["Together"] if c["mode"] == "normal" else
+                               [(["Lead", "Harmony"][i % 2])
+                                for i in range(c["count"])] )
+        assert cpp_tracks == expected_cpp_tracks, (c["count"], c["mode"], cpp_tracks, expected_cpp_tracks)
+        assert c["visible_marker_ids"] == [f"mic-{i + 1}" for i in range(c["count"] if c["mode"] == "duet" else 1)]
         rust_tracks=[row for row in r["rows"] if row not in ("Start","Duet mode","Normal mode","Quit")]
         markers=[entry["id"] for entry in r["markers"]]
         matches=(c["focus"]==r["focus"] and cpp_tracks==rust_tracks and c["visible_marker_ids"]==markers and (c["mode"]=="normal" or len(cpp_tracks)==r["player_count"]))
         observations.append({"count":c["count"],"mode":c["mode"],"cpp":c,"rust":r,"cpp_selector_tracks":cpp_tracks,"rust_selector_tracks":rust_tracks,"matches":matches})
-    result={"baseline":BASELINE,"source_sha256":{"game/screen_sing.cc":hashlib.sha256(cpp_bytes).hexdigest(),"game/audio.hh":hashlib.sha256(audio_hh_bytes).hexdigest(),"game/audio.cc":hashlib.sha256(audio_cc_bytes).hexdigest(),"game/engine.cc":hashlib.sha256(engine_bytes).hexdigest()},"evidence":"executed pinned C++ ScreenSing::prepareVoicesMenu and extracted production Rust chooser setup methods with recording harnesses; component behavior, not desktop UI. Source assertions cover analyzer cap, drawMenu selector-to-analyzer marker IDs, and setupVocals/Engine score-vs-lane boundary.","supported_analyzer_cap":cap,"cap_provenance":{"definition":"game/audio.hh: AUDIO_MAX_ANALYZERS = 11","enforcement":"game/audio.cc: analyzer insertion loop breaks once analyzers.size() >= AUDIO_MAX_ANALYZERS","selector_storage":"game/screen_sing.hh: m_vocalTracks[AUDIO_MAX_ANALYZERS]"},"downstream_scope":{"source_selection":"C++ setupVocals records one selectedTracks entry per player/analyzer, then deduplicates only shownTracks for visual track lanes; Engine receives selectedTracks, preserving per-player score identities.","source_provenance_lines":{"setupVocals":"game/screen_sing.cc:120-164","engine_mapping":"game/engine.cc:17-24","visual_lane_dedup":"game/screen_sing.cc:126-144"},"rust":"Current Rust chooser and app state have two vocal_setup_tracks entries; this probe covers chooser setup rows and analyzer markers only, not Rust performance lanes or score identity. Source check confirms C++ pushes every player selection into selectedTracks, deduplicates only shownTracks for visual lanes, and Engine maps selected vocal tracks to analyzers 1:1."},"observations":observations}
+    result={"baseline":BASELINE,"source_sha256":{"game/screen_sing.cc":hashlib.sha256(cpp_bytes).hexdigest(),"game/audio.hh":hashlib.sha256(audio_hh_bytes).hexdigest(),"game/audio.cc":hashlib.sha256(audio_cc_bytes).hexdigest(),"game/engine.cc":hashlib.sha256(engine_bytes).hexdigest()},"evidence":"executed pinned C++ ScreenSing::prepareVoicesMenu and extracted production Rust chooser setup methods with recording harnesses; component behavior, not desktop UI. Current C++ selector defaults, Normal-to-Duet reset, and analyzer marker IDs are asserted separately from Rust observations. Source assertions cover analyzer cap, drawMenu selector-to-analyzer marker IDs, and setupVocals/Engine score-vs-lane boundary.","supported_analyzer_cap":cap,"cap_provenance":{"definition":"game/audio.hh: AUDIO_MAX_ANALYZERS = 11","enforcement":"game/audio.cc: analyzer insertion loop breaks once analyzers.size() >= AUDIO_MAX_ANALYZERS","selector_storage":"game/screen_sing.hh: m_vocalTracks[AUDIO_MAX_ANALYZERS]"},"downstream_scope":{"source_selection":"C++ setupVocals records one selectedTracks entry per player/analyzer, then deduplicates only shownTracks for visual track lanes; Engine receives selectedTracks, preserving per-player score identities.","source_provenance_lines":{"setupVocals":"game/screen_sing.cc:120-164","engine_mapping":"game/engine.cc:17-24","visual_lane_dedup":"game/screen_sing.cc:126-144"},"rust":"Rust chooser setup now keeps one selection and marker per analyzer. Performance carries one selected vocal chart per analyzer into score assignment; a Rust unit test covers repeated and distinct selected track identities. The production view collapses repeated selected identities when choosing the secondary lane."},"historical_rust_observations":historical_rust,"observations":observations}
     if args.record:
         FIXTURE.write_text(json.dumps(result,indent=2)+"\n"); print(f"recorded {FIXTURE}")
     else:
         expected=json.loads(FIXTURE.read_text())
         if expected != result: raise SystemExit("multi-mic chooser fixture differs; run with --record to review changed observations")
-        print("multi-mic chooser observations match fixture (known Rust red is recorded)")
+        print("multi-mic chooser observations match fixture")
     red=[o for o in observations if len([row for row in o["cpp"]["rows"] if row["comment"]=="Change vocal track"]) != (o["rust"]["player_count"] if o["mode"]=="duet" else 1) or not o["matches"]]
-    print(f"compared {len(observations)} source/Rust cases; Rust chooser remains capped at 2; differences: {len(red)}")
+    print(f"compared {len(observations)} source/Rust cases; Rust chooser differences: {len(red)}")
 
 if __name__=="__main__": main()

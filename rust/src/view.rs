@@ -1142,10 +1142,8 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
     if app.screen == Screen::Perform {
         match &game.chart {
             Chart::Vocals(vocals) => {
-                let split = game
-                    .other_singers
-                    .first()
-                    .is_some_and(|other| other.notes != vocals.notes);
+                let other_singers: Vec<_> = game.distinct_other_singers().collect();
+                let split = !other_singers.is_empty();
                 singing(
                     theme,
                     app,
@@ -1157,7 +1155,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
                         VocalLayout::Full
                     },
                 );
-                if split && let Some(other) = game.other_singers.first() {
+                if split && let Some(other) = other_singers.first() {
                     singing(theme, app, game, other, VocalLayout::Bottom);
                 }
             }

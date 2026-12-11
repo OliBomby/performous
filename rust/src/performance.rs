@@ -125,7 +125,7 @@ mod duet_track_choice_tests {
     }
 
     #[test]
-    fn app_handoff_preserves_selected_second_singer_track() {
+    fn app_handoff_preserves_each_analyzer_track_selection() {
         let track = |name: &str, pitch| Track {
             name: name.into(),
             notes: vec![Note {
@@ -153,11 +153,57 @@ mod duet_track_choice_tests {
             .iter()
             .find(|choice| choice.track == "Vocals backing")
             .unwrap();
-        let game = Performance::new(song, lead, &test_settings(), 2, Some(harmony)).unwrap();
+        let together = choices
+            .iter()
+            .find(|choice| choice.track == "Together")
+            .unwrap();
+        // Player two shares the lead lane while player three sings harmony.
+        // Scoring assignments must retain all three identities even when a
+        // later rendering pass collapses duplicate visual lanes.
+        let game = Performance::new(
+            song.clone(),
+            lead,
+            &test_settings(),
+            3,
+            &[lead, lead, harmony],
+        )
+        .unwrap();
 
-        assert_eq!(game.other_singers.len(), 1);
-        assert_eq!(game.other_singers[0].notes[0].pitch, 72);
-        assert_ne!(game.other_singers[0].notes[0].pitch, 60);
+        assert_eq!(game.other_singers.len(), 2);
+        assert_eq!(game.other_singers[0].notes[0].pitch, 60);
+        assert_eq!(game.other_singers[1].notes[0].pitch, 72);
+        assert_eq!(
+            game.distinct_other_singers()
+                .map(|singer| singer.notes[0].pitch)
+                .collect::<Vec<_>>(),
+            [72]
+        );
+
+        let normal = Performance::new(
+            song.clone(),
+            together,
+            &test_settings(),
+            3,
+            &[together, together, together],
+        )
+        .unwrap();
+        assert_eq!(normal.other_singers.len(), 2);
+        assert!(
+            normal
+                .other_singers
+                .iter()
+                .all(|singer| singer.notes[0].pitch == 48)
+        );
+        assert_eq!(normal.distinct_other_singers().count(), 0);
+
+        let normal_lead =
+            Performance::new(song, lead, &test_settings(), 3, &[lead, lead, lead]).unwrap();
+        assert!(
+            normal_lead
+                .other_singers
+                .iter()
+                .all(|singer| singer.notes[0].pitch == 60)
+        );
     }
 
     fn test_settings() -> Settings {
@@ -246,6 +292,7 @@ pub struct Performance {
     pub paused: bool,
     pub frets: [bool; guitar::MAX_PADS],
     pub other_singers: Vec<Vocals>,
+    other_singer_track_keys: Vec<String>,
     recording: Option<recording::GameRecorder>,
     recorded_chart: serde_json::Value,
     reported_device: &'static str,
@@ -274,12 +321,29 @@ impl Performance {
             ),
         )
     }
+
+    /// Return additional vocal score lanes after collapsing repeated selected track identities.
+    pub fn distinct_other_singers(&self) -> impl Iterator<Item = &Vocals> {
+        let mut shown = vec![self.track_key.as_str()];
+        self.other_singer_track_keys
+            .iter()
+            .zip(&self.other_singers)
+            .filter(move |(track, _)| {
+                if shown.contains(&track.as_str()) {
+                    false
+                } else {
+                    shown.push(track.as_str());
+                    true
+                }
+            })
+            .map(|(_, singer)| singer)
+    }
     pub fn new(
         song: Song,
         choice: &ModeChoice,
         settings: &Settings,
         microphones: usize,
-        selected_other_vocal_track: Option<&ModeChoice>,
+        selected_vocal_tracks: &[&ModeChoice],
     ) -> Option<Self> {
         let miss_penalty = settings.enabled("game/instrument_miss_penalty");
         let mut recorded_chart = serde_json::Value::Null;
@@ -345,28 +409,34 @@ impl Performance {
         };
         let vocal_tracks: Vec<_> = song
             .vocal_tracks
-            .values()
-            .filter(|track| !track.notes.is_empty())
+            .iter()
+            .filter(|(_, track)| !track.notes.is_empty())
             .collect();
         let other_count = microphones.saturating_sub(usize::from(choice.mode == Mode::Vocals));
+        let mut other_singer_track_keys = Vec::new();
         let other_singers = if vocal_tracks.is_empty() {
             Vec::new()
         } else {
-            let count = other_count.min(8);
+            let count = other_count;
             (0..count)
                 .map(|index| {
-                    let pick = if index == 0
-                        && let Some(choice) = selected_other_vocal_track
-                        && choice.mode == Mode::Vocals
-                        && let Some(selected) = song.vocal_tracks.get(&choice.track)
+                    let selected = if choice.mode == Mode::Vocals
+                        && let Some(selected_choice) = selected_vocal_tracks.get(index + 1)
+                        && selected_choice.mode == Mode::Vocals
+                        && let Some(selected) = song.vocal_tracks.get(&selected_choice.track)
                         && !selected.notes.is_empty()
                     {
-                        selected
+                        Some((selected_choice.track.as_str(), selected))
                     } else {
+                        None
+                    };
+                    let (key, pick) = selected.unwrap_or_else(|| {
                         let pick =
                             (index + usize::from(choice.mode == Mode::Vocals)) % vocal_tracks.len();
-                        vocal_tracks[pick]
-                    };
+                        let (key, track) = vocal_tracks[pick];
+                        (key.as_str(), track)
+                    });
+                    other_singer_track_keys.push(key.to_owned());
                     Vocals::new(
                         pick.notes.clone(),
                         settings.number("game/notegraphscalingmode") as u8,
@@ -397,6 +467,7 @@ impl Performance {
             paused: false,
             frets: [false; guitar::MAX_PADS],
             other_singers,
+            other_singer_track_keys,
             recording,
             recorded_chart,
             reported_device: "keyboard",

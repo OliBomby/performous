@@ -115,6 +115,18 @@ const SORTS: [&str; 11] = [
     "sorted by creator",
 ];
 const TYPES: [&str; 5] = ["All songs", "Dance", "Vocals", "Guitar", "Drums"];
+// Matches AUDIO_MAX_ANALYZERS in the C++ chooser and audio setup.
+const MAX_VOCAL_ANALYZERS: usize = 11;
+
+fn default_vocal_track_selections(
+    analyzer_count: usize,
+    lead: usize,
+    harmony: usize,
+) -> Vec<usize> {
+    (0..analyzer_count)
+        .map(|player| if player % 2 == 0 { lead } else { harmony })
+        .collect()
+}
 pub const PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Quit", "Save for a bug report"];
 const VOCAL_PAUSE_MENU: [&str; 4] = ["Resume", "Restart", "Abort", "Quit"];
 const VOCAL_PAUSE_MENU_WITH_SKIP: [&str; 5] = ["Resume", "Restart", "Skip", "Abort", "Quit"];
@@ -171,9 +183,9 @@ pub struct App {
     pub selected_track: usize,
     pub vocal_setup_focus: usize,
     pub vocal_setup_duet: bool,
-    pub vocal_setup_tracks: [usize; 2],
+    pub vocal_setup_tracks: Vec<usize>,
     pub(crate) vocal_chooser_width: Cell<f32>,
-    vocal_setup_duet_tracks: [usize; 2],
+    vocal_setup_duet_tracks: Vec<usize>,
     pub track_choices: Vec<ModeChoice>,
     pub performance: Option<Performance>,
     pub ensemble: Vec<(SourceId, Performance)>,
@@ -574,9 +586,9 @@ impl App {
             selected_track: 0,
             vocal_setup_focus: 0,
             vocal_setup_duet: true,
-            vocal_setup_tracks: [0, 0],
+            vocal_setup_tracks: Vec::new(),
             vocal_chooser_width: Cell::new(0.5),
-            vocal_setup_duet_tracks: [0, 0],
+            vocal_setup_duet_tracks: Vec::new(),
             track_choices: Vec::new(),
             performance: None,
             ensemble: Vec::new(),
@@ -1448,8 +1460,11 @@ impl App {
                         })
                     })
                     .unwrap_or(lead);
-                self.vocal_setup_tracks = [lead, harmony];
-                self.vocal_setup_duet_tracks = [lead, harmony];
+                let analyzer_count = self.vocal_setup_player_count();
+                self.vocal_setup_duet_tracks =
+                    default_vocal_track_selections(analyzer_count, lead, harmony);
+                self.vocal_setup_tracks
+                    .clone_from(&self.vocal_setup_duet_tracks);
                 pending.stage = SongLoadStage::Complete;
                 self.loading = Some(LoadingOverlay {
                     status: "Loading complete".into(),
@@ -1479,19 +1494,28 @@ impl App {
         let Some(choice) = self.track_choices.get(self.selected_track) else {
             return;
         };
+        let selected_vocal_tracks: Vec<_> =
+            if self.vocal_setup_active() && choice.mode == Mode::Vocals {
+                let count = self.vocal_setup_player_count();
+                (0..count)
+                    .filter_map(|player| {
+                        let index = if self.vocal_setup_duet {
+                            self.vocal_setup_tracks[player]
+                        } else {
+                            self.vocal_setup_tracks[0]
+                        };
+                        self.track_choices.get(index)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         let Some(game) = Performance::new(
             song,
             choice,
             &self.settings,
             self.microphone_tracks().count(),
-            self.track_choices
-                .get(self.vocal_setup_tracks[1])
-                .filter(|_| {
-                    choice.mode == Mode::Vocals
-                        && self.vocal_setup_duet
-                        && self.vocal_setup_player_count() > 1
-                })
-                .filter(|choice| choice.mode == Mode::Vocals),
+            &selected_vocal_tracks,
         ) else {
             return;
         };
@@ -2259,7 +2283,7 @@ impl App {
                 if confirm
                     && let Some(choice) = self.track_choices.get(self.selected_track)
                     && let Some(mut player) =
-                        Performance::new(game.song.clone(), choice, &self.settings, 0, None)
+                        Performance::new(game.song.clone(), choice, &self.settings, 0, &[])
                 {
                     player.report_device(if id.kind == SourceType::Midi {
                         "midi"
@@ -2328,9 +2352,7 @@ impl App {
     /// Count the player slots represented by the currently opened analyzers,
     /// with the single logical singer used by C++ when no microphone is open.
     pub fn vocal_setup_player_count(&self) -> usize {
-        self.analyzer_ids
-            .len()
-            .clamp(1, self.vocal_setup_tracks.len())
+        self.analyzer_ids.len().clamp(1, MAX_VOCAL_ANALYZERS)
     }
 
     pub fn vocal_setup_has_duet_toggle(&self) -> bool {
@@ -2371,13 +2393,14 @@ impl App {
         if has_duet_toggle && self.vocal_setup_focus == 1 {
             self.vocal_setup_duet = !self.vocal_setup_duet;
             if self.vocal_setup_duet {
-                self.vocal_setup_tracks = self.vocal_setup_duet_tracks;
+                self.vocal_setup_tracks
+                    .clone_from(&self.vocal_setup_duet_tracks);
             } else if let Some(index) = self
                 .track_choices
                 .iter()
                 .position(|choice| choice.mode == Mode::Vocals && choice.name == "Together")
             {
-                self.vocal_setup_tracks[0] = index;
+                self.vocal_setup_tracks.fill(index);
             }
         } else {
             let selector_start = if has_duet_toggle { 2 } else { 1 };
@@ -2392,22 +2415,13 @@ impl App {
             }) else {
                 return;
             };
-            let mut tracks: Vec<_> = self
+            let tracks: Vec<_> = self
                 .track_choices
                 .iter()
                 .enumerate()
                 .filter(|(_, choice)| choice.mode == Mode::Vocals)
                 .map(|(index, _)| index)
                 .collect();
-            if !self.vocal_setup_duet {
-                if let Some(together) = tracks
-                    .iter()
-                    .copied()
-                    .find(|index| self.track_choices[*index].name == "Together")
-                {
-                    tracks = vec![together];
-                }
-            }
             if let Some(position) = tracks
                 .iter()
                 .position(|index| *index == self.vocal_setup_tracks[player])
