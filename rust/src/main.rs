@@ -16,6 +16,7 @@ mod theme;
 mod transport;
 mod view;
 mod view_instrument;
+mod video_alpha;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

@@ -1215,24 +1215,26 @@ impl App {
             _ => {}
         }
         let target = if self.settings.enabled("graphic/video") {
-            match self.screen {
-                Screen::Perform | Screen::Results => self
-                    .performance
-                    .as_ref()
-                    .and_then(|game| game.song.video.clone()),
-                Screen::Songs => self
-                    .browser_background
-                    .as_ref()
-                    .and_then(|background| background.video.clone()),
-                _ => self
-                    .pending_song_load
-                    .as_ref()
-                    .and_then(|pending| pending.song.video.clone()),
-            }
+            self.pending_song_load
+                .as_ref()
+                .map(|pending| pending.song.video.clone())
+                .or_else(|| self.song_to_start.as_ref().map(|song| song.video.clone()))
+                .unwrap_or_else(|| match self.screen {
+                    Screen::Perform | Screen::Results | Screen::Join => self
+                        .performance
+                        .as_ref()
+                        .and_then(|game| game.song.video.clone()),
+                    Screen::Songs => self
+                        .browser_background
+                        .as_ref()
+                        .and_then(|background| background.video.clone()),
+                    _ => None,
+                })
         } else {
             None
         };
-        self.video.update(target.as_deref(), self.video_time());
+        self.video
+            .update(target.as_deref(), self.video_time(), self.loading.is_none());
         let camera_index = ((matches!(
             self.screen,
             Screen::Perform | Screen::Results | Screen::Playlist
@@ -1331,20 +1333,28 @@ impl App {
     }
 
     pub fn video_time(&self) -> f64 {
-        let gap = match self.screen {
-            Screen::Perform | Screen::Results => {
-                self.performance.as_ref().map(|game| game.song.video_gap)
-            }
-            Screen::Songs => self
-                .browser_background
-                .as_ref()
-                .map(|background| background.video_gap),
-            _ => None,
-        };
+        let gap = self
+            .pending_song_load
+            .as_ref()
+            .map(|pending| pending.song.video_gap)
+            .or_else(|| self.song_to_start.as_ref().map(|song| song.video_gap))
+            .or_else(|| match self.screen {
+                Screen::Perform | Screen::Results | Screen::Join => {
+                    self.performance.as_ref().map(|game| game.song.video_gap)
+                }
+                Screen::Songs => self
+                    .browser_background
+                    .as_ref()
+                    .map(|background| background.video_gap),
+                _ => None,
+            });
         self.transport.position() - self.settings.number("audio/video_delay") + gap.unwrap_or(0.0)
     }
 
     fn choose_song(&mut self, song: Song, _theme: &Theme) {
+        // C++ constructs a new ScreenSing::Video during selected-song loading,
+        // even when its path matches the browser preview's video.
+        self.video.new_instance();
         self.loading = Some(LoadingOverlay {
             status: "Initializing webcam...".into(),
             progress: 0.1,

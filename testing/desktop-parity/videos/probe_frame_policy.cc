@@ -1,11 +1,35 @@
-// Isolated recorder of Video::tryPop/prepare/render frame-selection policy
-// from game/video.cc at baseline 50fd87da. Decode arrival times are fixture input.
+// Isolated recorder of Video::tryPop/prepare/render frame policy from the
+// pinned source at 50fd87da. Decode arrival times are fixture input.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <deque>
 #include <iomanip>
 #include <iostream>
 #include <vector>
+
+#include "animvalue.hh"
+
+static double fake_seconds;
+static Time fake_now() {
+    return Time() + std::chrono::duration_cast<Clock::duration>(Seconds(fake_seconds));
+}
+static void at(double seconds) { fake_seconds = seconds; }
+static float rendered_alpha;
+struct Window {};
+struct Texture { void draw(Window&) {} };
+struct Color { static Color alpha(float value) { rendered_alpha = value; return {}; } };
+struct ColorTrans { ColorTrans(Window&, Color) {} };
+
+class Video {
+public:
+    explicit Video(double gap): m_videoGap(gap), m_textureTime(), m_alpha(-0.5f, 1.5f) {}
+    void render(Window&, double time);
+    double m_videoGap;
+    double m_textureTime;
+    AnimValue m_alpha;
+    Texture m_texture;
+};
 
 struct Frame { double timestamp; };
 struct CppVideo {
@@ -13,9 +37,8 @@ struct CppVideo {
     std::deque<Frame> queue;
     bool has_texture = false;
     double texture_time = 0.0;
-    double alpha = -0.5;
-    double last_sample = 0.0;
-    bool first_sample = true;
+    double gap;
+    Video video;
     double read_position = 0.0;
     bool seek_asked = false;
 
@@ -29,21 +52,17 @@ struct CppVideo {
         queue.pop_front();
         return true;
     }
-    void sample(double timestamp, double gap) {
+    explicit CppVideo(double video_gap): gap(video_gap), video(video_gap) {}
+    void sample(double timestamp, Window& window) {
         Frame frame{};
         if (try_pop(frame, timestamp + gap)) { texture_time = frame.timestamp; has_texture = true; }
-        double distance = has_texture ? std::abs(texture_time - timestamp - gap) : INFINITY;
-        double dt = first_sample ? 0.0 : timestamp - last_sample;
-        first_sample = false;
-        last_sample = timestamp;
-        double target = distance < 0.4 ? 1.2 : -0.5;
-        double diff = alpha - target;
-        double adjustment = std::min(std::max(dt, 0.0), std::abs(diff));
-        alpha += diff > 0.0 ? -adjustment : adjustment; // AnimValue::get(), rate 1
-        double opacity = std::min(1.0, std::max(0.0, alpha));
+        video.m_textureTime = texture_time;
+        rendered_alpha = 0.0f;
+        at(timestamp);
+        video.render(window, timestamp);
         std::cout << "t=" << timestamp << " cpp_frame=";
         if (has_texture) std::cout << texture_time; else std::cout << "none";
-        std::cout << " cpp_alpha=" << opacity << '\n';
+        std::cout << " cpp_alpha=" << rendered_alpha << '\n';
     }
 };
 
@@ -53,14 +72,17 @@ int main() {
     };
     const double samples[] = {0.0, 0.1, 0.25, 0.45, 0.55, 0.6, 0.7, 0.8};
     constexpr double gap = 0.1;
+    animclock::now = &fake_now;
+    at(0.0);
+    Window window;
     std::size_t next = 0;
-    CppVideo video;
+    CppVideo video(gap);
     for (double now : samples) {
         while (next < arrivals.size() && arrivals[next].first <= now) {
             if (video.queue.size() < CppVideo::max_frames)
                 video.queue.push_back({arrivals[next].second});
             ++next;
         }
-        video.sample(now, gap);
+        video.sample(now, window);
     }
 }

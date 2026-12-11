@@ -2,19 +2,22 @@
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
   "source_sha256": {
     "game/video.cc": "fa6e7e6671535705dff3c30a6cae9cc2c482d040826e5bc0b96e6252aa20060e",
-    "game/ffmpeg.cc": "984849918f85c20684dd43092550ad960c44e0cad2a05173e8e88f3bc626891a"
+    "game/ffmpeg.cc": "984849918f85c20684dd43092550ad960c44e0cad2a05173e8e88f3bc626891a",
+    "game/animvalue.hh": "04579ccefe1c18f9c2e6f50c0aaf6e72c12d6436f4224a02a22a0433a949f7b3"
   },
   "compiler_args": {
     "g++": [
-      "-std=c++11",
+      "-std=c++17",
       "-Wall",
       "-Wextra",
-      "-Werror"
+      "-Werror",
+      "-I",
+      "game"
     ]
   },
   "probe_sha256": {
-    "testing/desktop-parity/videos/probe_frame_policy.cc": "830baebc72d186ffea1d6ede7aa492f1df841c08f0f099184770d79603b9ae4e",
-    "testing/desktop-parity/videos/cpp-frame-policy.expected.txt": "9616312a67f652f08bd9d612c942e09150834ee996651e78a38fd7212e549d32",
+    "testing/desktop-parity/videos/probe_frame_policy.cc": "896c0c014fc1d794857c47d5e4581a6ad18fd123bf11406b3606e4421ba6286a",
+    "testing/desktop-parity/videos/cpp-frame-policy.expected.txt": "1f8d7a4ad5139e3fe883b8ce26517e3d6f3f7656a0926e40b043535eb5213dae",
     "testing/desktop-parity/videos/frame-policy.json": "0d3ae8523ec6ad77ed63f875e1ac109a204b117702188fd049fc7d32525fae79"
   }
 }

@@ -1,8 +1,8 @@
 t=0 cpp_frame=0 cpp_alpha=0
 t=0.1 cpp_frame=0.1 cpp_alpha=0
 t=0.25 cpp_frame=0.2 cpp_alpha=0
-t=0.45 cpp_frame=0.2 cpp_alpha=0
-t=0.55 cpp_frame=0.2 cpp_alpha=0
-t=0.6 cpp_frame=0.5 cpp_alpha=0
-t=0.7 cpp_frame=0.6 cpp_alpha=0
-t=0.8 cpp_frame=0.6 cpp_alpha=0.1
+t=0.45 cpp_frame=0.2 cpp_alpha=0.175
+t=0.55 cpp_frame=0.2 cpp_alpha=0.025
+t=0.6 cpp_frame=0.5 cpp_alpha=0.1
+t=0.7 cpp_frame=0.6 cpp_alpha=0.25
+t=0.8 cpp_frame=0.6 cpp_alpha=0.4

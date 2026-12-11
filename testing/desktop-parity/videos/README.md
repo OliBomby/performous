@@ -7,10 +7,13 @@ recorder. The C++ source files are SHA-256 pinned to baseline
 frame cadence, a late frame after a decode gap, and a 100ms configured video gap.
 
 This is source-derived executable policy evidence. The C++ recorder transcribes
-`Video::tryPop`, its 20-frame bound, texture retention, and the linear
-`AnimValue` alpha update; it does not compile `game/video.cc` or invoke FFmpeg.
-The Rust recorder transcribes `BackgroundVideo`'s one-slot result path and
-400ms `picture()` predicate; it does not execute the graphics worker or
+`Video::tryPop` and its 20-frame bound; it compiles the actual pinned
+`Video::render` method and `AnimValue` implementation with a deterministic clock.
+It also extracts the alpha initializer from the pinned `Video` constructor.
+The source rate is 1.5/s; an earlier recorder incorrectly modeled it as 1/s,
+and the expected C++ trace was corrected to match the source. The Rust recorder
+preserves the historical `BackgroundVideo` one-slot result path and 400ms
+`picture()` predicate; it does not execute the graphics worker or
 `VideoDecoder`. In particular, no decode latency or desktop pixels are
 measured. Expected outputs preserve the observed policy divergence. The
 recording is a characterization, not a parity assertion.

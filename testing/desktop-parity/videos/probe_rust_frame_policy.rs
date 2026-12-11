@@ -1,5 +1,5 @@
-// Source-derived recorder for BackgroundVideo::update/picture policy at the
-// current Rust source revision. It records frame delivery independently of UI.
+// Historical recorder for BackgroundVideo's one-slot update/picture policy
+// before the alpha-fade port. It records the old trace independently of UI.
 #[derive(Clone, Copy)]
 struct Frame { timestamp: f64 }
 

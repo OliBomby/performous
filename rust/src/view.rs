@@ -175,12 +175,13 @@ fn songs(theme: &mut Theme, app: &App) {
         if !app.filtered.is_empty() {
             theme.background("songs_bg_default.svg", WHITE);
         }
-        let video = app.video.picture(app.video_time());
+        let video = app.video.render_target();
         if !app.filtered.is_empty()
-            && let Some(texture) = video
+            && let Some((texture, alpha)) = video
         {
-            draw_fullscreen_texture(texture);
+            draw_fullscreen_texture_alpha(texture, alpha);
         } else if !app.filtered.is_empty()
+            && !app.video.is_selected()
             && let Some(path) = app
                 .browser_background
                 .as_ref()
@@ -197,7 +198,7 @@ fn songs(theme: &mut Theme, app: &App) {
                 .browser_background
                 .as_ref()
                 .is_none_or(|background| background.art.is_none())
-                && video.is_none()
+                && !app.video.is_selected()
             {
                 remaining = 0.0;
             }
@@ -224,9 +225,10 @@ fn songs(theme: &mut Theme, app: &App) {
     }
     if !app.filtered.is_empty() {
         theme.background("songs_bg_default.svg", WHITE);
-        if let Some(texture) = app.video.picture(app.video_time()) {
-            draw_fullscreen_texture(texture);
-        } else if let Some(path) = app
+        if let Some((texture, alpha)) = app.video.render_target() {
+            draw_fullscreen_texture_alpha(texture, alpha);
+        } else if !app.video.is_selected()
+            && let Some(path) = app
             .browser_background
             .as_ref()
             .and_then(|background| background.art.as_ref())
@@ -433,12 +435,12 @@ fn draw_cover_mesh(
     });
 }
 
-fn draw_fullscreen_texture(texture: &Texture2D) {
+fn draw_fullscreen_texture_alpha(texture: &Texture2D, alpha: f32) {
     let height = texture.height() / texture.width().max(1.0);
     picture(
         texture,
         far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height)),
-        WHITE,
+        Color::new(1.0, 1.0, 1.0, alpha),
     );
 }
 
@@ -870,7 +872,14 @@ fn playlist(theme: &mut Theme, app: &App) {
 }
 
 fn join(theme: &mut Theme, app: &App) {
-    backdrop(theme, None, 1, None, None, false);
+    backdrop(
+        theme,
+        None,
+        1,
+        app.video.render_target(),
+        None,
+        false,
+    );
     if app.vocal_setup_active() {
         let rows = app.vocal_setup_rows();
         let labels: Vec<_> = rows.iter().map(|(label, _)| label.as_str()).collect();
@@ -1032,7 +1041,7 @@ fn backdrop(
     theme: &mut Theme,
     path: Option<&Path>,
     background_seed: usize,
-    video: Option<&Texture2D>,
+    video: Option<(&Texture2D, f32)>,
     camera: Option<&Texture2D>,
     static_background: bool,
 ) {
@@ -1083,12 +1092,12 @@ fn backdrop(
             },
         );
     }
-    if let Some(texture) = video {
+    if let Some((texture, alpha)) = video {
         let height = texture.height() / texture.width().max(1.0);
         picture(
             texture,
             far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height)),
-            WHITE,
+            Color::new(1.0, 1.0, 1.0, alpha),
         );
     }
     let height = 1.0 / theme.aspect("sing_bg_top.svg");
@@ -1116,7 +1125,7 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
         theme,
         game.song.background.as_deref(),
         game.fallback_background_seed,
-        app.video.picture(app.video_time()),
+        app.video.render_target(),
         app.camera.picture(),
         true,
     );
