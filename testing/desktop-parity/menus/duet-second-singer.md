@@ -19,7 +19,9 @@ The frame shows P1's `Hello/world` phrase. This run does not establish that the
 application actually opened both configured input channels as separate
 analyzers or entered Duet setup: the command line, stereo source, and
 performance screen alone do not prove either state. It therefore is not a
-valid two-microphone Rust comparison.
+valid two-microphone Rust comparison. A later run with direct two-channel
+runtime evidence is documented in
+[`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md).
 
 ## Original C++ observations
 
@@ -55,9 +57,12 @@ valid two-microphone Rust comparison.
 for each list. The lyric renderer is called for the `vocals` argument it
 receives, using the top anchor `-0.06` and the bottom screen anchor
 `bottom() - 0.07`. This is the intended route when a second singer exists, but
-the native Rust capture does not prove that the run created or selected that
-second singer. Neither the queued P2 lyric nor its active highlight has a
-valid Rust runtime observation yet.
+the native Rust render path can draw the second singer when it receives that
+track. The newer runtime capture confirms two analyzer markers in the chooser,
+but its performance shows only the primary singer. The source diagnosis in
+[`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md) finds that
+`Performance::new`'s fallback selects the primary notes again, so its equality
+gate suppresses the P2 lane.
 
 The score path was visibly different in the characterized Rust source. It
 chained the primary voice and `other_singers`, placing both score badges in
@@ -91,15 +96,13 @@ when P1 and P2 select distinct tracks, according to the compiled lane-gate
 probe. The native C++ screenshot has two virtual input channels. The purported
 Rust `p2-rust-duet/beat-4s.png` has the same C++ provenance and provides no Rust
 runtime evidence. The available Rust `rust-p2-duet/perf-0_25s.png` capture had
-zero usable inputs and only one lane; it is a separate zero-mic case, not
-evidence of a two-mic discrepancy. The new Rust performance-start capture
-verifies startup with the chart and a stereo Pulse source configured by a
-two-microphone command-line route. It does not verify that Rust created two
-input analyzers or that the selected performance used Duet setup. Since it
-also does not show Harmony's lyric lane or active P2 phrase, it cannot establish
-a Rust two-microphone runtime result. The compiled source/component gate and
-C++ screenshot remain the evidence for P2 placement and queued text; there is
-still no valid Rust runtime comparison of P2's lyric lane.
+zero usable inputs and only one lane; it is a separate zero-mic case. The
+newer two-channel Rust run, documented in
+[`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md), proves two active
+analyzer IDs from the chooser and a running stereo Pulse source. It still
+shows only P1 in performance. The source-level component gate and runtime
+capture therefore cover different points: the gate passes, while the actual
+selected secondary track is lost before rendering.
 
 ## Executable score draw checkpoint
 
@@ -127,15 +130,14 @@ The probe also requires the exact-baseline screenshot at
 1280x720. Its visible upper blue and lower red badges corroborate the two C++
 anchor scopes. It does not derive exact screen pixel positions from the image.
 
-## Follow-up capture needed
+## Runtime follow-up
 
-Capture the same duet runtime after the P2 phrase starts (chart tick 32, 4.0
-seconds at 120 BPM with zero gap), with evidence that two distinct microphone
-analyzers are active and Duet setup selected, and with both singers' score
-badges visible. Compare the
-P2 lyric text and highlight, badge tint, score text, and upper/lower placement
-against the exact-baseline C++ run. A separate `:80` C++ capture was attempted
-in the Oracle container; it produced a black frame, so it is not lyric
-evidence. The P2 active highlight appearance remains unobserved in a usable
-native capture; its queued text and lower-lane placement are visible in the
-saved native start frame.
+The requested two-channel runtime was captured, but it exposes a P2 routing
+failure: the chooser shows both colored selectors, while the performance shows
+only P1 at timer `00:00` and still has no P2 lyric at timer `00:04`. See
+[`runtime-capture-rust-a19.md`](runtime-capture-rust-a19.md) for PNG hashes,
+timings, source routing, and the failing `App::perform` to `Performance::new`
+handoff. A separate `:80` C++ capture was attempted in the Oracle container;
+it produced a black frame and is not lyric evidence. The P2 active highlight
+appearance remains unobserved because the Rust runtime never draws the P2
+lane.
