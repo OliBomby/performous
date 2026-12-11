@@ -143,11 +143,61 @@ The source explains why the reverse direction deserves follow-up. Rust
 `DecodedAudio` stores interleaved 48 kHz stereo `f32` samples; the 120-second
 output alone is 46.08 MB (43.9 MiB). Symphonia also builds a full 44.1 kHz
 stereo `f32` source vector while resampling, another 42.34 MB (40.4 MiB) for
-this fixture, so the two vectors together account for at least 84.3 MiB during
-that decode. The C++ `AudioBuffer` instead allocates a 4,320,256-sample
-`int16_t` ring (8.64 MB, about 45 seconds at 48 kHz stereo) and fills it from
-its FFmpeg reader thread. These are source-derived memory sizes, not a
-whole-process memory profile. No production behavior was changed.
+this fixture, so the two vectors together account for at least 88.42 MB
+(84.3 MiB) of logical PCM payload during that decode. The C++ `AudioBuffer`
+instead allocates a 4,320,256-sample `int16_t` ring (8.64 MB, about 45 seconds
+at 48 kHz stereo) and fills it from its FFmpeg reader thread. These are
+source-derived memory sizes, not a whole-process memory profile. No production
+behavior was changed.
+
+## Preview decode readiness and buffering source probe
+
+`probe_preview_readiness.py` verifies that the C++ files in this checkout are
+byte-for-byte the pinned `50fd87da` blobs, checks the Rust source path, then
+compiles small `g++` and `rustc` probes. Run it with the supplied toolchain:
+
+```sh
+source /tmp/performous-rust/verify-env
+python3 rust/bench/song-browser/probe_preview_readiness.py
+```
+
+The C++ probe executes the exact `AudioBuffer::prepare` watermark expression:
+with the default 4,320,256 interleaved-sample ring, readiness requires strictly
+more than 270,016 samples ahead of the read position (2.81268 s at 48 kHz
+stereo), and no more than one ring ahead. The reader's `wantMore()` condition
+normally stops filling at half the allocated ring (2,160,128 samples, about
+22.5 s ahead), with frame-sized overshoot possible. `prepare(pos)` first makes
+a zero-sample read, which can request a seek; a seek clears the ring, advances
+the read cursor to the requested point, and the reader converts that cursor to
+seconds using the interleaved 96 kHz sample rate. Negative requested time is
+zero-filled. Normal reads report EOF at a known decoder EOF or at the declared
+duration, and request a seek if the requested range is before the read cursor
+or runs to the end of the ring. `Music::prepare`
+waits when any track's buffer fails that readiness check, and the audio callback
+promotes the queued music only once every track reports ready. This describes
+the C++ buffering gate, not how long FFmpeg takes to reach it. It also exposes a
+short-file edge: an initial stream with fewer than the watermark's samples
+cannot pass the written-sample test, even after decoder EOF; the normal 8 s and
+120 s fixtures exceed it.
+
+The Rust probe records the current decode boundary instead: `Transport` sends
+`Loaded` after `decode_file_with_normalization` has returned for each track,
+and the Symphonia path accumulates a complete 44.1 kHz `f32` source vector and
+then a complete interleaved 48 kHz `f32` output vector. For the deterministic
+fixtures this is 768,000 output samples before publication for 8 s and
+11,520,000 for 120 s. At logical vector lengths, source plus output payload is
+5.8944 MB and 88.416 MB respectively; this excludes vector capacity slack and
+decoder working memory. It is not a measured decode duration or resident-set
+size. The probe's 1,024-sample counting quantum is only a deterministic
+counter increment and is not an observed FFmpeg frame size.
+
+The prior monitor fixtures remain the only actual audible-start timing evidence
+here. The current Rust preview retains the previous audio and crossfades it
+once the next complete decode is available; for the 120 s fixture the new tone
+was observed about 0.8–0.9 s after the key request in those recorded runs. The
+C++ monitor run is the opposite (120 s to 8 s), so there is still no matched
+C++/Rust short-to-long audible-start measurement. This source probe adds no
+new latency observation and does not claim Windows actual-device latency.
 
 ## Runtime measurement after preview handoff and crossfade
 
