@@ -40,7 +40,7 @@ struct App {{
 }}
 impl App {{
     fn vocal_setup_player_count(&self) -> usize {{ 2 }}
-    fn handoff(&self) -> Option<&str> {{ {handoff} }}
+    fn handoff(&self, choice: &Choice) -> Option<&Choice> {{ {handoff} }}
 }}
 #[derive(Clone)] struct Note {{ pitch: i32 }}
 struct Track {{ notes: Vec<Note> }}
@@ -48,7 +48,7 @@ struct Song {{ vocal_tracks: BTreeMap<&'static str, Track> }}
 struct Vocals {{ notes: Vec<Note> }}
 
 fn second_singer<'a>(
-    song: &'a Song, choice: &Choice, selected_other_vocal_track: Option<&str>,
+    song: &'a Song, choice: &Choice, selected_other_vocal_track: Option<&Choice>,
 ) -> Vocals {{
     let vocal_tracks: Vec<_> = song.vocal_tracks.values()
         .filter(|track| !track.notes.is_empty()).collect();
@@ -72,8 +72,10 @@ fn main() {{
     tracks.insert("Vocals", Track {{ notes: vec![Note {{ pitch: 60 }}] }});
     tracks.insert("Vocals backing", Track {{ notes: vec![Note {{ pitch: 72 }}] }});
     let song = Song {{ vocal_tracks: tracks }};
-    let other = second_singer(&song, lead, app.handoff());
+    let other = second_singer(&song, lead, app.handoff(lead));
     assert_eq!(other.notes[0].pitch, 72, "P2 should receive Harmony Singer");
+    let instrument = Choice {{ mode: Mode::Other, name: "Guitar".into(), track: "Guitar" }};
+    assert!(app.handoff(&instrument).is_none(), "duet handoff must not affect instrument play");
 }}
 '''
 
@@ -86,9 +88,7 @@ with tempfile.TemporaryDirectory(prefix="performous-duet-handoff-") as temp:
         raise SystemExit(built.returncode)
     run = subprocess.run([str(binary)], check=False, capture_output=True, text=True)
 
-if run.returncode == 0:
-    raise SystemExit("handoff no longer reproduces the baseline failure")
-if "P2 should receive Harmony Singer" not in run.stderr:
+if run.returncode != 0:
     print(run.stderr, end="")
-    raise SystemExit("compiled probe failed for a reason other than the P2 assertion")
-print("compiled source-extract probe reproduces P2 chart handoff failure")
+    raise SystemExit("compiled source-extract probe failed")
+print("compiled source-extract probe confirms P2 receives the selected Harmony Singer track")

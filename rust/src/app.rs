@@ -1485,9 +1485,12 @@ impl App {
             self.microphone_tracks().count(),
             self.track_choices
                 .get(self.vocal_setup_tracks[1])
-                .filter(|_| self.vocal_setup_duet && self.vocal_setup_player_count() > 1)
-                .filter(|choice| choice.mode == Mode::Vocals)
-                .map(|choice| choice.name.as_str()),
+                .filter(|_| {
+                    choice.mode == Mode::Vocals
+                        && self.vocal_setup_duet
+                        && self.vocal_setup_player_count() > 1
+                })
+                .filter(|choice| choice.mode == Mode::Vocals),
         ) else {
             return;
         };

@@ -153,19 +153,20 @@ mod duet_track_choice_tests {
             .iter()
             .find(|choice| choice.track == "Vocals backing")
             .unwrap();
-        // App::perform currently sends this display name to Performance::new.
-        let game = Performance::new(
-            song,
-            lead,
-            &Settings::default(),
-            2,
-            Some(harmony.name.as_str()),
-        )
-        .unwrap();
+        let game = Performance::new(song, lead, &test_settings(), 2, Some(harmony)).unwrap();
 
         assert_eq!(game.other_singers.len(), 1);
         assert_eq!(game.other_singers[0].notes[0].pitch, 72);
         assert_ne!(game.other_singers[0].notes[0].pitch, 60);
+    }
+
+    fn test_settings() -> Settings {
+        let mut directories = crate::settings::Directories::discover().unwrap();
+        directories.user = std::env::temp_dir().join(format!(
+            "performous-handoff-settings-{}",
+            std::process::id()
+        ));
+        Settings::load(&directories).unwrap()
     }
 }
 
@@ -281,7 +282,7 @@ impl Performance {
         choice: &ModeChoice,
         settings: &Settings,
         microphones: usize,
-        selected_other_vocal_track: Option<&str>,
+        selected_other_vocal_track: Option<&ModeChoice>,
     ) -> Option<Self> {
         let miss_penalty = settings.enabled("game/instrument_miss_penalty");
         let mut recorded_chart = serde_json::Value::Null;
@@ -358,8 +359,9 @@ impl Performance {
             (0..count)
                 .map(|index| {
                     let pick = if index == 0
-                        && let Some(name) = selected_other_vocal_track
-                        && let Some(selected) = song.vocal_tracks.get(name)
+                        && let Some(choice) = selected_other_vocal_track
+                        && choice.mode == Mode::Vocals
+                        && let Some(selected) = song.vocal_tracks.get(&choice.track)
                         && !selected.notes.is_empty()
                     {
                         selected
