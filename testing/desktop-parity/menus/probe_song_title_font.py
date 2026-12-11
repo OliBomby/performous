@@ -4,8 +4,10 @@
 This compiles a tiny Pango/Cairo program in the original Ubuntu 24.04 C++
 container. It checks the baseline SVG style and bundled font provenance, then
 compares measured normal/bold Pango outlines at the app's recorded text LOD.
-The Rust side is a source-component check; this is not a Rust runtime raster
-differential.
+The Rust side checks the current title-only hinted Mono point hook and its
+runnable point/advance characterization tests; this is not a Rust runtime
+raster differential. The earlier unemboldened Rust observation remains in the
+fixture as history and is not treated as the current implementation.
 """
 import argparse
 import hashlib
@@ -137,9 +139,29 @@ def rust_evidence() -> dict:
     weight_match = re.search(r'let bold = matches!\(prop\("font-weight"\), Some\("bold" \| "bolder" \| "700"\)\);', theme)
     typeface_branch = re.search(r'let font = prop\("font-family"\).*?\.unwrap_or_else\(\|\| match \(bold, oblique\)', theme, re.S)
     font_load = 'mono: font("DroidSansMono.ttf")' in theme
-    no_bold_transform = "embolden" not in text.lower() and "weight" not in text.lower()
+    title_only_hook = (
+        'if name == "sing-songinfo.svg"' in theme
+        and "style.bold" in theme
+        and "style.font == Typeface::Mono" in theme
+        and "text.is_ascii()" in theme
+        and "hint_scale: advance_device_scale" in theme
+        and "advance_device_scale," in theme
+    )
+    safe_hook = (
+        "if hint_ppem.is_some()" in text
+        and "outline.draw_with_point_hook(DrawMemory::Scratch, &mut sink, &mut title_embolden::hook)" in text
+        and "outline.draw(DrawMemory::Scratch, &mut sink)" in text
+    )
+    embolden_tests = (ROOT / "rust/src/desktop/render/title_embolden.rs").read_text()
+    point_fixture_test = "fn glyph_51_matches_freetype_2_13_2_hint_point_fixture()" in embolden_tests
+    multi_glyph_test = "fn four_pinned_freetype_point_families()" in embolden_tests
+    advance_test = (
+        "fn singing_title_advances_round_at_configured_offscreen_scale()" in text
+        and "assert!((captured.width * 3.0 - 594.0).abs() < 0.01);" in text
+    )
     songinfo = '"sing-songinfo.svg"' in view and 'format!("{} - {}", game.song.artist, game.song.title)' in view
-    if not (family_match and weight_match and typeface_branch and font_load and no_bold_transform and songinfo):
+    if not (family_match and weight_match and typeface_branch and font_load and title_only_hook and safe_hook
+            and point_fixture_test and multi_glyph_test and advance_test and songinfo):
         raise SystemExit("Rust song-info font path changed; re-characterize the live implementation")
     source_component = json.loads(subprocess.run(
         [sys.executable, str(HERE / "probe_song_title.py")],
@@ -149,12 +171,26 @@ def rust_evidence() -> dict:
         "songinfo_call": "sing-songinfo.svg: artist - title",
         "family_branch": "Droid Sans Mono => Typeface::Mono (runs before bold/oblique fallback)",
         "bold_property_parsed": True,
-        "bold_affects_selected_typeface": False,
+        "font_face_remains_regular_mono": True,
+        "title_only_hinted_bold_hook": title_only_hook and safe_hook,
+        "hook_scope": "raw hinted-outline point hook is called only when title hint_ppem is present; ordinary outlines use draw()",
+        "runnable_reference_tests": {
+            "single_glyph_points": point_fixture_test,
+            "four_glyph_points": multi_glyph_test,
+            "title_advance_rounding": advance_test,
+            "commands": [
+                "cargo test --manifest-path rust/Cargo.toml glyph_51_matches_freetype_2_13_2_hint_point_fixture",
+                "cargo test --manifest-path rust/Cargo.toml four_pinned_freetype_point_families",
+                "cargo test --manifest-path rust/Cargo.toml singing_title_advances_round_at_configured_offscreen_scale",
+            ],
+            "advance_scope": "Rust title test pins rounded HarfRust shaped advances at 594 device pixels; FreeType reference glyph-slot delta +95/64 px is reported separately and is not changed by the raw point hook.",
+        },
         "font_asset": FONT,
         "font_asset_sha256": FONT_SHA256,
-        "font_loaded_as": "bundled regular Mono; no bold variant or synthetic embolden in text renderer",
+        "font_loaded_as": "bundled Regular Mono; title-only hinted point synthesis is applied for bold, matching the C++ request for regular Mono plus Fontconfig/Cairo synthesis at the mechanism level",
+        "historical_observation": "Before 584e4ae6, the Rust path selected the unemboldened regular outline; retained in song-title-font.json as historical evidence.",
         "pinned_source_component": source_component,
-        "parity": "RED: C++ bold path has FC_EMBOLDEN=true; Rust selects the unemboldened regular outline",
+        "parity": "Pango and Rust both use the Regular Mono face with bold synthesis; Rust point evidence covers four pinned glyph families, while complete raster parity is unresolved",
     }
 
 
@@ -320,15 +356,20 @@ def main() -> None:
         return
     if expected is None:
         raise SystemExit(f"missing metrics fixture: {FIXTURE}")
-    if result != expected:
+    # Keep the original Pango/Cairo run pinned exactly. Rust source evidence is
+    # deliberately live because the fixture's old RED observation predates
+    # the title-only hinted point hook.
+    cpp_keys = ("baseline", "capture_case", "runtime_versions", "normal", "bold", "bold_minus_normal", "mechanism", "shaping_positions", "raster_differential")
+    if any(result[key] != expected[key] for key in cpp_keys):
         print(json.dumps(result, indent=2))
         raise SystemExit("Pango/Cairo or Rust source characterization differs from pinned fixture")
     print(json.dumps({
         "baseline": BASELINE,
-        "status": "RED: font weight differs",
+        "status": "Pango and Rust use Regular Mono with bold synthesis; current title-only hinted hook and point fixtures characterized; raster parity not established",
         "pango_cairo_path_delta_at_36px": delta,
         "fc_embolden_normal_bold": [normal["fontconfig_embolden"], bold["fontconfig_embolden"]],
-        "rust_weight_selection_matches_cpp": False,
+        "rust_title_only_hinted_hook": result["rust"]["title_only_hinted_bold_hook"],
+        "rust_reference_tests_present": result["rust"]["runnable_reference_tests"],
         "raster_differential": result["raster_differential"],
     }, indent=2))
 

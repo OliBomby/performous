@@ -24,11 +24,7 @@ fn muldiv(a: i32, b: i32, c: i32) -> i32 {
         c.unsigned_abs() as u64,
     );
     let q = (a * b + (c >> 1)) / c;
-    if neg {
-        -(q as i32)
-    } else {
-        q as i32
-    }
+    if neg { -(q as i32) } else { q as i32 }
 }
 fn norm(v: &mut V) -> u32 {
     let (mut x, mut y) = (v.x.unsigned_abs(), v.y.unsigned_abs());
@@ -486,7 +482,7 @@ fn four_pinned_freetype_point_families() {
             .collect();
         assert_eq!(&actual, expected, "glyph {id}");
         println!(
-            "glyph {id}: exact {} points; advance +95/64 px",
+            "glyph {id}: exact {} points; FreeType reference advance delta +95/64 px (not mutated by this point hook)",
             actual.len()
         );
     }

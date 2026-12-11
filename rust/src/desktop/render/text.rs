@@ -85,7 +85,11 @@ impl Font {
             return empty();
         }
         let scaler = if let Some(ppem) = hint_ppem {
-            ScalerFont::hinted(self.font.clone(), f32::from(ppem), skrifa::HintOptions::interpreter())
+            ScalerFont::hinted(
+                self.font.clone(),
+                f32::from(ppem),
+                skrifa::HintOptions::interpreter(),
+            )
         } else {
             ScalerFont::unhinted(self.font.clone(), Some(f32::from(size)))
         };
@@ -107,7 +111,9 @@ impl Font {
         if let Some(ppem) = hint_ppem {
             let factor = f32::from(ppem) / f32::from(size.max(1));
             if factor > 1.0 {
-                let Some(scaled) = path.transform(Transform::from_scale(1.0 / factor, 1.0 / factor)) else {
+                let Some(scaled) =
+                    path.transform(Transform::from_scale(1.0 / factor, 1.0 / factor))
+                else {
                     return empty();
                 };
                 path = scaled;
@@ -491,14 +497,18 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
             );
             frame(|frame| {
                 for positioned in glyphs {
-                    let hint_ppem = params.hint_scale
+                    let hint_ppem = params
+                        .hint_scale
                         .filter(|scale| scale.is_finite() && *scale > 1.0)
                         .map(|scale| {
                             (f32::from(params.font_size) * scale)
                                 .round()
-                                .clamp(1.0, MAX_GLYPH_DIMENSION as f32) as u16
+                                .clamp(1.0, MAX_GLYPH_DIMENSION as f32)
+                                as u16
                         });
-                    let glyph = positioned.font.glyph(positioned.id, params.font_size, hint_ppem);
+                    let glyph = positioned
+                        .font
+                        .glyph(positioned.id, params.font_size, hint_ppem);
                     if glyph.width == 0 || glyph.height == 0 {
                         continue;
                     }

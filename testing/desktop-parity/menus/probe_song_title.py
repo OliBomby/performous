@@ -2,7 +2,9 @@
 """Compare pinned C++ song-info anchor/style with the current Rust draw call.
 
 This is a source/component characterization, not a rendered desktop or
-glyph-raster differential. It deliberately exits nonzero while Rust differs.
+glyph-raster differential. It reports location, family, integer font-size and
+semantic-weight comparisons separately; the stock Mono parser floors font
+size and does not provide a bold Mono face.
 """
 import hashlib
 import json
@@ -46,6 +48,8 @@ def main() -> None:
         re.S,
     ):
         raise RuntimeError("Theme::text_at_bottom does not retain the SVG x anchor and use screen-relative bottom")
+    if not re.search(r"point:\s*\(x\s*/\s*width\s*-\s*0\.5,\s*\(y\s*-\s*height\s*\*\s*0\.5\)\s*/\s*width\)", theme_rs):
+        raise RuntimeError("TextStyle parser no longer maps the SVG x coordinate to the normalized draw anchor")
 
     root = ET.fromstring(svg_text)
     text = next(node for node in root.iter() if node.tag.endswith("}text"))
@@ -71,11 +75,16 @@ def main() -> None:
     assert expected["rust"]["parsed_typeface"] == parsed_typeface
     assert expected["rust"]["parsed_font_size_px"] == parsed_size
 
+    rust_font_size = float(parsed_size)
+    family_matches = parsed_typeface == "Mono"
+    size_floor_matches = parsed_size == int(svg_size)
+    bold_weight_matches = False  # The stock theme parser selects Mono before its weight fallback.
     observed = {
         "baseline": BASELINE,
         "cpp_anchor": cpp_x,
         "rust_anchor": cpp_x if rust_offset == -0.01 else None,
         "anchor_delta_screen_widths": 0.0 if rust_offset == -0.01 else None,
+        "anchor_evidence": "source-level: TextStyle::parse computes x/width - 0.5 and text_at_bottom passes style.point.0; no runtime placement capture",
         "rust_bottom_offset": rust_offset,
         "svg_text_anchor": svg_anchor,
         "svg_font_family": svg_family,
@@ -84,12 +93,18 @@ def main() -> None:
         "rust_parsed_typeface": parsed_typeface,
         "rust_parsed_font_size_px": parsed_size,
         "location_matches": rust_offset == -0.01,
-        "style_selection_matches": parsed_typeface == "Mono" and svg_weight == "bold" and parsed_size == svg_size,
+        "rust_font_size_floor_px": rust_font_size,
+        "family_matches": family_matches,
+        "font_size_floor_matches": size_floor_matches,
+        "requested_bold_weight": svg_weight == "bold",
+        "bold_weight_face_selection_matches": bold_weight_matches,
+        "style_selection_matches": family_matches and size_floor_matches and bold_weight_matches,
+        "style_selection_status": "Mono face remains Regular; Rust applies title-only hinted synthesis for requested bold. Face selection and complete visual parity are separate; raster was not compared.",
         "glyph_raster_compared": False,
     }
     print(json.dumps(observed, indent=2))
     if not observed["location_matches"]:
-        raise SystemExit("RED: singing song-title anchor differs from pinned C++ source; glyph raster was not compared")
+        raise SystemExit("singing song-title anchor differs from pinned C++ source; glyph raster was not compared")
 
 
 if __name__ == "__main__":
