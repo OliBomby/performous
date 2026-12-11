@@ -1,0 +1,5 @@
+new_music_normal update=1 start=8 tracks=Guitar=next.ogg
+same_map_different_song update=0 calls_delta=0
+same_paths_different_stem_label update=1
+jukebox_override start=0 tracks=Guitar=full.ogg,Preview=short.ogg
+ended_identical_music update=1 calls=2
