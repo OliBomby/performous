@@ -11,7 +11,11 @@ capture: its `game.log` identifies Performous 1.3.1, loads paths from `/src`,
 and records the C++ PortAudio setup. It was captured from the original C++
 Docker image and must not be used as evidence for Rust behavior. The separate
 `rust-p2-duet` capture is Rust, but its log records zero usable inputs and only
-one lane. No authentic Rust two-microphone duet screenshot has been verified.
+one lane. A genuine Rust performance-start frame is now preserved at
+`/tmp/performous-cpp-native-out/captures/rust-duet-real/performance-start.png`.
+It uses the original chart and the launch setting `dev=default out=2
+mics=blue,red`; the 2-channel Pulse null source was active during performance.
+The frame shows P1's `Hello/world` phrase, before P2's beat-32 phrase begins.
 
 ## Original C++ observations
 
@@ -79,10 +83,11 @@ probe. The native C++ screenshot has two virtual input channels. The purported
 Rust `p2-rust-duet/beat-4s.png` has the same C++ provenance and provides no Rust
 runtime evidence. The available Rust `rust-p2-duet/perf-0_25s.png` capture had
 zero usable inputs and only one lane; it is a separate zero-mic case, not
-evidence of a two-mic discrepancy. The lane-gate probe records a
-source/component result, but does not establish Rust runtime placement or
-displayed lyrics. A genuine Rust two-mic capture of this chart is still needed
-before making a runtime comparison.
+evidence of a two-mic discrepancy. The new Rust performance-start capture
+verifies startup with the chart and two-channel input route. It does not show
+Harmony's lyric lane or active P2 phrase, so the compiled source/component
+gate and C++ screenshot remain the only evidence for P2 placement and queued
+text; there is still no runtime comparison of the P2 lyric lane.
 
 ## Executable score draw checkpoint
 
