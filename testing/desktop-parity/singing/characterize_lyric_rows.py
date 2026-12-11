@@ -50,6 +50,7 @@ def main():
     dims_h = source("game/texture.hh")
     dims_cc = source("game/texture.cc")
     rust = source("rust/src/view.rs")
+    lifecycle = source("rust/src/lyric_lifecycle.rs")
     # Assertions tie these calculations to the source implementation, including
     # anchor signs and the rule that a row expires strictly after its last note.
     required = [
@@ -64,8 +65,11 @@ def main():
         (rust, "VocalLayout::Top => -0.06"),
         (rust, "VocalLayout::Full if karaoke == 2.0 => 0.0"),
         (rust, "_ => bottom() - 0.07"),
-        (rust, "partition_point(|note| note.end < game.time)"),
-        (rust, "top + 0.04"),
+        (lifecycle, "chart_time > row.last_note_end"),
+        (lifecycle, "notes[self.cursor].lyric_begin() < chart_time + 4.0"),
+        (lifecycle, "row.note_start"),
+        (rust, "let line_spacing = 0.04;"),
+        (rust, "top + line_spacing + row.extra_spacing * line_spacing"),
     ]
     for text, fragment in required:
         if fragment not in text:

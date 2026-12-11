@@ -65,10 +65,16 @@ const WHITE: Color = Color;
 #[derive(Clone, Copy, PartialEq, Eq)] enum Mode { Vocals, Guitar }
 #[derive(Clone, Copy, PartialEq, Eq)] enum DeviceType { Generic, Guitar }
 struct ModeChoice { mode: Mode, name: String }
+struct Texture2D;
+struct BackgroundVideo;
+impl BackgroundVideo {
+ fn render_target(&self) -> Option<(&Texture2D, f32)> { None }
+}
 #[derive(Clone, Copy, PartialEq, Eq)] enum Screen { Join }
 #[derive(Clone, Copy, PartialEq, Eq)] enum Nav { Up, Down, Left, Right, Start, Back, Pause }
 struct App { screen: Screen, track_choices: Vec<ModeChoice>, selected_track: usize,
  joining: Option<u8>, join_device: Option<DeviceType>, song_to_start: Option<()>,
+ video: BackgroundVideo,
  vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: [usize;2], vocal_setup_duet_tracks: [usize;2], analyzer_ids: Vec<String>, vocal_chooser_width: Cell<f32>, closed: bool, quit_requested: bool }
 struct Theme { events: Vec<String> }
 impl Theme {
@@ -79,7 +85,7 @@ impl Theme {
  fn text_width(&mut self, _: &str, _: &str) -> f32 { 0.12 }
  fn aspect(&mut self, _: &str) -> f32 { 0.9287 }
 }
-fn backdrop(_: &mut Theme, _: Option<&std::path::Path>, _: usize, _: Option<&u8>, _: Option<&u8>, _: bool) {}
+fn backdrop(_: &mut Theme, _: Option<&std::path::Path>, _: usize, _: Option<(&Texture2D, f32)>, _: Option<&u8>, _: bool) {}
 fn controller_matches(mode: Mode, device: DeviceType) -> bool { matches!((mode,device),(Mode::Guitar,DeviceType::Guitar)) }
 fn cycle(index: &mut usize, len: usize, direction: isize) { if len != 0 { *index = (*index as isize + direction).rem_euclid(len as isize) as usize; } }
 impl App {
@@ -103,7 +109,7 @@ impl App {
     harness += "fn join(theme: &mut Theme, app: &App) {" + join + "}\n"
     harness += r'''fn main() {
  let choices = vec!["Lead", "Harmony", "Together"].into_iter().map(|name| ModeChoice{mode:Mode::Vocals,name:name.into()}).collect();
- let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],analyzer_ids:vec!["blue".into(),"red".into()],vocal_chooser_width:Cell::new(0.5),closed:false,quit_requested:false};
+ let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),video:BackgroundVideo,vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],analyzer_ids:vec!["blue".into(),"red".into()],vocal_chooser_width:Cell::new(0.5),closed:false,quit_requested:false};
  let mut theme=Theme{events:Vec::new()}; join(&mut theme,&app); let duet=theme.events.clone();
  app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Down,&theme); let focus_after_down=app.vocal_setup_focus;
  app.navigate_vocal_setup(Nav::Right,&theme); app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Right,&theme);

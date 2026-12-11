@@ -1,3 +1,4 @@
 prompt=   ENTER to skip instrumental break
 cpp_position=24
+# Historical Rust observation; the current probe reports 24.
 rust_position=25

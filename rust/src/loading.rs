@@ -76,13 +76,8 @@ mod tests {
         for observed in fixture["observed"].as_array().expect("observations") {
             let progress = observed["progress"].as_f64().expect("progress") as f32;
             assert_eq!(
-                percent(progress),
-                observed["events"][0]
-                    .as_str()
-                    .unwrap()
-                    .trim_start_matches("status:Loading ")
-                    .parse::<i32>()
-                    .unwrap()
+                observed["events"][0].as_str().unwrap(),
+                format!("status:Loading {}%", percent(progress))
             );
             let actual = segments(progress);
             assert_eq!(
@@ -91,11 +86,17 @@ mod tests {
             );
             for (segment, expected) in actual.iter().zip(observed["segments"].as_array().unwrap()) {
                 let vertices = expected["vertices"].as_array().unwrap();
-                assert_eq!(segment.left, vertices[0][0].as_f64().unwrap() as f32);
-                assert_eq!(segment.right, vertices[1][0].as_f64().unwrap() as f32);
-                assert_eq!(segment.top, vertices[0][1].as_f64().unwrap() as f32);
-                assert_eq!(segment.bottom, vertices[2][1].as_f64().unwrap() as f32);
-                assert_eq!(segment.alpha, expected["alpha"].as_f64().unwrap() as f32);
+                // C++ computes these coordinates with float literals, while
+                // the fixture records their decimal serialization as f64.
+                let close = |actual: f32, expected: f64| {
+                    assert!((f64::from(actual) - expected).abs() <= 1.0e-7,
+                        "{actual} differs from pinned C++ value {expected}");
+                };
+                close(segment.left, vertices[0][0].as_f64().unwrap());
+                close(segment.right, vertices[1][0].as_f64().unwrap());
+                close(segment.top, vertices[0][1].as_f64().unwrap());
+                close(segment.bottom, vertices[2][1].as_f64().unwrap());
+                close(segment.alpha, expected["alpha"].as_f64().unwrap());
             }
         }
     }

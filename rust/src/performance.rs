@@ -826,7 +826,12 @@ mod vocal_playback_status_tests {
         let other = [note(27.0, 29.0)];
         assert_eq!(instrumental_skip(20.0, [&lead[..], &other[..]]), Some(4.0));
         assert_eq!(instrumental_skip(-1.0, [&lead[..]]), Some(28.0));
-        assert_eq!(instrumental_skip(25.0, [&lead[..]]), None);
+        // Song::status uses note.begin > time + 4.0: at t=25 the
+        // t=30 note is an instrumental break, and START anchors at t=27.
+        assert_eq!(vocal_status(25.0, &lead), VocalStatus::InstrumentalBreak);
+        assert_eq!(instrumental_skip(25.0, [&lead[..]]), Some(2.0));
+        // At the exact four-second boundary the source status is Normal.
+        assert_eq!(vocal_status(26.0, &lead), VocalStatus::Normal);
         assert_eq!(instrumental_skip(27.0, [&other[..]]), None);
     }
 }
