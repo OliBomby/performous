@@ -254,6 +254,7 @@ pub fn run(
         paths,
         theme_name(&settings, &themes),
         settings.number("graphic/svg_lod") as f32,
+        settings.number("graphic/text_lod") as f32,
     );
     let mut app = App::new(directories, settings, folders, themes);
     let mut controllers = Gilrs::new().ok();

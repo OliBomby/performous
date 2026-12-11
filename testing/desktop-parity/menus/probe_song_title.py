@@ -40,7 +40,11 @@ def main() -> None:
     if not match:
         raise RuntimeError("could not extract singing song-info bottom draw call from Rust view.rs")
     rust_offset = float(match.group(1))
-    if not re.search(r"self\.draw_text\(style, text, \(style\.point\.0, bottom\(\) \+ offset\), 1\.0\)", theme_rs):
+    if not re.search(
+        r"self\.draw_text\(\s*style,\s*text,\s*\(style\.point\.0, bottom\(\) \+ offset\),\s*1\.0,\s*advance_device_scale,\s*\)",
+        theme_rs,
+        re.S,
+    ):
         raise RuntimeError("Theme::text_at_bottom does not retain the SVG x anchor and use screen-relative bottom")
 
     root = ET.fromstring(svg_text)

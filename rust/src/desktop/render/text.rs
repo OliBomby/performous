@@ -234,6 +234,9 @@ struct PositionedGlyph<'a> {
     id: u32,
     x: f32,
     y: f32,
+    advance_x: f32,
+    offset_x: f32,
+    offset_y: f32,
 }
 
 fn shape_run<'a>(
@@ -273,6 +276,9 @@ fn shape_run<'a>(
             id: info.glyph_id,
             x: *cursor + rtl_shift + position.x_offset as f32 * units_to_pixels,
             y: position.y_offset as f32 * units_to_pixels,
+            advance_x: position.x_advance as f32 * units_to_pixels,
+            offset_x: position.x_offset as f32 * units_to_pixels,
+            offset_y: position.y_offset as f32 * units_to_pixels,
         });
         *cursor += position.x_advance as f32 * units_to_pixels;
     }
@@ -323,12 +329,25 @@ pub fn measure_text(
     font_size: u16,
     font_scale: f32,
 ) -> TextDimensions {
+    measure_text_with_device_rounding(text, font, font_size, font_scale, 0.0)
+}
+
+/// Measures text while rounding each shaped advance at the source renderer's
+/// offscreen device scale, then converting the positions back to layout units.
+pub fn measure_text_with_device_rounding(
+    text: &str,
+    font: Option<&Font>,
+    font_size: u16,
+    font_scale: f32,
+    device_scale: f32,
+) -> TextDimensions {
     if text.is_empty() || font_size == 0 || font_scale <= 0.0 {
         return TextDimensions::default();
     }
     with_font(font, |font| {
         with_font(None, |fallback| {
-            let (glyphs, width) = shaped_glyphs(text, font, Some(fallback), font_size);
+            let (mut glyphs, width) = shaped_glyphs(text, font, Some(fallback), font_size);
+            let width = round_glyph_advances(&mut glyphs, width, device_scale);
             let mut low = f32::INFINITY;
             let mut high = f32::NEG_INFINITY;
             for positioned in &glyphs {
@@ -358,12 +377,33 @@ pub fn measure_text(
     .unwrap_or_default()
 }
 
+fn round_glyph_advances(glyphs: &mut [PositionedGlyph<'_>], width: f32, scale: f32) -> f32 {
+    if !scale.is_finite() || scale <= 0.0 {
+        return width;
+    }
+    let mut cursor = 0.0;
+    for glyph in glyphs {
+        glyph.x = cursor + pango_pixels(glyph.offset_x * scale) / scale;
+        glyph.y = pango_pixels(glyph.offset_y * scale) / scale;
+        cursor += pango_pixels(glyph.advance_x * scale) / scale;
+    }
+    cursor.max(0.0)
+}
+
+fn pango_pixels(pixels: f32) -> f32 {
+    // PANGO_PIXELS(d) is integer division of (d + PANGO_SCALE / 2) by
+    // PANGO_SCALE, which truncates toward zero for negative positions.
+    (pixels + 0.5).trunc()
+}
+
 #[derive(Clone, Copy)]
 pub struct TextParams<'a> {
     pub font: Option<&'a Font>,
     pub font_size: u16,
     pub font_scale: f32,
     pub font_scale_aspect: f32,
+    /// Round each glyph advance at this offscreen device scale before drawing.
+    pub advance_device_scale: Option<f32>,
     pub color: Color,
     /// SVG outline color, composited over the glyph fill.
     pub stroke_color: Color,
@@ -381,6 +421,7 @@ impl Default for TextParams<'_> {
             font_size: 20,
             font_scale: 1.0,
             font_scale_aspect: 1.0,
+            advance_device_scale: None,
             color: WHITE,
             stroke_color: super::BLACK,
             stroke_width: 0.0,
@@ -417,7 +458,12 @@ pub fn draw_text_ex(text: &str, x: f32, baseline: f32, params: TextParams<'_>) {
     }
     with_font(params.font, |font| {
         with_font(None, |fallback| {
-            let (glyphs, _) = shaped_glyphs(text, font, Some(fallback), params.font_size);
+            let (mut glyphs, width) = shaped_glyphs(text, font, Some(fallback), params.font_size);
+            round_glyph_advances(
+                &mut glyphs,
+                width,
+                params.advance_device_scale.unwrap_or(0.0),
+            );
             frame(|frame| {
                 for positioned in glyphs {
                     let glyph = positioned.font.glyph(positioned.id, params.font_size);
@@ -600,6 +646,30 @@ impl Glyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn singing_title_advances_round_at_configured_offscreen_scale() {
+        let bytes = include_bytes!("../../../../data/fonts/DroidSansMono.ttf");
+        let font = load_ttf_font_from_bytes(bytes).expect("load bundled mono font");
+        let title = "Performous - Port Duet Demo";
+        let captured_glyph_ids = [
+            51, 72, 85, 73, 82, 85, 80, 82, 88, 86, 3, 16, 3, 51, 82, 85, 87, 3, 39, 88, 72, 87, 3,
+            39, 72, 80, 82,
+        ];
+        let captured = measure_text_with_device_rounding(title, Some(&font), 12, 1.0, 3.0);
+        assert!((captured.width * 3.0 - 594.0).abs() < 0.01);
+        let (mut glyphs, nominal_width) = shaped_glyphs(title, &font, None, 12);
+        let width = round_glyph_advances(&mut glyphs, nominal_width, 3.0);
+        assert_eq!(glyphs.len(), 27);
+        assert_eq!(
+            glyphs.iter().map(|glyph| glyph.id).collect::<Vec<_>>(),
+            captured_glyph_ids
+        );
+        assert!((width * 3.0 - 594.0).abs() < 0.01);
+        for (index, glyph) in glyphs.iter().enumerate() {
+            assert!((glyph.x * 3.0 - index as f32 * 22.0).abs() < 0.01);
+        }
+    }
 
     #[test]
     fn bundled_truetype_and_opentype_fonts_shape_measure_and_render() {

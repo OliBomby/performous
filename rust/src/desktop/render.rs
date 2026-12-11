@@ -12,7 +12,10 @@ pub use stereo::{
     compose_in_place, far_plane_transform, frame_packed_over_under_layout, render_frame,
     world_z_disparity_pixels,
 };
-pub use text::{Font, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes, measure_text};
+pub use text::{
+    Font, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes, measure_text,
+    measure_text_with_device_rounding,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Color {
@@ -1070,7 +1073,7 @@ mod tests {
         let matrix_elapsed = matrix_start.elapsed();
 
         let data = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
-        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5);
+        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5, 1.5);
         let intro_start = Instant::now();
         for frame_index in 0..FRAMES {
             clear_background(Color::from_rgba(12, 16, 24, 255));
@@ -1164,7 +1167,7 @@ mod tests {
 
         resize_framebuffer(1366, 768).unwrap();
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
-        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5);
+        let mut theme = crate::theme::Theme::new(vec![data], "default".into(), 1.5, 1.5);
         theme.background_matrix(
             "intro_bg.svg",
             glam::Mat4::from_axis_angle(glam::Vec3::ONE.normalize(), 0.71),

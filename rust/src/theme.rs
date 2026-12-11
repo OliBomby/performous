@@ -109,6 +109,7 @@ pub struct Theme {
     fonts: Fonts,
     svg_options: usvg::Options<'static>,
     svg_quality: f32,
+    text_lod: f32,
     backgrounds: Vec<PathBuf>,
     language: Option<usize>,
     catalog: Catalog,
@@ -125,7 +126,7 @@ struct Fonts {
 }
 
 impl Theme {
-    pub fn new(paths: Vec<PathBuf>, name: String, svg_quality: f32) -> Self {
+    pub fn new(paths: Vec<PathBuf>, name: String, svg_quality: f32, text_lod: f32) -> Self {
         let font = |name| {
             paths.iter().find_map(|path| {
                 let bytes = fs::read(path.join("fonts").join(name)).ok()?;
@@ -164,6 +165,7 @@ impl Theme {
             fonts,
             svg_options,
             svg_quality,
+            text_lod,
             backgrounds,
             language: None,
             catalog: Catalog::default(),
@@ -213,6 +215,7 @@ impl Theme {
             self.catalog.get(text),
             point.unwrap_or(style.point),
             1.0,
+            None,
         )
     }
 
@@ -227,7 +230,7 @@ impl Theme {
         let mut style = self.style(style);
         style.fill = color;
         style.stroke.a *= color.a;
-        self.draw_text(style, self.catalog.get(label), point, zoom);
+        self.draw_text(style, self.catalog.get(label), point, zoom, None);
     }
 
     pub fn label_width(&mut self, style: &str, text: &str) -> f32 {
@@ -376,17 +379,28 @@ impl Theme {
 
     pub fn text(&mut self, style: &str, text: &str, point: Option<(f32, f32)>) -> f32 {
         let style = self.style(style);
-        self.draw_text(style, text, point.unwrap_or(style.point), 1.0)
+        self.draw_text(style, text, point.unwrap_or(style.point), 1.0, None)
     }
 
     pub fn text_at_bottom(&mut self, name: &str, text: &str, offset: f32) -> f32 {
         let style = self.style(name);
-        self.draw_text(style, text, (style.point.0, bottom() + offset), 1.0)
+        let advance_device_scale = if name == "sing-songinfo.svg" && text.is_ascii() {
+            Some(self.text_lod * 2.0)
+        } else {
+            None
+        };
+        self.draw_text(
+            style,
+            text,
+            (style.point.0, bottom() + offset),
+            1.0,
+            advance_device_scale,
+        )
     }
 
     pub fn text_scaled(&mut self, style: &str, text: &str, point: (f32, f32), scale: f32) -> f32 {
         let style = self.style(style);
-        self.draw_text(style, text, point, scale)
+        self.draw_text(style, text, point, scale, None)
     }
 
     /// Draw text with a uniform opacity applied to both its fill and outline.
@@ -401,7 +415,7 @@ impl Theme {
         let mut style = self.style(name);
         style.fill.a *= alpha;
         style.stroke.a *= alpha;
-        self.draw_text(style, text, point, scale)
+        self.draw_text(style, text, point, scale, None)
     }
 
     pub fn text_width(&mut self, style: &str, text: &str) -> f32 {
@@ -433,7 +447,14 @@ impl Theme {
         .or(self.fonts.regular.as_ref())
     }
 
-    fn draw_text(&self, style: TextStyle, text: &str, point: (f32, f32), zoom: f32) -> f32 {
+    fn draw_text(
+        &self,
+        style: TextStyle,
+        text: &str,
+        point: (f32, f32),
+        zoom: f32,
+        advance_device_scale: Option<f32>,
+    ) -> f32 {
         let font = self.font(style.font);
         let font_size = style.size.round().clamp(1.0, 192.0) as u16;
         let scale = screen_width() / 1366.0 * zoom;
@@ -442,7 +463,13 @@ impl Theme {
         let line_count = text.lines().count();
         let line_height = style.size * scale * 1.12;
         for (index, line) in text.lines().enumerate() {
-            let measure = measure_text(line, font, font_size, scale);
+            let measure = crate::desktop::render::measure_text_with_device_rounding(
+                line,
+                font,
+                font_size,
+                scale,
+                advance_device_scale.unwrap_or(0.0),
+            );
             let left = anchor.x - style.anchor * measure.width;
             let available = (screen_width() * 0.98 - left).max(0.0);
             let squeeze = (available / measure.width.max(1.0)).min(1.0);
@@ -454,6 +481,7 @@ impl Theme {
                 font_size,
                 font_scale: scale,
                 font_scale_aspect: squeeze,
+                advance_device_scale,
                 color: style.fill,
                 stroke_color: style.stroke,
                 stroke_width: if zoom > 0.0 { style.border / zoom } else { 0.0 },
