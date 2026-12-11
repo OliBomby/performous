@@ -5,11 +5,13 @@
 Reference is the exact C++ `50fd87da` native desktop run in
 [`runtime-capture-50fd87da.md`](runtime-capture-50fd87da.md), at 1280x720 with
 the default theme and virtual microphones `blue,red`. The chart has separate
-`Lead Singer` and `Harmony Singer` tracks. The Rust runtime capture in
-`/tmp/performous-cpp-native-out/captures/p2-rust-duet/beat-4s.png` uses the same
-chart and two input channels. Both are runtime observations, though backgrounds
-and capture timing differ, so this is a lane/text check rather than a pixel
-comparison.
+`Lead Singer` and `Harmony Singer` tracks. The file named
+`/tmp/performous-cpp-native-out/captures/p2-rust-duet/beat-4s.png` is not a Rust
+capture: its `game.log` identifies Performous 1.3.1, loads paths from `/src`,
+and records the C++ PortAudio setup. It was captured from the original C++
+Docker image and must not be used as evidence for Rust behavior. The separate
+`rust-p2-duet` capture is Rust, but its log records zero usable inputs and only
+one lane. No authentic Rust two-microphone duet screenshot has been verified.
 
 ## Original C++ observations
 
@@ -71,17 +73,16 @@ source /tmp/performous-rust/verify-env
 python3 testing/desktop-parity/singing/probe_duet_layout_gate.py
 ```
 
-Both implementations have one lane with
-0 or 1 mic and two lanes with 2 mics when P1 and P2 select distinct tracks.
-The native C++ screenshot and the Rust
-`p2-rust-duet/beat-4s.png` capture both use the same two-track duet chart and
-two virtual input channels (the Rust log records `input=2`). Both show `Good
-evening` in the lower P2 lane at the start of the chart. The Rust
-`rust-p2-duet/perf-0_25s.png` capture had zero usable inputs and only one lane;
-it is a separate zero-mic case, not evidence of a two-mic discrepancy. The
-two-mic captures establish lane placement and displayed queued text, while
-their different background/theme and capture timing do not support pixel
-parity claims.
+Both implementations have one lane with 0 or 1 mic and two lanes with 2 mics
+when P1 and P2 select distinct tracks, according to the compiled lane-gate
+probe. The native C++ screenshot has two virtual input channels. The purported
+Rust `p2-rust-duet/beat-4s.png` has the same C++ provenance and provides no Rust
+runtime evidence. The available Rust `rust-p2-duet/perf-0_25s.png` capture had
+zero usable inputs and only one lane; it is a separate zero-mic case, not
+evidence of a two-mic discrepancy. The lane-gate probe records a
+source/component result, but does not establish Rust runtime placement or
+displayed lyrics. A genuine Rust two-mic capture of this chart is still needed
+before making a runtime comparison.
 
 ## Executable score draw checkpoint
 
