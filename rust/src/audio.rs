@@ -8,12 +8,16 @@ mod analyzer;
 mod clock;
 mod decode;
 mod device;
+#[doc(hidden)]
+pub mod preview_ring;
 pub mod pitch;
 mod synth;
 
 pub use analyzer::{Analyzer, Tone};
 pub use clock::AudioClock;
 pub use decode::{DecodeError, DecodedAudio, decode_file, decode_file_with_normalization};
+#[doc(hidden)]
+pub use decode::{pcm_s16le_wav_duration, stream_pcm_preview, MIX_RATE};
 pub use device::{AudioDeviceInfo, AudioEngine, AudioError, AudioFrame, Microphone};
 pub use pitch::{PitchFrame, PitchTracker};
 

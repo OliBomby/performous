@@ -3,6 +3,7 @@
 mod app;
 mod audio_devices;
 mod background_video;
+mod browser;
 mod camera_background;
 mod catalog;
 mod controllers;

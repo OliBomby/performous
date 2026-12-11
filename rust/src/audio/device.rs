@@ -15,6 +15,7 @@ use cpal::{
 use super::{
     AudioClock, Stem,
     decode::{DecodedAudio, MIX_CHANNELS, MIX_RATE, decode_file},
+    preview_ring::{Consumer as PreviewConsumer, ReadResult as PreviewReadResult},
 };
 
 #[derive(Debug)]
@@ -81,27 +82,35 @@ struct PlayingStem {
 /// mixer or its timing rules.
 enum AudioSource {
     Contiguous(DecodedAudio),
+    PreviewRing(PreviewConsumer),
 }
 
 impl AudioSource {
     fn frames(&self) -> usize {
         match self {
             Self::Contiguous(audio) => audio.frames(),
+            Self::PreviewRing(ring) => (ring.duration() * f64::from(MIX_RATE)) as usize,
         }
     }
 
     fn duration(&self) -> Duration {
         match self {
             Self::Contiguous(audio) => audio.duration(),
+            Self::PreviewRing(ring) => Duration::from_secs_f64(ring.duration()),
         }
     }
 
-    fn frame(&self, frame: usize) -> Option<(f32, f32)> {
+    fn frame(&mut self, frame: usize) -> Option<(f32, f32)> {
         match self {
             Self::Contiguous(audio) => {
                 let index = frame.checked_mul(MIX_CHANNELS)?;
                 Some((*audio.samples.get(index)?, *audio.samples.get(index + 1)?))
             }
+            Self::PreviewRing(ring) => match ring.read_frame_at(frame as i64) {
+                Ok(pair) => Some(pair),
+                Err(PreviewReadResult::NotReady | PreviewReadResult::EndOfStream) => None,
+                Err(PreviewReadResult::SeekRequired | PreviewReadResult::Read) => None,
+            },
         }
     }
 }
@@ -371,6 +380,59 @@ impl AudioEngine {
             state.frame = start.as_secs_f64() * f64::from(MIX_RATE);
             state.paused = false;
             state.preview = preview;
+            state.clock.reset(start);
+        }
+    }
+
+    /// Activate a finite, pre-buffered browser preview backed by bounded PCM
+    /// rings. Callers must wait until every ring reports ready before routing
+    /// here, so the existing source remains audible during preparation.
+    #[doc(hidden)]
+    pub fn play_preview_rings(
+        &mut self,
+        stems: Vec<(String, PreviewConsumer)>,
+        start: Duration,
+    ) {
+        if let Ok(mut state) = self.state.lock() {
+            state.fading_previews.retain(|fading| fading.gain > 0.0);
+            if state.preview && !state.stems.is_empty() {
+                let old_stems = std::mem::take(&mut state.stems);
+                let end_frame = old_stems
+                    .iter()
+                    .filter(|stem| !stem.one_shot)
+                    .map(|stem| stem.audio.frames())
+                    .max();
+                let frame = state.frame;
+                let gain = state.preview_gain;
+                let looping = state.looping;
+                state.fading_previews.push(FadingPreview {
+                    stems: old_stems,
+                    frame,
+                    gain,
+                    looping,
+                    end_frame,
+                });
+            }
+            state.preview_gain = 0.0;
+            state.stems = stems
+                .into_iter()
+                .map(|(name, ring)| PlayingStem {
+                    name,
+                    audio: AudioSource::PreviewRing(ring),
+                    gain: 1.0,
+                    one_shot: false,
+                    start_frame: 0.0,
+                })
+                .collect();
+            state.song_end_frame = state
+                .stems
+                .iter()
+                .map(|stem| stem.audio.frames())
+                .max();
+            state.frame = start.as_secs_f64() * f64::from(MIX_RATE);
+            state.paused = false;
+            state.preview = true;
+            state.looping = false;
             state.clock.reset(start);
         }
     }
@@ -664,12 +726,13 @@ where
                 let mut music_right = 0.0;
                 let mut effect_left = 0.0;
                 let mut effect_right = 0.0;
-                for stem in &state.stems {
+                let looping = state.looping;
+                let song_end_frame = state.song_end_frame;
+                for stem in &mut state.stems {
                     let source_position = if stem.one_shot {
                         output_mix_frame - stem.start_frame
-                    } else if state.looping {
-                        state
-                            .song_end_frame
+                    } else if looping {
+                        song_end_frame
                             .filter(|end| *end > 0)
                             .map_or(output_mix_frame, |end| output_mix_frame % end as f64)
                     } else {
@@ -707,7 +770,7 @@ where
                     };
                     if source_position >= 0.0 {
                         let source_frame = source_position.floor() as usize;
-                        for stem in &fading.stems {
+                        for stem in &mut fading.stems {
                             if let Some((left, right)) = stem.audio.frame(source_frame) {
                                 music_left += left * stem.gain * fading.gain;
                                 music_right += right * stem.gain * fading.gain;
@@ -750,6 +813,7 @@ where
                         T::from_sample((sample * state.volume).clamp(-1.0, 1.0));
                 }
             }
+            state.fading_previews.retain(|fading| fading.gain > 0.0);
             let previous_frame = state.frame;
             state.frame += frame_count as f64 * f64::from(MIX_RATE) / f64::from(rate);
             let mut clock_frames = if state.song_end_frame.is_some() {
@@ -1141,7 +1205,7 @@ mod capture_tests {
     #[test]
     fn contiguous_audio_source_exposes_interleaved_frames_bit_for_bit() {
         let samples = vec![0.25_f32, -0.5, f32::from_bits(0x3f80_0001), -0.0];
-        let source = AudioSource::Contiguous(DecodedAudio {
+        let mut source = AudioSource::Contiguous(DecodedAudio {
             samples: samples.clone(),
             sample_rate: MIX_RATE,
         });

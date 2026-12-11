@@ -1,9 +1,15 @@
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, Sender}};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use performous::audio::{AudioEngine, AudioError, Stem, decode_file_with_normalization};
+use performous::audio::{
+    AudioEngine, AudioError, Stem, decode_file_with_normalization, pcm_s16le_wav_duration,
+    stream_pcm_preview, MIX_RATE,
+};
+use performous::audio::preview_ring::{
+    Consumer as PreviewConsumer, PrepareResult, PREVIEW_RING_SAMPLES, spsc_ring_at,
+};
 
 use crate::{performance::PitchInput, settings::Settings};
 
@@ -21,6 +27,13 @@ struct Loaded {
     result: Result<Vec<Stem>, String>,
 }
 
+struct PreviewLoaded {
+    sequence: u64,
+    start: f64,
+    stems: Vec<(String, PreviewConsumer)>,
+    cancelled: Arc<AtomicBool>,
+}
+
 fn is_current_request(request_sequence: u64, current_sequence: u64) -> bool {
     request_sequence == current_sequence
 }
@@ -33,11 +46,19 @@ pub struct Transport {
     pub engine: Option<AudioEngine>,
     requests: Sender<Request>,
     results: Receiver<Loaded>,
+    loaded_sender: Sender<Loaded>,
+    preview_sender: Sender<PreviewLoaded>,
+    preview_results: Receiver<PreviewLoaded>,
+    preview_errors: Receiver<(u64, String)>,
+    preview_error_sender: Sender<(u64, String)>,
     sequence: u64,
     waiting: bool,
     started: Option<Instant>,
     position: f64,
     queued: Option<Loaded>,
+    queued_preview: Option<PreviewLoaded>,
+    pending_preview_cancel: Option<Arc<AtomicBool>>,
+    active_preview_cancel: Option<Arc<AtomicBool>>,
     paused: bool,
     output_latency_seconds: f64,
     audio_config: Option<(bool, bool, u32)>,
@@ -54,6 +75,9 @@ impl Transport {
     fn new_inner(output: Option<&str>, latency_seconds: f64) -> Self {
         let (requests, pending) = mpsc::channel::<Request>();
         let (loaded, results) = mpsc::channel();
+        let loaded_sender = loaded.clone();
+        let (preview_sender, preview_results) = mpsc::channel();
+        let (preview_error_sender, preview_errors) = mpsc::channel();
         thread::spawn(move || {
             while let Ok(mut request) = pending.recv() {
                 while let Ok(newest) = pending.try_recv() {
@@ -87,11 +111,19 @@ impl Transport {
             engine,
             requests,
             results,
+            loaded_sender,
+            preview_sender,
+            preview_results,
+            preview_errors,
+            preview_error_sender,
             sequence: 0,
             waiting: false,
             started: None,
             position: 0.0,
             queued: None,
+            queued_preview: None,
+            pending_preview_cancel: None,
+            active_preview_cancel: None,
             paused: false,
             output_latency_seconds: latency_seconds,
             audio_config: None,
@@ -164,7 +196,13 @@ impl Transport {
 
     /// Queue a browser preview without interrupting the preview currently
     /// audible. The replacement takes over only after its tracks decode.
-    pub fn play_preview(&mut self, tracks: Vec<(String, PathBuf)>, start: f64, looping: bool) {
+    pub fn play_preview(
+        &mut self,
+        tracks: Vec<(String, PathBuf)>,
+        start: f64,
+        looping: bool,
+        stream_pcm: bool,
+    ) {
         if tracks.is_empty() {
             self.stop();
             return;
@@ -174,8 +212,107 @@ impl Transport {
         self.started = None;
         self.position = 0.0;
         self.queued = None;
+        self.queued_preview = None;
         self.paused = false;
+        if let Some(cancelled) = self.pending_preview_cancel.take() {
+            cancelled.store(true, Ordering::Release);
+        }
+        if stream_pcm
+            && !looping
+            && start >= 0.0
+            && Duration::try_from_secs_f64(start).is_ok()
+            && !self.normalize_songs
+            && tracks.iter().all(|(_, path)| {
+            path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave")
+            })
+        }) && self.engine.is_some() && !tracks.is_empty() {
+            self.request_pcm_preview(tracks, start);
+            return;
+        }
         self.request_play(tracks, start, looping, true);
+    }
+
+    fn request_pcm_preview(&mut self, tracks: Vec<(String, PathBuf)>, start: f64) {
+        let sequence = self.sequence;
+        let requested_start = if start.is_finite() { start.max(0.0) } else { 0.0 };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.pending_preview_cancel = Some(cancelled.clone());
+        self.waiting = true;
+        let sender = self.preview_sender.clone();
+        let error_sender = self.preview_error_sender.clone();
+        let loaded_sender = self.loaded_sender.clone();
+        let normalize = self.normalize_songs;
+        let request = Request {
+            sequence,
+            tracks,
+            start: requested_start,
+            looping: false,
+            preview: true,
+            normalize,
+        };
+        thread::spawn(move || {
+            let durations = request.tracks.iter()
+                .map(|(_, path)| pcm_s16le_wav_duration(path))
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap_or_else(|_| vec![None; request.tracks.len()]);
+            if durations.iter().any(Option::is_none) {
+                let result = request.tracks.iter().map(|(name, path)| {
+                    decode_file_with_normalization(path, request.normalize)
+                        .map(|audio| Stem { name: name.clone(), audio })
+                        .map_err(|error| format!("{}: {error}", path.display()))
+                }).collect();
+                let _ = loaded_sender.send(Loaded { request, result });
+                return;
+            }
+            let durations = durations.into_iter().flatten().collect::<Vec<_>>();
+            let end = durations.iter().copied().fold(0.0_f64, f64::max);
+            let start = if requested_start >= end {
+                5.0_f64.min(end * 0.5)
+            } else {
+                requested_start
+            };
+            let start_frame = (start * f64::from(MIX_RATE)) as usize;
+            let start_sample = (start_frame as i64) * 2;
+            let mut producers = Vec::with_capacity(request.tracks.len());
+            let mut consumers = Vec::with_capacity(request.tracks.len());
+            for ((name, path), duration) in request.tracks.into_iter().zip(durations) {
+                let (producer, consumer) = spsc_ring_at(
+                    PREVIEW_RING_SAMPLES,
+                    duration,
+                    sequence,
+                    start_sample,
+                );
+                producers.push((path, producer));
+                consumers.push((name, consumer));
+            }
+            if cancelled.load(Ordering::Acquire) {
+                for (_, producer) in &producers { producer.cancel(); }
+                return;
+            }
+            if sender.send(PreviewLoaded {
+                sequence,
+                start,
+                stems: consumers,
+                cancelled: cancelled.clone(),
+            }).is_err() {
+                return;
+            }
+            for (path, mut producer) in producers {
+                let cancelled = cancelled.clone();
+                let error_sender = error_sender.clone();
+                thread::spawn(move || {
+                    if let Err(error) = stream_pcm_preview(
+                        &path,
+                        start_frame,
+                        &mut producer,
+                        &cancelled,
+                    ) {
+                        let _ = error_sender.send((sequence, format!("{}: {error}", path.display())));
+                    }
+                });
+            }
+        });
     }
 
     /// Discard a pending browser decode while leaving the audible preview alone.
@@ -183,6 +320,10 @@ impl Transport {
         self.sequence = self.sequence.wrapping_add(1);
         self.waiting = false;
         self.queued = None;
+        self.queued_preview = None;
+        if let Some(cancelled) = self.pending_preview_cancel.take() {
+            cancelled.store(true, Ordering::Release);
+        }
     }
 
     fn request_play(
@@ -211,6 +352,22 @@ impl Transport {
     }
 
     pub fn poll(&mut self, music_volume: f32, preview_volume: f32) -> Option<String> {
+        while let Ok((sequence, error)) = self.preview_errors.try_recv() {
+            if sequence == self.sequence {
+                self.queued_preview = None;
+                if let Some(cancelled) = self.pending_preview_cancel.take() {
+                    cancelled.store(true, Ordering::Release);
+                }
+                return Some(error);
+            }
+        }
+        while let Ok(loaded) = self.preview_results.try_recv() {
+            if loaded.sequence != self.sequence || loaded.cancelled.load(Ordering::Acquire) {
+                continue;
+            }
+            self.waiting = false;
+            self.queued_preview = Some(loaded);
+        }
         while let Ok(loaded) = self.results.try_recv() {
             if !is_current_request(loaded.request.sequence, self.sequence) {
                 continue;
@@ -228,6 +385,9 @@ impl Transport {
         {
             match loaded.result {
                 Ok(stems) => {
+                    if let Some(cancelled) = self.pending_preview_cancel.take() {
+                        cancelled.store(true, Ordering::Release);
+                    }
                     let end = stems
                         .iter()
                         .map(|stem| stem.audio.duration())
@@ -249,8 +409,40 @@ impl Transport {
                         });
                         engine.pause(self.paused);
                     }
+                    if loaded.request.preview {
+                        // The old ring consumer is now in its fade. Dropping
+                        // this handle leaves its producer running until that
+                        // consumer is retired by the callback.
+                        self.active_preview_cancel = None;
+                    }
                 }
-                Err(error) => return Some(error),
+                Err(error) => {
+                    if let Some(cancelled) = self.pending_preview_cancel.take() {
+                        cancelled.store(true, Ordering::Release);
+                    }
+                    return Some(error);
+                }
+            }
+        }
+        if let Some(loaded) = &self.queued_preview {
+            let start_sample = (loaded.start * f64::from(MIX_RATE) * 2.0) as i64;
+            let readiness = loaded.stems.iter()
+                .map(|(_, consumer)| consumer.prepare(start_sample))
+                .collect::<Vec<_>>();
+            if readiness.iter().all(|result| {
+                matches!(result, PrepareResult::Ready | PrepareResult::EndOfStream)
+            }) {
+                let Some(loaded) = self.queued_preview.take() else {
+                    return None;
+                };
+                let start = Duration::try_from_secs_f64(loaded.start).unwrap_or_default();
+                if let Some(engine) = &mut self.engine {
+                    engine.play_preview_rings(loaded.stems, start);
+                    engine.set_volume(preview_volume);
+                    engine.pause(self.paused);
+                }
+                self.active_preview_cancel = Some(loaded.cancelled);
+                self.pending_preview_cancel = None;
             }
         }
         None
@@ -266,6 +458,13 @@ impl Transport {
         self.started = None;
         self.position = 0.0;
         self.queued = None;
+        self.queued_preview = None;
+        if let Some(cancelled) = self.pending_preview_cancel.take() {
+            cancelled.store(true, Ordering::Release);
+        }
+        if let Some(cancelled) = self.active_preview_cancel.take() {
+            cancelled.store(true, Ordering::Release);
+        }
     }
 
     pub fn position(&self) -> f64 {
@@ -289,6 +488,24 @@ impl Transport {
     pub fn duration(&self) -> Option<f64> {
         let duration = self.engine.as_ref()?.duration();
         (!duration.is_zero()).then_some(duration.as_secs_f64())
+    }
+
+    /// Whether a browser preview is stopped or has passed its finite end.
+    /// Pending preparation counts as playing so auto-advance cannot race the
+    /// asynchronous decoder.
+    pub fn preview_finished_or_stopped(&self) -> bool {
+        if self.waiting
+            || self.pending_preview_cancel.is_some()
+            || self.queued.is_some()
+            || self.queued_preview.is_some()
+        {
+            return false;
+        }
+        let Some(engine) = &self.engine else {
+            return true;
+        };
+        let duration = engine.duration().as_secs_f64();
+        duration == 0.0 || engine.position().as_secs_f64() > duration
     }
 
     pub fn pause(&mut self, paused: bool) {

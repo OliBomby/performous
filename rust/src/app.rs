@@ -1113,7 +1113,26 @@ impl App {
             Screen::Songs => {
                 self.song_position += (self.selected_song as f32 - self.song_position)
                     * (8.0 * get_frame_time()).min(1.0);
-                if self.last_navigation.elapsed().as_millis() >= 300 {
+                if self.last_navigation.elapsed().as_secs_f64() >= 0.3 {
+                    let idle = self.last_navigation.elapsed().as_secs_f64();
+                    let finished_or_stopped = self.transport.preview_finished_or_stopped();
+                    let advance_on_finished =
+                        !self.transport.paused() && idle > 1.0 && finished_or_stopped;
+                    if crate::browser::should_advance_song(
+                        idle,
+                        self.transport.paused(),
+                        self.jukebox,
+                        finished_or_stopped,
+                    ) {
+                        self.advance_song(1);
+                        if advance_on_finished {
+                            // EOF forces a reload even when wrapping preserves
+                            // the same selected index or ordered music files.
+                            self.previewed = None;
+                        }
+                    }
+                    // Auto-advance resets the idle timer and selection. Start
+                    // that newly selected song's preview in this same update.
                     let current = self.filtered.get(self.selected_song).copied();
                     if self.previewed != current {
                         if let Some(song) = self.song() {
@@ -1128,18 +1147,13 @@ impl App {
                                         30.0
                                     })
                                 },
-                                true,
+                                false,
+                                !self.jukebox,
                             );
                         } else {
                             self.transport.stop();
                         }
                         self.previewed = current;
-                    }
-                    if !self.jukebox
-                        && !self.transport.paused()
-                        && self.last_navigation.elapsed().as_secs_f64() >= 35.0
-                    {
-                        self.advance_song(1);
                     }
                     // C++ ScreenSongs retains its currently displayed media while
                     // browsing and switches only after the idle gate when the
@@ -1155,12 +1169,9 @@ impl App {
                     let selected_music = selected_media
                         .as_ref()
                         .map_or(&empty_music[..], |media| media.music.as_slice());
-                    let ended_force = self.last_navigation.elapsed().as_secs_f64() > 1.0
+                    let ended_force = idle > 1.0
                         && !self.transport.paused()
-                        && self
-                            .transport
-                            .duration()
-                            .is_some_and(|duration| self.transport.position() > duration);
+                        && finished_or_stopped;
                     let current_music = self
                         .browser_background
                         .as_ref()
