@@ -75,10 +75,10 @@ def assert_source_shapes() -> None:
     # Transport sends Loaded only after every requested track decode returns.
     assert "let mut source = Vec::<f32>::new();" in decode
     assert "source.extend_from_slice(buffer.samples());" in decode
-    assert "samples.extend([left, right]);" in decode
+    assert "output.extend([left, right]);" in decode
     assert "decode_file_with_normalization(path, normalize)" in transport
     assert "loaded.send(Loaded { request, result })" in transport
-    assert "right_index < stem.audio.samples.len()" in device
+    assert "stem.audio.frame(source_frame)" in device
 
 
 CPP = r'''#include <cassert>
