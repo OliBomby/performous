@@ -123,6 +123,50 @@ mod duet_track_choice_tests {
             ["Vocals", "Vocals backing"]
         );
     }
+
+    #[test]
+    fn app_display_name_handoff_keeps_the_selected_second_singer() {
+        let track = |name: &str, pitch| Track {
+            name: name.into(),
+            notes: vec![Note {
+                kind: NoteKind::Normal,
+                begin: 0.0,
+                end: 1.0,
+                pitch,
+                syllable: name.into(),
+            }],
+        };
+        let mut song = Song::default();
+        song.vocal_tracks
+            .insert("Together".into(), track("Together", 48));
+        song.vocal_tracks
+            .insert("Vocals".into(), track("Lead Singer", 60));
+        song.vocal_tracks
+            .insert("Vocals backing".into(), track("Harmony Singer", 72));
+
+        let choices = choices(&song);
+        let lead = choices
+            .iter()
+            .find(|choice| choice.track == "Vocals")
+            .unwrap();
+        let harmony = choices
+            .iter()
+            .find(|choice| choice.track == "Vocals backing")
+            .unwrap();
+        // App::perform currently sends this display name to Performance::new.
+        let game = Performance::new(
+            song,
+            lead,
+            &Settings::default(),
+            2,
+            Some(harmony.name.as_str()),
+        )
+        .unwrap();
+
+        assert_eq!(game.other_singers.len(), 1);
+        assert_eq!(game.other_singers[0].notes[0].pitch, 72);
+        assert_ne!(game.other_singers[0].notes[0].pitch, 60);
+    }
 }
 
 #[derive(Default)]
