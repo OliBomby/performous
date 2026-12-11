@@ -41,7 +41,11 @@ def main():
     menu_box = body(view, "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)")
     vocal_menu = body(view, "fn vocal_menu(")
     vocal_chooser = body(view, "fn vocal_chooser_menu(")
+    vocal_stateful = body(view, "fn vocal_stateful_menu(")
     marker_tint = body(view, "fn microphone_marker_tint(")
+    analyzer_cap = re.search(r"const MAX_VOCAL_ANALYZERS: usize = \d+;", app)
+    if analyzer_cap is None:
+        raise SystemExit("production analyzer cap declaration changed")
     choices = body(app, "pub fn join_choices(&self)")
     move = body(app, "fn move_join_selection(&mut self, direction: isize)")
     setup_active = body(app, "pub fn vocal_setup_active(&self)")
@@ -59,6 +63,7 @@ def main():
 
     harness = r'''#![allow(dead_code)]
 use std::cell::Cell;
+''' + analyzer_cap.group() + r'''
 #[derive(Clone, Copy)] struct Color;
 impl Color { fn new(_: f32, _: f32, _: f32, _: f32) -> Self { Self } }
 const WHITE: Color = Color;
@@ -75,7 +80,7 @@ impl BackgroundVideo {
 struct App { screen: Screen, track_choices: Vec<ModeChoice>, selected_track: usize,
  joining: Option<u8>, join_device: Option<DeviceType>, song_to_start: Option<()>,
  video: BackgroundVideo,
- vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: [usize;2], vocal_setup_duet_tracks: [usize;2], analyzer_ids: Vec<String>, vocal_chooser_width: Cell<f32>, closed: bool, quit_requested: bool }
+ vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: Vec<usize>, vocal_setup_duet_tracks: Vec<usize>, analyzer_ids: Vec<String>, vocal_chooser_width: Cell<f32>, closed: bool, quit_requested: bool }
 struct Theme { events: Vec<String> }
 impl Theme {
  fn draw(&mut self, asset: &str, _: f32, _: f32, _: f32, _: Option<f32>, _: Color) { self.events.push(format!("draw:{asset}")); }
@@ -104,16 +109,17 @@ impl App {
     harness += "fn navigate_join(&mut self, nav: Nav, theme: &Theme) {\n" + join_arm + "\n    }\n}\n"
     harness += "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {" + menu_box + "}\n"
     harness += "fn vocal_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], previous_width: f32, minimum_width: f32) -> f32 {" + vocal_menu + "}\n"
+    harness += "fn vocal_stateful_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], width: &Cell<f32>) {" + vocal_stateful + "}\n"
     harness += "fn vocal_chooser_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], width: &Cell<f32>) {" + vocal_chooser + "}\n"
     harness += "fn microphone_marker_tint(color: &str) -> Color {" + marker_tint + "}\n"
     harness += "fn join(theme: &mut Theme, app: &App) {" + join + "}\n"
     harness += r'''fn main() {
  let choices = vec!["Lead", "Harmony", "Together"].into_iter().map(|name| ModeChoice{mode:Mode::Vocals,name:name.into()}).collect();
- let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),video:BackgroundVideo,vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],analyzer_ids:vec!["blue".into(),"red".into()],vocal_chooser_width:Cell::new(0.5),closed:false,quit_requested:false};
+ let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),video:BackgroundVideo,vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:vec![0,1],vocal_setup_duet_tracks:vec![0,1],analyzer_ids:vec!["blue".into(),"red".into()],vocal_chooser_width:Cell::new(0.5),closed:false,quit_requested:false};
  let mut theme=Theme{events:Vec::new()}; join(&mut theme,&app); let duet=theme.events.clone();
  app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Down,&theme); let focus_after_down=app.vocal_setup_focus;
  app.navigate_vocal_setup(Nav::Right,&theme); app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Right,&theme);
- let selected_tracks=app.vocal_setup_tracks;
+ let selected_tracks=app.vocal_setup_tracks.clone();
  app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Right,&theme);
  let toggle_focus=app.vocal_setup_focus; theme.events.clear(); join(&mut theme,&app); let normal=theme.events.clone();
  app.navigate_vocal_setup(Nav::Up,&theme); app.navigate_vocal_setup(Nav::Start,&theme); let start_accepted=app.closed;

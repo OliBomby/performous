@@ -36,14 +36,26 @@ def main():
     ])
     rust_perf = require(ROOT / "rust/src/performance.rs", [
         "let other_count = microphones.saturating_sub(usize::from(choice.mode == Mode::Vocals));",
-        "let count = other_count.min(8);",
+        "let count = other_count;",
+        "let other_singers = if vocal_tracks.is_empty()",
     ])
     rust_view = require(ROOT / "rust/src/view.rs", [
-        ".other_singers\n                    .first()\n                    .is_some_and(|other| other.notes != vocals.notes)",
-        "if split && let Some(other) = game.other_singers.first()",
+        "let other_singers: Vec<_> = game.distinct_other_singers().collect();",
+        "let split = !other_singers.is_empty();",
+        "if split && let Some(other) = other_singers.first()",
         "singing(theme, app, game, other, VocalLayout::Bottom);",
     ])
-    del cpp_screen, cpp_layout, rust_perf, rust_view
+    distinct_helper = rust_perf[rust_perf.index("pub fn distinct_other_singers("):]
+    opening = distinct_helper.index("{")
+    depth = 0
+    for end in range(opening, len(distinct_helper)):
+        depth += (distinct_helper[end] == "{") - (distinct_helper[end] == "}")
+        if depth == 0:
+            distinct_helper = distinct_helper[opening + 1:end]
+            break
+    else:
+        raise SystemExit("unterminated production distinct_other_singers helper")
+    del cpp_screen, cpp_layout, rust_view
 
     cxx = shutil.which("c++") or shutil.which("g++")
     rustc = shutil.which("rustc")
@@ -70,13 +82,21 @@ int main() {
         # compact recorder body above.
         cpp_src = (tmp / "cpp.cc").read_text().replace("#include <iostream>", "#include <iostream>\n#include <algorithm>")
         (tmp / "cpp.cc").write_text(cpp_src)
-        (tmp / "rust.rs").write_text(r'''fn main() {
+        (tmp / "rust.rs").write_text(r'''#![allow(dead_code)]
+struct Vocals { notes: Vec<i32> }
+struct Performance { track_key: String, other_singer_track_keys: Vec<String>, other_singers: Vec<Vocals> }
+impl Performance { fn distinct_other_singers(&self) -> impl Iterator<Item=&Vocals> {
+''' + distinct_helper + r'''
+} }
+fn main() {
     for microphones in [0usize, 1, 2] {
-        // Performance::new in vocal mode: saturating_sub(1), capped by chart tracks.
-        let other_count = microphones.saturating_sub(1).min(1);
-        // view::performance splits distinct vocal note lists to Top and Bottom.
-        let distinct_tracks = true;
-        let layouts = 1 + usize::from(other_count > 0 && distinct_tracks);
+        // Vocal-mode setup creates one other chart per microphone after P1.
+        // Use the source-prescribed distinct-track evidence for the 0/1/2 gate cases.
+        let others = microphones.saturating_sub(1);
+        let game = Performance { track_key: "lead".into(),
+            other_singer_track_keys: (0..others).map(|i| format!("track-{}", i + 1)).collect(),
+            other_singers: (0..others).map(|i| Vocals { notes: vec![i as i32 + 1] }).collect() };
+        let layouts = 1 + game.distinct_other_singers().count().min(1);
         println!("{} {} {}", microphones, 1, layouts);
     }
 }''')
@@ -100,7 +120,7 @@ int main() {
                       "chart": "distinct Lead Singer and Harmony Singer note lists",
                       "selection": "duet, P1 lead / P2 harmony",
                       "observations": rows,
-                      "source_gates": "C++ players + deduplicated LayoutSinger count; Rust other_singers + distinct-note split"}, indent=2))
+                      "source_gates": "C++ players + deduplicated LayoutSinger count; Rust distinct_other_singers grouping + nonempty layout split; the Rust cap is per analyzer (11), while visual lanes group repeated track identities"}, indent=2))
 
 
 if __name__ == "__main__":
