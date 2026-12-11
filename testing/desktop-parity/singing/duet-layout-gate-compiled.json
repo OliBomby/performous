@@ -1,0 +1,36 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "kind": "compiled source-backed gate replay (not desktop runtime)",
+  "chart": "distinct Lead Singer and Harmony Singer note lists",
+  "selection": "duet, P1 lead / P2 harmony",
+  "observations": [
+    {
+      "microphones": 0,
+      "cpp_players": 1,
+      "cpp_layouts": 1,
+      "rust_primary": 1,
+      "rust_other": 0,
+      "rust_layouts": 1,
+      "layouts_equal": true
+    },
+    {
+      "microphones": 1,
+      "cpp_players": 1,
+      "cpp_layouts": 1,
+      "rust_primary": 1,
+      "rust_other": 0,
+      "rust_layouts": 1,
+      "layouts_equal": true
+    },
+    {
+      "microphones": 2,
+      "cpp_players": 2,
+      "cpp_layouts": 2,
+      "rust_primary": 1,
+      "rust_other": 1,
+      "rust_layouts": 2,
+      "layouts_equal": true
+    }
+  ],
+  "source_gates": "C++ players + deduplicated LayoutSinger count; Rust other_singers + distinct-note split"
+}

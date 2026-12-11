@@ -1,0 +1,23 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "input": {
+    "chart": "Lead Singer + Harmony Singer, distinct vocal note lists",
+    "selection": "duet; P1=Lead Singer, P2=Harmony Singer",
+    "screen": "performing at chart time 0",
+    "mic_counts": [0, 1, 2]
+  },
+  "observations": [
+    {"microphones": 0, "cpp_players": 1, "cpp_layouts": 1, "rust_primary": 1, "rust_other": 0, "rust_layouts": 1},
+    {"microphones": 1, "cpp_players": 1, "cpp_layouts": 1, "rust_primary": 1, "rust_other": 0, "rust_layouts": 1},
+    {"microphones": 2, "cpp_players": 2, "cpp_layouts": 2, "rust_primary": 1, "rust_other": 1, "rust_layouts": 2}
+  ],
+  "screen_capture_evidence": {
+    "cpp": "/tmp/performous-cpp-native-out/captures/run-05/performance.png",
+    "cpp_microphones": 2,
+    "rust": "/tmp/performous-cpp-native-out/captures/p2-rust-duet/beat-4s.png",
+    "rust_microphones": 2,
+    "rust_log": "/tmp/performous-cpp-native-out/captures/p2-rust-duet/game.log",
+    "comparison": "same two-track duet chart and two input channels; both show P2 in a bottom lyric lane. Theme/background and capture runtime are not claimed pixel-matched"
+  },
+  "caveat": "C++ P2 Good evening is visible as a dim queued/pre-roll lyric at 00:00; it is not the active highlighted phrase. The capture does establish the P2 bottom lane and visible lyric text."
+}

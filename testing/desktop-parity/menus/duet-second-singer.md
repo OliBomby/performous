@@ -5,9 +5,11 @@
 Reference is the exact C++ `50fd87da` native desktop run in
 [`runtime-capture-50fd87da.md`](runtime-capture-50fd87da.md), at 1280x720 with
 the default theme and virtual microphones `blue,red`. The chart has separate
-`Lead Singer` and `Harmony Singer` tracks. These are native runtime captures;
-the Rust comparison below is source-path inspection because no matching Rust
-runtime capture is available in this run.
+`Lead Singer` and `Harmony Singer` tracks. The Rust runtime capture in
+`/tmp/performous-cpp-native-out/captures/p2-rust-duet/beat-4s.png` uses the same
+chart and two input channels. Both are runtime observations, though backgrounds
+and capture timing differ, so this is a lane/text check rather than a pixel
+comparison.
 
 ## Original C++ observations
 
@@ -27,8 +29,10 @@ runtime capture is available in this run.
   corresponding screen-relative position.
 - The captured performance frame is at the start of the chart. The chart
   assigns `Hello` and `world` to P1 at beats 4 and 12, and `Good` and `evening`
-  to P2 at beats 32 and 40. Only the P1 lyric phrase is due in this frame;
-  this capture does not establish how the later P2 lyric phrase is rendered.
+  to P2 at beats 32 and 40. The image visibly shows `Good evening` in P2's
+  lower lane as a dim queued/pre-roll lyric; it is not the active highlighted
+  phrase. This establishes that the original renderer displays P2 lyric text
+  and assigns it the lower lane at the start of this chart.
 
 ## Rust path comparison
 
@@ -36,8 +40,9 @@ runtime capture is available in this run.
 `VocalLayout::Top` and `VocalLayout::Bottom`, then calls `singing` separately
 for each list. The lyric renderer is called for the `vocals` argument it
 receives, using the top anchor `-0.06` and the bottom screen anchor
-`bottom() - 0.07`. This source path accounts for distinct voice lyrics, but
-the recorded native frame has no P2 phrase to compare visually.
+`bottom() - 0.07`. The recorded native frame visibly verifies the queued P2
+text in its lower lane. It does not show P2's active highlight, which begins
+later in the chart.
 
 The score path was visibly different in the characterized Rust source. It
 chained the primary voice and `other_singers`, placing both score badges in
@@ -47,8 +52,36 @@ layout and tints each badge with its microphone color. This is a P2 score
 badge and four-digit score placement/tint issue. The setup marker is the same
 player glyph tinted blue or red, not literal `P1`/`P2` text. P2 lyrics are
 separate: the source routes Harmony's lyric list to its bottom lyric layout,
-but the saved native frame has no active P2 phrase to verify its displayed
-text or highlight.
+and the saved native frame shows its queued text but has no active P2 phrase
+to verify the active highlight.
+
+## Microphone-count lane gate
+
+[`../singing/duet-layout-gate.json`](../singing/duet-layout-gate.json) records
+the C++ and Rust source gates for the same selected two-track chart with 0, 1,
+and 2 microphones. The compiled component replay is
+[`../singing/probe_duet_layout_gate.py`](../singing/probe_duet_layout_gate.py):
+it checks the relevant source fragments, compiles small C++ and Rust recorders,
+and reports the effective lane count; the preserved output is
+[`duet-layout-gate-compiled.json`](../singing/duet-layout-gate-compiled.json).
+Run with the verified Rust toolchain on PATH:
+
+```sh
+source /tmp/performous-rust/verify-env
+python3 testing/desktop-parity/singing/probe_duet_layout_gate.py
+```
+
+Both implementations have one lane with
+0 or 1 mic and two lanes with 2 mics when P1 and P2 select distinct tracks.
+The native C++ screenshot and the Rust
+`p2-rust-duet/beat-4s.png` capture both use the same two-track duet chart and
+two virtual input channels (the Rust log records `input=2`). Both show `Good
+evening` in the lower P2 lane at the start of the chart. The Rust
+`rust-p2-duet/perf-0_25s.png` capture had zero usable inputs and only one lane;
+it is a separate zero-mic case, not evidence of a two-mic discrepancy. The
+two-mic captures establish lane placement and displayed queued text, while
+their different background/theme and capture timing do not support pixel
+parity claims.
 
 ## Executable score draw checkpoint
 
@@ -83,5 +116,6 @@ Capture the same duet runtime after the P2 phrase starts (chart beat 32, about
 P2 lyric text and highlight, badge tint, score text, and upper/lower placement
 against the exact-baseline C++ run. A separate `:80` C++ capture was attempted
 in the Oracle container; it produced a black frame, so it is not lyric
-evidence. The P2 lyric appearance remains unobserved in a usable native
-capture; lyric placement is source-derived only.
+evidence. The P2 active highlight appearance remains unobserved in a usable
+native capture; its queued text and lower-lane placement are visible in the
+saved native start frame.
