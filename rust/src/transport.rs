@@ -14,6 +14,7 @@ use performous::audio::{
     AudioEngine, AudioError, MIX_RATE, Stem, compressed_preview_duration,
     decode_file_with_normalization, pcm_s16le_wav_duration, stream_pcm_preview,
 };
+use performous::songs::{SongFormat, preview_start};
 
 use crate::{performance::PitchInput, settings::Settings};
 
@@ -24,6 +25,7 @@ struct Request {
     looping: bool,
     preview: bool,
     normalize: bool,
+    preview_ini: Option<bool>,
 }
 
 struct Loaded {
@@ -44,6 +46,18 @@ fn is_current_request(request_sequence: u64, current_sequence: u64) -> bool {
 
 fn playback_start(queued: Option<&Loaded>, current_position: f64) -> f64 {
     queued.map_or(current_position, |loaded| loaded.request.start)
+}
+
+fn automatic_preview_start(is_ini: bool, background_duration: f64) -> f64 {
+    preview_start(
+        None,
+        if is_ini {
+            SongFormat::FretsOnFire
+        } else {
+            SongFormat::Unknown
+        },
+        background_duration,
+    )
 }
 
 pub struct Transport {
@@ -99,7 +113,17 @@ impl Transport {
                             })
                             .map_err(|error| format!("{}: {error}", path.display()))
                     })
-                    .collect();
+                    .collect::<Result<Vec<_>, _>>();
+                let result = result.map(|stems| {
+                    if let Some(is_ini) = request.preview_ini {
+                        let duration = stems
+                            .iter()
+                            .find(|stem| stem.name.eq_ignore_ascii_case("background"))
+                            .map_or(0.0, |stem| stem.audio.duration().as_secs_f64());
+                        request.start = automatic_preview_start(is_ini, duration);
+                    }
+                    stems
+                });
                 if loaded.send(Loaded { request, result }).is_err() {
                     break;
                 }
@@ -195,7 +219,7 @@ impl Transport {
         preview: bool,
     ) {
         self.stop();
-        self.request_play(tracks, start, looping, preview);
+        self.request_play(tracks, start, looping, preview, None);
     }
 
     /// Queue a browser preview without interrupting the preview currently
@@ -206,6 +230,7 @@ impl Transport {
         start: f64,
         looping: bool,
         stream_pcm: bool,
+        preview_ini: Option<bool>,
     ) {
         if tracks.is_empty() {
             self.stop();
@@ -239,13 +264,18 @@ impl Transport {
             && self.engine.is_some()
             && !tracks.is_empty()
         {
-            self.request_pcm_preview(tracks, start);
+            self.request_pcm_preview(tracks, start, preview_ini);
             return;
         }
-        self.request_play(tracks, start, looping, true);
+        self.request_play(tracks, start, looping, true, preview_ini);
     }
 
-    fn request_pcm_preview(&mut self, tracks: Vec<(String, PathBuf)>, start: f64) {
+    fn request_pcm_preview(
+        &mut self,
+        tracks: Vec<(String, PathBuf)>,
+        start: f64,
+        preview_ini: Option<bool>,
+    ) {
         let sequence = self.sequence;
         let requested_start = if start.is_finite() {
             start.max(0.0)
@@ -259,13 +289,14 @@ impl Transport {
         let error_sender = self.preview_error_sender.clone();
         let loaded_sender = self.loaded_sender.clone();
         let normalize = self.normalize_songs;
-        let request = Request {
+        let mut request = Request {
             sequence,
             tracks,
             start: requested_start,
             looping: false,
             preview: true,
             normalize,
+            preview_ini,
         };
         thread::spawn(move || {
             let durations = request
@@ -291,16 +322,35 @@ impl Transport {
                             })
                             .map_err(|error| format!("{}: {error}", path.display()))
                     })
-                    .collect();
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(|stems| {
+                        if let Some(is_ini) = request.preview_ini {
+                            let duration = stems
+                                .iter()
+                                .find(|stem| stem.name.eq_ignore_ascii_case("background"))
+                                .map_or(0.0, |stem| stem.audio.duration().as_secs_f64());
+                            request.start = automatic_preview_start(is_ini, duration);
+                        }
+                        stems
+                    });
                 let _ = loaded_sender.send(Loaded { request, result });
                 return;
             }
             let durations = durations.into_iter().flatten().collect::<Vec<_>>();
+            let duration = request
+                .tracks
+                .iter()
+                .zip(&durations)
+                .find(|((name, _), _)| name.eq_ignore_ascii_case("background"))
+                .map_or(0.0, |(_, duration)| *duration);
+            let start = request.preview_ini.map_or(requested_start, |is_ini| {
+                automatic_preview_start(is_ini, duration)
+            });
             let end = durations.iter().copied().fold(0.0_f64, f64::max);
-            let start = if requested_start >= end {
+            let start = if request.preview_ini.is_none() && requested_start >= end {
                 5.0_f64.min(end * 0.5)
             } else {
-                requested_start
+                start
             };
             let start_frame = (start * f64::from(MIX_RATE)) as usize;
             let start_sample = (start_frame as i64) * 2;
@@ -350,6 +400,7 @@ impl Transport {
         start: f64,
         looping: bool,
         preview: bool,
+        preview_ini: Option<bool>,
     ) {
         let start = if start.is_finite() { start } else { 0.0 };
         if self.engine.is_some() && !tracks.is_empty() {
@@ -360,6 +411,7 @@ impl Transport {
                 looping,
                 preview,
                 normalize: self.normalize_songs,
+                preview_ini,
             };
             self.waiting = self.requests.send(request).is_ok();
         }
@@ -564,7 +616,7 @@ impl Transport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Loaded, Request, is_current_request, playback_start};
+    use super::{Loaded, Request, automatic_preview_start, is_current_request, playback_start};
     use std::path::PathBuf;
 
     #[test]
@@ -586,11 +638,21 @@ mod tests {
                 looping: true,
                 preview: true,
                 normalize: false,
+                preview_ini: None,
             },
             result: Err("test fixture".into()),
         };
 
         assert_eq!(playback_start(Some(&queued), 27.5), 5.0);
         assert_eq!(playback_start(None, 27.5), 27.5);
+    }
+
+    #[test]
+    fn preview_worker_uses_background_duration_threshold_and_ini_rule() {
+        assert_eq!(automatic_preview_start(false, 0.0), 5.0);
+        assert_eq!(automatic_preview_start(false, 49.999), 5.0);
+        assert_eq!(automatic_preview_start(false, 50.0), 30.0);
+        assert_eq!(automatic_preview_start(false, 120.0), 30.0);
+        assert_eq!(automatic_preview_start(true, 120.0), 5.0);
     }
 }

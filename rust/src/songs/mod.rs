@@ -26,6 +26,37 @@ pub enum SongFormat {
     FretsOnFire,
     SingStar,
 }
+
+/// Select the browser preview offset from song metadata and background audio duration.
+pub fn preview_start(preview_start: Option<f64>, format: SongFormat, duration: f64) -> f64 {
+    preview_start.unwrap_or(if format == SongFormat::FretsOnFire || duration < 50.0 {
+        5.0
+    } else {
+        30.0
+    })
+}
+
+#[cfg(test)]
+mod preview_start_tests {
+    use super::{SongFormat, preview_start};
+
+    #[test]
+    fn preview_start_matches_source_threshold_and_format_rules() {
+        assert_eq!(preview_start(None, SongFormat::Unknown, 0.0), 5.0);
+        assert_eq!(preview_start(None, SongFormat::Unknown, 49.999), 5.0);
+        assert_eq!(preview_start(None, SongFormat::Unknown, 50.0), 30.0);
+        assert_eq!(preview_start(None, SongFormat::Unknown, 120.0), 30.0);
+        assert_eq!(preview_start(None, SongFormat::FretsOnFire, 120.0), 5.0);
+    }
+
+    #[test]
+    fn explicit_preview_start_is_returned_unchanged() {
+        assert_eq!(
+            preview_start(Some(-2.5), SongFormat::FretsOnFire, 20.0),
+            -2.5
+        );
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoadStatus {
     #[default]

@@ -17,26 +17,32 @@ method_start = cpp_source.index("double Song::getPreviewStart() {")
 method_end = cpp_source.index("\n}", method_start) + 2
 cpp_method = cpp_source[method_start:method_end]
 
-rust_source = (ROOT / "rust/src/app.rs").read_text()
-marker = "preview_stems(song, self.jukebox),"
-pos = rust_source.index(marker) + len(marker)
-start = rust_source.index("if self.jukebox", pos)
-end = rust_source.index(",\n                                !self.jukebox,", start)
-end = rust_source.rfind("}", start, end) + 1
-expression = rust_source[start:end]
+rust_source = (ROOT / "rust/src/songs/mod.rs").read_text()
+pos = rust_source.index("pub fn preview_start(")
+body_start = rust_source.index("{", pos)
+depth = 0
+for body_end in range(body_start, len(rust_source)):
+    if rust_source[body_end] == "{":
+        depth += 1
+    elif rust_source[body_end] == "}":
+        depth -= 1
+        if depth == 0:
+            body_end += 1
+            break
+production_helper = rust_source[pos:body_end]
 
 cases = [
-    # name, explicit start, ini, has instruments, duration (None means failed/unavailable), preview, jukebox
-    ("short_49_99", None, False, False, 49.99, False, False),
-    ("threshold_50", None, False, False, 50.0, False, False),
-    ("short_ini", None, True, False, 120.0, False, False),
-    ("ini_long_with_instruments", None, True, True, 120.0, False, False),
-    ("short_txt_instruments", None, False, True, 49.99, False, False),
-    ("long_txt_instruments", None, False, True, 120.0, False, False),
-    ("duration_unavailable", None, False, False, None, False, False),
-    ("explicit", 17.5, False, False, 120.0, False, False),
-    ("preview_asset", None, False, False, 120.0, True, False),
-    ("jukebox", None, False, False, 120.0, False, True),
+    # name, explicit start, ini, duration (None means failed/unavailable), preview, jukebox
+    ("short_49_99", None, False, 49.99, False, False),
+    ("threshold_50", None, False, 50.0, False, False),
+    ("short_ini", None, True, 120.0, False, False),
+    ("ini_long_with_instruments", None, True, 120.0, False, False),
+    ("short_txt_instruments", None, False, 49.99, False, False),
+    ("long_txt_instruments", None, False, 120.0, False, False),
+    ("duration_unavailable", None, False, None, False, False),
+    ("explicit", 17.5, False, 120.0, False, False),
+    ("preview_asset", None, False, 120.0, True, False),
+    ("jukebox", None, False, 120.0, False, True),
 ]
 
 cpp = r'''#include <cmath>
@@ -48,21 +54,18 @@ struct Song { enum class Type { NONE, INI }; Type type=Type::NONE;
 ''' + cpp_method + r'''
 int main(){
 '''
-for i, (_, explicit, ini, _, duration, _, _) in enumerate(cases):
-    cpp += f"{{ Song s; s.preview_start={'NAN' if explicit is None else explicit}; s.type=Song::Type::{('INI' if ini else 'NONE')}; s.duration={0.0 if duration is None else duration}; std::cout << s.getPreviewStart() << '\\n'; }}\n"
+for _, explicit, ini, duration, preview, jukebox in cases:
+    cpp += f"{{ Song s; s.preview_start={'NAN' if explicit is None else explicit}; s.type=Song::Type::{('INI' if ini else 'NONE')}; s.duration={0.0 if duration is None else duration}; std::cout << ({str(preview or jukebox).lower()} ? 0.0 : s.getPreviewStart()) << '\\n'; }}\n"
 cpp += "}\n"
 
-rust = r'''use std::collections::BTreeMap;
-struct Song { preview_start: Option<f64>, instruments: bool, music: BTreeMap<String, String> }
-impl Song { fn has_instruments(&self)->bool { self.instruments } }
-struct App { jukebox: bool }
-impl App { fn start(&self, song: &Song)->f64 { ''' + expression + r''' } }
+rust = r'''#[derive(Clone, Copy, PartialEq)] pub enum SongFormat { Unknown, FretsOnFire }
+''' + production_helper + r'''
 fn main(){
 '''
-for name, explicit, ini, instruments, duration, preview, jukebox in cases:
-    # Rust's current production expression has no duration or parser-type input. Keep those
-    # metadata visible here so the compiled evaluation documents the semantic gap.
-    rust += f'{{ let mut music=BTreeMap::new(); if {str(preview).lower()} {{ music.insert("Preview".into(), "preview.ogg".into()); }} let song=Song{{preview_start:{"None" if explicit is None else f"Some({explicit})"}, instruments:{str(instruments).lower()}, music}}; let app=App{{jukebox:{str(jukebox).lower()}}}; println!("{{}}", app.start(&song)); }} // {name}, ini={ini}, duration={duration}\n'
+for name, explicit, ini, duration, preview, jukebox in cases:
+    format_name = "FretsOnFire" if ini else "Unknown"
+    duration_value = 0.0 if duration is None else duration
+    rust += f'{{ let start=preview_start({"None" if explicit is None else f"Some({explicit})"}, SongFormat::{format_name}, {duration_value}); println!("{{}}", if {str(preview or jukebox).lower()} {{ 0.0 }} else {{ start }}); }} // {name}\n'
 rust += "}\n"
 
 with tempfile.TemporaryDirectory(prefix="preview-start-") as temp:
@@ -76,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="preview-start-") as temp:
     cpp_values = subprocess.check_output([str(d / "cpp")], text=True).splitlines()
     rust_values = subprocess.check_output([str(d / "rust")], text=True).splitlines()
 
-print("case\tC++ pinned\tRust production expression\tmatch")
+print("case\tC++ pinned\tRust production helper\tmatch")
 for case, left, right in zip(cases, cpp_values, rust_values):
     print(f"{case[0]}\t{left}\t{right}\t{'yes' if float(left)==float(right) else 'NO'}")
 print(f"Compared {len(cases)} cases; differences {sum(float(a)!=float(b) for a,b in zip(cpp_values,rust_values))}.")

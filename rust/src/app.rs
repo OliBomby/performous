@@ -10,7 +10,7 @@ use std::time::Instant;
 use crate::desktop::prelude::*;
 use gilrs::{Button, EventType, GamepadId, Gilrs};
 use performous::database::Database;
-use performous::songs::{Song, SongLibrary};
+use performous::songs::{Song, SongFormat, SongLibrary};
 use regex::Regex;
 
 use crate::audio_devices::AudioDeviceModel;
@@ -1151,20 +1151,23 @@ impl App {
                             (
                                 preview_stems(song, self.jukebox),
                                 if self.jukebox || song.music.contains_key("Preview") {
-                                    0.0
+                                    (0.0, None)
+                                } else if let Some(start) = song.preview_start {
+                                    (start, None)
                                 } else {
-                                    song.preview_start.unwrap_or(if song.has_instruments() {
-                                        5.0
-                                    } else {
-                                        30.0
-                                    })
+                                    (0.0, Some(song.format == SongFormat::FretsOnFire))
                                 },
                                 !self.jukebox,
                             )
                         });
-                        if let Some((tracks, start, stream_preview)) = request {
-                            self.transport
-                                .play_preview(tracks, start, false, stream_preview);
+                        if let Some((tracks, (start, preview_ini), stream_preview)) = request {
+                            self.transport.play_preview(
+                                tracks,
+                                start,
+                                false,
+                                stream_preview,
+                                preview_ini,
+                            );
                         } else {
                             self.transport.stop();
                         }
