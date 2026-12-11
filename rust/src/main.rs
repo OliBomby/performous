@@ -17,6 +17,7 @@ mod transport;
 mod view;
 mod view_instrument;
 mod video_alpha;
+mod video_queue;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

@@ -130,6 +130,12 @@ impl VideoDecoder {
         self.info
     }
 
+    /// Decode exactly the next frame in presentation order without advancing
+    /// to a requested song time. This is the worker-side sequential read seam.
+    pub fn next_frame(&mut self) -> Result<Option<VideoFrame>, VideoError> {
+        self.read_frame()
+    }
+
     /// Return the newest frame with a timestamp at or before `timestamp`.
     /// A returned frame remains valid until the next call that mutates this decoder.
     pub fn frame_at(&mut self, timestamp: f64) -> Result<Option<&VideoFrame>, VideoError> {

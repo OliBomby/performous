@@ -26,3 +26,8 @@ returns the newest frame at or before the timestamp and restarts on backward
 or greater-than-four-second-forward requests. These observations identify
 different queue/scheduling designs; they do not establish an observed desktop
 frame difference or a runtime differential.
+
+`probe_cpp_try_pop.py` also compiles the production Rust `video_queue` module
+and compares its output byte-for-byte with this pinned C++ probe. This validates
+the Rust queue policy leaf; it does not yet validate the background worker's
+prefetch, blocking, seek cancellation, or EOF scheduling.

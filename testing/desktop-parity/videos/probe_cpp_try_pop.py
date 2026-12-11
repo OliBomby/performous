@@ -70,7 +70,35 @@ int main() {
         exe = Path(temp) / "probe"
         cpp.write_text(wrapper)
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(exe)], check=True)
-        print(subprocess.run([str(exe)], check=True, text=True, capture_output=True).stdout, end="")
+        cpp_output = subprocess.run([str(exe)], check=True, text=True, capture_output=True).stdout
+        rust = Path(temp) / "probe.rs"
+        rust_exe = Path(temp) / "probe-rust"
+        rust.write_text(r'''#[path = "''' + str(ROOT / "rust/src/video_queue.rs") + r'''"] mod video_queue;
+use video_queue::{Timestamped, VideoFrameQueue};
+#[derive(Debug)]
+struct Frame(f64);
+impl Timestamped for Frame { fn timestamp(&self) -> f64 { self.0 } }
+fn run(label: &str, frames: &[f64], requests: &[f64]) {
+ let mut q = VideoFrameQueue::new(); for &t in frames { q.push(Frame(t)).unwrap(); }
+ print!("{label}:");
+ for &t in requests { let f=q.try_pop(t); print!(" {t}={}", f.map_or_else(|| "-".to_owned(), |v| format!("{:.6}",v.0))); }
+ println!(" remaining={} seek={}", q.len(), u8::from(q.seek_asked()));
+}
+fn main() {
+ run("startup", &[0.0,0.1,0.2], &[0.0,0.05,0.1,0.2,0.2]);
+ run("strict-fresh", &[0.0,0.1,0.2], &[0.2]);
+ run("backward", &[0.0,1.0,2.0], &[1.0,0.9]);
+ run("forward4", &[0.0,1.0], &[0.0,4.0]);
+ run("too-future", &[0.0,1.0], &[4.01]);
+ run("repeat-empty", &[0.0], &[0.0,0.0,0.0]);
+ let mut q=VideoFrameQueue::new(); for i in 0..20 { q.push(Frame(i as f64)).unwrap(); }
+ println!("capacity={}",q.len());
+}''')
+        subprocess.run(["rustc", "--edition=2024", "-Awarnings", str(rust), "-o", str(rust_exe)], check=True)
+        rust_output = subprocess.run([str(rust_exe)], check=True, text=True, capture_output=True).stdout
+        if cpp_output != rust_output:
+            raise SystemExit(f"C++/Rust queue mismatch\nC++:\n{cpp_output}Rust:\n{rust_output}")
+        print(cpp_output, end="")
 
 
 if __name__ == "__main__":
