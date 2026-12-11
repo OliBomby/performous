@@ -206,6 +206,42 @@
       "source": "game/screen_sing.cc:ScreenSing::draw",
       "evidence": "executable-component",
       "capture": "capture-instrumental-skip.sh"
+    },
+    {
+      "id": "status.duet.primary-ended-secondary-active",
+      "inputs": {
+        "time_seconds": 20.0,
+        "lead_notes_ended": true,
+        "secondary_note": [19.0, 22.0],
+        "duet_mode": true,
+        "players": 2,
+        "distinct_selected_tracks": true
+      },
+      "expected": {
+        "cpp": "normal",
+        "rust": "finished"
+      },
+      "source": "game/song_playback.cc:Song::status; rust/src/performance.rs:Performance::vocal_status_at",
+      "evidence": "executable-component",
+      "capture": "characterize-duet-status.py"
+    },
+    {
+      "id": "status.duet.primary-break-secondary-active",
+      "inputs": {
+        "time_seconds": 20.0,
+        "lead_note": [30.0, 31.0],
+        "secondary_note": [19.0, 22.0],
+        "duet_mode": true,
+        "players": 2,
+        "distinct_selected_tracks": true
+      },
+      "expected": {
+        "cpp": "normal",
+        "rust": "instrumental_break"
+      },
+      "source": "game/song_playback.cc:Song::status; rust/src/performance.rs:Performance::vocal_status_at",
+      "evidence": "executable-component",
+      "capture": "characterize-duet-status.py"
     }
   ]
 }

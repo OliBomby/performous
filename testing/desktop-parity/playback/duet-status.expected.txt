@@ -1,0 +1,11 @@
+baseline=50fd87da1a76657cd72f07226cc802292c013a2b
+lead_ended_p2_active=normal
+lead_break_p2_active=normal
+both_break=break
+selected_track_path=normal
+menu_open=normal
+lead_ended_p2_active=finished
+lead_break_p2_active=break
+both_break=break
+selected_track_path=normal
+menu_open_status_accessor=finished
