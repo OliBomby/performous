@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile pinned-source C++ and historical-Rust policy recorders for video timing."""
+"""Record pinned C++ and historical Rust traces; check current Rust components."""
 import hashlib
 import json
 import re
@@ -52,8 +52,10 @@ def main():
 
     bg = (ROOT / "rust/src/background_video.rs").read_text()
     rust_policy = (HERE / "probe_rust_frame_policy.rs").read_text()
-    if "sync_channel::<(u64, PathBuf, f64)>(1)" not in bg:
-        raise SystemExit("Rust background video request channel is no longer single-slot")
+    if "mpsc::channel::<DecodeCommand>()" not in bg:
+        raise SystemExit("current Rust worker command channel changed; refresh source check")
+    if "sync_channel::<(u64, PathBuf, VideoFrame)>(1)" not in bg:
+        raise SystemExit("current Rust bounded frame transit changed; refresh source check")
     if "(timestamp - target).abs() < 0.4" not in rust_policy:
         raise SystemExit("historical Rust 400ms picture recorder changed; refresh characterization")
     if "self.texture = None;" not in bg or "self.timestamp = None;" not in bg:
@@ -85,6 +87,28 @@ def main():
             raise SystemExit(rust_build.stderr)
         rust = subprocess.run([str(temp / "rust-probe")], check=True, text=True, capture_output=True).stdout
 
+        alpha_source = temp / "alpha-probe.rs"
+        alpha_source.write_text(
+            f'''#[path = "{ROOT / "rust/src/video_alpha.rs"}"] mod video_alpha;
+fn main() {{
+    let samples = [(0.0,0.0,0.1,0.0),(0.1,0.1,0.2,0.1),(0.25,0.2,0.35,0.15),
+        (0.45,0.2,0.55,0.2),(0.55,0.2,0.65,0.1),(0.6,0.5,0.7,0.05),
+        (0.7,0.6,0.8,0.1),(0.8,0.6,0.9,0.1)];
+    let mut alpha = video_alpha::VideoAlpha::new();
+    for (time, frame, target, elapsed) in samples {{
+        println!("t={{time}} frame={{frame}} alpha={{:.6}}", alpha.step(elapsed, frame, target));
+    }}
+}}'''
+        )
+        alpha_exe = temp / "alpha-probe"
+        alpha_build = subprocess.run(
+            ["bash", "-lc", "source /tmp/performous-rust/verify-env && rustc --edition=2021 -Awarnings \"$1\" -o \"$2\"", "video-alpha", str(alpha_source), str(alpha_exe)],
+            text=True, capture_output=True,
+        )
+        if alpha_build.returncode:
+            raise SystemExit(alpha_build.stderr)
+        alpha = subprocess.run([str(alpha_exe)], check=True, text=True, capture_output=True).stdout
+
     if cpp != (HERE / "cpp-frame-policy.expected.txt").read_text():
         raise SystemExit("C++ executable recorder differs from checked observations")
     if rust != (HERE / "rust-frame-policy.expected.txt").read_text():
@@ -93,8 +117,19 @@ def main():
     print(cpp, end="")
     print("--- historical Rust BackgroundVideo picture policy ---")
     print(rust, end="")
-    print("RESULT: policy divergence includes Rust immediate visibility versus C++ animated alpha (the C++ AnimValue starts at -0.5 and fades at 1.5/s); stale fallback also differs because Rust hides at 400ms while C++ fades toward -0.5 at the same threshold.")
-    print("Scope: executable policy recorders only; neither FFmpeg decode timing nor desktop pixels were executed.")
+    print("Historical result: pre-alpha Rust trace differs from C++ animated alpha (AnimValue starts at -0.5 and moves at 1.5/s); this is retained historical evidence, not a current implementation claim.")
+    print("Scope: policy recorders and source checks only; neither FFmpeg decode timing nor desktop pixels were executed.")
+    # Current production leaves are checked separately from the retained historical trace.
+    subprocess.run(["python3", str(HERE / "probe_cpp_try_pop.py")], check=True)
+    cpp_rows = (HERE / "cpp-frame-policy.expected.txt").read_text().splitlines()
+    expected_alpha = [float(line.split(" cpp_alpha=")[1]) for line in cpp_rows]
+    alpha_rows = [float(line.rsplit(" alpha=", 1)[1]) for line in alpha.splitlines()]
+    if len(alpha_rows) != len(expected_alpha) or any(
+        abs(actual - expected) > 1e-6 for actual, expected in zip(alpha_rows, expected_alpha)
+    ):
+        raise SystemExit("current production Rust VideoAlpha differs from pinned C++ alpha samples")
+    print(f"Current production Rust VideoAlpha vs pinned C++ alpha: {len(alpha_rows)} samples match.")
+    print("Current production Rust video_queue vs pinned C++ tryPop: comparator passed above.")
 
 
 if __name__ == "__main__":

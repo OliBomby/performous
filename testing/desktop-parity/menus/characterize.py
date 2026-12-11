@@ -62,7 +62,6 @@ def main() -> None:
 
     rust = (ROOT / "rust/src/app.rs").read_text()
     known_rust_differences = {
-        "intro title placement": "title_y = 0.07" not in rust,
         "staged loading UI": "Loading audio samples" not in rust and "Loading menu..." not in rust,
         "per-player vocal selectors and duet toggle": "Duet mode" not in rust and "sing_pbox.svg" not in rust,
     }
@@ -70,6 +69,8 @@ def main() -> None:
     print(f"Scenarios: {len(manifests)} ({', '.join(path.name for path in manifests)}); runtime captures: 0")
     for label, divergent in known_rust_differences.items():
         print(f"Rust parity gap [{label}]: {'observed' if divergent else 'not detected by source check'}")
+    print("Intro title/logo placement is measured by probe_rust_logo.py --compare; this source scan does not classify it.")
+    print("Historical intro placement note is superseded by the compiled component comparison; intro raster comparison remains unresolved.")
 
 
 if __name__ == "__main__":
