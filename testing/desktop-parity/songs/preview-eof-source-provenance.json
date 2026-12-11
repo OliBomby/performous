@@ -1,0 +1,6 @@
+{
+  "revision": "8e069e48433597d616071ab90668028d8be5d607",
+  "file": "game/audio.cc",
+  "sha256": "b1112bfdd8244b655ffa52ac116ae9f0788a180ad3322fc8bb888ecc4f53af29",
+  "method": "Audio::isPlaying"
+}
