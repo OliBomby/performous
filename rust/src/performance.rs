@@ -125,7 +125,7 @@ mod duet_track_choice_tests {
     }
 
     #[test]
-    fn app_display_name_handoff_keeps_the_selected_second_singer() {
+    fn app_handoff_preserves_selected_second_singer_track() {
         let track = |name: &str, pitch| Track {
             name: name.into(),
             notes: vec![Note {
