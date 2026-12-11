@@ -1,0 +1,94 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source_sha256": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+  "evidence": "executed pinned ScreenSing::drawMenu/createPauseMenu and production Rust vocal_chooser_menu/vocal_pause_menu helpers with synthetic named text metrics; component state/geometry trace only",
+  "metrics": {
+    "text_height": 0.04,
+    "chooser_text_width": 0.12,
+    "pause_widths": {
+      "Resume": 0.08,
+      "Restart": 0.1,
+      "Abort": 0.11,
+      "Quit": 0.09,
+      "selected_style_bonus": 0.02
+    }
+  },
+  "cpp_trace": [
+    {
+      "phase": "chooser-1",
+      "selected": "Start",
+      "background_width": 0.5,
+      "stored_width_after_draw": 0.188
+    },
+    {
+      "phase": "chooser-2",
+      "selected": "Start",
+      "background_width": 0.188,
+      "stored_width_after_draw": 0.188
+    },
+    {
+      "phase": "pause-1",
+      "selected": "Resume",
+      "background_width": 0.188,
+      "stored_width_after_draw": 0.178
+    },
+    {
+      "phase": "pause-focus-restart",
+      "selected": "Restart",
+      "background_width": 0.178,
+      "stored_width_after_draw": 0.188
+    },
+    {
+      "phase": "pause-focus-abort",
+      "selected": "Abort",
+      "background_width": 0.188,
+      "stored_width_after_draw": 0.198
+    },
+    {
+      "phase": "pause-reopen",
+      "selected": "Resume",
+      "background_width": 0.198,
+      "stored_width_after_draw": 0.178
+    }
+  ],
+  "rust_trace": [
+    {
+      "phase": "chooser-1",
+      "selected": "Start",
+      "background_width": 0.5,
+      "stored_width_after_draw": 0.18800001
+    },
+    {
+      "phase": "chooser-2",
+      "selected": "Start",
+      "background_width": 0.18800001,
+      "stored_width_after_draw": 0.18800001
+    },
+    {
+      "phase": "pause-1",
+      "selected": "Resume",
+      "background_width": 0.5,
+      "stored_width_after_draw": null
+    },
+    {
+      "phase": "pause-focus-restart",
+      "selected": "Restart",
+      "background_width": 0.5,
+      "stored_width_after_draw": null
+    },
+    {
+      "phase": "pause-focus-abort",
+      "selected": "Abort",
+      "background_width": 0.5,
+      "stored_width_after_draw": null
+    },
+    {
+      "phase": "pause-reopen",
+      "selected": "Resume",
+      "background_width": 0.5,
+      "stored_width_after_draw": null
+    }
+  ],
+  "width_state_model": "C++ Menu::dimensions survives clear/createPauseMenu; each draw uses prior width for background and x before storing the newly measured width. Rust chooser stores the returned width in vocal_chooser_width; vocal_pause_menu calls vocal_menu with fixed 0.5 and discards its returned width.",
+  "runtime_pixels_compared": false
+}
