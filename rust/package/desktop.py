@@ -45,6 +45,19 @@ def stage(binary: Path, destination: Path) -> None:
     )
     shutil.copy2(root / "LICENSE.md", destination / "LICENSE.md")
 
+    notices = destination / "licenses"
+    skrifa_notices = notices / "skrifa"
+    skrifa_notices.mkdir(parents=True, exist_ok=True)
+    for license_name in ("LICENSE-MIT", "LICENSE-APACHE"):
+        shutil.copy2(
+            root / "rust/vendor/skrifa" / license_name,
+            skrifa_notices / license_name,
+        )
+    shutil.copy2(
+        root / "rust/src/desktop/render/TITLE_EMBOLDEN_PROVENANCE.md",
+        notices / "TITLE_EMBOLDEN_PROVENANCE.md",
+    )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
