@@ -293,6 +293,7 @@ pub struct Performance {
     pub frets: [bool; guitar::MAX_PADS],
     pub other_singers: Vec<Vocals>,
     other_singer_track_keys: Vec<String>,
+    singing_duet: bool,
     recording: Option<recording::GameRecorder>,
     recorded_chart: serde_json::Value,
     reported_device: &'static str,
@@ -300,10 +301,18 @@ pub struct Performance {
 
 impl Performance {
     /// Return the playback status used by the singing screen timer and START shortcut.
-    pub fn vocal_status_at(&self, time: f64) -> VocalStatus {
+    pub fn vocal_status_at(&self, time: f64, menu_open: bool) -> VocalStatus {
+        if menu_open {
+            return VocalStatus::Normal;
+        }
         let Chart::Vocals(vocals) = &self.chart else {
             return VocalStatus::Normal;
         };
+        if self.singing_duet
+            && let Some(together) = self.song.vocal_tracks.get("Together")
+        {
+            return vocal_status(time, &together.notes);
+        }
         vocal_status(time, &vocals.notes)
     }
 
@@ -454,6 +463,15 @@ impl Performance {
             .map(|note| note.end)
             .filter(|end| end.is_finite())
             .fold(0.0, f64::max);
+        let selected_track_keys: std::collections::BTreeSet<_> = selected_vocal_tracks
+            .iter()
+            .filter(|selected| selected.mode == Mode::Vocals)
+            .map(|selected| selected.track.as_str())
+            .collect();
+        let singing_duet = choice.mode == Mode::Vocals
+            && song.vocal_tracks.contains_key("Together")
+            && selected_vocal_tracks.len() > 1
+            && selected_track_keys.len() > 1;
         Some(Self {
             song,
             fallback_background_seed: fastrand::usize(..),
@@ -468,6 +486,7 @@ impl Performance {
             frets: [false; guitar::MAX_PADS],
             other_singers,
             other_singer_track_keys,
+            singing_duet,
             recording,
             recorded_chart,
             reported_device: "keyboard",

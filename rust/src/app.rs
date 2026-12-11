@@ -2765,7 +2765,9 @@ impl App {
             }
         } else if nav == Nav::Start && game.mode == Mode::Vocals {
             let time = self.transport.position();
-            if game.vocal_status_at(time) == crate::performance::VocalStatus::InstrumentalBreak {
+            if game.vocal_status_at(time, game.paused)
+                == crate::performance::VocalStatus::InstrumentalBreak
+            {
                 if time < 0.0 {
                     self.transport.seek(0.0);
                 } else if let Some(diff) = game.instrumental_skip_at(time) {

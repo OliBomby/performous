@@ -82,13 +82,14 @@ def rust_capture():
     path = ROOT / "rust/src/performance.rs"
     source = path.read_text()
     # Extract the exact production accessor body, including its non-vocal behavior.
-    start = source.index("    pub fn vocal_status_at(&self, time: f64) -> VocalStatus {")
-    method = block(source, "    pub fn vocal_status_at(&self, time: f64) -> VocalStatus {")
+    method = block(source, "    pub fn vocal_status_at(&self, time: f64, menu_open: bool) -> VocalStatus {")
     return r'''#[derive(Clone, Copy, Debug, PartialEq, Eq)] enum VocalStatus { Normal, InstrumentalBreak, Finished }
 #[derive(Clone)] struct Note { begin:f64, end:f64 }
 struct Vocals { notes:Vec<Note> }
 enum Chart { Vocals(Vocals), Other }
-struct Performance { chart:Chart, other_singers:Vec<Vocals> }
+struct Track { notes:Vec<Note> }
+struct Song { vocal_tracks:std::collections::BTreeMap<String,Track> }
+struct Performance { chart:Chart, other_singers:Vec<Vocals>, song:Song, singing_duet:bool }
 fn vocal_status(time:f64, notes:&[Note])->VocalStatus {
  let Some(note)=notes.iter().find(|note|note.end>=time) else{return VocalStatus::Finished;};
  if note.begin>time+4.0 {VocalStatus::InstrumentalBreak} else {VocalStatus::Normal}
@@ -98,16 +99,18 @@ impl Performance {
 }
 fn name(s:VocalStatus)->&'static str { match s { VocalStatus::Normal=>"normal", VocalStatus::InstrumentalBreak=>"break", VocalStatus::Finished=>"finished" } }
 fn main() {
- let mut p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:1.,end:5.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:19.,end:22.}]}] };
- println!("lead_ended_p2_active={}",name(p.vocal_status_at(20.)));
- p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:30.,end:31.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:19.,end:22.}]}] };
- println!("lead_break_p2_active={}",name(p.vocal_status_at(20.)));
- println!("both_break={}",name(p.vocal_status_at(20.)));
- p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:19.,end:22.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:30.,end:31.}]}] };
- println!("selected_track_path={}",name(p.vocal_status_at(20.)));
+ let together=|notes| Song{vocal_tracks:[("Together".to_string(),Track{notes})].into()};
+ let mut p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:1.,end:5.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:19.,end:22.}]}], song:together(vec![Note{begin:19.,end:22.}]), singing_duet:true };
+ println!("lead_ended_p2_active={}",name(p.vocal_status_at(20.,false)));
+ p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:30.,end:31.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:19.,end:22.}]}], song:together(vec![Note{begin:19.,end:22.}]), singing_duet:true };
+ println!("lead_break_p2_active={}",name(p.vocal_status_at(20.,false)));
+ p.song=together(vec![Note{begin:30.,end:31.}]);
+ println!("both_break={}",name(p.vocal_status_at(20.,false)));
+ p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:19.,end:22.}]}), other_singers:vec![Vocals{notes:vec![Note{begin:30.,end:31.}]}], song:together(vec![Note{begin:30.,end:31.}]), singing_duet:false };
+ println!("selected_track_path={}",name(p.vocal_status_at(20.,false)));
  // The accessor has no menu parameter: C++ explicitly returns NORMAL while open.
- p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:1.,end:5.}]}), other_singers:vec![] };
- println!("menu_open_status_accessor={}",name(p.vocal_status_at(20.)));
+ p=Performance { chart:Chart::Vocals(Vocals{notes:vec![Note{begin:1.,end:5.}]}), other_singers:vec![], song:together(vec![]), singing_duet:false };
+ println!("menu_open_status_accessor={}",name(p.vocal_status_at(20.,true)));
 }
 '''
 
@@ -121,6 +124,7 @@ def main():
         subprocess.run(["rustc", "--edition=2024", "-Awarnings", str(tmp / "rust.rs"), "-o", str(tmp / "rust")], check=True)
         actual = "baseline=" + BASELINE + "\n"
         actual += subprocess.check_output([str(tmp / "cpp")], text=True)
+        actual += "pre_port_rust_observations=preserved-in-duet-status.md\n"
         actual += subprocess.check_output([str(tmp / "rust")], text=True)
         expected = (ROOT / "testing/desktop-parity/playback/duet-status.expected.txt").read_text()
         if actual != expected:

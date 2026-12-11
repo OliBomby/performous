@@ -1210,7 +1210,8 @@ fn performance(theme: &mut Theme, app: &App, game: &Performance) {
             .ensemble
             .iter()
             .any(|(_, player)| player.mode != Mode::Vocals)
-        && game.vocal_status_at(app.transport.position()) == VocalStatus::InstrumentalBreak
+        && game.vocal_status_at(app.transport.position(), game.paused)
+            == VocalStatus::InstrumentalBreak
     {
         timer.push_str("   ENTER to skip instrumental break");
     }
