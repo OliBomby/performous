@@ -1,0 +1,657 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source_sha256": {
+    "game/screen_sing.cc": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+    "game/audio.hh": "56ee3b45cb8c6c73f3f5061f436a432bca2e37421260c05bb1b6638329293a6a",
+    "game/audio.cc": "b1112bfdd8244b655ffa52ac116ae9f0788a180ad3322fc8bb888ecc4f53af29",
+    "game/engine.cc": "450effc0a69bfa28841596a1ab95df1dc39b3ec875aaea9c42e3cbe6994b62ba"
+  },
+  "evidence": "executed pinned C++ ScreenSing::prepareVoicesMenu and extracted production Rust chooser setup methods with recording harnesses; component behavior, not desktop UI. Source assertions cover analyzer cap, drawMenu selector-to-analyzer marker IDs, and setupVocals/Engine score-vs-lane boundary.",
+  "supported_analyzer_cap": 11,
+  "cap_provenance": {
+    "definition": "game/audio.hh: AUDIO_MAX_ANALYZERS = 11",
+    "enforcement": "game/audio.cc: analyzer insertion loop breaks once analyzers.size() >= AUDIO_MAX_ANALYZERS",
+    "selector_storage": "game/screen_sing.hh: m_vocalTracks[AUDIO_MAX_ANALYZERS]"
+  },
+  "downstream_scope": {
+    "source_selection": "C++ setupVocals records one selectedTracks entry per player/analyzer, then deduplicates only shownTracks for visual track lanes; Engine receives selectedTracks, preserving per-player score identities.",
+    "source_provenance_lines": {
+      "setupVocals": "game/screen_sing.cc:120-164",
+      "engine_mapping": "game/engine.cc:17-24",
+      "visual_lane_dedup": "game/screen_sing.cc:126-144"
+    },
+    "rust": "Current Rust chooser and app state have two vocal_setup_tracks entries; this probe covers chooser setup rows and analyzer markers only, not Rust performance lanes or score identity. Source check confirms C++ pushes every player selection into selectedTracks, deduplicates only shownTracks for visual lanes, and Engine maps selected vocal tracks to analyzers 1:1."
+  },
+  "observations": [
+    {
+      "count": 3,
+      "mode": "duet",
+      "cpp": {
+        "count": 3,
+        "mode": "duet",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1",
+          "mic-2",
+          "mic-3"
+        ]
+      },
+      "rust": {
+        "count": 3,
+        "mode": "duet",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Duet mode",
+          "Lead",
+          "Harmony",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          },
+          {
+            "row": 3,
+            "id": "mic-2"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Lead",
+        "Harmony",
+        "Lead"
+      ],
+      "rust_selector_tracks": [
+        "Lead",
+        "Harmony"
+      ],
+      "matches": false
+    },
+    {
+      "count": 3,
+      "mode": "normal",
+      "cpp": {
+        "count": 3,
+        "mode": "normal",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 2
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1"
+        ]
+      },
+      "rust": {
+        "count": 3,
+        "mode": "normal",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Normal mode",
+          "Together",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Together"
+      ],
+      "rust_selector_tracks": [
+        "Together"
+      ],
+      "matches": true
+    },
+    {
+      "count": 4,
+      "mode": "duet",
+      "cpp": {
+        "count": 4,
+        "mode": "duet",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1",
+          "mic-2",
+          "mic-3",
+          "mic-4"
+        ]
+      },
+      "rust": {
+        "count": 4,
+        "mode": "duet",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Duet mode",
+          "Lead",
+          "Harmony",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          },
+          {
+            "row": 3,
+            "id": "mic-2"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony"
+      ],
+      "rust_selector_tracks": [
+        "Lead",
+        "Harmony"
+      ],
+      "matches": false
+    },
+    {
+      "count": 4,
+      "mode": "normal",
+      "cpp": {
+        "count": 4,
+        "mode": "normal",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 2
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1"
+        ]
+      },
+      "rust": {
+        "count": 4,
+        "mode": "normal",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Normal mode",
+          "Together",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Together"
+      ],
+      "rust_selector_tracks": [
+        "Together"
+      ],
+      "matches": true
+    },
+    {
+      "count": 11,
+      "mode": "duet",
+      "cpp": {
+        "count": 11,
+        "mode": "duet",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 0
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1",
+          "mic-2",
+          "mic-3",
+          "mic-4",
+          "mic-5",
+          "mic-6",
+          "mic-7",
+          "mic-8",
+          "mic-9",
+          "mic-10",
+          "mic-11"
+        ]
+      },
+      "rust": {
+        "count": 11,
+        "mode": "duet",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Duet mode",
+          "Lead",
+          "Harmony",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          },
+          {
+            "row": 3,
+            "id": "mic-2"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead",
+        "Harmony",
+        "Lead"
+      ],
+      "rust_selector_tracks": [
+        "Lead",
+        "Harmony"
+      ],
+      "matches": false
+    },
+    {
+      "count": 11,
+      "mode": "normal",
+      "cpp": {
+        "count": 11,
+        "mode": "normal",
+        "focus": 0,
+        "opened": true,
+        "rows": [
+          {
+            "label": "Start",
+            "comment": "Start performing",
+            "choices": [],
+            "selected": 0
+          },
+          {
+            "label": "",
+            "comment": "Switch between duet and regular singing mode",
+            "choices": [
+              "Duet mode",
+              "Normal mode"
+            ],
+            "selected": 1
+          },
+          {
+            "label": "",
+            "comment": "Change vocal track",
+            "choices": [
+              "Lead",
+              "Harmony",
+              "Together"
+            ],
+            "selected": 2
+          },
+          {
+            "label": "Quit",
+            "comment": "Exit to song browser",
+            "choices": [],
+            "selected": 0
+          }
+        ],
+        "visible_marker_ids": [
+          "mic-1"
+        ]
+      },
+      "rust": {
+        "count": 11,
+        "mode": "normal",
+        "player_count": 2,
+        "toggle": true,
+        "focus": 0,
+        "rows": [
+          "Start",
+          "Normal mode",
+          "Together",
+          "Quit"
+        ],
+        "markers": [
+          {
+            "row": 2,
+            "id": "mic-1"
+          }
+        ]
+      },
+      "cpp_selector_tracks": [
+        "Together"
+      ],
+      "rust_selector_tracks": [
+        "Together"
+      ],
+      "matches": true
+    }
+  ]
+}
