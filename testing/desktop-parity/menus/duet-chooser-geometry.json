@@ -1,0 +1,61 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source_sha256": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+  "evidence": "executed pinned ScreenSing::drawMenu and current Rust menu_box with typed draw recorders under synthetic text metrics; source/component comparison, not screenshot pixel comparison",
+  "scenario": {
+    "rows": [
+      "Start",
+      "Duet mode",
+      "Lead",
+      "Harmony",
+      "Quit"
+    ],
+    "selected": 0,
+    "analyzers": [
+      0,
+      1
+    ]
+  },
+  "cpp_commands": [
+    "draw|instrumentmenu_bg.svg|0|0|0.5|0.204",
+    "text|selected|Start|-0.216|-0.068",
+    "text|normal||-0.216|-0.034",
+    "text|normal||-0.216|-7.45058e-09",
+    "tint|0.2|0.5|1",
+    "draw|sing_pbox.svg|-0.216|-7.45058e-09|0.5|0.04",
+    "text|normal||-0.216|0.034",
+    "tint|1|0.27|0.23",
+    "draw|sing_pbox.svg|-0.216|0.034|0.5|0.04",
+    "text|normal|Quit|-0.216|0.068",
+    "text|comment|Start performing|0|-0.08"
+  ],
+  "rust_commands": [
+    "draw|instrumentmenu_bg.svg|0|0|0.62|0.32",
+    "draw|instrumentmenu_back_highlight.svg|0|-0.12799999|0.56|0.038",
+    "text|instrumentmenu_option_selected.svg|Start|0|-0.12799999",
+    "text|instrumentmenu_option.svg|Duet mode|0|-0.08399999",
+    "text|instrumentmenu_option.svg|Lead|0|-0.03999999",
+    "text|instrumentmenu_option.svg|Harmony|0|0.004000008",
+    "text|instrumentmenu_option.svg|Quit|0|0.048000008",
+    "label|instrumentmenu_comment.svg|Start performing|0|0.13"
+  ],
+  "observed_difference": {
+    "cpp": "five-row background uses step=0.034 and height=0.204; two sing_pbox.svg draws at vocal selector rows, tinted blue and red; selected comment at y=-0.08",
+    "rust": "generic menu_box background width 0.62 and height 0.32; no sing_pbox.svg commands; footer uses menu-relative placement"
+  },
+  "rust_join_calls_generic_menu_box": true,
+  "runtime_snapshots": {
+    "song-setup.png": {
+      "sha256": "f461e62361aec300e65bd45f322f252abd73462302c8d1aaebc3931e7112c715",
+      "path": "/tmp/performous-cpp-native-out/captures/run-05/song-setup.png"
+    },
+    "normal-mode.png": {
+      "sha256": "c60eac103acfe859d49a680f2f450d9a974d9815e64418cd2c9f00b836c481ed",
+      "path": "/tmp/performous-cpp-native-out/captures/run-05/normal-mode.png"
+    },
+    "rust-normal-mode.png": {
+      "sha256": "f6ca08d05dc02c717b1a534b6de65341cd7bc2be00b3eed8a2564d982c26232f",
+      "path": "/tmp/performous-f5c672d3/runtime/captures/normal-mode.png"
+    }
+  }
+}
