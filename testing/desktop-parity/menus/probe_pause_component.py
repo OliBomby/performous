@@ -130,12 +130,13 @@ int main(){
         'const VOCAL_PAUSE_MENU_WITH_SKIP: [&str; 5] = ["Resume", "Restart", "Skip", "Abort", "Quit"];',
         'let include_skip = !self.playlist.is_empty() || self.settings.enabled("game/autoplay");',
         'fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)',
-        '"instrumentmenu_bg.svg",\n        0.0,\n        0.0,\n        width,\n        Some(height),\n        WHITE,',
+        '"instrumentmenu_bg.svg",\n        0.0,\n        0.0,\n        previous_width,\n        Some(height),\n        WHITE,',
     )
     missing = [item for item in rust_evidence if item not in rust_app + rust_view]
     if missing:
         raise SystemExit(f"Rust pause source evidence changed: {missing!r}")
     draw_body = method_body(rust_view, "fn vocal_pause_menu(")
+    shared_draw_body = method_body(rust_view, "fn vocal_menu(")
     app_end = rust_app.index("pub struct App {")
     app_start = rust_app.index("pub const PAUSE_MENU:")
     app_pause_code = rust_app[app_start:app_end]
@@ -148,8 +149,13 @@ impl Theme {
 fn draw(&mut self,n:&str,x:f32,y:f32,w:f32,h:Option<f32>,_:Color){println!("draw|{}|{}|{}|{}|{}",n,x,y,w,h.map_or(-1.0,|v|v));}
 fn text_height(&mut self,_:&str)->f32{0.04}
 fn text_width(&mut self,_:&str,_:&str)->f32{0.10}
+fn aspect(&mut self,_:&str)->f32{1.0}
 fn text(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("text|{}|{}|{}|{}",n,t,x,y);}
 fn label(&mut self,n:&str,t:&str,p:Option<(f32,f32)>){let (x,y)=p.unwrap_or((0.0,0.0));println!("label|{}|{}|{}|{}",n,t,x,y);}}
+fn microphone_marker_tint(_: &str)->Color{WHITE}
+fn vocal_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], previous_width: f32, minimum_width: f32) -> f32 {
+''' + shared_draw_body + r'''
+}
 fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
 ''' + draw_body + r'''
 }

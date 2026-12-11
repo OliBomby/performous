@@ -877,7 +877,15 @@ fn join(theme: &mut Theme, app: &App) {
         let footer = rows
             .get(app.vocal_setup_focus)
             .map_or("", |(_, comment)| comment.as_str());
-        menu_box(theme, &labels, app.vocal_setup_focus, footer);
+        let markers = app.vocal_setup_marker_colors();
+        vocal_chooser_menu(
+            theme,
+            &labels,
+            app.vocal_setup_focus,
+            footer,
+            &markers,
+            &app.vocal_chooser_width,
+        );
         return;
     }
     let mut selected = 0;
@@ -931,27 +939,51 @@ fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
 }
 
 fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {
+    vocal_menu(theme, items, selected, footer, &[], 0.5, 0.5);
+}
+
+fn vocal_chooser_menu(
+    theme: &mut Theme,
+    items: &[&str],
+    selected: usize,
+    footer: &str,
+    markers: &[Option<&str>],
+    width: &std::cell::Cell<f32>,
+) {
+    let next_width = vocal_menu(theme, items, selected, footer, markers, width.get(), 0.0);
+    width.set(next_width);
+}
+
+fn vocal_menu(
+    theme: &mut Theme,
+    items: &[&str],
+    selected: usize,
+    footer: &str,
+    markers: &[Option<&str>],
+    previous_width: f32,
+    minimum_width: f32,
+) -> f32 {
     let step = theme.text_height("instrumentmenu_option_selected.svg") * 0.85;
     let height = items.len() as f32 * step + step;
-    let mut width: f32 = 0.5;
+    let mut measured_width = minimum_width;
     for (index, item) in items.iter().enumerate() {
         let style = if index == selected {
             "instrumentmenu_option_selected.svg"
         } else {
             "instrumentmenu_option.svg"
         };
-        width = width.max(theme.text_width(style, item) + 2.0 * step);
+        measured_width = measured_width.max(theme.text_width(style, item) + 2.0 * step);
     }
     theme.draw(
         "instrumentmenu_bg.svg",
         0.0,
         0.0,
-        width,
+        previous_width,
         Some(height),
         WHITE,
     );
     let mut y = -height * 0.5 + step;
-    let x = -width * 0.5 + step;
+    let x = -previous_width * 0.5 + step;
     for (index, item) in items.iter().enumerate() {
         let style = if index == selected {
             "instrumentmenu_option_selected.svg"
@@ -959,10 +991,40 @@ fn vocal_pause_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: 
             "instrumentmenu_option.svg"
         };
         theme.text(style, item, Some((x, y)));
+        if let Some(Some(color)) = markers.get(index) {
+            let marker_height = 0.04;
+            let marker_width = marker_height * theme.aspect("sing_pbox.svg");
+            theme.draw(
+                "sing_pbox.svg",
+                x - marker_width * 0.5,
+                y,
+                marker_width,
+                Some(marker_height),
+                microphone_marker_tint(color),
+            );
+        }
         y += step;
     }
     if !footer.is_empty() {
         theme.label("instrumentmenu_comment.svg", footer, Some((0.0, -0.08)));
+    }
+    measured_width
+}
+
+fn microphone_marker_tint(color: &str) -> Color {
+    match color {
+        "blue" => Color::new(0.0, 43.75 / 255.0, 1.0, 1.0),
+        "red" => Color::new(1.0, 0.0, 0.0, 1.0),
+        "green" => Color::new(0.0, 1.0, 0.0, 1.0),
+        "yellow" => Color::new(1.0, 1.0, 0.0, 1.0),
+        "fuchsia" => Color::new(1.0, 0.06, 127.0 / 255.0, 1.0),
+        "orange" => Color::new(1.0, 52.0 / 255.0, 0.0, 1.0),
+        "purple" => Color::new(63.0 / 255.0, 0.0, 1.0, 1.0),
+        "aqua" => Color::new(0.0, 1.0, 1.0, 1.0),
+        "white" => WHITE,
+        "gray" => Color::new(24.0 / 255.0, 24.0 / 255.0, 24.0 / 255.0, 1.0),
+        "black" => Color::new(3.0 / 255.0, 3.0 / 255.0, 3.0 / 255.0, 1.0),
+        _ => Color::new(0.5, 0.5, 0.5, 1.0),
     }
 }
 

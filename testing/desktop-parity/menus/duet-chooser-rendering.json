@@ -1,0 +1,584 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source_sha256": {
+    "game/screen_sing.cc": "0b794a15439725c05d17b103e1a516318c1d55180dc9dfd47298f8a7eea61e1d",
+    "game/microphones.cc": "64dba024e9604af2b0fc7f56a1f112799731a2744fafeb566e030c625a2e872d"
+  },
+  "evidence": "executed pinned ScreenSing::drawMenu and production Rust vocal chooser row/marker helpers with identical synthetic theme metrics; component comparison, not screenshot pixels",
+  "synthetic_metrics": {
+    "option_height": 0.04,
+    "option_width": 0.12,
+    "menu_initial_width": 0.5,
+    "sing_pbox_aspect": 0.9287
+  },
+  "frames_compared": [
+    "first",
+    "second"
+  ],
+  "rust_join_dispatches_to_chooser": true,
+  "grouped_route_analyzer_ids": "green,red,blue",
+  "scenarios": {
+    "duet": {
+      "expected_cpp_commands": {
+        "draws": [
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.5,
+            0.204,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            -7.45058e-09,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            0.034,
+            0.037148,
+            0.04,
+            1.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.188,
+            0.204,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            -7.45058e-09,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            0.034,
+            0.037148,
+            0.04,
+            1.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "labels": [
+          [
+            "Start",
+            -0.216,
+            -0.068
+          ],
+          [
+            "Duet mode",
+            -0.216,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.216,
+            -7.45058e-09
+          ],
+          [
+            "Harmony",
+            -0.216,
+            0.034
+          ],
+          [
+            "Quit",
+            -0.216,
+            0.068
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ],
+          [
+            "Start",
+            -0.06,
+            -0.068
+          ],
+          [
+            "Duet mode",
+            -0.06,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.06,
+            -7.45058e-09
+          ],
+          [
+            "Harmony",
+            -0.06,
+            0.034
+          ],
+          [
+            "Quit",
+            -0.06,
+            0.068
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ]
+        ]
+      },
+      "matches": true,
+      "cpp_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "rust_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "marker_count_per_frame": 2
+    },
+    "normal": {
+      "expected_cpp_commands": {
+        "draws": [
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.5,
+            0.17,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            0.017,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ],
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.188,
+            0.17,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            0.017,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ]
+        ],
+        "labels": [
+          [
+            "Start",
+            -0.216,
+            -0.051
+          ],
+          [
+            "Normal mode",
+            -0.216,
+            -0.017
+          ],
+          [
+            "Together",
+            -0.216,
+            0.017
+          ],
+          [
+            "Quit",
+            -0.216,
+            0.051
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ],
+          [
+            "Start",
+            -0.06,
+            -0.051
+          ],
+          [
+            "Normal mode",
+            -0.06,
+            -0.017
+          ],
+          [
+            "Together",
+            -0.06,
+            0.017
+          ],
+          [
+            "Quit",
+            -0.06,
+            0.051
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ]
+        ]
+      },
+      "matches": true,
+      "cpp_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "rust_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "marker_count_per_frame": 1
+    },
+    "single": {
+      "expected_cpp_commands": {
+        "draws": [
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.5,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            0.0,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ],
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.188,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            0.0,
+            0.037148,
+            0.04,
+            0.0,
+            0.171569,
+            1.0,
+            1.0
+          ]
+        ],
+        "labels": [
+          [
+            "Start",
+            -0.216,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.216,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.216,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ],
+          [
+            "Start",
+            -0.06,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.06,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.06,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ]
+        ]
+      },
+      "matches": true,
+      "cpp_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "rust_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "marker_count_per_frame": 1
+    },
+    "unknown": {
+      "expected_cpp_commands": {
+        "draws": [
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.5,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            0.0,
+            0.037148,
+            0.04,
+            0.5,
+            0.5,
+            0.5,
+            1.0
+          ],
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.188,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            0.0,
+            0.037148,
+            0.04,
+            0.5,
+            0.5,
+            0.5,
+            1.0
+          ]
+        ],
+        "labels": [
+          [
+            "Start",
+            -0.216,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.216,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.216,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ],
+          [
+            "Start",
+            -0.06,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.06,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.06,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ]
+        ]
+      },
+      "matches": true,
+      "cpp_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "rust_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "marker_count_per_frame": 1
+    },
+    "wildcard": {
+      "expected_cpp_commands": {
+        "draws": [
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.5,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.234574,
+            0.0,
+            0.037148,
+            0.04,
+            0.5,
+            0.5,
+            0.5,
+            1.0
+          ],
+          [
+            "instrumentmenu_bg.svg",
+            0.0,
+            0.0,
+            0.188,
+            0.136,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          [
+            "sing_pbox.svg",
+            -0.078574,
+            0.0,
+            0.037148,
+            0.04,
+            0.5,
+            0.5,
+            0.5,
+            1.0
+          ]
+        ],
+        "labels": [
+          [
+            "Start",
+            -0.216,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.216,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.216,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ],
+          [
+            "Start",
+            -0.06,
+            -0.034
+          ],
+          [
+            "Lead",
+            -0.06,
+            0.0
+          ],
+          [
+            "Quit",
+            -0.06,
+            0.034
+          ],
+          [
+            "Start performing",
+            0.0,
+            -0.08
+          ]
+        ]
+      },
+      "matches": true,
+      "cpp_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "rust_background_widths_by_frame": [
+        0.5,
+        0.188
+      ],
+      "marker_count_per_frame": 1
+    }
+  }
+}

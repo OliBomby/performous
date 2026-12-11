@@ -1,6 +1,7 @@
 #[cfg(feature = "desktop-smoke")]
 mod smoke;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -171,6 +172,7 @@ pub struct App {
     pub vocal_setup_focus: usize,
     pub vocal_setup_duet: bool,
     pub vocal_setup_tracks: [usize; 2],
+    pub(crate) vocal_chooser_width: Cell<f32>,
     vocal_setup_duet_tracks: [usize; 2],
     pub track_choices: Vec<ModeChoice>,
     pub performance: Option<Performance>,
@@ -183,6 +185,8 @@ pub struct App {
     midi: Option<MidiReceiver>,
     midi_filter: Option<Regex>,
     pub inputs: Vec<PitchInput>,
+    /// Microphone color IDs in the order their active pitch tracks are exposed.
+    analyzer_ids: Vec<String>,
     pub selected_mics: Vec<(String, usize)>,
     allow_default_microphone: bool,
     pub transport: Transport,
@@ -571,6 +575,7 @@ impl App {
             vocal_setup_focus: 0,
             vocal_setup_duet: true,
             vocal_setup_tracks: [0, 0],
+            vocal_chooser_width: Cell::new(0.5),
             vocal_setup_duet_tracks: [0, 0],
             track_choices: Vec::new(),
             performance: None,
@@ -583,6 +588,7 @@ impl App {
             midi,
             midi_filter,
             inputs: Vec::new(),
+            analyzer_ids: Vec::new(),
             selected_mics: Vec::new(),
             allow_default_microphone,
             pause_selection: 0,
@@ -634,6 +640,9 @@ impl App {
     }
 
     fn open(&mut self, screen: Screen, theme: &Theme) {
+        if screen == Screen::Join {
+            self.vocal_chooser_width.set(0.5);
+        }
         self.screen = screen;
         self.entered = Instant::now();
         self.selection = 0;
@@ -695,6 +704,8 @@ impl App {
         if !self.inputs.is_empty() {
             return;
         }
+        self.analyzer_ids.clear();
+        self.selected_mics.clear();
         let devices =
             performous::audio::Microphone::list_devices_with_channels().unwrap_or_default();
         let names: Vec<_> = devices.iter().map(|(name, _)| name.clone()).collect();
@@ -723,18 +734,24 @@ impl App {
             } else {
                 channels.split(',').count().min(*available)
             };
+            let analyzer_ids = analyzer_ids_for_channels(channels, count);
             if let Some(mut input) = PitchInput::with_device_channel(name, 0) {
-                self.selected_mics.push((name.into(), 0));
-                for channel in 1..count {
-                    if input.toggle_channel(channel) {
+                for (channel, id) in analyzer_ids.into_iter().enumerate() {
+                    if channel == 0 || input.toggle_channel(channel) {
                         self.selected_mics.push((name.into(), channel));
+                        self.analyzer_ids.push(id);
                     }
                 }
                 self.inputs.push(input);
             }
         }
         if self.inputs.is_empty() && self.allow_default_microphone {
-            self.inputs.extend(PitchInput::open());
+            if let Some(input) = PitchInput::open() {
+                self.inputs.push(input);
+                // A fallback input has no configured analyzer id in Rust.
+                // Keep it visibly unknown so C++'s gray fallback tint is used.
+                self.analyzer_ids.push(String::new());
+            }
         }
     }
 
@@ -814,8 +831,9 @@ impl App {
         }
 
         self.active_output = output_name;
-        if let Some(inputs) = inputs {
+        if let Some((inputs, analyzer_ids)) = inputs {
             self.inputs = inputs;
+            self.analyzer_ids = analyzer_ids;
             self.selected_mics = desired_mics;
         }
         self.allow_default_microphone = has_microphone_routes;
@@ -1372,6 +1390,13 @@ impl App {
                 self.pending_song_load = Some(pending);
             }
             SongLoadStage::Menu => {
+                if pending.song.has_vocals() {
+                    // The C++ audio object has already opened its analyzers by
+                    // the time ScreenSing builds the vocal chooser. Open the
+                    // configured inputs here too so its player count and mic
+                    // cues describe the tracks that are actually available.
+                    self.ensure_microphone();
+                }
                 self.track_choices = choices(&pending.song);
                 self.selected_track = 0;
                 self.vocal_setup_focus = 0;
@@ -1452,11 +1477,8 @@ impl App {
             &self.settings,
             self.microphone_tracks().count(),
             self.track_choices
-                .get(if self.vocal_setup_duet {
-                    self.vocal_setup_tracks[1]
-                } else {
-                    self.vocal_setup_tracks[0]
-                })
+                .get(self.vocal_setup_tracks[1])
+                .filter(|_| self.vocal_setup_duet && self.vocal_setup_player_count() > 1)
                 .filter(|choice| choice.mode == Mode::Vocals)
                 .map(|choice| choice.name.as_str()),
         ) else {
@@ -2265,31 +2287,26 @@ impl App {
 
     pub fn vocal_setup_rows(&self) -> Vec<(String, String)> {
         let mut rows = vec![("Start".into(), "Start performing".into())];
-        if self.vocal_setup_duet {
+        let has_duet_toggle = self.vocal_setup_has_duet_toggle();
+        if has_duet_toggle {
             rows.push((
-                "Duet mode".into(),
+                if self.vocal_setup_duet {
+                    "Duet mode".into()
+                } else {
+                    "Normal mode".into()
+                },
                 "Switch between duet and regular singing mode".into(),
             ));
-            for player in 0..2 {
-                let name = self
-                    .track_choices
-                    .get(self.vocal_setup_tracks[player])
-                    .map_or("", |choice| choice.name.as_str());
-                rows.push((name.into(), "Change vocal track".into()));
-                if !self.vocal_setup_duet {
-                    break;
-                }
-            }
+        }
+        let player_count = if self.vocal_setup_duet {
+            self.vocal_setup_player_count()
         } else {
-            rows.push((
-                "Normal mode".into(),
-                "Switch between duet and regular singing mode".into(),
-            ));
+            1
+        };
+        for player in 0..player_count {
             let name = self
                 .track_choices
-                .iter()
-                .find(|choice| choice.mode == Mode::Vocals && choice.name == "Together")
-                .or_else(|| self.track_choices.first())
+                .get(self.vocal_setup_tracks[player])
                 .map_or("", |choice| choice.name.as_str());
             rows.push((name.into(), "Change vocal track".into()));
         }
@@ -2297,14 +2314,50 @@ impl App {
         rows
     }
 
+    /// Count the player slots represented by the currently opened analyzers,
+    /// with the single logical singer used by C++ when no microphone is open.
+    pub fn vocal_setup_player_count(&self) -> usize {
+        self.analyzer_ids
+            .len()
+            .clamp(1, self.vocal_setup_tracks.len())
+    }
+
+    pub fn vocal_setup_has_duet_toggle(&self) -> bool {
+        self.vocal_setup_player_count() > 1
+    }
+
+    /// Return the exact analyzer IDs at the chooser's visible player selector rows.
+    pub fn vocal_setup_marker_colors(&self) -> Vec<Option<&str>> {
+        let rows = self.vocal_setup_rows();
+        let selector_start = if self.vocal_setup_has_duet_toggle() {
+            2
+        } else {
+            1
+        };
+        let selector_count = if self.vocal_setup_duet {
+            self.vocal_setup_player_count()
+        } else {
+            1
+        };
+        (0..rows.len())
+            .map(|row| {
+                let player = row.checked_sub(selector_start)?;
+                (player < selector_count)
+                    .then(|| self.analyzer_ids.get(player).map(String::as_str))
+                    .flatten()
+            })
+            .collect()
+    }
+
     fn move_vocal_setup(&mut self, direction: isize) {
-        let len = if self.vocal_setup_duet { 5 } else { 4 };
+        let len = self.vocal_setup_rows().len();
         self.vocal_setup_focus =
             (self.vocal_setup_focus as isize + direction).rem_euclid(len as isize) as usize;
     }
 
     fn change_vocal_setup(&mut self, direction: isize) {
-        if self.vocal_setup_focus == 1 {
+        let has_duet_toggle = self.vocal_setup_has_duet_toggle();
+        if has_duet_toggle && self.vocal_setup_focus == 1 {
             self.vocal_setup_duet = !self.vocal_setup_duet;
             if self.vocal_setup_duet {
                 self.vocal_setup_tracks = self.vocal_setup_duet_tracks;
@@ -2315,13 +2368,18 @@ impl App {
             {
                 self.vocal_setup_tracks[0] = index;
             }
-        } else if self.vocal_setup_focus == 2
-            || (self.vocal_setup_duet && self.vocal_setup_focus == 3)
-        {
-            let player = if self.vocal_setup_duet && self.vocal_setup_focus == 3 {
-                1
-            } else {
-                0
+        } else {
+            let selector_start = if has_duet_toggle { 2 } else { 1 };
+            let player = self.vocal_setup_focus.checked_sub(selector_start);
+            let Some(player) = player.filter(|player| {
+                *player
+                    < if self.vocal_setup_duet {
+                        self.vocal_setup_player_count()
+                    } else {
+                        1
+                    }
+            }) else {
+                return;
             };
             let mut tracks: Vec<_> = self
                 .track_choices
@@ -2358,7 +2416,7 @@ impl App {
             Nav::Left => self.change_vocal_setup(-1),
             Nav::Right => self.change_vocal_setup(1),
             Nav::Start if self.vocal_setup_focus == 0 => self.close_join_menu(true, theme),
-            Nav::Start if self.vocal_setup_focus == (if self.vocal_setup_duet { 4 } else { 3 }) => {
+            Nav::Start if self.vocal_setup_focus + 1 == self.vocal_setup_rows().len() => {
                 self.close_join_menu(false, theme)
             }
             _ => {}
@@ -2688,41 +2746,76 @@ fn select_device<'a>(devices: &'a [String], requested: &str) -> Option<&'a str> 
         .map(String::as_str)
 }
 
-fn build_microphone_inputs(model: &AudioDeviceModel) -> Result<Vec<PitchInput>, String> {
-    let mut channels_by_device = BTreeMap::<usize, Vec<usize>>::new();
-    for assignment in model.microphone_assignments() {
-        channels_by_device
-            .entry(assignment.device)
-            .or_default()
-            .push(assignment.channel);
+fn analyzer_ids_for_channels(channels: &str, count: usize) -> Vec<String> {
+    if channels == "*" {
+        return vec![channels.to_owned()];
     }
+    channels
+        .split(',')
+        .take(count)
+        .map(str::trim)
+        .map(str::to_owned)
+        .collect()
+}
 
-    channels_by_device
+fn build_microphone_inputs(
+    model: &AudioDeviceModel,
+) -> Result<(Vec<PitchInput>, Vec<String>), String> {
+    let channels_by_device = group_microphone_routes(
+        model
+            .microphone_assignments()
+            .into_iter()
+            .map(|assignment| (assignment.device, assignment.channel, assignment.color)),
+    );
+
+    let groups: Vec<_> = channels_by_device
         .into_iter()
-        .map(|(device_row, mut channels)| {
-            channels.sort_unstable();
-            channels.dedup();
+        .map(|(device_row, routes)| {
             let name = &model
                 .devices()
                 .get(device_row)
                 .ok_or_else(|| "Selected microphone device is no longer available.".to_owned())?
                 .name;
-            let first = *channels
+            let first = routes
                 .first()
+                .map(|(channel, _)| *channel)
                 .ok_or_else(|| "Selected microphone route has no input channels.".to_owned())?;
             let mut input = PitchInput::with_device_channel(name, first)
                 .ok_or_else(|| format!("Unable to open microphone {name}."))?;
-            for channel in channels.into_iter().skip(1) {
-                if !input.toggle_channel(channel) {
+            for (channel, _) in routes.iter().skip(1) {
+                if !input.toggle_channel(*channel) {
                     return Err(format!(
                         "Microphone {name} does not provide input channel {}.",
                         channel + 1
                     ));
                 }
             }
-            Ok(input)
+            let colors: Vec<String> = routes
+                .into_iter()
+                .map(|(_, color)| color.to_owned())
+                .collect();
+            Ok((input, colors))
         })
-        .collect()
+        .collect::<Result<_, String>>()?;
+    let (inputs, colors): (Vec<_>, Vec<_>) = groups.into_iter().unzip();
+    Ok((inputs, colors.into_iter().flatten().collect()))
+}
+
+fn group_microphone_routes(
+    assignments: impl IntoIterator<Item = (usize, usize, &'static str)>,
+) -> BTreeMap<usize, Vec<(usize, &'static str)>> {
+    let mut routes_by_device = BTreeMap::<usize, Vec<(usize, &'static str)>>::new();
+    for (device, channel, color) in assignments {
+        routes_by_device
+            .entry(device)
+            .or_default()
+            .push((channel, color));
+    }
+    for routes in routes_by_device.values_mut() {
+        routes.sort_unstable_by_key(|(channel, _)| *channel);
+        routes.dedup_by_key(|(channel, _)| *channel);
+    }
+    routes_by_device
 }
 
 fn audio_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {

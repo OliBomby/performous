@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Execute the pinned singer chooser draw and the current Rust menu_box.
+"""Retain the original generic Join menu_box comparison as history.
 
-The recorder compares component commands under the same synthetic font metrics;
-saved runtime screenshots are cited as separate visual corroboration.
+The production vocal chooser comparison now lives in
+`probe_duet_chooser_rendering.py`; this probe preserves the earlier generic
+menu_box observation and its fixture without replacing the C++ baseline.
 """
 import hashlib
 import json
@@ -97,11 +98,11 @@ fn main(){let mut t=Theme{events:vec![]};menu_box(&mut t,&["Start","Duet mode","
             "cpp": "five-row background uses step=0.034 and height=0.204; two sing_pbox.svg draws at vocal selector rows, tinted blue and red; selected comment at y=-0.08",
             "rust": "generic menu_box background width 0.62 and height 0.32; no sing_pbox.svg commands; footer uses menu-relative placement"
         },
-        "rust_join_calls_generic_menu_box": "menu_box(theme, &labels, selected, \"Choose a track\")" in join and "menu_box(theme, &labels, app.vocal_setup_focus, footer)" in join,
+        "rust_join_calls_generic_menu_box": "menu_box(theme, &labels, selected, \"Choose a track\")" in join,
         "runtime_snapshots": snapshots,
     }
     if not result["rust_join_calls_generic_menu_box"]:
-        raise SystemExit("Rust Join no longer calls the characterized generic menu_box")
+        raise SystemExit("Rust legacy non-vocal Join no longer calls generic menu_box")
     if not any("sing_pbox.svg" in line for line in cpp_lines) or any("sing_pbox.svg" in line for line in rust_lines):
         raise SystemExit("mic marker source/component observation changed")
     if FIXTURE.exists() and json.loads(FIXTURE.read_text()) != result:

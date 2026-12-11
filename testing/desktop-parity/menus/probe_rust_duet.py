@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Run actual Rust Join rendering and navigation methods against duet reference.
-
-This is a characterization test: current Rust generic Join behavior is expected
-to differ from ScreenSing's duet setup menu. It exits nonzero on that mismatch.
-"""
+"""Run production Rust vocal Join rendering and navigation against C++ rows."""
 import hashlib
 import json
 import os
@@ -43,10 +39,16 @@ def main():
     view, app = RUST_VIEW.read_text(), RUST_APP.read_text()
     join = body(view, "fn join(theme: &mut Theme, app: &App)")
     menu_box = body(view, "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str)")
+    vocal_menu = body(view, "fn vocal_menu(")
+    vocal_chooser = body(view, "fn vocal_chooser_menu(")
+    marker_tint = body(view, "fn microphone_marker_tint(")
     choices = body(app, "pub fn join_choices(&self)")
     move = body(app, "fn move_join_selection(&mut self, direction: isize)")
     setup_active = body(app, "pub fn vocal_setup_active(&self)")
     setup_rows = body(app, "pub fn vocal_setup_rows(&self)")
+    setup_player_count = body(app, "pub fn vocal_setup_player_count(&self)")
+    setup_has_toggle = body(app, "pub fn vocal_setup_has_duet_toggle(&self)")
+    setup_markers = body(app, "pub fn vocal_setup_marker_colors(&self)")
     move_setup = body(app, "fn move_vocal_setup(&mut self, direction: isize)")
     change_setup = body(app, "fn change_vocal_setup(&mut self, direction: isize)")
     nav_setup = body(app, "fn navigate_vocal_setup(&mut self, nav: Nav, theme: &Theme)")
@@ -56,7 +58,10 @@ def main():
     join_arm = app[arm_start:arm_end].replace("            Screen::Join => match nav {", "        match nav {").replace("            },\n", "        }\n", 1)
 
     harness = r'''#![allow(dead_code)]
-const WHITE: u32 = 0;
+use std::cell::Cell;
+#[derive(Clone, Copy)] struct Color;
+impl Color { fn new(_: f32, _: f32, _: f32, _: f32) -> Self { Self } }
+const WHITE: Color = Color;
 #[derive(Clone, Copy, PartialEq, Eq)] enum Mode { Vocals, Guitar }
 #[derive(Clone, Copy, PartialEq, Eq)] enum DeviceType { Generic, Guitar }
 struct ModeChoice { mode: Mode, name: String }
@@ -64,12 +69,15 @@ struct ModeChoice { mode: Mode, name: String }
 #[derive(Clone, Copy, PartialEq, Eq)] enum Nav { Up, Down, Left, Right, Start, Back, Pause }
 struct App { screen: Screen, track_choices: Vec<ModeChoice>, selected_track: usize,
  joining: Option<u8>, join_device: Option<DeviceType>, song_to_start: Option<()>,
- vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: [usize;2], vocal_setup_duet_tracks: [usize;2], closed: bool, quit_requested: bool }
+ vocal_setup_focus: usize, vocal_setup_duet: bool, vocal_setup_tracks: [usize;2], vocal_setup_duet_tracks: [usize;2], analyzer_ids: Vec<String>, vocal_chooser_width: Cell<f32>, closed: bool, quit_requested: bool }
 struct Theme { events: Vec<String> }
 impl Theme {
- fn draw(&mut self, asset: &str, _: f32, _: f32, _: f32, _: Option<f32>, _: u32) { self.events.push(format!("draw:{asset}")); }
+ fn draw(&mut self, asset: &str, _: f32, _: f32, _: f32, _: Option<f32>, _: Color) { self.events.push(format!("draw:{asset}")); }
  fn text(&mut self, _: &str, text: &str, _: Option<(f32,f32)>) { self.events.push(format!("row:{text}")); }
  fn label(&mut self, _: &str, text: &str, _: Option<(f32,f32)>) { self.events.push(format!("footer:{text}")); }
+ fn text_height(&mut self, _: &str) -> f32 { 0.04 }
+ fn text_width(&mut self, _: &str, _: &str) -> f32 { 0.12 }
+ fn aspect(&mut self, _: &str) -> f32 { 0.9287 }
 }
 fn backdrop(_: &mut Theme, _: Option<&std::path::Path>, _: usize, _: Option<&u8>, _: Option<&u8>, _: bool) {}
 fn controller_matches(mode: Mode, device: DeviceType) -> bool { matches!((mode,device),(Mode::Guitar,DeviceType::Guitar)) }
@@ -80,16 +88,22 @@ impl App {
     harness += "fn move_join_selection(&mut self, direction: isize) {" + move + "}\n"
     harness += "fn vocal_setup_active(&self) -> bool {" + setup_active + "}\n"
     harness += "fn vocal_setup_rows(&self) -> Vec<(String,String)> {" + setup_rows + "}\n"
+    harness += "fn vocal_setup_player_count(&self) -> usize {" + setup_player_count + "}\n"
+    harness += "fn vocal_setup_has_duet_toggle(&self) -> bool {" + setup_has_toggle + "}\n"
+    harness += "fn vocal_setup_marker_colors(&self) -> Vec<Option<&str>> {" + setup_markers + "}\n"
     harness += "fn move_vocal_setup(&mut self, direction: isize) {" + move_setup + "}\n"
     harness += "fn change_vocal_setup(&mut self, direction: isize) {" + change_setup + "}\n"
     harness += "fn navigate_vocal_setup(&mut self, nav: Nav, theme: &Theme) {" + nav_setup + "}\n"
     harness += "fn close_join_menu(&mut self, confirm: bool, _: &Theme) { self.closed = true; if !confirm { self.quit_requested = true; } }\n"
     harness += "fn navigate_join(&mut self, nav: Nav, theme: &Theme) {\n" + join_arm + "\n    }\n}\n"
     harness += "fn menu_box(theme: &mut Theme, items: &[&str], selected: usize, footer: &str) {" + menu_box + "}\n"
+    harness += "fn vocal_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], previous_width: f32, minimum_width: f32) -> f32 {" + vocal_menu + "}\n"
+    harness += "fn vocal_chooser_menu(theme: &mut Theme, items: &[&str], selected: usize, footer: &str, markers: &[Option<&str>], width: &Cell<f32>) {" + vocal_chooser + "}\n"
+    harness += "fn microphone_marker_tint(color: &str) -> Color {" + marker_tint + "}\n"
     harness += "fn join(theme: &mut Theme, app: &App) {" + join + "}\n"
     harness += r'''fn main() {
  let choices = vec!["Lead", "Harmony", "Together"].into_iter().map(|name| ModeChoice{mode:Mode::Vocals,name:name.into()}).collect();
- let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],closed:false,quit_requested:false};
+ let mut app = App{screen:Screen::Join,track_choices:choices,selected_track:0,joining:None,join_device:None,song_to_start:Some(()),vocal_setup_focus:0,vocal_setup_duet:true,vocal_setup_tracks:[0,1],vocal_setup_duet_tracks:[0,1],analyzer_ids:vec!["blue".into(),"red".into()],vocal_chooser_width:Cell::new(0.5),closed:false,quit_requested:false};
  let mut theme=Theme{events:Vec::new()}; join(&mut theme,&app); let duet=theme.events.clone();
  app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Down,&theme); let focus_after_down=app.vocal_setup_focus;
  app.navigate_vocal_setup(Nav::Right,&theme); app.navigate_vocal_setup(Nav::Down,&theme); app.navigate_vocal_setup(Nav::Right,&theme);
