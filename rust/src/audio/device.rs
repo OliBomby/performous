@@ -69,10 +69,41 @@ fn preview_fade_step(output_rate: u32) -> f32 {
 
 struct PlayingStem {
     name: String,
-    audio: DecodedAudio,
+    audio: AudioSource,
     gain: f32,
     one_shot: bool,
     start_frame: f64,
+}
+
+/// Audio samples exposed to the callback through one concrete playback seam.
+/// The current source owns the same contiguous decoded PCM as before; keeping
+/// frame access here lets other bounded sources be added without changing the
+/// mixer or its timing rules.
+enum AudioSource {
+    Contiguous(DecodedAudio),
+}
+
+impl AudioSource {
+    fn frames(&self) -> usize {
+        match self {
+            Self::Contiguous(audio) => audio.frames(),
+        }
+    }
+
+    fn duration(&self) -> Duration {
+        match self {
+            Self::Contiguous(audio) => audio.duration(),
+        }
+    }
+
+    fn frame(&self, frame: usize) -> Option<(f32, f32)> {
+        match self {
+            Self::Contiguous(audio) => {
+                let index = frame.checked_mul(MIX_CHANNELS)?;
+                Some((*audio.samples.get(index)?, *audio.samples.get(index + 1)?))
+            }
+        }
+    }
 }
 struct Playback {
     stems: Vec<PlayingStem>,
@@ -325,7 +356,7 @@ impl AudioEngine {
                 .into_iter()
                 .map(|stem| PlayingStem {
                     name: stem.name,
-                    audio: stem.audio,
+                    audio: AudioSource::Contiguous(stem.audio),
                     gain: 1.0,
                     one_shot: false,
                     start_frame: 0.0,
@@ -366,7 +397,7 @@ impl AudioEngine {
             let start_frame = state.frame;
             state.stems.push(PlayingStem {
                 name: format!("effect:{id}"),
-                audio: audio.clone(),
+                audio: AudioSource::Contiguous(audio.clone()),
                 gain: gain.clamp(0.0, 1.0),
                 one_shot: true,
                 start_frame,
@@ -648,18 +679,13 @@ where
                         continue;
                     }
                     let source_frame = source_position.floor() as usize;
-                    let Some(i) = source_frame.checked_mul(MIX_CHANNELS) else {
-                        continue;
-                    };
-                    if let Some(right_index) = i.checked_add(1)
-                        && right_index < stem.audio.samples.len()
-                    {
+                    if let Some((left, right)) = stem.audio.frame(source_frame) {
                         if stem.one_shot {
-                            effect_left += stem.audio.samples[i] * stem.gain;
-                            effect_right += stem.audio.samples[right_index] * stem.gain;
+                            effect_left += left * stem.gain;
+                            effect_right += right * stem.gain;
                         } else {
-                            music_left += stem.audio.samples[i] * stem.gain;
-                            music_right += stem.audio.samples[right_index] * stem.gain;
+                            music_left += left * stem.gain;
+                            music_right += right * stem.gain;
                         }
                     }
                 }
@@ -681,15 +707,10 @@ where
                     };
                     if source_position >= 0.0 {
                         let source_frame = source_position.floor() as usize;
-                        if let Some(i) = source_frame.checked_mul(MIX_CHANNELS)
-                            && let Some(right_index) = i.checked_add(1)
-                        {
-                            for stem in &fading.stems {
-                                if right_index < stem.audio.samples.len() {
-                                    music_left += stem.audio.samples[i] * stem.gain * fading.gain;
-                                    music_right +=
-                                        stem.audio.samples[right_index] * stem.gain * fading.gain;
-                                }
+                        for stem in &fading.stems {
+                            if let Some((left, right)) = stem.audio.frame(source_frame) {
+                                music_left += left * stem.gain * fading.gain;
+                                music_right += right * stem.gain * fading.gain;
                             }
                         }
                     }
@@ -1116,6 +1137,27 @@ fn find_input_device(name: &str) -> Result<cpal::Device, AudioError> {
 #[cfg(test)]
 mod capture_tests {
     use super::*;
+
+    #[test]
+    fn contiguous_audio_source_exposes_interleaved_frames_bit_for_bit() {
+        let samples = vec![0.25_f32, -0.5, f32::from_bits(0x3f80_0001), -0.0];
+        let source = AudioSource::Contiguous(DecodedAudio {
+            samples: samples.clone(),
+            sample_rate: MIX_RATE,
+        });
+
+        assert_eq!(source.frames(), 2);
+        assert_eq!(
+            source.duration(),
+            Duration::from_secs_f64(2.0 / f64::from(MIX_RATE))
+        );
+        for (frame, pair) in samples.chunks_exact(2).enumerate() {
+            let (actual_left, actual_right) = source.frame(frame).expect("available frame");
+            assert_eq!(actual_left.to_bits(), pair[0].to_bits());
+            assert_eq!(actual_right.to_bits(), pair[1].to_bits());
+        }
+        assert_eq!(source.frame(2), None);
+    }
 
     #[test]
     fn stream_config_rejects_only_out_of_range_values() {
