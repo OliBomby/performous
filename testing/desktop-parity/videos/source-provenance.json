@@ -1,0 +1,20 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "source_sha256": {
+    "game/video.cc": "fa6e7e6671535705dff3c30a6cae9cc2c482d040826e5bc0b96e6252aa20060e",
+    "game/ffmpeg.cc": "984849918f85c20684dd43092550ad960c44e0cad2a05173e8e88f3bc626891a"
+  },
+  "compiler_args": {
+    "g++": [
+      "-std=c++11",
+      "-Wall",
+      "-Wextra",
+      "-Werror"
+    ]
+  },
+  "probe_sha256": {
+    "testing/desktop-parity/videos/probe_frame_policy.cc": "830baebc72d186ffea1d6ede7aa492f1df841c08f0f099184770d79603b9ae4e",
+    "testing/desktop-parity/videos/cpp-frame-policy.expected.txt": "9616312a67f652f08bd9d612c942e09150834ee996651e78a38fd7212e549d32",
+    "testing/desktop-parity/videos/frame-policy.json": "0d3ae8523ec6ad77ed63f875e1ac109a204b117702188fd049fc7d32525fae79"
+  }
+}

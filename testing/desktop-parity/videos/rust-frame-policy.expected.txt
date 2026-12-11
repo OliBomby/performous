@@ -1,0 +1,8 @@
+t=0 rust_frame=0 rust_picture=1
+t=0.1 rust_frame=0.1 rust_picture=1
+t=0.25 rust_frame=0.2 rust_picture=1
+t=0.45 rust_frame=0.2 rust_picture=1
+t=0.55 rust_frame=0.2 rust_picture=0
+t=0.6 rust_frame=0.5 rust_picture=1
+t=0.7 rust_frame=0.6 rust_picture=1
+t=0.8 rust_frame=0.6 rust_picture=1

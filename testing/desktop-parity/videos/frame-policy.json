@@ -1,0 +1,44 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "kind": "source-characterization",
+  "scenario": "irregular decode cadence, late frame delivery, and configured video gap",
+  "video_gap_seconds": 0.1,
+  "frames": [
+    {
+      "arrives_at": 0.0,
+      "timestamp": 0.0
+    },
+    {
+      "arrives_at": 0.1,
+      "timestamp": 0.1
+    },
+    {
+      "arrives_at": 0.2,
+      "timestamp": 0.2
+    },
+    {
+      "arrives_at": 0.6,
+      "timestamp": 0.5
+    },
+    {
+      "arrives_at": 0.7,
+      "timestamp": 0.6
+    }
+  ],
+  "samples_song_seconds": [
+    0.0,
+    0.1,
+    0.25,
+    0.45,
+    0.55,
+    0.6,
+    0.7,
+    0.8
+  ],
+  "policy": {
+    "cpp_queue_capacity": 20,
+    "cpp_delivery": "newest queued frame at or before song time plus video gap; retains previously uploaded texture if no new frame",
+    "rust_delivery": "one result slot; applies received frame and only returns it while its timestamp is within 400ms of song time plus video gap",
+    "comparison_scope": "source-derived policy recorder, not decoder or desktop runtime"
+  }
+}
