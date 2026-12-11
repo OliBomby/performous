@@ -557,6 +557,10 @@ fn interpolate_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use symphonia::core::{
+        formats::{SeekMode, SeekTo},
+        units::Time,
+    };
 
     #[test]
     fn zero_sample_rate_has_zero_duration_without_panicking() {
@@ -636,6 +640,191 @@ mod tests {
             actual.extend_from_slice(&output_chunk);
             assert_eq!(actual, expected, "rate={rate}, channels={channels}");
         }
+    }
+
+    #[test]
+    fn seeked_wav_decode_preserves_absolute_resampling_phase() {
+        for (rate, channels, frames) in [(44_100, 2, 53_117), (22_050, 1, 25_019)] {
+            let path = write_test_wav(rate, channels, frames);
+            let whole = decode_symphonia(&path).expect("full WAV decode");
+            let total_frames = whole.frames();
+            // Deliberately move backward after the first seek, then restart
+            // after having reached a later position.
+            let seeks = [17_777_usize, 137, 4_099, total_frames - 23, total_frames / 2];
+
+            for output_frame in seeks {
+                let expected_end = (output_frame + 257).min(total_frames);
+                let actual = decode_seeked_slice(&path, output_frame, expected_end)
+                    .expect("seeked WAV decode");
+                let expected = &whole.samples[output_frame * MIX_CHANNELS
+                    ..expected_end * MIX_CHANNELS];
+                assert_eq!(
+                    actual.len(),
+                    expected.len(),
+                    "rate={rate}, seek={output_frame}"
+                );
+                for (index, (got, want)) in actual.iter().zip(expected).enumerate() {
+                    assert!(
+                        (got - want).abs() <= 1.0e-6,
+                        "rate={rate}, channels={channels}, seek={output_frame}, sample={index}: {got} != {want}"
+                    );
+                }
+            }
+            // A second backward seek is performed by opening a new reader, which
+            // also proves restart semantics without reusing stale decoder state.
+            let back = decode_seeked_slice(&path, 113, 401).expect("backward restart");
+            assert_eq!(
+                back,
+                whole.samples[113 * MIX_CHANNELS..401 * MIX_CHANNELS]
+            );
+            std::fs::remove_file(path).expect("remove generated WAV");
+        }
+    }
+
+    fn decode_seeked_slice(
+        path: &Path,
+        output_start: usize,
+        output_end: usize,
+    ) -> Result<Vec<f32>, DecodeError> {
+        use symphonia::core::{
+            audio::SampleBuffer,
+            codecs::DecoderOptions,
+            errors::Error as SymphoniaError,
+            formats::FormatOptions,
+            io::MediaSourceStream,
+            meta::MetadataOptions,
+            probe::Hint,
+        };
+
+        let source = MediaSourceStream::new(
+            Box::new(File::open(path).map_err(DecodeError::Open)?),
+            Default::default(),
+        );
+        let probed = symphonia::default::get_probe()
+            .format(
+                &Hint::new(),
+                source,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
+            .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
+        let mut format = probed.format;
+        let track = format
+            .tracks()
+            .iter()
+            .find(|track| track.codec_params.channels.is_some())
+            .ok_or_else(|| DecodeError::InvalidAudio("test WAV has no audio track".into()))?;
+        let track_id = track.id;
+        let params = track.codec_params.clone();
+        let rate = params.sample_rate.unwrap();
+        let target_seconds = output_start as f64 / f64::from(MIX_RATE);
+        let whole_seconds = target_seconds.floor() as u64;
+        let seeked = format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: Time::new(whole_seconds, target_seconds - whole_seconds as f64),
+                    track_id: Some(track_id),
+                },
+            )
+            .map_err(|error| DecodeError::InvalidAudio(format!("WAV seek failed: {error}")))?;
+        assert!(seeked.actual_ts as f64 <= target_seconds * f64::from(rate));
+        let mut decoder = symphonia::default::get_codecs()
+            .make(&params, &DecoderOptions::default())
+            .map_err(|error| DecodeError::Unsupported(error.to_string()))?;
+        decoder.reset();
+
+        let wanted_high = (((output_end.saturating_sub(1)) as f64)
+            * f64::from(rate)
+            / f64::from(MIX_RATE))
+            .floor() as usize
+            + 2;
+        let mut source_base = usize::try_from(seeked.actual_ts).unwrap_or(0);
+        let mut source = Vec::<f32>::new();
+        let mut channels = 0;
+        loop {
+            let packet = match format.next_packet() {
+                Ok(packet) => packet,
+                Err(SymphoniaError::IoError(error))
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            let decoded = match decoder.decode(&packet) {
+                Ok(decoded) => decoded,
+                Err(SymphoniaError::DecodeError(_)) => continue,
+                Err(error) => return Err(DecodeError::InvalidAudio(error.to_string())),
+            };
+            let spec = *decoded.spec();
+            channels = spec.channels.count();
+            let packet_base = usize::try_from(packet.ts()).unwrap_or(source_base);
+            if source.is_empty() {
+                source_base = packet_base;
+            }
+            let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            buffer.copy_interleaved_ref(decoded);
+            source.extend_from_slice(buffer.samples());
+            let decoded_end = packet_base + buffer.samples().len() / channels;
+            if decoded_end > wanted_high {
+                break;
+            }
+        }
+
+        if source.is_empty() || channels == 0 {
+            return Ok(Vec::new());
+        }
+        let available_frames = source.len() / channels;
+        let mut result = Vec::with_capacity((output_end - output_start) * MIX_CHANNELS);
+        for out_frame in output_start..output_end {
+            let src = out_frame as f64 * f64::from(rate) / f64::from(MIX_RATE);
+            let low = src.floor() as usize;
+            let high = (low + 1).min(source_base + available_frames - 1);
+            let local_low = low - source_base;
+            let local_high = high - source_base;
+            let blend = (src - low as f64) as f32;
+            let left = interpolate_channel(&source, channels, local_low, local_high, blend, 0);
+            let right = if channels == 1 {
+                left
+            } else {
+                interpolate_channel(&source, channels, local_low, local_high, blend, 1)
+            };
+            result.extend([left, right]);
+        }
+        Ok(result)
+    }
+
+    fn write_test_wav(rate: u32, channels: usize, frames: usize) -> std::path::PathBuf {
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!(
+            "performous-seek-parity-{}-{rate}-{channels}.wav",
+            std::process::id()
+        ));
+        let channel_count = channels as u16;
+        let data_bytes = (frames * channels * 2) as u32;
+        let mut file = File::create(&path).expect("create WAV");
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(36 + data_bytes).to_le_bytes()).unwrap();
+        file.write_all(b"WAVEfmt ").unwrap();
+        file.write_all(&16_u32.to_le_bytes()).unwrap();
+        file.write_all(&1_u16.to_le_bytes()).unwrap();
+        file.write_all(&channel_count.to_le_bytes()).unwrap();
+        file.write_all(&rate.to_le_bytes()).unwrap();
+        file.write_all(&(rate * u32::from(channel_count) * 2).to_le_bytes())
+            .unwrap();
+        file.write_all(&(channel_count * 2).to_le_bytes()).unwrap();
+        file.write_all(&16_u16.to_le_bytes()).unwrap();
+        file.write_all(b"data").unwrap();
+        file.write_all(&data_bytes.to_le_bytes()).unwrap();
+        for frame in 0..frames {
+            for channel in 0..channels {
+                let value = (((frame * 97 + channel * 313) % 60_001) as i32 - 30_000) as i16;
+                file.write_all(&value.to_le_bytes()).unwrap();
+            }
+        }
+        path
     }
 
     #[test]
