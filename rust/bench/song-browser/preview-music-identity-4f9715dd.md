@@ -1,6 +1,6 @@
-# Preview music identity characterization
+# Preview music identity characterization and port
 
-This source-level probe captures the Song Browser preview identity behavior before a production fix. The C++ reference is `4f9715dd`, whose `ScreenSongs::update` compares `m_playing` with `Song::MusicFiles`. Rust is checked at the current workspace revision, where `App::update` gates audio requests on `previewed: Option<usize>`. The parity contract defines source behavior, including quirks, as the baseline (`rust/PARITY-CONTRACT.md`).
+This source-level probe captures the Song Browser preview identity behavior before and after the production port. The C++ reference is `4f9715dd`, whose `ScreenSongs::update` compares `m_playing` with `Song::MusicFiles`. Rust's production `App::update` now uses an optional `BTreeMap<String, PathBuf>` identity, matching the source's ordered label-to-path map. `identity-probe/rust-red.out` preserves the original failing recorder output; `identity-probe/rust.out` records the corrected behavior. The parity contract defines source behavior, including quirks, as the baseline (`rust/PARITY-CONTRACT.md`).
 
 ## Executed recorders
 
@@ -20,17 +20,17 @@ Captured stdout is retained in `identity-probe/cpp.out` and `identity-probe/rust
 
 | Case | C++ source decision | Rust source decision | Result |
 |---|---|---|---|
-| Two song references with the same map, different song index | No play request | New preview request | **Mismatch.** Rust restarts audio for an alias that C++ treats as the currently playing music. |
-| Same paths under different stem labels | Map changes, request reload | Background path vector stays equal | **Mismatch.** The current Rust background identity drops stem labels; audio preview identity also restarts by index. |
+| Two song references with the same map, different song index | No play request | No preview request | Match. The full map identity ignores catalog index. |
+| Same paths under different stem labels | Map changes, request reload | Full map identity changes, request reload | Match. Stem labels participate in both preview and background identity. |
 | New music in regular mode | Reload, selected preview start | Reload; preview tracks selected and streaming requested | Both reload. Request shape differs by API (C++ passes the whole map with preview mode; Rust resolves preview stems). |
 | Same music after ended preview | Force reload | EOF clears `previewed`, then reloads | Both reload. |
 | Jukebox on the fixture with `Preview` and `Guitar` entries | Reload at start 0; C++ passes the music map and preview mode | Reload at start 0; Rust selects non-Preview stems and disables PCM preview streaming | Both reset the start; requests are shaped differently. |
-| Rapid selection settling after the 300 ms gate | Map equality suppresses a reload for the final alias | Different selected index triggers `play_preview` | Same alias mismatch remains observable after the gate. The production transport cancels an outstanding preview decode whenever `play_preview` replaces it; this isolated recorder does not run decoder timing or claim to reproduce a stale completion race. |
+| Rapid selection settling after the 300 ms gate | Map equality suppresses a reload for the final alias | Full map equality suppresses a reload for the final alias | Match. Navigation leaves pending work alone until an effective media route is committed; transport replacement still supersedes stale work at the request boundary. |
 
-The actual source sites are `game/screen_songs.cc::ScreenSongs::update` (idle gate, ended force, map comparison and `playMusic`) and `rust/src/app.rs::App::update` (300 ms gate, selected-index preview gate, EOF reset, and background path-vector gate). Rust transport's request replacement and cancellation are in `rust/src/transport.rs::play_preview`.
+The actual source sites are `game/screen_songs.cc::ScreenSongs::update` (idle gate, ended force, map comparison and `playMusic`) and `rust/src/app.rs::App::update` (300 ms gate, full-map preview gate, EOF reset, and full-map background gate). Rust transport's request replacement and cancellation are in `rust/src/transport.rs::play_preview`.
 
 ## Finding
 
-The remaining audio identity mismatch is confirmed by the executable recorders: for identical music maps, changing to a second catalog entry causes Rust to enqueue a fresh preview because `previewed != current`, while C++ compares the map and returns without calling `playMusic`. That call can also cancel an in-flight browser decode in `Transport::play_preview`. The separate background comparison has a related identity loss: it projects map values to paths, so relabeling a track while keeping its path does not switch the background, although C++'s map equality observes the changed label.
+The original executable recorders showed two mismatches: index-based preview reloads for identical maps and background comparison after dropping labels. The corrected Rust recorder and production code now use the full ordered map, so both same-map aliases and same-path relabelings match C++ source decisions. The ended-preview force reload and jukebox preview-start override remain covered.
 
-No production files were changed for this characterization. No cargo build was run. The workspace already had unrelated modified audio/transport files and scratch directories; they were left untouched.
+The standalone identity recorder was compiled and run against both C++ and Rust observations. The production background comparator component test passed, and the changed Rust files pass `rustfmt --check`. The full warm Rust desktop build is being run separately because audio/transport files are being changed concurrently.

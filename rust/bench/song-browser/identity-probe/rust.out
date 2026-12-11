@@ -1,5 +1,5 @@
-same_map_different_song update=true calls_delta=1
-same_paths_different_stem_label background_switch=false
+same_map_different_song update=false calls_delta=0
+same_paths_different_stem_label background_switch=true
 new_music_normal start=8 stream_pcm=true tracks=[("Guitar", "next.ogg")]
 jukebox_override start=0 stream_pcm=false tracks=[("Guitar", "full.ogg")]
 ended_identical_music calls=2

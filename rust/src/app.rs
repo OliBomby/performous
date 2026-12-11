@@ -223,7 +223,7 @@ pub struct App {
     shuffle: Vec<u32>,
     song_to_start: Option<Song>,
     pending_song_load: Option<PendingSongLoad>,
-    previewed: Option<usize>,
+    previewed: Option<BTreeMap<String, PathBuf>>,
     pub(crate) browser_background: Option<SongBackground>,
     last_navigation: Instant,
     theme_names: Vec<String>,
@@ -960,7 +960,6 @@ impl App {
     }
 
     fn refresh_filter(&mut self) {
-        self.transport.invalidate_preview_request();
         let selected = self.filtered.get(self.selected_song).copied();
         let query = self.search.to_lowercase();
         self.filtered = self
@@ -1050,7 +1049,6 @@ impl App {
                     .min(self.filtered.len().saturating_sub(1)),
             );
         self.song_position = self.selected_song as f32;
-        self.previewed = None;
         self.last_navigation = Instant::now();
     }
 
@@ -1143,10 +1141,14 @@ impl App {
                     }
                     // Auto-advance resets the idle timer and selection. Start
                     // that newly selected song's preview in this same update.
-                    let current = self.filtered.get(self.selected_song).copied();
-                    if self.previewed != current {
-                        if let Some(song) = self.song() {
-                            self.transport.play_preview(
+                    let desired = self
+                        .filtered
+                        .get(self.selected_song)
+                        .and_then(|index| self.library.songs.get(*index));
+                    if self.previewed.as_ref() != desired.map(|song| &song.music) {
+                        let identity = desired.map(|song| song.music.clone());
+                        let request = desired.map(|song| {
+                            (
                                 preview_stems(song, self.jukebox),
                                 if self.jukebox || song.music.contains_key("Preview") {
                                     0.0
@@ -1157,35 +1159,41 @@ impl App {
                                         30.0
                                     })
                                 },
-                                false,
                                 !self.jukebox,
-                            );
+                            )
+                        });
+                        if let Some((tracks, start, stream_preview)) = request {
+                            self.transport
+                                .play_preview(tracks, start, false, stream_preview);
                         } else {
                             self.transport.stop();
                         }
-                        self.previewed = current;
+                        // Keep the ordered stem labels as well as paths, matching
+                        // Song::MusicFiles equality in ScreenSongs.
+                        self.previewed = identity;
                     }
                     // C++ ScreenSongs retains its currently displayed media while
                     // browsing and switches only after the idle gate when the
                     // ordered music-file identity changes. An ended preview is
                     // the source's explicit same-music force-reload case.
-                    let selected_media = self.song().map(|song| SongBackground {
-                        music: song.music.values().cloned().collect(),
-                        art: song.background.clone().or_else(|| song.cover.clone()),
-                        video: song.video.clone(),
-                        video_gap: song.video_gap,
-                    });
-                    let empty_music = [];
-                    let selected_music = selected_media
-                        .as_ref()
-                        .map_or(&empty_music[..], |media| media.music.as_slice());
-                    let ended_force = idle > 1.0 && !self.transport.paused() && finished_or_stopped;
+                    let empty_music = BTreeMap::new();
+                    let selected = self
+                        .filtered
+                        .get(self.selected_song)
+                        .and_then(|index| self.library.songs.get(*index));
+                    let selected_music = selected.map_or(&empty_music, |song| &song.music);
                     let current_music = self
                         .browser_background
                         .as_ref()
-                        .map_or(&[][..], |background| background.music.as_slice());
+                        .map_or(&empty_music, |background| &background.music);
+                    let ended_force = idle > 1.0 && !self.transport.paused() && finished_or_stopped;
                     if should_switch(current_music, selected_music, ended_force) {
-                        self.browser_background = selected_media;
+                        self.browser_background = selected.map(|song| SongBackground {
+                            music: song.music.clone(),
+                            art: song.background.clone().or_else(|| song.cover.clone()),
+                            video: song.video.clone(),
+                            video_gap: song.video_gap,
+                        });
                     }
                 }
             }
@@ -1689,7 +1697,6 @@ impl App {
         // Songs::advance wraps its filtered-list target in both directions.
         self.selected_song =
             ((self.selected_song as i128 + direction as i128).rem_euclid(size as i128)) as usize;
-        self.transport.invalidate_preview_request();
         self.last_navigation = Instant::now();
     }
 
@@ -1958,8 +1965,6 @@ impl App {
         if self.screen == Screen::Songs {
             if is_key_pressed(KeyCode::F4) {
                 self.jukebox = !self.jukebox && self.song().is_some();
-                self.transport.invalidate_preview_request();
-                self.previewed = None;
             }
             if is_key_pressed(KeyCode::Tab) {
                 self.change_sort(1);
@@ -2646,16 +2651,12 @@ impl App {
             Nav::PageDown => self.advance_song(10),
             Nav::First => {
                 self.selected_song = 0;
-                self.transport.invalidate_preview_request();
             }
             Nav::Last => {
                 self.selected_song = self.filtered.len().saturating_sub(1);
-                self.transport.invalidate_preview_request();
             }
             Nav::Start if self.song_menu == 4 => {
                 self.jukebox = self.song().is_some();
-                self.transport.invalidate_preview_request();
-                self.previewed = None;
                 self.song_menu = 1;
             }
             Nav::Start => {
@@ -2674,8 +2675,6 @@ impl App {
             }
             Nav::Back if self.jukebox => {
                 self.jukebox = false;
-                self.transport.invalidate_preview_request();
-                self.previewed = None;
             }
             Nav::Back if self.song_menu != 1 => self.song_menu = 1,
             Nav::Back if !self.search.is_empty() => {

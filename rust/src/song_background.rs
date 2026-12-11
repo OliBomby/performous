@@ -1,11 +1,11 @@
 //! Debounced song browser media selection, matching `ScreenSongs::update`.
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 /// The media that was last committed by the browser's idle update.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SongBackground {
-    pub music: Vec<PathBuf>,
+    pub music: BTreeMap<String, PathBuf>,
     pub art: Option<PathBuf>,
     pub video: Option<PathBuf>,
     pub video_gap: f64,
@@ -14,8 +14,8 @@ pub struct SongBackground {
 /// Keep the current browser media until the selected song's ordered music
 /// files change, or the source's ended-preview override forces a reload.
 pub fn should_switch(
-    current_music: &[PathBuf],
-    selected_music: &[PathBuf],
+    current_music: &BTreeMap<String, PathBuf>,
+    selected_music: &BTreeMap<String, PathBuf>,
     ended_force: bool,
 ) -> bool {
     ended_force || current_music != selected_music
@@ -24,10 +24,10 @@ pub fn should_switch(
 #[cfg(test)]
 mod tests {
     use super::should_switch;
-    use std::path::PathBuf;
+    use std::{collections::BTreeMap, path::PathBuf};
 
-    fn music(name: &str) -> Vec<PathBuf> {
-        vec![PathBuf::from(name)]
+    fn music(name: &str) -> BTreeMap<String, PathBuf> {
+        BTreeMap::from([("Background".into(), PathBuf::from(name))])
     }
 
     // This is the production comparator exercised over the same sequence as
@@ -71,7 +71,10 @@ mod tests {
                 current = selected.clone();
                 active_song = selected_id;
                 active = art;
-                calls.push(format!("{active_song}:{art}:{}", selected[0].display()));
+                calls.push(format!(
+                    "{active_song}:{art}:{}",
+                    selected.values().next().unwrap().display()
+                ));
             }
             observations.push(format!(
                 "t={elapsed} selected={selected_id} active={active_song} bg={active}"
@@ -81,6 +84,11 @@ mod tests {
         assert!(!should_switch(&c, &c, false), "same music keeps prior art");
         observations.push("same_music_active=C:art-C switch_calls=0".into());
         assert!(should_switch(&c, &c, true), "ended preview forces reload");
+        let relabeled = BTreeMap::from([("Vocals".into(), PathBuf::from("music-C"))]);
+        assert!(
+            should_switch(&c, &relabeled, false),
+            "stem labels are part of identity"
+        );
         observations.push("ended_same_music_active=D:art-D switch_calls=1".into());
         assert_eq!(
             observations.join("\n") + "\n",
