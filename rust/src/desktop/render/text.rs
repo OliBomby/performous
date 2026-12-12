@@ -4,8 +4,7 @@ use std::rc::Rc;
 
 use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont, shape};
 use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
-use skrifa::instance::{LocationRef, Size};
-use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, MetadataProvider, PathSink, ScalerFont};
+use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, PathSink, ScalerFont};
 
 use super::{Color, Rect, WHITE, blend_pixel, clip, frame, lerp, multiply};
 
@@ -369,10 +368,18 @@ pub fn lyric_logical_metrics(font: Option<&Font>, font_size: u16, device_scale: 
         return (0.0, 0.0);
     }
     with_font(font, |font| {
-        let metrics = font.font.metrics(Size::unscaled(), LocationRef::default());
+        let metrics = font.font.metrics();
+        let line = if metrics.use_typo_metrics {
+            metrics.typo_line.or(metrics.hhea_line)
+        } else {
+            metrics.hhea_line.or(metrics.typo_line)
+        };
+        let Some(line) = line else {
+            return (0.0, 0.0);
+        };
         let em_scale = f32::from(font_size) * device_scale / f32::from(metrics.units_per_em.max(1));
-        let ascent = (metrics.ascent * em_scale).ceil();
-        let descent = (-metrics.descent * em_scale).ceil();
+        let ascent = (line.ascender.to_f32() * em_scale).ceil();
+        let descent = (-line.descender.to_f32() * em_scale).ceil();
         (ascent / device_scale, (ascent + descent) / device_scale)
     })
     .unwrap_or_default()
