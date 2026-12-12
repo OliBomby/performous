@@ -45,10 +45,58 @@ pub fn draw(theme: &mut Theme, app: &App) {
         );
         theme.label("dialog_txt.svg", message, Some((0.0, 0.0)));
     }
-    if let Some((message, _)) = &app.done_loading_dialog {
+    if let Some((message, shown)) = &app.done_loading_dialog {
+        let elapsed = shown.elapsed().as_secs_f32();
+        let vertical_offset = done_loading_dialog_vertical_offset(elapsed);
+        let screen_top = -bottom();
         let width = 0.15 * theme.aspect("warning.svg");
-        theme.draw("warning.svg", 0.425, 0.01, width, Some(0.15), WHITE);
-        theme.label("dialog_txt.svg", message, Some((0.35, 0.09)));
+        theme.draw(
+            "warning.svg",
+            0.5 - width * 0.5,
+            screen_top + 0.01 - vertical_offset + 0.075,
+            width,
+            Some(0.15),
+            WHITE,
+        );
+        theme.label(
+            "dialog_txt.svg",
+            message,
+            Some((0.35, screen_top + 0.09 - vertical_offset)),
+        );
+    }
+}
+
+/// Match Dialog::draw's slide-in, idle, and slide-out vertical offset.
+fn done_loading_dialog_vertical_offset(elapsed: f32) -> f32 {
+    if elapsed < 1.0 {
+        1.0 - elapsed.max(0.0)
+    } else if elapsed < 7.0 {
+        0.0
+    } else if elapsed < 8.0 {
+        elapsed - 7.0
+    } else {
+        1.0
+    }
+}
+
+#[cfg(test)]
+mod done_loading_dialog_tests {
+    use super::done_loading_dialog_vertical_offset;
+
+    #[test]
+    fn dialog_matches_source_slide_in_hold_and_slide_out_timing() {
+        for (elapsed, expected) in [
+            (0.0, 1.0),
+            (0.5, 0.5),
+            (1.0, 0.0),
+            (4.0, 0.0),
+            (7.0, 0.0),
+            (7.5, 0.5),
+            (8.0, 1.0),
+            (9.0, 1.0),
+        ] {
+            assert_eq!(done_loading_dialog_vertical_offset(elapsed), expected);
+        }
     }
 }
 
