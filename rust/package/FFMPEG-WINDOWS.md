@@ -23,11 +23,26 @@ ffmpeg-root/
 ```
 
 Build with the pinned GCC 16 MinGW x64 cross compiler from
-`win32/mingw64/linux-deps.py`. Configure with `--enable-gpl --disable-gplv3
---disable-autodetect --disable-shared --enable-static --disable-doc
---disable-debug --disable-ffplay --enable-ffmpeg --enable-ffprobe`. Do not add
-external codec libraries. This leaves FFmpeg's native decoders enabled while
-avoiding extra DLL dependencies and their separate source/license obligations.
+`win32/mingw64/linux-deps.py`. The FFmpeg 9.1 configure script calls the GPLv3
+switch `--enable-version3` (default: disabled), so use `--disable-version3` to
+keep the GPLv2 build. Link the MinGW runtime statically with
+`--extra-ldflags=-static`; otherwise GCC's POSIX runtime adds
+`libwinpthread-1.dll` as a non-Windows dependency. Configure with:
+
+```sh
+./configure \
+  --target-os=mingw32 --arch=x86_64 \
+  --enable-gpl --disable-version3 --disable-autodetect \
+  --disable-shared --enable-static --extra-ldflags=-static \
+  --disable-doc --disable-debug --disable-ffplay \
+  --enable-ffmpeg --enable-ffprobe --disable-x86asm
+```
+
+`--disable-x86asm` avoids a NASM build dependency; it leaves the C
+implementations enabled. Do not add external codec libraries. This leaves
+FFmpeg's native decoders enabled while avoiding extra codec DLL dependencies
+and their separate source/license obligations. Run `make -j2` and
+`make install` after configuring.
 
 Copy the upstream `COPYING.GPLv2` into `licenses/`, preserve the exact source
 archive in `sources/`, and record the compiler version, configure arguments,
