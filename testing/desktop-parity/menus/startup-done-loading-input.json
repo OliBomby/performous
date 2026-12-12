@@ -1,0 +1,215 @@
+{
+  "classification": "source-verified branch recording; not a runtime differential",
+  "source": [
+    "game/main.cc",
+    "game/game.cc",
+    "game/screen_intro.cc",
+    "rust/src/app.rs"
+  ],
+  "cases": [
+    {
+      "screen": "Intro",
+      "input": "keyboard_enter",
+      "alert_state": "scan_pending",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Intro",
+      "input": "keyboard_enter",
+      "alert_state": "visible",
+      "cpp": {
+        "dialog_open_before": true,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": false,
+        "intro_start_action": false
+      },
+      "diverges": true
+    },
+    {
+      "screen": "Intro",
+      "input": "keyboard_enter",
+      "alert_state": "timed_out",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Intro",
+      "input": "controller_start",
+      "alert_state": "scan_pending",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Intro",
+      "input": "controller_start",
+      "alert_state": "visible",
+      "cpp": {
+        "dialog_open_before": true,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": false,
+        "intro_start_action": false
+      },
+      "diverges": true
+    },
+    {
+      "screen": "Intro",
+      "input": "controller_start",
+      "alert_state": "timed_out",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": true
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Perform",
+      "input": "keyboard_enter",
+      "alert_state": "scan_pending",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Perform",
+      "input": "keyboard_enter",
+      "alert_state": "visible",
+      "cpp": {
+        "dialog_open_before": true,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": false,
+        "intro_start_action": false
+      },
+      "diverges": true
+    },
+    {
+      "screen": "Perform",
+      "input": "keyboard_enter",
+      "alert_state": "timed_out",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Perform",
+      "input": "controller_start",
+      "alert_state": "scan_pending",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "diverges": false
+    },
+    {
+      "screen": "Perform",
+      "input": "controller_start",
+      "alert_state": "visible",
+      "cpp": {
+        "dialog_open_before": true,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": false,
+        "intro_start_action": false
+      },
+      "diverges": true
+    },
+    {
+      "screen": "Perform",
+      "input": "controller_start",
+      "alert_state": "timed_out",
+      "cpp": {
+        "dialog_open_before": false,
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "rust": {
+        "dialog_open_after": false,
+        "same_nav_forwarded": true,
+        "intro_start_action": false
+      },
+      "diverges": false
+    }
+  ]
+}
