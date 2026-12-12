@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 use crate::desktop::prelude::*;
-use crate::desktop::render::{draw_texture_cached, draw_texture_matrix_cached};
+use crate::desktop::render::{
+    draw_texture_cached, draw_texture_matrix_cached, lyric_texture_size, measure_text_ink_bounds,
+    round_text_ink_bounds,
+};
 use resvg::{tiny_skia, usvg};
 
 use crate::catalog::Catalog;
@@ -443,19 +446,34 @@ impl Theme {
         let natural_height_px = (natural_height * 1366.0).max(1.0);
         let font = self.font(style.font);
         let metrics = crate::desktop::render::measure_text(text, font, font_size, 1.0);
+        let multiplier = self.text_lod * 2.0;
+        let ink = measure_text_ink_bounds(text, font, font_size, multiplier)
+            .map(|bounds| round_text_ink_bounds(bounds, multiplier));
         let scale_y = size.1 * screen_width() / natural_height_px;
         let scale_x = size.0 * screen_width() / natural_width_px;
         let anchor = screen_point(center.0, center.1);
-        let baseline = anchor.y + metrics.offset_y * scale_y - 0.5 * natural_height_px * scale_y;
+        let left = anchor.x - 0.5 * natural_width_px * scale_x;
+        let top = anchor.y - 0.5 * natural_height_px * scale_y;
+        let (origin_x, baseline) = ink.map_or(
+            (left, top + metrics.offset_y * scale_y),
+            |bounds| {
+                (
+                    left + (style.border * 0.5 - bounds.left) * scale_x,
+                    top + (style.border * 0.5 - bounds.top) * scale_y,
+                )
+            },
+        );
         draw_text_ex(
             text,
-            anchor.x - 0.5 * natural_width_px * scale_x,
+            origin_x,
             baseline,
             TextParams {
                 font,
                 font_size,
                 font_scale: scale_y,
                 font_scale_aspect: scale_x / scale_y.max(f32::MIN_POSITIVE),
+                advance_device_scale: Some(multiplier),
+                hint_scale: Some(multiplier),
                 color: style.fill,
                 stroke_color: style.stroke,
                 stroke_width: style.border * scale_y.recip(),
@@ -472,8 +490,17 @@ impl Theme {
         let style = self.style(name);
         let font = self.font(style.font);
         let size = style.size.round().clamp(1.0, 192.0) as u16;
-        let metrics = crate::desktop::render::measure_text(text, font, size, 1.0);
-        (metrics.width / 1366.0, metrics.height / 1366.0)
+        let multiplier = self.text_lod * 2.0;
+        if let Some(bounds) = measure_text_ink_bounds(text, font, size, multiplier) {
+            let bounds = round_text_ink_bounds(bounds, multiplier);
+            let (width, height) =
+                lyric_texture_size(bounds, style.border * multiplier, multiplier);
+            (width / 1366.0, height / 1366.0)
+        } else {
+            // Preserve the existing transparent whitespace layout dimensions.
+            let metrics = crate::desktop::render::measure_text(text, font, size, 1.0);
+            (metrics.width / 1366.0, metrics.height / 1366.0)
+        }
     }
 
     pub fn text_width(&mut self, style: &str, text: &str) -> f32 {
