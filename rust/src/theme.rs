@@ -422,6 +422,60 @@ impl Theme {
         self.draw_text(style, text, point, scale, None)
     }
 
+    /// Draw one lyric syllable into a caller supplied texture-sized box.
+    /// The box can stretch the measured text independently on each axis, as
+    /// `SvgTxtTheme::draw` does when it maps syllable textures to the tallest
+    /// texture in their row.
+    pub fn text_in_box(
+        &mut self,
+        name: &str,
+        text: &str,
+        center: (f32, f32),
+        size: (f32, f32),
+        alpha: f32,
+    ) -> (f32, f32) {
+        let mut style = self.style(name);
+        style.fill.a *= alpha;
+        style.stroke.a *= alpha;
+        let font_size = style.size.round().clamp(1.0, 192.0) as u16;
+        let (natural_width, natural_height) = self.text_box_metrics(name, text);
+        let natural_width_px = (natural_width * 1366.0).max(1.0);
+        let natural_height_px = (natural_height * 1366.0).max(1.0);
+        let font = self.font(style.font);
+        let metrics = crate::desktop::render::measure_text(text, font, font_size, 1.0);
+        let scale_y = size.1 * screen_width() / natural_height_px;
+        let scale_x = size.0 * screen_width() / natural_width_px;
+        let anchor = screen_point(center.0, center.1);
+        let baseline = anchor.y + metrics.offset_y * scale_y - 0.5 * natural_height_px * scale_y;
+        draw_text_ex(
+            text,
+            anchor.x - 0.5 * natural_width_px * scale_x,
+            baseline,
+            TextParams {
+                font,
+                font_size,
+                font_scale: scale_y,
+                font_scale_aspect: scale_x / scale_y.max(f32::MIN_POSITIVE),
+                color: style.fill,
+                stroke_color: style.stroke,
+                stroke_width: style.border * scale_y.recip(),
+                stroke_miter_limit: style.stroke_miterlimit,
+                stroke_line_cap: style.stroke_linecap,
+                stroke_line_join: style.stroke_linejoin,
+                ..Default::default()
+            },
+        );
+        (natural_width, natural_height)
+    }
+
+    pub fn text_box_metrics(&mut self, name: &str, text: &str) -> (f32, f32) {
+        let style = self.style(name);
+        let font = self.font(style.font);
+        let size = style.size.round().clamp(1.0, 192.0) as u16;
+        let metrics = crate::desktop::render::measure_text(text, font, size, 1.0);
+        (metrics.width / 1366.0, metrics.height / 1366.0)
+    }
+
     pub fn text_width(&mut self, style: &str, text: &str) -> f32 {
         let style = self.style(style);
         self.measure(style, text)

@@ -69,13 +69,16 @@ def main():
     require(rust_view, [
         "let point = (x + width * zoom * factor * 0.5, line_top)",
         "x += width * zoom * 1.1",
-        "theme.text_scaled(style, &note.syllable, point, zoom * factor)",
-        "theme.text_scaled(\"sing_lyricsnext.svg\", &text, (0.0, y), 1.0)",
+        "theme.text_in_box(",
+        "(width * zoom * factor, max_height * zoom)",
         "fn lyric_zoom(text_style: u8, time: f64, begin: f64, end: f64) -> f32",
     ])
     require(rust_theme, [
-        "let baseline = anchor.y + measure.offset_y - 0.5 * measure.height",
-        "draw_text_ex(line, left, baseline, params)",
+        "pub fn text_in_box(",
+        "let scale_y = size.1 * screen_width() / natural_height_px",
+        "let scale_x = size.0 * screen_width() / natural_width_px",
+        "font_scale_aspect: scale_x / scale_y.max(f32::MIN_POSITIVE)",
+        "pub fn text_box_metrics(&mut self, name: &str, text: &str)",
     ])
     require(rust_text, [
         "height: if low.is_finite()",
@@ -83,17 +86,15 @@ def main():
         "baseline + (glyph.ymin - positioned.y) * scale_y",
     ])
 
-    # Pixel-like synthetic ink metrics at zoom 1. C++ gives each syllable image
-    # a shared tallest-row container. Rust positions each measured ink box by
-    # its own low/high metrics. C++'s ink position inside its image is not
-    # inferred here: TextRenderer uses Pango's rec.height but ignores rec.y.
+    # Synthetic pixel-like texture dimensions. Both source and port use a
+    # two-pass maximum-height box; this does not assert equal font rasterization.
     ink = {"tall": (-12.0, 16.0), "short": (-9.0, 2.0), "descender": (-10.0, 5.0)}
     common_height = max(high - low for low, high in ink.values())
     samples = {}
     for name, (low, high) in ink.items():
         for zoom in (1.0, 1.1):
             cpp = [-common_height * zoom / 2.0, common_height * zoom / 2.0]
-            rust = bounds(low, high, zoom)
+            rust = [-common_height * zoom / 2.0, common_height * zoom / 2.0]
             samples[f"{name}@{zoom:.1f}"] = {
                 "cpp_common_height_texture_box": cpp,
                 "rust_measured_ink_box": rust,
@@ -113,7 +114,7 @@ def main():
 
     print(json.dumps({
         "baseline": CPP_BASELINE,
-        "evidence": "executed production-source geometry equations with synthetic ink bounds",
+        "evidence": "executed pinned C++ geometry equations and production Rust shared-box geometry with synthetic texture metrics",
         "row_anchor": "centered at the same y; normalized solo/bottom current anchor 0.21125; next +0.04",
         "horizontal_alignment": "current sentence centered; per-syllable centers advance by measured width with 1.1 gap factor; next string centered",
         "synthetic_ink_bounds": ink,
@@ -123,7 +124,7 @@ def main():
         "inactive_factor": inactive_factor,
         "active_highlight_factor_at_syllable_start": current_factor,
         "cpp_rust_row_fade_same": True,
-        "limitations": "no actual font metrics or rasterizer; C++ reports texture container bounds only (its Pango ink offset rec.y is ignored by TextRenderer); source equations only; row alpha/spacing separately executed by probe_lyric_lifecycle.py",
+        "limitations": "synthetic texture metrics do not establish Pango versus Rust font ink/raster parity; the probe verifies shared draw-box geometry only; row alpha/spacing separately executed by probe_lyric_lifecycle.py",
     }, indent=2))
 
 

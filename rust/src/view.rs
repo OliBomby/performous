@@ -1378,14 +1378,18 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
         && let Some(line) = vocals.notes.get(row.note_start..row.note_end)
     {
         let line_top = top + row.extra_spacing * line_spacing;
-        let widths: Vec<_> = line
+        let metrics: Vec<_> = line
             .iter()
-            .map(|note| theme.text_width("sing_lyricscurrent.svg", &note.syllable))
+            .map(|note| theme.text_box_metrics("sing_lyricscurrent.svg", &note.syllable))
             .collect();
-        let total: f32 = widths.iter().sum();
+        let total: f32 = metrics.iter().map(|(width, _)| width).sum();
+        let max_height = metrics
+            .iter()
+            .map(|(_, height)| *height)
+            .fold(0.0_f32, f32::max);
         let zoom = (0.96 / total.max(0.001)).min(1.0);
         let mut x = -total * zoom * 0.5;
-        for (note, width) in line.iter().zip(widths) {
+        for (note, (width, _)) in line.iter().zip(metrics) {
             let factor = lyric_zoom(text_style, game.time, note.begin, note.end);
             let hit = factor > 1.0;
             let style = if hit {
@@ -1394,23 +1398,41 @@ fn singing(theme: &mut Theme, app: &App, game: &Performance, vocals: &Vocals, la
                 "sing_lyricscurrent.svg"
             };
             let point = (x + width * zoom * factor * 0.5, line_top);
-            if row.opacity >= 1.0 {
-                theme.text_scaled(style, &note.syllable, point, zoom * factor);
-            } else {
-                theme.text_scaled_alpha(style, &note.syllable, point, zoom * factor, row.opacity);
-            }
+            theme.text_in_box(
+                style,
+                &note.syllable,
+                point,
+                (width * zoom * factor, max_height * zoom),
+                row.opacity,
+            );
             x += width * zoom * 1.1;
         }
     }
     if let Some(row) = rows.get(1)
         && let Some(next) = vocals.notes.get(row.note_start..row.note_end)
     {
-        let text: String = next.iter().map(|note| note.syllable.as_str()).collect();
         let y = top + line_spacing + row.extra_spacing * line_spacing;
-        if row.opacity >= 1.0 {
-            theme.text_scaled("sing_lyricsnext.svg", &text, (0.0, y), 1.0);
-        } else {
-            theme.text_scaled_alpha("sing_lyricsnext.svg", &text, (0.0, y), 1.0, row.opacity);
+        let metrics: Vec<_> = next
+            .iter()
+            .map(|note| theme.text_box_metrics("sing_lyricsnext.svg", &note.syllable))
+            .collect();
+        let total: f32 = metrics.iter().map(|(width, _)| width).sum();
+        let max_height = metrics
+            .iter()
+            .map(|(_, height)| *height)
+            .fold(0.0_f32, f32::max);
+        let zoom = (0.96 / total.max(0.001)).min(1.0);
+        let mut x = -total * zoom * 0.5;
+        for (note, (width, _)) in next.iter().zip(metrics) {
+            let factor = lyric_zoom(text_style, game.time, note.begin, note.end);
+            theme.text_in_box(
+                "sing_lyricsnext.svg",
+                &note.syllable,
+                (x + width * zoom * factor * 0.5, y),
+                (width * zoom * factor, max_height * zoom),
+                row.opacity,
+            );
+            x += width * zoom * 1.1;
         }
     }
 }
