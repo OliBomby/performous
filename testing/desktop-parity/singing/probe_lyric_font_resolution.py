@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture production-equivalent Pango lyric metrics and the Rust-selected face.
+"""Capture production-equivalent Pango ink/logical rects and the Rust face.
 
 The C++ reference container is expected to be named
 ``performous-cpp-50fd87da-native``. The probe reproduces app font registration,
@@ -84,7 +84,7 @@ def main():
 
     print(json.dumps({
         "baseline": CPP_BASELINE,
-        "unit": "production-equivalent Pango lyric face and text metrics",
+    "unit": "production-equivalent Pango lyric face, distinct ink/logical rects, and text metrics",
         "cpp_executable_sha256": binary,
         "cpp_source_sha256": CPP_SOURCE_SHA256,
         "cpp_theme_family": "Goblin",
@@ -97,7 +97,7 @@ def main():
         "difference": "The prior bare fc-match evidence was not production-equivalent. Pango selects bundled Goblin Bold from GoblinOne.otf, matching the Rust-selected face asset. This does not establish glyph metric or raster parity.",
         "font_selection_parity": True,
         "full_render_parity": "unmeasured",
-        "limitations": "The probe records actual Pango ink bounds, logical advances, and scaled raster bounds. Rust production metrics were not executed; no metrics CLI or warmed dependency artifacts were available and Cargo was out of scope.",
+        "limitations": "Rust production metrics were not executed; this capture establishes Pango reference geometry only, not Rust parity.",
     }, indent=2))
 
 

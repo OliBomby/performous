@@ -16,7 +16,7 @@ int main() {
   if (!FcConfigBuildFonts(cfg)) return 2;
   FcConfigSetCurrent(cfg);
   PangoContext* ctx = pango_font_map_create_context(pango_cairo_font_map_get_default());
-  for (const char* sample : {"lyrics", "Active", "next", "gyp", " ", "AV To", "jazz"}) {
+  for (const char* sample : {"lyrics", "Active", "next", "gyp", " ", "AV To", "jazz", "I", "gyp ", "lyrics "}) {
     PangoFontDescription* desc = pango_font_description_new();
     pango_font_description_set_family(desc, "Goblin");
     pango_font_description_set_weight(desc, PANGO_WEIGHT_BOLD);
@@ -74,7 +74,7 @@ int main() {
     } else {
       minx = miny = maxx = maxy = 0;
     }
-    std::cout << "{\"text\":\""<<sample<<"\",\"font\":\""<<actualstr<<"\",\"fontfile\":\""<<fontfile<<"\",\"pango_ink_40px\":["<<ink.x/(double)PANGO_SCALE/3<<","<<ink.y/(double)PANGO_SCALE/3<<","<<ink.width/(double)PANGO_SCALE/3<<","<<ink.height/(double)PANGO_SCALE/3<<"],\"logical_advance_40px\":"<<logical.width/(double)PANGO_SCALE/3<<",\"pixel_extents_scaled3\":["<<pixink.x<<","<<pixink.y<<","<<pixink.width<<","<<pixink.height<<"],\"raster_ink_scaled3\":["<<minx<<","<<miny<<","<<maxx<<","<<maxy<<"]}\n";
+    std::cout << "{\"text\":\""<<sample<<"\",\"font\":\""<<actualstr<<"\",\"fontfile\":\""<<fontfile<<"\",\"pango_ink_40px\":["<<ink.x/(double)PANGO_SCALE/3<<","<<ink.y/(double)PANGO_SCALE/3<<","<<ink.width/(double)PANGO_SCALE/3<<","<<ink.height/(double)PANGO_SCALE/3<<"],\"logical_advance_40px\":"<<logical.width/(double)PANGO_SCALE/3<<",\"pixel_ink_rect_scaled3\":["<<pixink.x<<","<<pixink.y<<","<<pixink.width<<","<<pixink.height<<"],\"pixel_logical_rect_scaled3\":["<<pixlogical.x<<","<<pixlogical.y<<","<<pixlogical.width<<","<<pixlogical.height<<"],\"layout_baseline_scaled3\":"<<pango_layout_get_baseline(layout)/(double)PANGO_SCALE<<",\"raster_ink_scaled3\":["<<minx<<","<<miny<<","<<maxx<<","<<maxy<<"]}\n";
     cairo_destroy(cr); cairo_surface_destroy(surface); g_free(actualstr); pango_font_description_free(actual); g_object_unref(layout); pango_font_description_free(desc);
   }
   g_object_unref(ctx); FcConfigDestroy(cfg);
