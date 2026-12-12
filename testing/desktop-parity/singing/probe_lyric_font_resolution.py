@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Compare the font selected by pinned C++ lyric rendering with Rust's font.
+"""Capture production-equivalent Pango lyric metrics and the Rust-selected face.
 
 The C++ reference container is expected to be named
-``performous-cpp-50fd87da-native``. The probe checks the actual fontconfig
-resolution used by that runtime, then follows Rust's source-selected embedded
-font. A mismatch is recorded as characterization output, not treated as a
-passing parity result.
+``performous-cpp-50fd87da-native``. The probe reproduces app font registration,
+uses the pinned Pango/Cairo stack, and records layout, ink, and raster bounds.
+It does not claim Rust metric parity.
 """
 
 import hashlib
@@ -72,28 +71,33 @@ def main():
     ).split()[0]
     if binary != CPP_EXE_SHA256:
         raise SystemExit(f"pinned C++ executable hash changed: {binary}")
-    resolution = subprocess.check_output(
-        ["docker", "exec", CPP_CONTAINER, "fc-match", "-f", "%{family}|%{file}\n", "Goblin"],
-        text=True,
-    ).strip()
-    cpp_family, cpp_fontfile = resolution.split("|", 1)
+    probe = ROOT / "testing/desktop-parity/singing/probe_lyric_pango_metrics.cpp"
+    subprocess.check_call(["docker", "cp", str(probe), f"{CPP_CONTAINER}:/tmp/probe_lyric_pango_metrics.cpp"])
+    subprocess.check_call([
+        "docker", "exec", CPP_CONTAINER, "bash", "-lc",
+        "g++ /tmp/probe_lyric_pango_metrics.cpp -o /tmp/probe_lyric_pango_metrics $(pkg-config --cflags --libs pangocairo pangoft2 fontconfig)",
+    ])
+    pango_metrics = subprocess.check_output(
+        ["docker", "exec", CPP_CONTAINER, "/tmp/probe_lyric_pango_metrics"], text=True
+    )
     rust_digest = sha256(rust_font.read_bytes())
 
     print(json.dumps({
         "baseline": CPP_BASELINE,
-        "unit": "active lyric syllable font selection",
+        "unit": "production-equivalent Pango lyric face and text metrics",
         "cpp_executable_sha256": binary,
         "cpp_source_sha256": CPP_SOURCE_SHA256,
         "cpp_theme_family": "Goblin",
-        "cpp_renderer": "Pango/Cairo; font family resolved by fontconfig in the pinned runtime",
-        "cpp_resolved_family": cpp_family,
-        "cpp_resolved_fontfile": cpp_fontfile,
+        "cpp_renderer": "Pango/Cairo; app loadFonts() registers all seven bundled fonts in the current FcConfig before resolving the lyric style",
+        "cpp_theme_style": {"family":"Goblin", "weight":"bold", "style":"normal", "size_px":40, "quality_multiplier":3},
+        "cpp_actual_measurements": [json.loads(line) for line in pango_metrics.splitlines()],
         "rust_selected_family": "Goblin",
         "rust_font_asset": str(rust_font.relative_to(ROOT)),
         "rust_font_sha256": rust_digest,
-        "difference": "C++ Pango resolves the theme's Goblin family to the runtime's DejaVu Sans fallback; Rust selects its bundled GoblinOne font.",
-        "parity": False,
-        "limitations": "font selection mismatch is established; this probe does not assert pixel-level glyph or raster deltas",
+        "difference": "The prior bare fc-match evidence was not production-equivalent. Pango selects bundled Goblin Bold from GoblinOne.otf, matching the Rust-selected face asset. This does not establish glyph metric or raster parity.",
+        "font_selection_parity": True,
+        "full_render_parity": "unmeasured",
+        "limitations": "The probe records actual Pango ink bounds, logical advances, and scaled raster bounds. Rust production metrics were not executed; no metrics CLI or warmed dependency artifacts were available and Cargo was out of scope.",
     }, indent=2))
 
 

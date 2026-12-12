@@ -1,15 +1,197 @@
 {
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
-  "unit": "active lyric syllable font selection",
+  "unit": "production-equivalent Pango lyric face and text metrics",
   "cpp_executable_sha256": "c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e",
+  "cpp_source_sha256": {
+    "game/opengl_text.cc": "01a58f26cd645d8a062d8d925772e9621625f915ed3232bf419a1b3a1e3ab872",
+    "game/graphic/text_renderer.cc": "6d7e3a8f0ebce290a60cc2df0994bc1561e710dbac11ece34c98bc92ac6aea1e",
+    "data/themes/default/sing_lyricscurrent.svg": "cf8556161d671d62442b51eddf8142232796c2dc5b2905057baee813ede73773",
+    "game/layout_singer.cc": "95431ba76ba55e1489e287207b57eab8766fffe647703fd239ec3f78255cf709"
+  },
   "cpp_theme_family": "Goblin",
-  "cpp_renderer": "Pango/Cairo; font family resolved by fontconfig in the pinned runtime",
-  "cpp_resolved_family": "DejaVu Sans",
-  "cpp_resolved_fontfile": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "cpp_renderer": "Pango/Cairo; app loadFonts() registers all seven bundled fonts in the current FcConfig before resolving the lyric style",
+  "cpp_theme_style": {
+    "family": "Goblin",
+    "weight": "bold",
+    "style": "normal",
+    "size_px": 40,
+    "quality_multiplier": 3
+  },
+  "cpp_actual_measurements": [
+    {
+      "text": "lyrics",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        0.666667,
+        1.67188,
+        171.661,
+        45.3281
+      ],
+      "logical_advance_40px": 172.333,
+      "pixel_extents_scaled3": [
+        2,
+        5,
+        515,
+        136
+      ],
+      "raster_ink_scaled3": [
+        -10,
+        0,
+        520,
+        145
+      ]
+    },
+    {
+      "text": "Active",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        -1.33333,
+        1.67188,
+        196.328,
+        36.6615
+      ],
+      "logical_advance_40px": 195,
+      "pixel_extents_scaled3": [
+        -4,
+        5,
+        589,
+        110
+      ],
+      "raster_ink_scaled3": [
+        -16,
+        0,
+        590,
+        119
+      ]
+    },
+    {
+      "text": "next",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        0.666667,
+        6.00521,
+        134.328,
+        32.3281
+      ],
+      "logical_advance_40px": 136.667,
+      "pixel_extents_scaled3": [
+        2,
+        18,
+        403,
+        97
+      ],
+      "raster_ink_scaled3": [
+        -10,
+        14,
+        409,
+        119
+      ]
+    },
+    {
+      "text": "gyp",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        0.666667,
+        11.0052,
+        106.328,
+        35.9948
+      ],
+      "logical_advance_40px": 107,
+      "pixel_extents_scaled3": [
+        2,
+        33,
+        319,
+        108
+      ],
+      "raster_ink_scaled3": [
+        -3,
+        28,
+        324,
+        145
+      ]
+    },
+    {
+      "text": " ",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        0,
+        36.0052,
+        1.66146,
+        1.66146
+      ],
+      "logical_advance_40px": 12,
+      "pixel_extents_scaled3": [
+        0,
+        108,
+        5,
+        5
+      ],
+      "raster_ink_scaled3": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "text": "AV To",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        -1.33333,
+        7.67188,
+        165.661,
+        30.9948
+      ],
+      "logical_advance_40px": 164.333,
+      "pixel_extents_scaled3": [
+        -4,
+        23,
+        497,
+        93
+      ],
+      "raster_ink_scaled3": [
+        -16,
+        19,
+        496,
+        119
+      ]
+    },
+    {
+      "text": "jazz",
+      "font": "Goblin Bold 90",
+      "fontfile": "/src/data/fonts/GoblinOne.otf",
+      "pango_ink_40px": [
+        -3,
+        1.33854,
+        123.661,
+        46.9948
+      ],
+      "logical_advance_40px": 121,
+      "pixel_extents_scaled3": [
+        -9,
+        4,
+        371,
+        141
+      ],
+      "raster_ink_scaled3": [
+        -13,
+        0,
+        373,
+        148
+      ]
+    }
+  ],
   "rust_selected_family": "Goblin",
   "rust_font_asset": "data/fonts/GoblinOne.otf",
   "rust_font_sha256": "2e4f2f7b9ab919baebbf8d4d9e6fd0a83107c580704cd269f37f4354dd296e88",
-  "difference": "C++ Pango resolves the theme's Goblin family to the runtime's DejaVu Sans fallback; Rust selects its bundled GoblinOne font.",
-  "parity": false,
-  "limitations": "font selection mismatch is established; this probe does not assert pixel-level glyph or raster deltas"
+  "difference": "The prior bare fc-match evidence was not production-equivalent. Pango selects bundled Goblin Bold from GoblinOne.otf, matching the Rust-selected face asset. This does not establish glyph metric or raster parity.",
+  "font_selection_parity": true,
+  "full_render_parity": "unmeasured",
+  "limitations": "The probe records actual Pango ink bounds, logical advances, and scaled raster bounds. Rust production metrics were not executed; no metrics CLI or warmed dependency artifacts were available and Cargo was out of scope."
 }
