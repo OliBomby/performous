@@ -7,7 +7,7 @@ import shutil
 import sys
 
 
-def stage(binary: Path, destination: Path) -> None:
+def stage(binary: Path, destination: Path, ffmpeg_root: Path | None = None) -> None:
     root = Path(__file__).resolve().parents[2]
     destination.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
@@ -45,6 +45,27 @@ def stage(binary: Path, destination: Path) -> None:
     )
     shutil.copy2(root / "LICENSE.md", destination / "LICENSE.md")
 
+    if sys.platform == "win32" and ffmpeg_root is not None:
+        required = (
+            ffmpeg_root / "bin" / "ffmpeg.exe",
+            ffmpeg_root / "bin" / "ffprobe.exe",
+            ffmpeg_root / "licenses" / "COPYING.GPLv2",
+            ffmpeg_root / "sources" / "ffmpeg-9.1.tar.xz",
+            ffmpeg_root / "BUILD.md",
+        )
+        missing = [path for path in required if not path.is_file()]
+        if missing:
+            raise SystemExit("incomplete FFmpeg companion root: " + ", ".join(map(str, missing)))
+        tools = destination / "tools"
+        tools.mkdir(exist_ok=True)
+        for name in ("ffmpeg.exe", "ffprobe.exe"):
+            shutil.copy2(ffmpeg_root / "bin" / name, tools / name)
+        notices = destination / "licenses" / "ffmpeg"
+        notices.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(required[2], notices / "COPYING.GPLv2")
+        shutil.copy2(required[3], notices / "ffmpeg-9.1.tar.xz")
+        shutil.copy2(required[4], notices / "BUILD.md")
+
     notices = destination / "licenses"
     skrifa_notices = notices / "skrifa"
     skrifa_notices.mkdir(parents=True, exist_ok=True)
@@ -64,8 +85,9 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--archive", action="store_true")
+    parser.add_argument("--ffmpeg-root", type=Path)
     arguments = parser.parse_args()
-    stage(arguments.executable, arguments.destination)
+    stage(arguments.executable, arguments.destination, arguments.ffmpeg_root)
 
     if arguments.archive:
         shutil.make_archive(
