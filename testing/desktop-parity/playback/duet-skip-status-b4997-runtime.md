@@ -1,0 +1,15 @@
+# Production Rust P2 runtime capture
+
+Runtime-only comparison; no source or production files changed. The Rust executable was `/tmp/performous-port-target/release/performous`, SHA-256 `b4997dbdff79e7620a1d26b85f4c5662a9bbf9b43b839387eb4fc2f1cacd3305`. The reference was `performous-cpp-50fd87da-native:/out/build/performous`, SHA-256 `c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e`.
+
+Both used the same fixture text (`416565dcd2651d65b2d69b182f28fc833950ff162080ded0017528d2c80bdbce`) and generated 14-second stereo WAV (`c03b2a6dd6a722e20221848174df0178e8673f51030ff5e84fc1559c5b37d7e5`). At BPM 120, the P2 `Harmony` note is at chart time 7–8 s; P1 `Lead again` is at 9–10 s.
+
+The Rust chooser frame [`rust-chooser-exact.png`](/tmp/performous-cpp-native-out/captures/current-rust-p2/rust-chooser-exact.png) visibly has Duet mode, P1 Lead Singer, and P2 Harmony Singer, with separate blue and red player/microphone markers. The runtime route was `dev=default out=2 mics=blue,red`. ALSA was configured with the Pulse PCM plugin and its matching `libpulsecommon` directory; an independent `snd_pcm_open(default, capture)` returned 0 before launch.
+
+Rust timing is in [`rust-capture-times.tsv`](/tmp/performous-cpp-native-out/captures/current-rust-p2/rust-capture-times.tsv). Return was sent at 2026-12-12 17:44:37.393 UTC. Captures completed at 6.987 s (display timer 00:05), 7.413 s (00:06), 7.906 s (00:06), and 8.347 s (00:07). At each point the bottom lyric remains `Lead again`; the visible cyan note approaches in the upper lane, and no lower Harmony lane or lyric is rendered. The 8.347 s frame is [`rust-t8.20.png`](/tmp/performous-cpp-native-out/captures/current-rust-p2/rust-t8.20.png).
+
+The pinned C++ run captured [`harmony-active.png`](/tmp/performous-cpp-native-out/captures/duet-skip-status-cpp-timed/harmony-active.png) at 2026-12-11 20:23:54.566 UTC with the displayed timer at 00:07. It shows the upper `Lead again` lane and a separate lower cyan note with `Harmony` at the bottom. Its run notes mark this capture at approximately 8 seconds after the start key. Since the runs were on different dates, compare the in-game timer and chart cue, not wall-clock simultaneity.
+
+At Rust t=7.25 s, `pactl` recorded two float32le, 2-channel, 44.1 kHz ALSA capture source-outputs, one from each overlapping Rust process left alive during capture retries; see [`rust-source-outputs-t7.25.txt`](/tmp/performous-cpp-native-out/captures/current-rust-p2/rust-source-outputs-t7.25.txt). This verifies that the configured Pulse route opened, but cannot attribute a stream to the focused window or establish the number of logical singers/tracks. The chooser establishes the two visible assignments; the performance frames establish only the rendered lane/lyric outcome. This is Linux/Xvfb and virtual Pulse evidence, with no physical microphone or Windows runtime claim.
+
+The earlier Rust row in `duet-skip-status-runtime.md` describes a different executable revision and is not evidence for this production `b4997dbd` capture.
