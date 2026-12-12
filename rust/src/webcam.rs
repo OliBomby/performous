@@ -113,7 +113,7 @@ impl Webcam {
         }
         #[cfg(target_os = "macos")]
         {
-            let output = Command::new("ffmpeg")
+            let output = Command::new(crate::video::resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"))
                 .args([
                     "-hide_banner",
                     "-f",
@@ -134,7 +134,7 @@ impl Webcam {
         }
         #[cfg(target_os = "windows")]
         {
-            let output = Command::new("ffmpeg")
+            let output = Command::new(crate::video::resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"))
                 .args([
                     "-hide_banner",
                     "-list_devices",
@@ -344,7 +344,7 @@ fn current_backend_name() -> Option<&'static str> {
 }
 
 fn ffmpeg_has_backend(backend: &str) -> Result<bool, WebcamError> {
-    let output = Command::new("ffmpeg")
+    let output = Command::new(crate::video::resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"))
         .args(["-hide_banner", "-devices"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -471,7 +471,7 @@ fn backend_device(device: &WebcamDevice) -> Result<CaptureBackend, WebcamError> 
 }
 
 fn capture_command(input: &CaptureBackend, request_vga: bool) -> Command {
-    let mut command = Command::new("ffmpeg");
+    let mut command = Command::new(crate::video::resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"));
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     match input {
         CaptureBackend::V4l2(path) => {

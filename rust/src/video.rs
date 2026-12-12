@@ -43,10 +43,58 @@ pub struct VideoToolchain {
 impl Default for VideoToolchain {
     fn default() -> Self {
         Self {
-            ffmpeg: OsString::from("ffmpeg"),
-            ffprobe: OsString::from("ffprobe"),
+            ffmpeg: resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"),
+            ffprobe: resolve_tool("ffprobe", "PERFORMOUS_FFPROBE"),
         }
     }
+}
+
+/// Resolve an explicitly configured executable, then the trusted packaged
+/// `tools/` directory beside the application, then PATH. PATH is searched
+/// directly so Windows does not implicitly search the current working directory.
+pub(crate) fn resolve_tool(name: &str, override_variable: &str) -> OsString {
+    let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
+    let filename = format!("{name}{exe_suffix}");
+    let executable = std::env::current_exe()
+        .or_else(|_| std::env::current_dir().map(|directory| directory.join("performous")))
+        .ok();
+    let override_path = std::env::var_os(override_variable);
+    let path = std::env::var_os("PATH");
+    resolve_tool_from(
+        &filename,
+        override_path.as_deref(),
+        executable.as_deref(),
+        path.as_deref(),
+    )
+    .into_os_string()
+}
+
+fn resolve_tool_from(
+    filename: &str,
+    override_path: Option<&std::ffi::OsStr>,
+    executable: Option<&Path>,
+    path: Option<&std::ffi::OsStr>,
+) -> PathBuf {
+    if let Some(path) = override_path {
+        return PathBuf::from(path);
+    }
+    let packaged = executable
+        .and_then(Path::parent)
+        .map(|directory| directory.join("tools").join(filename));
+    if let Some(path) = packaged.as_ref().filter(|path| path.is_file()) {
+        return path.clone();
+    }
+    if let Some(path) = path {
+        for directory in std::env::split_paths(path).filter(|path| !path.as_os_str().is_empty()) {
+            let candidate = directory.join(filename);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    // Keep a path-qualified failure target so Windows cannot fall back to its
+    // implicit current-directory search when the executable is absent.
+    packaged.unwrap_or_else(|| PathBuf::from(filename))
 }
 
 #[derive(Debug)]
@@ -536,6 +584,66 @@ fn map_spawn(executable: &OsString, error: io::Error) -> VideoError {
 mod tests {
     use super::*;
     use std::fs::File;
+
+    #[test]
+    fn resolves_override_then_packaged_tool_then_path_without_cwd_search() {
+        let root = std::env::temp_dir().join(format!(
+            "performous-tool-resolution-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let app = root.join("app with spaces");
+        let tools = app.join("tools");
+        let path_dir = root.join("path");
+        let cwd = root.join("cwd");
+        std::fs::create_dir_all(&tools).expect("create bundled tools directory");
+        std::fs::create_dir_all(&path_dir).expect("create PATH directory");
+        std::fs::create_dir_all(&cwd).expect("create working directory");
+        let executable = app.join("performous.exe");
+        let bundled = tools.join("ffprobe.exe");
+        let on_path = path_dir.join("ffprobe.exe");
+        let in_cwd = cwd.join("ffprobe.exe");
+        for file in [&bundled, &on_path, &in_cwd] {
+            File::create(file).expect("create tool stand-in");
+        }
+
+        assert_eq!(
+            resolve_tool_from(
+                "ffprobe.exe",
+                Some(std::ffi::OsStr::new("C:/custom/ffprobe.exe")),
+                Some(&executable),
+                Some(path_dir.as_os_str())
+            ),
+            PathBuf::from("C:/custom/ffprobe.exe")
+        );
+        assert_eq!(
+            resolve_tool_from(
+                "ffprobe.exe",
+                None,
+                Some(&executable),
+                Some(path_dir.as_os_str())
+            ),
+            bundled
+        );
+        std::fs::remove_file(&bundled).expect("remove bundled stand-in");
+        assert_eq!(
+            resolve_tool_from(
+                "ffprobe.exe",
+                None,
+                Some(&executable),
+                Some(path_dir.as_os_str())
+            ),
+            on_path
+        );
+        assert_ne!(
+            resolve_tool_from("ffprobe.exe", None, Some(&executable), None),
+            in_cwd
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn parses_common_frame_rate_forms() {

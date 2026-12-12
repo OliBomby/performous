@@ -290,7 +290,7 @@ pub fn decode_file_with_normalization(
 
 fn read_track_gain_db(path: &Path) -> Option<f32> {
     const MAX_GAIN_TAG_OUTPUT: usize = 64 * 1024;
-    let mut command = Command::new("ffprobe");
+    let mut command = Command::new(crate::video::resolve_tool("ffprobe", "PERFORMOUS_FFPROBE"));
     command
         .args([
             "-v",
@@ -628,7 +628,7 @@ fn emit_resampled_available(
 /// The pipe is consumed in bounded chunks and converted directly into the
 /// final interleaved sample vector, avoiding an extra full-size output buffer.
 fn decode_ffmpeg(path: &Path) -> Result<DecodedAudio, DecodeError> {
-    let mut child = Command::new("ffmpeg")
+    let mut child = Command::new(crate::video::resolve_tool("ffmpeg", "PERFORMOUS_FFMPEG"))
         .args(["-nostdin", "-v", "error", "-i"])
         .arg(path)
         .args([
