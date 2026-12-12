@@ -454,15 +454,12 @@ impl Theme {
         let anchor = screen_point(center.0, center.1);
         let left = anchor.x - 0.5 * natural_width_px * scale_x;
         let top = anchor.y - 0.5 * natural_height_px * scale_y;
-        let (origin_x, baseline) = ink.map_or(
-            (left, top + metrics.offset_y * scale_y),
-            |bounds| {
-                (
-                    left + (style.border * 0.5 - bounds.left) * scale_x,
-                    top + (style.border * 0.5 - bounds.top) * scale_y,
-                )
-            },
-        );
+        let (origin_x, baseline) = ink.map_or((left, top + metrics.offset_y * scale_y), |bounds| {
+            (
+                left + (style.border * 0.5 - bounds.left) * scale_x,
+                top + (style.border * 0.5 - bounds.top) * scale_y,
+            )
+        });
         draw_text_ex(
             text,
             origin_x,
@@ -493,8 +490,7 @@ impl Theme {
         let multiplier = self.text_lod * 2.0;
         if let Some(bounds) = measure_text_ink_bounds(text, font, size, multiplier) {
             let bounds = round_text_ink_bounds(bounds, multiplier);
-            let (width, height) =
-                lyric_texture_size(bounds, style.border * multiplier, multiplier);
+            let (width, height) = lyric_texture_size(bounds, style.border * multiplier, multiplier);
             (width / 1366.0, height / 1366.0)
         } else {
             // Preserve the existing transparent whitespace layout dimensions.

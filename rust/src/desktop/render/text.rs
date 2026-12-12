@@ -311,20 +311,23 @@ pub fn measure_text_ink_bounds(
                 bottom: f32::NEG_INFINITY,
             };
             for positioned in &glyphs {
-                let hint_ppem = (device_scale.is_finite() && device_scale > 1.0)
-                    .then(|| {
-                        (f32::from(font_size) * device_scale)
-                            .round()
-                            .clamp(1.0, MAX_GLYPH_DIMENSION as f32) as u16
-                    });
+                let hint_ppem = (device_scale.is_finite() && device_scale > 1.0).then(|| {
+                    (f32::from(font_size) * device_scale)
+                        .round()
+                        .clamp(1.0, MAX_GLYPH_DIMENSION as f32) as u16
+                });
                 let glyph = positioned.font.glyph(positioned.id, font_size, hint_ppem);
                 if glyph.width == 0 || glyph.height == 0 {
                     continue;
                 }
                 bounds.left = bounds.left.min(positioned.x + glyph.xmin);
                 bounds.top = bounds.top.min(glyph.ymin - positioned.y);
-                bounds.right = bounds.right.max(positioned.x + glyph.xmin + glyph.width as f32);
-                bounds.bottom = bounds.bottom.max(glyph.ymin - positioned.y + glyph.height as f32);
+                bounds.right = bounds
+                    .right
+                    .max(positioned.x + glyph.xmin + glyph.width as f32);
+                bounds.bottom = bounds
+                    .bottom
+                    .max(glyph.ymin - positioned.y + glyph.height as f32);
             }
             bounds.left.is_finite().then_some(bounds)
         })
