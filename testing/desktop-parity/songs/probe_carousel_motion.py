@@ -2,10 +2,10 @@
 """Run pinned C++ carousel state and Rust frame-step formulas side by side.
 
 The probe compiles the checked-in AnimAcceleration/AnimValue bodies with a
-controlled clock and extracts Songs::advance verbatim into a small host. Rust
-App is not instantiable without the desktop stack, so the probe compiles its
-checked-in song-position formula in a minimal state model. This is component
-source evidence, not a desktop or pixel comparison.
+controlled clock and extracts Songs::advance verbatim into a small host. It
+also extracts the checked-in Rust browser background clock helper into a tiny
+host with a deterministic clock. This is component source evidence, not a
+desktop or pixel comparison.
 """
 
 import hashlib
@@ -20,6 +20,7 @@ CPP_HEADER = ROOT / "game/animvalue.hh"
 CPP_SONGS = ROOT / "game/songs.cc"
 CPP_SCREEN = ROOT / "game/screen_songs.cc"
 RUST_APP = ROOT / "rust/src/app.rs"
+RUST_VIEW = ROOT / "rust/src/view.rs"
 
 
 def run(command):
@@ -46,6 +47,7 @@ def main():
     songs = CPP_SONGS.read_text()
     screen = CPP_SCREEN.read_text()
     rust_app = RUST_APP.read_text()
+    rust_view = RUST_VIEW.read_text()
     advance = extract_method(songs, "void Songs::advance(int diff)")
     if "math_cover.setTarget(_current, size);" not in advance:
         raise SystemExit("Songs::advance no longer calls AnimAcceleration::setTarget")
@@ -61,12 +63,20 @@ def main():
         raise SystemExit("Rust song navigation no longer snaps the cover position")
     if "self.song_position += (self.selected_song as f32 - self.song_position)" in rust_app:
         raise SystemExit("Rust still interpolates the cover position during update")
+    browser_clock = extract_method(rust_app, "pub(crate) fn browser_background_clock(&self)")
+    if ".clamp(0.0, 1.0)" not in browser_clock:
+        raise SystemExit("Rust browser background clock cap changed; revise this characterization")
+    if "(clock.sin() * 0.15 + 1.15)" not in rust_view or "(0.05 * clock).rem_euclid(1.0)" not in rust_view:
+        raise SystemExit("Rust song background zoom/scroll formula changed; revise this characterization")
+    if "sin(m_clock.get()) * 0.15 + 1.15" not in screen or "0.05 * m_clock.get()" not in screen:
+        raise SystemExit("C++ song background zoom/scroll formula changed; revise this characterization")
 
     digests = {
         "animvalue.hh": hashlib.sha256(header.encode()).hexdigest(),
         "songs.cc": hashlib.sha256(songs.encode()).hexdigest(),
         "screen_songs.cc": hashlib.sha256(screen.encode()).hexdigest(),
         "app.rs": hashlib.sha256(rust_app.encode()).hexdigest(),
+        "view.rs": hashlib.sha256(rust_view.encode()).hexdigest(),
     }
     with tempfile.TemporaryDirectory(prefix="carousel-motion-") as temp_name:
         temp = Path(temp_name)
@@ -111,13 +121,24 @@ int main() {{
   songs.advance(-1); probe_time += std::chrono::milliseconds(10); draw("left_repeat");
   songs.setToTarget(4); songs.advance(1); probe_time += std::chrono::milliseconds(10); draw("right_wrap");
 
+  auto draw_background = [](const char* label, AnimValue& clock, double t) {{
+    probe_time = Time{{}} + std::chrono::duration_cast<Clock::duration>(Seconds(t));
+    const double phase = clock.get();
+    std::cout << label << " cpp_clock=" << phase
+              << " cpp_zoom=" << std::sin(phase) * 0.15 + 1.15
+              << " cpp_lowres_scroll=" << std::fmod(0.05 * phase, 1.0) << "\\n";
+  }};
+  probe_time = Time{{}};
   AnimValue cpp_clock(0.0, 1.0);
   cpp_clock.setTarget(std::numeric_limits<double>::infinity());
-  probe_time += std::chrono::seconds(2);
-  const double phase = cpp_clock.get();
-  std::cout << "background_after_2s cpp_clock=" << phase
-            << " cpp_zoom=" << std::sin(phase) * 0.15 + 1.15
-            << " cpp_lowres_scroll=" << 0.05 * phase << "\\n";
+  draw_background("background_at_0.1", cpp_clock, 0.1);
+  draw_background("background_at_0.2", cpp_clock, 0.2);
+  draw_background("background_at_5.2", cpp_clock, 5.2);
+  draw_background("background_at_35.2", cpp_clock, 35.2);
+  probe_time = Time{{}};
+  AnimValue cpp_single_gap(0.0, 1.0);
+  cpp_single_gap.setTarget(std::numeric_limits<double>::infinity());
+  draw_background("background_single_gap_2s", cpp_single_gap, 2.0);
 }}
 ''')
         run([
@@ -128,7 +149,24 @@ int main() {{
         cpp_output = run([str(temp / "probe-cpp")])
 
         rust_src = temp / "probe.rs"
-        rust_src.write_text(r'''fn main() {
+        rust_src.write_text(r'''use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+static PROBE_NOW: AtomicU64 = AtomicU64::new(0);
+#[derive(Clone, Copy)]
+struct Instant(f64);
+impl Instant {
+    fn now() -> Self { Self(f64::from_bits(PROBE_NOW.load(Ordering::SeqCst))) }
+    fn saturating_duration_since(self, earlier: Self) -> Duration {
+        Duration::from_secs_f64((self.0 - earlier.0).max(0.0))
+    }
+}
+struct App { browser_background_clock: Cell<f64>, browser_background_clock_time: Cell<Instant> }
+impl App {
+'''+ browser_clock + r'''
+}
+fn set_time(seconds: f64) { PROBE_NOW.store(seconds.to_bits(), Ordering::SeqCst); }
+fn main() {
     let mut selected = 0isize;
     let mut position = 0.0f32;
     fn draw(label: &str, selected: &mut isize, position: &mut f32, direction: isize) {
@@ -142,8 +180,17 @@ int main() {{
     selected = 4;
     position = 4.0;
     draw("right_wrap", &mut selected, &mut position, 1);
-    let phase = 2.0f32;
-    println!("background_after_2s rust_clock={phase:.6} rust_zoom={:.6} rust_lowres_scroll={:.6}",
+    let app = App { browser_background_clock: Cell::new(0.0), browser_background_clock_time: Cell::new(Instant(0.0)) };
+    for (label, t) in [("background_at_0.1", 0.1), ("background_at_0.2", 0.2), ("background_at_5.2", 5.2), ("background_at_35.2", 35.2)] {
+        set_time(t);
+        let phase = app.browser_background_clock();
+        println!("{label} rust_clock={phase:.6} rust_zoom={:.6} rust_lowres_scroll={:.6}",
+            phase.sin() * 0.15 + 1.15, (0.05 * phase).rem_euclid(1.0));
+    }
+    let isolated = App { browser_background_clock: Cell::new(0.0), browser_background_clock_time: Cell::new(Instant(0.0)) };
+    set_time(2.0);
+    let phase = isolated.browser_background_clock();
+    println!("background_single_gap_2s rust_clock={phase:.6} rust_zoom={:.6} rust_lowres_scroll={:.6}",
         phase.sin() * 0.15 + 1.15, (0.05 * phase).rem_euclid(1.0));
 }
 ''')
@@ -159,6 +206,30 @@ int main() {{
     print(cpp_output, end="")
     print("Rust source behavior (advance_song and view center rounding):")
     print(rust_output, end="")
+    cpp_background = {
+        label: tuple(float(value) for value in (clock, zoom, scroll))
+        for label, clock, zoom, scroll in re.findall(
+            r"(background_(?:at_[0-9.]+|single_gap_2s)) cpp_clock=([0-9.]+) cpp_zoom=([0-9.]+) cpp_lowres_scroll=([0-9.]+)",
+            cpp_output,
+        )
+    }
+    rust_background = {
+        label: tuple(float(value) for value in (clock, zoom, scroll))
+        for label, clock, zoom, scroll in re.findall(
+            r"(background_(?:at_[0-9.]+|single_gap_2s)) rust_clock=([0-9.]+) rust_zoom=([0-9.]+) rust_lowres_scroll=([0-9.]+)",
+            rust_output,
+        )
+    }
+    background_differences = {
+        label: {"cpp": cpp_background[label], "rust": rust_background.get(label)}
+        for label in cpp_background
+        if label not in rust_background or any(abs(a - b) > 0.000002 for a, b in zip(cpp_background[label], rust_background[label]))
+    }
+    if background_differences:
+        print("KNOWN RED PARITY: browser background clock output differs")
+        print(json.dumps(background_differences, sort_keys=True))
+        raise SystemExit(1)
+    print("PASS: browser background clock phase, zoom, and tiled scroll match on 5 sampled timelines")
     cpp_rows = {
         label: (int(title), int(center), float(position))
         for label, title, center, position in re.findall(
