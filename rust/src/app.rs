@@ -217,6 +217,8 @@ pub struct App {
     pub audio_devices: Option<AudioDeviceModel>,
     active_output: Option<String>,
     pub entered: Instant,
+    browser_background_clock: Cell<f64>,
+    browser_background_clock_time: Cell<Instant>,
     scan: Option<Receiver<SongLibrary>>,
     pub done_loading_dialog: Option<(String, Instant)>,
     displayed_done_loading: bool,
@@ -610,6 +612,8 @@ impl App {
             audio_devices: None,
             active_output,
             entered,
+            browser_background_clock: Cell::new(0.0),
+            browser_background_clock_time: Cell::new(entered),
             song_to_start: None,
             pending_song_load: None,
             loading: None,
@@ -636,6 +640,20 @@ impl App {
 
     pub fn idle_seconds(&self) -> f64 {
         self.last_navigation.elapsed().as_secs_f64()
+    }
+
+    /// Sample the songs screen's animation timer. Like C++ AnimValue, each read advances
+    /// by the elapsed wall time since its previous read, capped to one second.
+    pub(crate) fn browser_background_clock(&self) -> f64 {
+        let now = Instant::now();
+        let elapsed = now
+            .saturating_duration_since(self.browser_background_clock_time.get())
+            .as_secs_f64()
+            .clamp(0.0, 1.0);
+        self.browser_background_clock_time.set(now);
+        let value = self.browser_background_clock.get() + elapsed;
+        self.browser_background_clock.set(value);
+        value
     }
 
     pub fn song_hint(&self) -> String {

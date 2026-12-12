@@ -188,7 +188,7 @@ fn songs(theme: &mut Theme, app: &App) {
                 .and_then(|background| background.art.as_ref())
             && let Some(texture) = theme.browser_texture(path)
         {
-            draw_song_background(&texture);
+            draw_song_background(&texture, app.browser_background_clock());
         }
         if let Some(song) = song {
             let duration = app.transport.duration().unwrap_or(0.0);
@@ -234,7 +234,7 @@ fn songs(theme: &mut Theme, app: &App) {
                 .and_then(|background| background.art.as_ref())
             && let Some(texture) = theme.browser_texture(path)
         {
-            draw_song_background(&texture);
+            draw_song_background(&texture, app.browser_background_clock());
         }
     }
     theme.background("songs_bg_ground.svg", WHITE);
@@ -460,9 +460,9 @@ fn draw_static_song_background(texture: &Texture2D) {
     );
 }
 
-fn draw_song_background(texture: &Texture2D) {
+fn draw_song_background(texture: &Texture2D, clock: f64) {
     if texture.width() > 512.0 && texture.width() / texture.height().max(1.0) > 1.1 {
-        let scale = 1.15 + 0.15 * (get_time() as f32).sin();
+        let scale = (clock.sin() * 0.15 + 1.15) as f32;
         let width = scale;
         let height = width * texture.height() / texture.width().max(1.0);
         picture(
@@ -472,7 +472,7 @@ fn draw_song_background(texture: &Texture2D) {
         );
         return;
     }
-    let scroll = (0.05 * get_time() as f32).rem_euclid(1.0);
+    let scroll = (0.05 * clock).rem_euclid(1.0) as f32;
     let tile_w = 0.2;
     let tile_h = 2.0 * bottom() / 5.0;
     let first_x = -0.5 - scroll * tile_w;
@@ -1059,7 +1059,7 @@ fn backdrop(
         if static_background {
             draw_static_song_background(&texture);
         } else {
-            draw_song_background(&texture);
+            draw_static_song_background(&texture);
         }
     } else if let Some(texture) = theme
         .background_for_seed(background_seed)
