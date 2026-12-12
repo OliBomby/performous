@@ -3,7 +3,7 @@ use std::path::Path;
 use glam::{Mat4, Vec3, Vec4};
 
 use crate::desktop::prelude::*;
-use crate::desktop::render::draw_texture_cached;
+use crate::desktop::render::{draw_texture_cached, draw_texture_repeat};
 use performous::songs::{NoteKind, Song};
 
 use crate::app::{App, MAIN_MENU, Screen, pause_comment, pause_items};
@@ -520,29 +520,26 @@ fn draw_song_background(texture: &Texture2D, clock: f64) {
         );
         return;
     }
-    let scroll = (0.05 * clock).rem_euclid(1.0) as f32;
-    let tile_w = 0.2;
-    let tile_h = 2.0 * bottom() / 5.0;
-    let first_x = -0.5 - scroll * tile_w;
-    let (offset, scale) = crate::desktop::render::far_plane_transform();
-    for row in 0..5 {
-        for column in 0..6 {
-            let x = first_x + column as f32 * tile_w;
-            let rect = Rect::new(x, -bottom() + row as f32 * tile_h, tile_w, tile_h);
-            let center_x = (rect.x + rect.w * 0.5 - 0.5) * scale + 0.5 + offset;
-            let center_y = (rect.y + rect.h * 0.5) * scale;
-            picture(
-                texture,
-                Rect::new(
-                    center_x - rect.w * scale * 0.5,
-                    center_y - rect.h * scale * 0.5,
-                    rect.w * scale,
-                    rect.h * scale,
-                ),
-                WHITE,
-            );
-        }
-    }
+    let scroll = (0.05 * clock) as f32;
+    let height = texture.height() / texture.width().max(1.0);
+    let rect = far_plane_rect(Rect::new(-0.5, -0.5 * height, 1.0, height));
+    let point = screen_point(rect.x, rect.y);
+    draw_texture_repeat(
+        texture,
+        point.x,
+        point.y,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(vec2(rect.w * screen_width(), rect.h * screen_width())),
+            source: Some(Rect::new(
+                scroll * texture.width(),
+                0.0,
+                5.0 * texture.width(),
+                5.0 * texture.height(),
+            )),
+            ..Default::default()
+        },
+    );
 }
 
 fn far_plane_rect(rect: Rect) -> Rect {

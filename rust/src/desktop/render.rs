@@ -353,6 +353,28 @@ fn compact_sample_palette(samples: Vec<[u8; 4]>) -> CachedTextureSamples {
 }
 
 #[inline]
+fn prepare_texture_axis<const REPEAT: bool>(coordinate: f32, extent: usize) -> AxisSample {
+    if REPEAT {
+        prepare_axis_repeat(coordinate, extent)
+    } else {
+        prepare_axis(coordinate, extent)
+    }
+}
+
+#[inline]
+fn prepare_axis_repeat(coordinate: f32, extent: usize) -> AxisSample {
+    let position = coordinate - 0.5;
+    let base = position.floor();
+    let low = base.rem_euclid(extent as f32) as usize;
+    let high = (low + 1) % extent;
+    AxisSample {
+        low,
+        high,
+        weight: ((position - base) * 255.0).round() as u8,
+    }
+}
+
+#[inline]
 fn prepare_axis(coordinate: f32, extent: usize) -> AxisSample {
     let coordinate = (coordinate - 0.5).clamp(0.0, (extent - 1) as f32);
     let low = coordinate as usize;
@@ -489,7 +511,32 @@ pub fn draw_texture_ex(
     tint: Color,
     params: DrawTextureParams,
 ) {
-    draw_texture_transformed::<false, false>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
+    draw_texture_transformed::<false, false, false>(
+        texture,
+        x,
+        y,
+        tint,
+        params,
+        glam::Mat4::IDENTITY,
+    );
+}
+
+/// Draw a texture with OpenGL-style repeated UVs and bilinear edge taps.
+pub fn draw_texture_repeat(
+    texture: &Texture2D,
+    x: f32,
+    y: f32,
+    tint: Color,
+    params: DrawTextureParams,
+) {
+    draw_texture_transformed::<false, false, true>(
+        texture,
+        x,
+        y,
+        tint,
+        params,
+        glam::Mat4::IDENTITY,
+    );
 }
 
 /// Draw a texture with a bounded cache of its uncomposited resampled pixels.
@@ -503,7 +550,14 @@ pub fn draw_texture_cached(
     tint: Color,
     params: DrawTextureParams,
 ) {
-    draw_texture_transformed::<false, true>(texture, x, y, tint, params, glam::Mat4::IDENTITY);
+    draw_texture_transformed::<false, true, false>(
+        texture,
+        x,
+        y,
+        tint,
+        params,
+        glam::Mat4::IDENTITY,
+    );
 }
 
 /// Draw a texture through a color matrix after applying its tint.
@@ -518,7 +572,7 @@ pub fn draw_texture_matrix(
     params: DrawTextureParams,
     matrix: glam::Mat4,
 ) {
-    draw_texture_transformed::<true, false>(texture, x, y, tint, params, matrix);
+    draw_texture_transformed::<true, false, false>(texture, x, y, tint, params, matrix);
 }
 
 /// Draw a color-matrix texture while reusing its bounded uncomposited sample cache.
@@ -530,10 +584,10 @@ pub fn draw_texture_matrix_cached(
     params: DrawTextureParams,
     matrix: glam::Mat4,
 ) {
-    draw_texture_transformed::<true, true>(texture, x, y, tint, params, matrix);
+    draw_texture_transformed::<true, true, false>(texture, x, y, tint, params, matrix);
 }
 
-fn draw_texture_transformed<const APPLY_MATRIX: bool, const USE_CACHE: bool>(
+fn draw_texture_transformed<const APPLY_MATRIX: bool, const USE_CACHE: bool, const REPEAT: bool>(
     texture: &Texture2D,
     x: f32,
     y: f32,
@@ -631,11 +685,11 @@ fn draw_texture_transformed<const APPLY_MATRIX: bool, const USE_CACHE: bool>(
                 x_samples.clear();
                 for dst_x in bounds.x.clone() {
                     let src_x = sx + (dst_x as f32 + 0.5 - x) * x_step;
-                    x_samples.push(prepare_axis(src_x, data.width));
+                    x_samples.push(prepare_texture_axis::<REPEAT>(src_x, data.width));
                 }
                 for dst_y in bounds.y {
                     let src_y = sy + (dst_y as f32 + 0.5 - y) * y_step;
-                    let y_sample = prepare_axis(src_y, data.height);
+                    let y_sample = prepare_texture_axis::<REPEAT>(src_y, data.height);
                     let start = dst_y * frame.width + bounds.x.start;
                     let end = start + x_samples.len();
                     let row = &mut frame.pixels[start..end];
@@ -818,7 +872,9 @@ fn draw_cached_texture<const APPLY_MATRIX: bool>(
         })
     });
     if !cached {
-        draw_texture_transformed::<APPLY_MATRIX, false>(texture, x, y, color_tint, params, matrix);
+        draw_texture_transformed::<APPLY_MATRIX, false, false>(
+            texture, x, y, color_tint, params, matrix,
+        );
     }
     cached
 }
@@ -921,6 +977,47 @@ pub fn save_screenshot(directory: &std::path::Path) -> Result<std::path::PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_uv_seam_uses_wrapped_bilinear_taps() {
+        let pixels = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 0, 255],
+            [255, 0, 255, 255],
+            [0, 255, 255, 255],
+            [255, 255, 255, 255],
+            [0, 0, 0, 255],
+            [96, 64, 32, 255],
+        ];
+        let data = TextureData {
+            width: 3,
+            height: 3,
+            pixels: pixels.to_vec(),
+            opaque: true,
+            revision: 0,
+        };
+        let seam = sample_prepared(
+            &data,
+            prepare_axis_repeat(3.0, data.width),
+            prepare_axis_repeat(3.0, data.height),
+        );
+        assert_eq!(seam, [152, 80, 135, 255]);
+
+        // The small-art C++ branch supplies UV x=[phase, phase+5], y=[0,5].
+        let phase = 0.1_f32;
+        let source = Rect::new(phase * 3.0, 0.0, 5.0 * 3.0, 5.0 * 3.0);
+        assert_eq!(
+            [
+                source.x / 3.0,
+                source.y / 3.0,
+                source.w / 3.0,
+                source.h / 3.0
+            ],
+            [0.1, 0.0, 5.0, 5.0]
+        );
+    }
 
     fn legacy_sample(data: &TextureData, x: f32, y: f32) -> [u8; 4] {
         let x = (x - 0.5).clamp(0.0, (data.width - 1) as f32);

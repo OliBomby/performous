@@ -20,11 +20,39 @@
       -0.5,
       1.0,
       1.0
+    ],
+    "visible_destination_at_800x600": [
+      -0.5,
+      -0.375,
+      1.0,
+      0.75
     ]
   },
   "current_rust": {
+    "draw_calls": 1,
+    "screen_y_orientation": "source top vertex uses v=0; the square quad is viewport-clipped at this viewport",
+    "unclipped_destination": [
+      -0.5,
+      -0.5,
+      1.0,
+      1.0
+    ],
+    "visible_destination_at_800x600": [
+      -0.5,
+      -0.375,
+      1.0,
+      0.75
+    ],
+    "uv_x1_y1_x2_y2": [
+      0.1,
+      0.0,
+      5.1,
+      5.0
+    ],
+    "wrap": "repeat on both axes with bilinear taps"
+  },
+  "legacy_rust": {
     "draw_calls": 30,
-    "screen_y_orientation": "screen_point y increases downward; first destination row uses source y=0 (top row)",
     "tiles_row_major_xywh": [
       [
         -0.52,
@@ -381,14 +409,42 @@
         32
       ]
     ],
-    "conclusion": "At an exact repeated-UV corner, C++ bilinear taps cross both image edges; Rust repeats the last texel four times."
+    "rust_wrapped_sample_rgba": [
+      152,
+      80,
+      135,
+      255
+    ],
+    "legacy_clamped_four_colors_rgb": [
+      [
+        96,
+        64,
+        32
+      ],
+      [
+        96,
+        64,
+        32
+      ],
+      [
+        96,
+        64,
+        32
+      ],
+      [
+        96,
+        64,
+        32
+      ]
+    ],
+    "conclusion": "C++ and the Rust repeat sampler wrap bilinear taps across both image edges; the former Rust implementation clamped all four taps to the last texel."
   },
   "source_sha256": {
     "screen_songs.cc": "535e453bfe1a7823cf6c2bdf08c2c19051746f94e5d4c25695704cdae5cd741b",
     "texture.hh": "3c3fffaccca952debf9f3d06956adae1d4fecff66dd5adc6225409a00c80fa9a",
-    "view.rs": "81742153e5cbb176faed21c0e03976dd4078e06ef50995910d64af43b5819dc6",
+    "view.rs": "f91c41114f5b149e5e7857e659b4114e837d82c0573d34f94e20d23a6ddf2115",
     "theme.rs": "9b34d44e1ecdb4afbde22f18ebb56472c5717bd57eeeed8ab302ebd45c31e62e",
-    "render.rs": "12788038d4572478f58eb3dca0c2b423026aa177dac099918fd0b0ce80faf0c8"
+    "render.rs": "27ac860ec158acb28d8dc2e110e4c44756294ebc2393b87c55a71f08d8df9603"
   },
   "scope": "Executable source/formula characterization only; no native Windows FPS or arrow-latency claim."
 }
