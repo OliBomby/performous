@@ -446,10 +446,23 @@ impl Theme {
         let scale_y = size.1 * screen_width() / natural_height_px;
         let scale_x = size.0 * screen_width() / natural_width_px;
         let anchor = screen_point(center.0, center.1);
-        let baseline = anchor.y + metrics.offset_y * scale_y - 0.5 * natural_height_px * scale_y;
+        let baseline = if is_lyric_style(name) {
+            let (ascent, _) =
+                crate::desktop::render::lyric_logical_metrics(font, font_size, self.text_lod * 2.0);
+            anchor.y - 0.5 * natural_height_px * scale_y
+                + 0.5 * style.border * scale_y
+                + ascent * scale_y
+        } else {
+            anchor.y + metrics.offset_y * scale_y - 0.5 * natural_height_px * scale_y
+        };
         draw_text_ex(
             text,
-            anchor.x - 0.5 * natural_width_px * scale_x,
+            anchor.x - 0.5 * natural_width_px * scale_x
+                + if is_lyric_style(name) {
+                    0.5 * style.border * scale_x
+                } else {
+                    0.0
+                },
             baseline,
             TextParams {
                 font,
@@ -472,6 +485,21 @@ impl Theme {
         let style = self.style(name);
         let font = self.font(style.font);
         let size = style.size.round().clamp(1.0, 192.0) as u16;
+        if is_lyric_style(name) {
+            let device_scale = self.text_lod * 2.0;
+            let metrics = crate::desktop::render::measure_text_with_device_rounding(
+                text,
+                font,
+                size,
+                1.0,
+                device_scale,
+            );
+            let (_, height) =
+                crate::desktop::render::lyric_logical_metrics(font, size, device_scale);
+            let (width, height) =
+                crate::desktop::render::lyric_box_dimensions(metrics.width, height, style.border);
+            return (width / 1366.0, height / 1366.0);
+        }
         let metrics = crate::desktop::render::measure_text(text, font, size, 1.0);
         (metrics.width / 1366.0, metrics.height / 1366.0)
     }
@@ -554,6 +582,13 @@ impl Theme {
         }
         max_width / screen_width().max(1.0)
     }
+}
+
+fn is_lyric_style(name: &str) -> bool {
+    matches!(
+        name,
+        "sing_lyricscurrent.svg" | "sing_lyricsnext.svg" | "sing_lyricshighlight.svg"
+    )
 }
 
 fn decode_texture_file(

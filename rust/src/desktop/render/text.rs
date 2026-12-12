@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont, shape};
 use resvg::tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
-use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, PathSink, ScalerFont};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::{DrawMemory, Font as ParsedFont, GlyphId, MetadataProvider, PathSink, ScalerFont};
 
 use super::{Color, Rect, WHITE, blend_pixel, clip, frame, lerp, multiply};
 
@@ -360,6 +361,28 @@ pub fn measure_text(
     measure_text_with_device_rounding(text, font, font_size, font_scale, 0.0)
 }
 
+/// Returns the Pango-style logical vertical metrics for the selected face at
+/// the offscreen device scale. The source rounds ascent and descent separately
+/// to device pixels before forming the logical line height.
+pub fn lyric_logical_metrics(font: Option<&Font>, font_size: u16, device_scale: f32) -> (f32, f32) {
+    if font_size == 0 || !device_scale.is_finite() || device_scale <= 0.0 {
+        return (0.0, 0.0);
+    }
+    with_font(font, |font| {
+        let metrics = font.font.metrics(Size::unscaled(), LocationRef::default());
+        let em_scale = f32::from(font_size) * device_scale / f32::from(metrics.units_per_em.max(1));
+        let ascent = (metrics.ascent * em_scale).ceil();
+        let descent = (-metrics.descent * em_scale).ceil();
+        (ascent / device_scale, (ascent + descent) / device_scale)
+    })
+    .unwrap_or_default()
+}
+
+/// Adds stroke margins to the logical box dimensions for lyric textures.
+pub fn lyric_box_dimensions(width: f32, height: f32, border: f32) -> (f32, f32) {
+    (width + border, height + border)
+}
+
 /// Measures text while rounding each shaped advance at the source renderer's
 /// offscreen device scale, then converting the positions back to layout units.
 pub fn measure_text_with_device_rounding(
@@ -688,6 +711,22 @@ impl Glyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goblin_logical_metrics_match_captured_pango_sizes() {
+        let font = load_ttf_font_from_bytes(include_bytes!("../../../../data/fonts/GoblinOne.otf"))
+            .expect("load bundled Goblin face");
+        // Pango pixel logical height and baseline from the pinned C++ probe at
+        // source font sizes 23, 31, and 40 px with a 3x offscreen scale.
+        for (size, baseline, height) in [(23, 65.0, 87.0), (31, 88.0, 118.0), (40, 113.0, 151.0)] {
+            let (ascent, logical_height) = lyric_logical_metrics(Some(&font), size, 3.0);
+            assert_eq!(ascent * 3.0, baseline);
+            assert_eq!(logical_height * 3.0, height);
+        }
+        // The 40 px source fixture has a 517x151 logical rectangle and a
+        // 9 px border at 3x, producing a 526x160 texture box.
+        assert_eq!(lyric_box_dimensions(517.0, 151.0, 9.0), (526.0, 160.0));
+    }
 
     #[test]
     fn singing_title_advances_round_at_configured_offscreen_scale() {
