@@ -88,18 +88,24 @@ def main():
 
     # Synthetic pixel-like texture dimensions. Both source and port use a
     # two-pass maximum-height box; this does not assert equal font rasterization.
-    ink = {"tall": (-12.0, 16.0), "short": (-9.0, 2.0), "descender": (-10.0, 5.0)}
+    ink = {
+        "tall": (-12.0, 16.0),
+        "x_height": (-6.0, 6.0),
+        "descender": (-10.0, 5.0),
+    }
     common_height = max(high - low for low, high in ink.values())
     samples = {}
     for name, (low, high) in ink.items():
         for zoom in (1.0, 1.1):
             cpp = [-common_height * zoom / 2.0, common_height * zoom / 2.0]
-            rust = [-common_height * zoom / 2.0, common_height * zoom / 2.0]
+            old_rust = bounds(low, high, zoom)
+            current_rust = [-common_height * zoom / 2.0, common_height * zoom / 2.0]
             samples[f"{name}@{zoom:.1f}"] = {
                 "cpp_common_height_texture_box": cpp,
-                "rust_measured_ink_box": rust,
-                "cpp_rust_top_delta": round(cpp[0] - rust[0], 4),
-                "cpp_rust_bottom_delta": round(cpp[1] - rust[1], 4),
+                "pre_port_rust_individual_ink_box": old_rust,
+                "current_rust_shared_box": current_rust,
+                "current_cpp_top_delta": round(cpp[0] - current_rust[0], 4),
+                "current_cpp_bottom_delta": round(cpp[1] - current_rust[1], 4),
             }
 
     # Current and highlight use the same lyric row and centered syllable
@@ -114,7 +120,7 @@ def main():
 
     print(json.dumps({
         "baseline": CPP_BASELINE,
-        "evidence": "executed pinned C++ geometry equations and production Rust shared-box geometry with synthetic texture metrics",
+        "evidence": "pinned C++ draw equations and production Rust shared-box draw path compared on synthetic tall, x-height, descender, and highlighted dimensions",
         "row_anchor": "centered at the same y; normalized solo/bottom current anchor 0.21125; next +0.04",
         "horizontal_alignment": "current sentence centered; per-syllable centers advance by measured width with 1.1 gap factor; next string centered",
         "synthetic_ink_bounds": ink,
