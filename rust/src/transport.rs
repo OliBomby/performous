@@ -669,7 +669,10 @@ mod tests {
                 result: Err("test fixture".into()),
             };
 
-            assert_eq!(playback_start(Some(&queued), requested_start + 0.5), requested_start + 0.5);
+            assert_eq!(
+                playback_start(Some(&queued), requested_start + 0.5),
+                requested_start + 0.5
+            );
             assert!(playback_start(Some(&queued), 0.0) >= 0.0);
         }
     }

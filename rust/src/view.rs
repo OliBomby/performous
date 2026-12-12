@@ -603,16 +603,14 @@ mod song_background_benchmark {
             .join("../data/backgrounds/arena-1845179_1920.jpg");
         let image = image::open(background).unwrap().into_rgba8();
         assert!(image.width() > 512 && image.width() as f32 / image.height() as f32 > 1.1);
-        let texture = Texture2D::from_rgba8(
-            image.width() as u16,
-            image.height() as u16,
-            image.as_raw(),
-        );
+        let texture =
+            Texture2D::from_rgba8(image.width() as u16, image.height() as u16, image.as_raw());
         let checksum = || {
             with_framebuffer(|pixels| {
-                pixels.iter().step_by(97).fold(0_u64, |sum, pixel| {
-                    sum.wrapping_add(u64::from(*pixel))
-                })
+                pixels
+                    .iter()
+                    .step_by(97)
+                    .fold(0_u64, |sum, pixel| sum.wrapping_add(u64::from(*pixel)))
             })
         };
 

@@ -212,10 +212,8 @@ mod duet_track_choice_tests {
 
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../testing/desktop-parity/playback/fixtures/duet-skip-status/song.txt");
-        let fixture_dir = std::env::temp_dir().join(format!(
-            "performous-parsed-duet-{}",
-            std::process::id()
-        ));
+        let fixture_dir =
+            std::env::temp_dir().join(format!("performous-parsed-duet-{}", std::process::id()));
         std::fs::create_dir_all(&fixture_dir).unwrap();
         std::fs::copy(fixture, fixture_dir.join("song.txt")).unwrap();
         // The parser requires a discoverable background asset before it will
@@ -235,14 +233,7 @@ mod duet_track_choice_tests {
             .iter()
             .find(|choice| choice.mode == Mode::Vocals && choice.name == "Harmony Singer")
             .unwrap();
-        let mut game = Performance::new(
-            song,
-            lead,
-            &test_settings(),
-            2,
-            &[lead, harmony],
-        )
-        .unwrap();
+        let mut game = Performance::new(song, lead, &test_settings(), 2, &[lead, harmony]).unwrap();
 
         let singer = &mut game.other_singers[0];
         for frame in 0..=450 {
