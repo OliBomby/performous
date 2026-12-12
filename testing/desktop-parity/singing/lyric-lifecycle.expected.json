@@ -1,6 +1,6 @@
 {
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
-  "evidence": "executed exact C++ LyricRow declaration and AnimValue; compiled exact production Rust lyric lifecycle module and historical Rust lyric_zoom; source-asserted row integration and draw calls",
+  "evidence": "executed exact C++ LyricRow declaration and AnimValue; compiled exact production Rust lyric lifecycle module and historical Rust lyric_zoom; observed current row rendering and lane wiring in the source singing function",
   "cpp_observations": [
     "t=0 alpha=0",
     "t=0.15 alpha=0.09",
@@ -42,11 +42,15 @@
     "spacing_t050=0.000000",
     "paused_frozen=0.000000 resumed=0.600000"
   ],
+  "rust_render_observations": [
+    "actual LyricLifecycle rows supply opacity to current and next text_in_box draws",
+    "current and next text boxes use their row's shared maximum syllable height",
+    "Top and Bottom vocal layouts both call the same singing renderer"
+  ],
   "differences": [],
   "historical_differences": [
-    "C++ row alpha ramps from 0 at 0.6 units per second, reaching 1 after about 1.667 seconds; Rust lyric drawing has no row alpha and remains opaque.",
-    "C++ row expires only when time > final note end; Rust recomputes lines from current time without persistent row expiry state.",
-    "C++ row removal moves the next row's extraspacing by prior spacing + 1.0; Rust has no corresponding row spacing state/transition."
+    "Historical Rust lyric_zoom did not include persistent row opacity; current rendering propagates LyricLifecycle row opacity to current and next rows.",
+    "Current Rust LyricLifecycle matches the pinned C++ row expiry boundary and next-row spacing transition in the sampled source-seeded probes."
   ],
-  "limitations": "component methods only; no GPU, glyph rasterization, or desktop frame comparison"
+  "limitations": "component methods only; Rust renderer checks observe actual source structure because the desktop graphics stack is not compiled; no GPU, glyph rasterization, or desktop frame comparison"
 }

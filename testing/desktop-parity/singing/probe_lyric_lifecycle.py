@@ -171,6 +171,45 @@ fn main() {
         return subprocess.run([str(binary)], check=True, text=True, capture_output=True).stdout
 
 
+def rust_draw_observer():
+    """Observe the current render wiring in the actual singing function.
+
+    The lifecycle module is compiled above. The view's renderer depends on the
+    full desktop graphics stack, so here we scope structural checks to each
+    real row branch and verify the shared-height box and row opacity arguments.
+    """
+    source = RUST.read_text()
+    singing = brace_block(source, source.index("fn singing("))
+    rows = singing[singing.index("let rows = vocals.lyric_lifecycle.rows()"):]
+    current = rows[rows.index("if let Some(row) = rows.first()"):rows.index("if let Some(row) = rows.get(1)")]
+    following = rows[rows.index("if let Some(row) = rows.get(1)"):]
+    for label, branch, style in (
+        ("current", current, "sing_lyricscurrent.svg"),
+        ("next", following, "sing_lyricsnext.svg"),
+    ):
+        if "text_box_metrics(" not in branch or "max_height" not in branch:
+            raise SystemExit(f"Rust {label} lyric row lost shared-height measurement")
+        if not re.search(r"theme\.text_in_box\s*\(\s*", branch):
+            raise SystemExit(f"Rust {label} lyric row lost bounded text rendering")
+        if not re.search(r"\(width\s*\*\s*zoom\s*\*\s*factor\s*,\s*max_height\s*\*\s*zoom\s*\)", branch):
+            raise SystemExit(f"Rust {label} lyric row lost shared-height draw box")
+        if not re.search(r"row\.opacity\s*,", branch):
+            raise SystemExit(f"Rust {label} lyric row no longer propagates lifecycle opacity")
+        if style not in branch:
+            raise SystemExit(f"Rust {label} lyric style changed")
+    performance = brace_block(source, source.index("fn performance("))
+    for layout in ("Top", "Bottom"):
+        if not re.search(rf"singing\s*\([\s\S]*?VocalLayout::{layout}\s*\)", performance):
+            raise SystemExit(f"Rust singing view no longer renders VocalLayout::{layout}")
+    if "VocalLayout::Top => -0.06" not in singing or "VocalLayout::Bottom" not in singing:
+        raise SystemExit("Rust singing layout no longer handles both lyric lanes")
+    return [
+        "actual LyricLifecycle rows supply opacity to current and next text_in_box draws",
+        "current and next text boxes use their row's shared maximum syllable height",
+        "Top and Bottom vocal layouts both call the same singing renderer",
+    ]
+
+
 def main():
     check_pins()
     singer = SINGER_CC.read_text(encoding="utf-8-sig")
@@ -182,9 +221,10 @@ def main():
         if fragment not in singer:
             raise SystemExit(f"C++ row lifecycle changed; missing {fragment!r}")
     singing_body = rust_source[rust_source.index("fn singing("):rust_source.index("fn draw_vocal_notelines(")]
-    for fragment in ("vocals.lyric_lifecycle.rows()", "theme.text_scaled_alpha(", '"sing_lyricsnext.svg"'):
+    for fragment in ("vocals.lyric_lifecycle.rows()", "theme.text_in_box(", '"sing_lyricsnext.svg"'):
         if fragment not in singing_body:
             raise SystemExit(f"Rust lyric drawing changed; missing {fragment!r}")
+    drawing = rust_draw_observer()
     lifecycle_source = (ROOT / "rust/src/performance.rs").read_text()
     for fragment in (
         "advance(&vocals.notes",
@@ -223,17 +263,17 @@ def main():
             raise SystemExit(f"Rust lifecycle spacing differs from C++: {key}")
     result = {
         "baseline": BASELINE,
-        "evidence": "executed exact C++ LyricRow declaration and AnimValue; compiled exact production Rust lyric lifecycle module and historical Rust lyric_zoom; source-asserted row integration and draw calls",
+        "evidence": "executed exact C++ LyricRow declaration and AnimValue; compiled exact production Rust lyric lifecycle module and historical Rust lyric_zoom; observed current row rendering and lane wiring in the source singing function",
         "cpp_observations": cpp.strip().splitlines(),
         "historical_rust_observations": rust.strip().splitlines(),
         "production_rust_lifecycle_observations": production_rust.strip().splitlines(),
+        "rust_render_observations": drawing,
         "differences": [],
         "historical_differences": [
-            "C++ row alpha ramps from 0 at 0.6 units per second, reaching 1 after about 1.667 seconds; Rust lyric drawing has no row alpha and remains opaque.",
-            "C++ row expires only when time > final note end; Rust recomputes lines from current time without persistent row expiry state.",
-            "C++ row removal moves the next row's extraspacing by prior spacing + 1.0; Rust has no corresponding row spacing state/transition.",
+            "Historical Rust lyric_zoom did not include persistent row opacity; current rendering propagates LyricLifecycle row opacity to current and next rows.",
+            "Current Rust LyricLifecycle matches the pinned C++ row expiry boundary and next-row spacing transition in the sampled source-seeded probes.",
         ],
-        "limitations": "component methods only; no GPU, glyph rasterization, or desktop frame comparison",
+        "limitations": "component methods only; Rust renderer checks observe actual source structure because the desktop graphics stack is not compiled; no GPU, glyph rasterization, or desktop frame comparison",
     }
     expected = json.loads((Path(__file__).with_name("lyric-lifecycle.expected.json")).read_text())
     if result != expected:
