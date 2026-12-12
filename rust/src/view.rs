@@ -538,6 +538,57 @@ mod song_cover_tests {
     }
 }
 
+#[cfg(test)]
+mod song_background_benchmark {
+    use super::*;
+
+    #[test]
+    #[ignore = "manual release-mode continuously zooming song-background benchmark"]
+    fn continuously_zooming_song_background_release_benchmark() {
+        use std::{hint::black_box, time::Instant};
+
+        const WIDTH: usize = 1366;
+        const HEIGHT: usize = 768;
+        const FRAMES: usize = 48;
+        resize_framebuffer(WIDTH as u32, HEIGHT as u32).unwrap();
+        let background = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../data/backgrounds/arena-1845179_1920.jpg");
+        let image = image::open(background).unwrap().into_rgba8();
+        assert!(image.width() > 512 && image.width() as f32 / image.height() as f32 > 1.1);
+        let texture = Texture2D::from_rgba8(
+            image.width() as u16,
+            image.height() as u16,
+            image.as_raw(),
+        );
+        let checksum = || {
+            with_framebuffer(|pixels| {
+                pixels.iter().step_by(97).fold(0_u64, |sum, pixel| {
+                    sum.wrapping_add(u64::from(*pixel))
+                })
+            })
+        };
+
+        // Match ScreenSongs::drawMultimedia's large, landscape background branch.
+        for frame in 0..4 {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            draw_song_background(&texture, frame as f64 * 0.37);
+            black_box(checksum());
+        }
+        let started = Instant::now();
+        let mut final_checksum = 0;
+        for frame in 0..FRAMES {
+            clear_background(Color::from_rgba(12, 16, 24, 255));
+            draw_song_background(&texture, frame as f64 * 0.37);
+            final_checksum = checksum();
+            black_box(final_checksum);
+        }
+        println!(
+            "continuously zooming song background: {FRAMES} frames, {:.3} ms/frame, checksum={final_checksum:016x}",
+            started.elapsed().as_secs_f64() * 1000.0 / FRAMES as f64,
+        );
+    }
+}
+
 fn instrument_icons(theme: &mut Theme, song: &Song) {
     let Some(texture) = theme.asset("instruments.svg") else {
         return;
