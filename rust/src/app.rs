@@ -1119,8 +1119,6 @@ impl App {
         }
         match self.screen {
             Screen::Songs => {
-                self.song_position += (self.selected_song as f32 - self.song_position)
-                    * (8.0 * get_frame_time()).min(1.0);
                 if self.last_navigation.elapsed().as_secs_f64() >= 0.3 {
                     let idle = self.last_navigation.elapsed().as_secs_f64();
                     let finished_or_stopped = self.transport.preview_finished_or_stopped();
@@ -1700,6 +1698,7 @@ impl App {
         // Songs::advance wraps its filtered-list target in both directions.
         self.selected_song =
             ((self.selected_song as i128 + direction as i128).rem_euclid(size as i128)) as usize;
+        self.song_position = self.selected_song as f32;
         self.last_navigation = Instant::now();
     }
 
@@ -2654,9 +2653,11 @@ impl App {
             Nav::PageDown => self.advance_song(10),
             Nav::First => {
                 self.selected_song = 0;
+                self.song_position = self.selected_song as f32;
             }
             Nav::Last => {
                 self.selected_song = self.filtered.len().saturating_sub(1);
+                self.song_position = self.selected_song as f32;
             }
             Nav::Start if self.song_menu == 4 => {
                 self.jukebox = self.song().is_some();

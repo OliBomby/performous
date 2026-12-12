@@ -56,8 +56,11 @@ def main():
         raise SystemExit("m_songs now updates; revise this characterization before relying on snap behavior")
     if "double spos = m_songs.currentPosition();" not in screen:
         raise SystemExit("ScreenSongs draw no longer polls currentPosition")
-    if "self.song_position += (self.selected_song as f32 - self.song_position)" not in rust_app:
-        raise SystemExit("Rust song-position update no longer matches probe")
+    advance_rust = extract_method(rust_app, "fn advance_song(&mut self, direction: isize)")
+    if "self.song_position = self.selected_song as f32;" not in advance_rust:
+        raise SystemExit("Rust song navigation no longer snaps the cover position")
+    if "self.song_position += (self.selected_song as f32 - self.song_position)" in rust_app:
+        raise SystemExit("Rust still interpolates the cover position during update")
 
     digests = {
         "animvalue.hh": hashlib.sha256(header.encode()).hexdigest(),
@@ -130,7 +133,7 @@ int main() {{
     let mut position = 0.0f32;
     fn draw(label: &str, selected: &mut isize, position: &mut f32, direction: isize) {
         *selected = (*selected + direction).rem_euclid(5);
-        *position += (*selected as f32 - *position) * (8.0 * 0.01f32).min(1.0);
+        *position = *selected as f32;
         println!("{label} title={selected} cover_center={} cover_pos={position:.6}", position.round() as isize);
     }
     draw("right_first", &mut selected, &mut position, 1);
@@ -154,7 +157,7 @@ int main() {{
     print("source_sha256=" + json.dumps(digests, sort_keys=True))
     print("C++ source behavior (actual AnimAcceleration and Songs::advance body):")
     print(cpp_output, end="")
-    print("Rust source behavior (App update formula and view center rounding):")
+    print("Rust source behavior (advance_song and view center rounding):")
     print(rust_output, end="")
     cpp_rows = {
         label: (int(title), int(center), float(position))
