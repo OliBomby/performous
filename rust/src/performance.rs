@@ -245,9 +245,12 @@ mod duet_track_choice_tests {
         .unwrap();
 
         let singer = &mut game.other_singers[0];
-        singer
-            .lyric_lifecycle
-            .advance(&singer.notes, 7.5, 1.0, false);
+        for frame in 0..=450 {
+            let time = frame as f64 / 60.0;
+            singer
+                .lyric_lifecycle
+                .advance(&singer.notes, time, time, false);
+        }
         let row = singer.lyric_lifecycle.rows().first().unwrap();
         let syllables: Vec<_> = singer.notes[row.note_start..row.note_end]
             .iter()
@@ -255,6 +258,7 @@ mod duet_track_choice_tests {
             .collect();
 
         assert_eq!(syllables, ["Harmony"]);
+        assert_eq!(row.opacity, 1.0);
     }
 
     fn test_settings() -> Settings {
