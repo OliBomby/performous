@@ -40,6 +40,22 @@ struct PreviewLoaded {
     cancelled: Arc<AtomicBool>,
 }
 
+struct PreparedSongEntry {
+    tracks: Vec<(String, PathBuf)>,
+    start: f64,
+    normalize: bool,
+}
+
+impl PreparedSongEntry {
+    fn matches(&self, tracks: &[(String, PathBuf)], start: f64, normalize: bool) -> bool {
+        self.tracks == tracks && self.start == start && self.normalize == normalize
+    }
+}
+
+fn can_activate_song_entry(prepared: Option<&PreparedSongEntry>, position: f64) -> bool {
+    prepared.is_none() && position >= 0.0
+}
+
 fn is_current_request(request_sequence: u64, current_sequence: u64) -> bool {
     request_sequence == current_sequence
 }
@@ -80,6 +96,8 @@ pub struct Transport {
     started: Option<Instant>,
     position: f64,
     queued: Option<Loaded>,
+    prepared_song_entry: Option<PreparedSongEntry>,
+    released_prepared_song: bool,
     queued_preview: Option<PreviewLoaded>,
     pending_preview_cancel: Option<Arc<AtomicBool>>,
     active_preview_cancel: Option<Arc<AtomicBool>>,
@@ -155,6 +173,8 @@ impl Transport {
             started: None,
             position: 0.0,
             queued: None,
+            prepared_song_entry: None,
+            released_prepared_song: false,
             queued_preview: None,
             pending_preview_cancel: None,
             active_preview_cancel: None,
@@ -228,6 +248,47 @@ impl Transport {
         self.request_play(tracks, start, looping, preview, None);
     }
 
+    /// Decode a gameplay song while holding it paused for the vocal setup menu.
+    pub fn prepare_song_entry(&mut self, tracks: Vec<(String, PathBuf)>, start: f64) -> bool {
+        if self.engine.is_none() || tracks.is_empty() {
+            return false;
+        }
+        self.stop();
+        self.paused = true;
+        if let Some(engine) = &self.engine {
+            engine.pause(true);
+        }
+        self.prepared_song_entry = Some(PreparedSongEntry {
+            tracks: tracks.clone(),
+            start,
+            normalize: self.normalize_songs,
+        });
+        self.request_play(tracks, start, false, false, None);
+        true
+    }
+
+    /// Release a matching prepared song when the chooser starts gameplay.
+    pub fn start_prepared_song(&mut self, tracks: &[(String, PathBuf)], start: f64) -> bool {
+        let matches = self
+            .prepared_song_entry
+            .as_ref()
+            .is_some_and(|prepared| prepared.matches(tracks, start, self.normalize_songs));
+        self.prepared_song_entry = None;
+        if matches {
+            self.position = self
+                .queued
+                .as_ref()
+                .map_or(start, |loaded| loaded.request.start);
+            self.started = Some(Instant::now());
+            self.released_prepared_song = true;
+            self.paused = false;
+            if let Some(engine) = &self.engine {
+                engine.pause(false);
+            }
+        }
+        matches
+    }
+
     /// Queue a browser preview without interrupting the preview currently
     /// audible. The replacement takes over only after its tracks decode.
     pub fn play_preview(
@@ -247,6 +308,8 @@ impl Transport {
         self.started = None;
         self.position = 0.0;
         self.queued = None;
+        self.prepared_song_entry = None;
+        self.released_prepared_song = false;
         self.queued_preview = None;
         self.paused = false;
         if let Some(cancelled) = self.pending_preview_cancel.take() {
@@ -456,7 +519,7 @@ impl Transport {
         // A pending browser replacement leaves the old engine running, so
         // start the decoded replacement at its own requested preview offset.
         let position = playback_start(self.queued.as_ref(), self.position());
-        if position >= 0.0
+        if can_activate_song_entry(self.prepared_song_entry.as_ref(), position)
             && let Some(loaded) = self.queued.take()
         {
             match loaded.result {
@@ -491,6 +554,7 @@ impl Transport {
                         // consumer is retired by the callback.
                         self.active_preview_cancel = None;
                     }
+                    self.released_prepared_song = false;
                 }
                 Err(error) => {
                     if let Some(cancelled) = self.pending_preview_cancel.take() {
@@ -537,6 +601,8 @@ impl Transport {
         self.started = None;
         self.position = 0.0;
         self.queued = None;
+        self.prepared_song_entry = None;
+        self.released_prepared_song = false;
         self.queued_preview = None;
         if let Some(cancelled) = self.pending_preview_cancel.take() {
             cancelled.store(true, Ordering::Release);
@@ -550,7 +616,8 @@ impl Transport {
         if self.waiting {
             return 0.0;
         }
-        if let Some(engine) = &self.engine
+        if !self.released_prepared_song
+            && let Some(engine) = &self.engine
             && !engine.duration().is_zero()
         {
             return engine.position().as_secs_f64();
@@ -622,7 +689,10 @@ impl Transport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Loaded, Request, automatic_preview_start, is_current_request, playback_start};
+    use super::{
+        Loaded, PreparedSongEntry, Request, automatic_preview_start, can_activate_song_entry,
+        is_current_request, playback_start,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -684,5 +754,21 @@ mod tests {
         assert_eq!(automatic_preview_start(false, 50.0), 30.0);
         assert_eq!(automatic_preview_start(false, 120.0), 30.0);
         assert_eq!(automatic_preview_start(true, 120.0), 5.0);
+    }
+
+    #[test]
+    fn prepared_entry_stays_queued_until_chooser_releases_it() {
+        let tracks = vec![("background".into(), PathBuf::from("song.ogg"))];
+        let prepared = PreparedSongEntry {
+            tracks: tracks.clone(),
+            start: -1.0,
+            normalize: false,
+        };
+
+        assert!(!can_activate_song_entry(Some(&prepared), 12.0));
+        assert!(prepared.matches(&tracks, -1.0, false));
+        assert!(!prepared.matches(&tracks, -1.0, true));
+        assert!(!can_activate_song_entry(None, -0.5));
+        assert!(can_activate_song_entry(None, 0.0));
     }
 }

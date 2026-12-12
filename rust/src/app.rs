@@ -1471,7 +1471,17 @@ impl App {
                     1 => self.perform(pending.song, theme, false),
                     _ => {
                         self.song_to_start = Some(pending.song);
-                        self.transport.stop();
+                        if self.vocal_setup_active() {
+                            let song = self.song_to_start.as_ref().expect("song was just stored");
+                            if !self
+                                .transport
+                                .prepare_song_entry(stems(song), gameplay_lead_in(song))
+                            {
+                                self.transport.stop();
+                            }
+                        } else {
+                            self.transport.stop();
+                        }
                         self.open(Screen::Join, theme);
                     }
                 }
@@ -1510,13 +1520,11 @@ impl App {
         ) else {
             return;
         };
-        let lead_in = if game.song.has_dance() || game.song.has_instruments() {
-            -5.0
-        } else {
-            -1.0
-        };
-        self.transport
-            .play(stems(&game.song), lead_in, false, false);
+        let lead_in = gameplay_lead_in(&game.song);
+        let tracks = stems(&game.song);
+        if !vocal_setup || !self.transport.start_prepared_song(&tracks, lead_in) {
+            self.transport.play(tracks, lead_in, false, false);
+        }
         self.performance = Some(game);
         self.ensemble.clear();
         self.primary_controller = None;
@@ -2806,7 +2814,17 @@ impl App {
             .count();
         if vocal_count > 1 {
             self.song_to_start = Some(song);
-            self.transport.stop();
+            if self.vocal_setup_active() {
+                let song = self.song_to_start.as_ref().expect("song was just stored");
+                if !self
+                    .transport
+                    .prepare_song_entry(stems(song), gameplay_lead_in(song))
+                {
+                    self.transport.stop();
+                }
+            } else {
+                self.transport.stop();
+            }
             self.open(Screen::Join, theme);
         } else {
             self.perform(song, theme, false);
@@ -3084,6 +3102,14 @@ fn stems(song: &Song) -> Vec<(String, PathBuf)> {
         .filter(|(name, _)| !name.eq_ignore_ascii_case("preview"))
         .map(|(name, path)| (name.clone(), path.clone()))
         .collect()
+}
+
+fn gameplay_lead_in(song: &Song) -> f64 {
+    if song.has_dance() || song.has_instruments() {
+        -5.0
+    } else {
+        -1.0
+    }
 }
 
 fn preview_stems(song: &Song, jukebox: bool) -> Vec<(String, PathBuf)> {
