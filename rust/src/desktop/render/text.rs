@@ -257,84 +257,6 @@ pub struct TextDimensions {
     pub offset_y: f32,
 }
 
-/// Outline bounds relative to the shaped text baseline, in layout units.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TextInkBounds {
-    pub left: f32,
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-}
-
-/// Rounds safe outline bounds outwards on the source renderer's pixel grid.
-pub fn round_text_ink_bounds(bounds: TextInkBounds, device_scale: f32) -> TextInkBounds {
-    if !device_scale.is_finite() || device_scale <= 0.0 {
-        return bounds;
-    }
-    TextInkBounds {
-        left: (bounds.left * device_scale).floor() / device_scale,
-        top: (bounds.top * device_scale).floor() / device_scale,
-        right: (bounds.right * device_scale).ceil() / device_scale,
-        bottom: (bounds.bottom * device_scale).ceil() / device_scale,
-    }
-}
-
-/// Applies TextRenderer's pixel ink extent plus scaled stroke border formula.
-pub fn lyric_texture_size(ink: TextInkBounds, border_pixels: f32, device_scale: f32) -> (f32, f32) {
-    if !device_scale.is_finite() || device_scale <= 0.0 {
-        return (0.0, 0.0);
-    }
-    (
-        (ink.right - ink.left + border_pixels) / device_scale,
-        (ink.bottom - ink.top + border_pixels) / device_scale,
-    )
-}
-
-/// Collects visible outline extrema through the same safe glyph cache used to draw text.
-pub fn measure_text_ink_bounds(
-    text: &str,
-    font: Option<&Font>,
-    font_size: u16,
-    device_scale: f32,
-) -> Option<TextInkBounds> {
-    if text.is_empty() || font_size == 0 {
-        return None;
-    }
-    with_font(font, |font| {
-        with_font(None, |fallback| {
-            let (mut glyphs, width) = shaped_glyphs(text, font, Some(fallback), font_size);
-            round_glyph_advances(&mut glyphs, width, device_scale);
-            let mut bounds = TextInkBounds {
-                left: f32::INFINITY,
-                top: f32::INFINITY,
-                right: f32::NEG_INFINITY,
-                bottom: f32::NEG_INFINITY,
-            };
-            for positioned in &glyphs {
-                let hint_ppem = (device_scale.is_finite() && device_scale > 1.0).then(|| {
-                    (f32::from(font_size) * device_scale)
-                        .round()
-                        .clamp(1.0, MAX_GLYPH_DIMENSION as f32) as u16
-                });
-                let glyph = positioned.font.glyph(positioned.id, font_size, hint_ppem);
-                if glyph.width == 0 || glyph.height == 0 {
-                    continue;
-                }
-                bounds.left = bounds.left.min(positioned.x + glyph.xmin);
-                bounds.top = bounds.top.min(glyph.ymin - positioned.y);
-                bounds.right = bounds
-                    .right
-                    .max(positioned.x + glyph.xmin + glyph.width as f32);
-                bounds.bottom = bounds
-                    .bottom
-                    .max(glyph.ymin - positioned.y + glyph.height as f32);
-            }
-            bounds.left.is_finite().then_some(bounds)
-        })
-    })
-    .flatten()
-}
-
 struct PositionedGlyph<'a> {
     font: &'a Font,
     id: u32,
@@ -766,47 +688,6 @@ impl Glyph {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lyric_texture_geometry_matches_captured_cpp_ink_rects() {
-        // Pango get_pixel_extents captures from the pinned C++ lyric renderer.
-        let captured = [
-            ("lyrics", 2.0, 5.0, 515.0, 136.0, 174.666_67, 48.333_332),
-            ("Active", -4.0, 5.0, 589.0, 110.0, 199.333_33, 39.666_668),
-            ("next", 2.0, 18.0, 403.0, 97.0, 137.333_33, 35.333_332),
-            ("gyp", 2.0, 33.0, 319.0, 108.0, 109.333_336, 39.0),
-            ("AV To", -4.0, 23.0, 497.0, 93.0, 168.666_67, 34.0),
-            ("jazz", -9.0, 4.0, 371.0, 141.0, 126.666_664, 50.0),
-        ];
-        for (text, x, y, width, height, expected_width, expected_height) in captured {
-            let ink = TextInkBounds {
-                left: x,
-                top: y,
-                right: x + width,
-                bottom: y + height,
-            };
-            let size = lyric_texture_size(ink, 9.0, 3.0);
-            assert!((size.0 - expected_width).abs() < 0.000_1, "{text} width");
-            assert!((size.1 - expected_height).abs() < 0.000_1, "{text} height");
-        }
-    }
-
-    #[test]
-    fn lyric_outline_bounds_round_outward_on_quality_pixel_grid() {
-        let bounds = round_text_ink_bounds(
-            TextInkBounds {
-                left: -1.01,
-                top: 0.01,
-                right: 4.01,
-                bottom: 5.99,
-            },
-            3.0,
-        );
-        assert_eq!(bounds.left, -4.0 / 3.0);
-        assert_eq!(bounds.top, 0.0);
-        assert_eq!(bounds.right, 13.0 / 3.0);
-        assert_eq!(bounds.bottom, 6.0);
-    }
 
     #[test]
     fn singing_title_advances_round_at_configured_offscreen_scale() {

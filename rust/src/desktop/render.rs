@@ -13,9 +13,8 @@ pub use stereo::{
     world_z_disparity_pixels,
 };
 pub use text::{
-    Font, TextInkBounds, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes,
-    lyric_texture_size, measure_text, measure_text_ink_bounds, measure_text_with_device_rounding,
-    round_text_ink_bounds,
+    Font, TextParams, draw_text, draw_text_ex, load_ttf_font_from_bytes, measure_text,
+    measure_text_with_device_rounding,
 };
 
 #[derive(Clone, Copy, Debug)]
