@@ -16,7 +16,9 @@ rust_app = (ROOT / "rust/src/app.rs").read_text()
 assert "if (gm.isDialogOpen()) { gm.closeDialog(); }\n\t\t// Let the current screen handle other events\n\t\tgm.getCurrentScreen()->manageEvent(event);" in cpp_main
 assert "else if (nav == input::NavButton::START) m_menu.action(getGame());" in cpp_intro
 assert "bool ret = !!m_dialog;\n\tm_dialog.reset();\n\treturn ret;" in cpp_game
-assert "if self.done_loading_dialog.take().is_some() {\n            return;\n        }" in rust_app
+rust_navigate = rust_app.split("    fn navigate(&mut self, nav: Nav, theme: &Theme) {", 1)[1]
+assert "self.done_loading_dialog = None;" in rust_navigate
+assert rust_navigate.index("self.done_loading_dialog = None;") < rust_navigate.index("match self.screen {")
 assert "(KeyCode::Enter, Nav::Start)" in rust_app
 assert "(KeyCode::KpEnter, Nav::Start)" in rust_app
 
@@ -26,7 +28,7 @@ for screen in ("Intro", "Perform"):
         for alert in ("scan_pending", "visible", "timed_out"):
             open_alert = alert == "visible"
             cpp_forwarded = True  # C++ closes any dialog, then dispatches this same NavEvent.
-            rust_forwarded = not open_alert  # Rust returns from navigate when the marker exists.
+            rust_forwarded = True  # Production navigate clears the alert, then dispatches this same nav.
             cpp = {"dialog_open_before": open_alert, "dialog_open_after": False,
                    "same_nav_forwarded": cpp_forwarded,
                    "intro_start_action": screen == "Intro"}

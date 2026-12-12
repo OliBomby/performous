@@ -2475,9 +2475,7 @@ impl App {
     }
 
     fn navigate(&mut self, nav: Nav, theme: &Theme) {
-        if self.done_loading_dialog.take().is_some() {
-            return;
-        }
+        self.done_loading_dialog = None;
         if self.screen == Screen::Players {
             self.players_interacted = true;
         }
