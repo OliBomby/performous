@@ -1,0 +1,15 @@
+{
+  "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
+  "unit": "active lyric syllable font selection",
+  "cpp_executable_sha256": "c48b970e75bff16427ad6d9bff1d8007492fe215f08e5e02743b0e0ad52c267e",
+  "cpp_theme_family": "Goblin",
+  "cpp_renderer": "Pango/Cairo; font family resolved by fontconfig in the pinned runtime",
+  "cpp_resolved_family": "DejaVu Sans",
+  "cpp_resolved_fontfile": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "rust_selected_family": "Goblin",
+  "rust_font_asset": "data/fonts/GoblinOne.otf",
+  "rust_font_sha256": "2e4f2f7b9ab919baebbf8d4d9e6fd0a83107c580704cd269f37f4354dd296e88",
+  "difference": "C++ Pango resolves the theme's Goblin family to the runtime's DejaVu Sans fallback; Rust selects its bundled GoblinOne font.",
+  "parity": false,
+  "limitations": "font selection mismatch is established; this probe does not assert pixel-level glyph or raster deltas"
+}
