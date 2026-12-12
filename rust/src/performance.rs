@@ -206,6 +206,57 @@ mod duet_track_choice_tests {
         );
     }
 
+    #[test]
+    fn parsed_duet_chart_queues_p2_harmony_lyrics_on_its_selected_track() {
+        use performous::songs::LoadStatus;
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../testing/desktop-parity/playback/fixtures/duet-skip-status/song.txt");
+        let fixture_dir = std::env::temp_dir().join(format!(
+            "performous-parsed-duet-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&fixture_dir).unwrap();
+        std::fs::copy(fixture, fixture_dir.join("song.txt")).unwrap();
+        // The parser requires a discoverable background asset before it will
+        // load note data; audio decoding is outside this chart characterization.
+        std::fs::write(fixture_dir.join("song.wav"), []).unwrap();
+        let mut song = Song::from_path(fixture_dir.join("song.txt")).unwrap();
+        assert_ne!(song.status, LoadStatus::ParserError);
+        song.load_notes().unwrap();
+        std::fs::remove_dir_all(fixture_dir).unwrap();
+
+        let choices = choices(&song);
+        let lead = choices
+            .iter()
+            .find(|choice| choice.mode == Mode::Vocals && choice.name == "Lead Singer")
+            .unwrap();
+        let harmony = choices
+            .iter()
+            .find(|choice| choice.mode == Mode::Vocals && choice.name == "Harmony Singer")
+            .unwrap();
+        let mut game = Performance::new(
+            song,
+            lead,
+            &test_settings(),
+            2,
+            &[lead, harmony],
+        )
+        .unwrap();
+
+        let singer = &mut game.other_singers[0];
+        singer
+            .lyric_lifecycle
+            .advance(&singer.notes, 7.5, 1.0, false);
+        let row = singer.lyric_lifecycle.rows().first().unwrap();
+        let syllables: Vec<_> = singer.notes[row.note_start..row.note_end]
+            .iter()
+            .map(|note| note.syllable.as_str())
+            .collect();
+
+        assert_eq!(syllables, ["Harmony"]);
+    }
+
     fn test_settings() -> Settings {
         let mut directories = crate::settings::Directories::discover().unwrap();
         directories.user = std::env::temp_dir().join(format!(
