@@ -1456,61 +1456,7 @@ impl App {
                 self.pending_song_load = Some(pending);
             }
             SongLoadStage::Menu => {
-                if pending.song.has_vocals() {
-                    // The C++ audio object has already opened its analyzers by
-                    // the time ScreenSing builds the vocal chooser. Open the
-                    // configured inputs here too so its player count and mic
-                    // cues describe the tracks that are actually available.
-                    self.ensure_microphone();
-                }
-                self.track_choices = choices(&pending.song);
-                self.selected_track = 0;
-                self.vocal_setup_focus = 0;
-                self.vocal_setup_duet = true;
-                let vocal_tracks: Vec<_> = self
-                    .track_choices
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, choice)| choice.mode == Mode::Vocals)
-                    .map(|(index, _)| index)
-                    .collect();
-                let lead = vocal_tracks
-                    .iter()
-                    .copied()
-                    .find(|index| {
-                        matches!(
-                            self.track_choices[*index].name.as_str(),
-                            "Lead" | "Player1" | "Vocals"
-                        )
-                    })
-                    .or_else(|| {
-                        vocal_tracks
-                            .iter()
-                            .copied()
-                            .find(|index| self.track_choices[*index].name != "Together")
-                    })
-                    .or_else(|| vocal_tracks.first().copied())
-                    .unwrap_or(0);
-                let harmony = vocal_tracks
-                    .iter()
-                    .copied()
-                    .find(|index| {
-                        matches!(
-                            self.track_choices[*index].name.as_str(),
-                            "Harmony" | "Player2"
-                        )
-                    })
-                    .or_else(|| {
-                        vocal_tracks.iter().copied().find(|index| {
-                            *index != lead && self.track_choices[*index].name != "Together"
-                        })
-                    })
-                    .unwrap_or(lead);
-                let analyzer_count = self.vocal_setup_player_count();
-                self.vocal_setup_duet_tracks =
-                    default_vocal_track_selections(analyzer_count, lead, harmony);
-                self.vocal_setup_tracks
-                    .clone_from(&self.vocal_setup_duet_tracks);
+                self.initialize_song_entry(&pending.song);
                 pending.stage = SongLoadStage::Complete;
                 self.loading = Some(LoadingOverlay {
                     status: "Loading complete".into(),
@@ -1579,6 +1525,62 @@ impl App {
         self.join_device = None;
         self.pause_selection = 0;
         self.open(Screen::Perform, theme);
+    }
+
+    fn initialize_song_entry(&mut self, song: &Song) {
+        if song.has_vocals() {
+            // C++ has opened analyzers by the time ScreenSing builds its menu.
+            self.ensure_microphone();
+        }
+        self.track_choices = choices(song);
+        self.selected_track = 0;
+        self.vocal_setup_focus = 0;
+        self.vocal_setup_duet = true;
+        let vocal_tracks: Vec<_> = self
+            .track_choices
+            .iter()
+            .enumerate()
+            .filter(|(_, choice)| choice.mode == Mode::Vocals)
+            .map(|(index, _)| index)
+            .collect();
+        let lead = vocal_tracks
+            .iter()
+            .copied()
+            .find(|index| {
+                matches!(
+                    self.track_choices[*index].name.as_str(),
+                    "Lead" | "Player1" | "Vocals"
+                )
+            })
+            .or_else(|| {
+                vocal_tracks
+                    .iter()
+                    .copied()
+                    .find(|index| self.track_choices[*index].name != "Together")
+            })
+            .or_else(|| vocal_tracks.first().copied())
+            .unwrap_or(0);
+        let harmony = vocal_tracks
+            .iter()
+            .copied()
+            .find(|index| {
+                matches!(
+                    self.track_choices[*index].name.as_str(),
+                    "Harmony" | "Player2"
+                )
+            })
+            .or_else(|| {
+                vocal_tracks
+                    .iter()
+                    .copied()
+                    .find(|index| *index != lead && self.track_choices[*index].name != "Together")
+            })
+            .unwrap_or(lead);
+        let analyzer_count = self.vocal_setup_player_count();
+        self.vocal_setup_duet_tracks =
+            default_vocal_track_selections(analyzer_count, lead, harmony);
+        self.vocal_setup_tracks
+            .clone_from(&self.vocal_setup_duet_tracks);
     }
 
     pub fn all_scores(&self) -> Vec<PlayerScore> {
@@ -2738,7 +2740,7 @@ impl App {
                     }
                     (Mode::Vocals, 1, _) => {
                         let song = game.song.clone();
-                        self.perform(song, theme, false);
+                        self.restart_vocal(song, theme);
                     }
                     (Mode::Vocals, 2, true) => self.after_song(theme),
                     (Mode::Vocals, 2, false) | (Mode::Vocals, 3, true) => {
@@ -2791,6 +2793,23 @@ impl App {
                     self.transport.seek(time + diff);
                 }
             }
+        }
+    }
+
+    fn restart_vocal(&mut self, song: Song, theme: &Theme) {
+        self.initialize_song_entry(&song);
+        self.song_to_start = None;
+        let vocal_count = self
+            .track_choices
+            .iter()
+            .filter(|choice| choice.mode == Mode::Vocals)
+            .count();
+        if vocal_count > 1 {
+            self.song_to_start = Some(song);
+            self.transport.stop();
+            self.open(Screen::Join, theme);
+        } else {
+            self.perform(song, theme, false);
         }
     }
 }
