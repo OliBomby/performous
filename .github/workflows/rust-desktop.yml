@@ -30,7 +30,23 @@ permissions:
   contents: read
 
 jobs:
+  ffmpeg-windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install MinGW-w64 cross build tools
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 make
+      - name: Build verified FFmpeg companion tools
+        run: python3 rust/package/build_ffmpeg_windows.py "$RUNNER_TEMP/ffmpeg-root"
+      - name: Upload FFmpeg companion root
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-windows-9.1
+          path: ${{ runner.temp }}/ffmpeg-root
+          retention-days: 1
+
   desktop:
+    needs: ffmpeg-windows
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +75,17 @@ jobs:
         run: cargo build --manifest-path rust/Cargo.toml --locked --release
       - name: Check executable CLI
         run: cargo run --manifest-path rust/Cargo.toml --locked --release -- --version
-      - name: Package
+      - name: Download FFmpeg companion root
+        if: matrix.os == 'windows-latest'
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows-9.1
+          path: ${{ runner.temp }}/ffmpeg-root
+      - name: Package Windows desktop archive
+        if: matrix.os == 'windows-latest'
+        run: python rust/package/desktop.py rust/target/release/${{ matrix.executable }} out/performous --ffmpeg-root "${{ runner.temp }}/ffmpeg-root" --archive
+      - name: Package non-Windows desktop archive
+        if: matrix.os != 'windows-latest'
         run: python rust/package/desktop.py rust/target/release/${{ matrix.executable }} out/performous --archive
       - name: Verify native desktop gameplay
         if: github.event_name == 'workflow_dispatch' && inputs.native_gameplay && runner.os != 'Linux'

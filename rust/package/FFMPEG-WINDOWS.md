@@ -22,32 +22,27 @@ ffmpeg-root/
   BUILD.md
 ```
 
-Build with the pinned GCC 16 MinGW x64 cross compiler from
-`win32/mingw64/linux-deps.py`. The FFmpeg 9.1 configure script calls the GPLv3
-switch `--enable-version3` (default: disabled), so use `--disable-version3` to
-keep the GPLv2 build. Link the MinGW runtime statically with
-`--extra-ldflags=-static`; otherwise GCC's POSIX runtime adds
-`libwinpthread-1.dll` as a non-Windows dependency. Configure with:
+Build on Ubuntu with the MinGW-w64 cross compiler, binutils, and GNU make:
 
 ```sh
-./configure \
-  --target-os=mingw32 --arch=x86_64 \
-  --enable-gpl --disable-version3 --disable-autodetect \
-  --disable-shared --enable-static --extra-ldflags=-static \
-  --disable-doc --disable-debug --disable-ffplay \
-  --enable-ffmpeg --enable-ffprobe --disable-x86asm
+sudo apt-get install gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 make
+python3 rust/package/build_ffmpeg_windows.py /path/to/ffmpeg-root
 ```
 
-`--disable-x86asm` avoids a NASM build dependency; it leaves the C
-implementations enabled. Do not add external codec libraries. This leaves
-FFmpeg's native decoders enabled while avoiding extra codec DLL dependencies
-and their separate source/license obligations. Run `make -j2` and
-`make install` after configuring.
+The build script verifies the source SHA-256 before extraction or execution.
+It records the compiler, binutils, configure command, and source/license hashes
+in `BUILD.md`, preserves the source archive and GPLv2 license, and checks that
+the executables only import Windows system DLLs. The same script runs in the
+Ubuntu companion job in `rust-desktop.yml`.
 
-Copy the upstream `COPYING.GPLv2` into `licenses/`, preserve the exact source
-archive in `sources/`, and record the compiler version, configure arguments,
-and build commands in `BUILD.md`. The source archive and build record travel
-with the Windows package so users can obtain the corresponding source.
+FFmpeg 9.1 calls the GPLv3 switch `--enable-version3` (default: disabled), so
+the recipe explicitly uses `--disable-version3` for GPLv2-only licensing.
+`--disable-x86asm` avoids a NASM build dependency and retains the C
+implementations. Do not add external codec libraries: FFmpeg's native decoders
+remain enabled without extra codec DLL dependencies and their separate
+source/license obligations. `--extra-ldflags=-static` statically links the
+MinGW runtime so GCC's POSIX runtime does not add `libwinpthread-1.dll` as a
+non-Windows dependency.
 
 Package with:
 
