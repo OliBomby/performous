@@ -1522,7 +1522,7 @@ impl App {
                 self.loading = None;
                 match self.track_choices.len() {
                     0 => self.flash("No playable tracks found.".into()),
-                    1 => self.perform(pending.song, theme),
+                    1 => self.perform(pending.song, theme, false),
                     _ => {
                         self.song_to_start = Some(pending.song);
                         self.transport.stop();
@@ -1533,29 +1533,28 @@ impl App {
         }
     }
 
-    fn perform(&mut self, song: Song, theme: &Theme) {
+    fn perform(&mut self, song: Song, theme: &Theme, vocal_setup: bool) {
         if song.has_vocals() && self.settings.number("game/karaoke_mode") == 0.0 {
             self.ensure_microphone();
         }
         let Some(choice) = self.track_choices.get(self.selected_track) else {
             return;
         };
-        let selected_vocal_tracks: Vec<_> =
-            if self.vocal_setup_active() && choice.mode == Mode::Vocals {
-                let count = self.vocal_setup_player_count();
-                (0..count)
-                    .filter_map(|player| {
-                        let index = if self.vocal_setup_duet {
-                            self.vocal_setup_tracks[player]
-                        } else {
-                            self.vocal_setup_tracks[0]
-                        };
-                        self.track_choices.get(index)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+        let selected_vocal_tracks: Vec<_> = if vocal_setup && choice.mode == Mode::Vocals {
+            let count = self.vocal_setup_player_count();
+            (0..count)
+                .filter_map(|player| {
+                    let index = if self.vocal_setup_duet {
+                        self.vocal_setup_tracks[player]
+                    } else {
+                        self.vocal_setup_tracks[0]
+                    };
+                    self.track_choices.get(index)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let Some(game) = Performance::new(
             song,
             choice,
@@ -2344,11 +2343,12 @@ impl App {
             self.transport.pause(false);
             self.open(Screen::Perform, theme);
         } else if confirm {
-            if self.vocal_setup_active() {
+            let vocal_setup = self.vocal_setup_active();
+            if vocal_setup {
                 self.selected_track = self.vocal_setup_tracks[0];
             }
             if let Some(song) = self.song_to_start.take() {
-                self.perform(song, theme);
+                self.perform(song, theme, vocal_setup);
             }
         } else {
             self.song_to_start = None;
@@ -2738,7 +2738,7 @@ impl App {
                     }
                     (Mode::Vocals, 1, _) => {
                         let song = game.song.clone();
-                        self.perform(song, theme);
+                        self.perform(song, theme, false);
                     }
                     (Mode::Vocals, 2, true) => self.after_song(theme),
                     (Mode::Vocals, 2, false) | (Mode::Vocals, 3, true) => {
@@ -2762,7 +2762,7 @@ impl App {
                     }
                     (_, 1, _) => {
                         let song = game.song.clone();
-                        self.perform(song, theme);
+                        self.perform(song, theme, false);
                     }
                     (_, 3, _) => {
                         let message = match game.save_report(&self.directories.user, &self.settings)
