@@ -3,8 +3,10 @@
   "baseline": "50fd87da1a76657cd72f07226cc802292c013a2b",
   "source": [
     "game/game.cc::Game::loading",
-    "game/game.cc::Game::drawLoading"
+    "game/game.cc::Game::drawLoading",
+    "game/game.cc::Game::Game notification placement"
   ],
+  "notification_anchor": [0.0, -0.05],
   "observed": [
     {
       "progress": 0.0,

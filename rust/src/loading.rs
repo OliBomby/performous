@@ -48,7 +48,7 @@ pub fn draw(theme: &mut Theme, overlay: &LoadingOverlay) {
     theme.label(
         "message_text.svg",
         &format!("{} {}%", overlay.status, percent(overlay.progress)),
-        Some((0.0, 0.0)),
+        Some((0.0, -0.05)),
     );
     for segment in segments(overlay.progress) {
         rectangle(

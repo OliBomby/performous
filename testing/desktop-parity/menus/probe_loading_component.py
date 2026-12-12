@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -27,7 +28,7 @@ def method_body(source: str, marker: str) -> str:
     raise RuntimeError(f"unterminated method {marker}")
 
 
-def original_bodies() -> tuple[str, str]:
+def original_bodies() -> tuple[str, str, float]:
     source_path = ROOT / "game/game.cc"
     source_bytes = source_path.read_bytes()
     expected = json.loads((HERE.parent / "source-provenance.json").read_text())["files"]["game/game.cc"]
@@ -35,8 +36,11 @@ def original_bodies() -> tuple[str, str]:
     if digest != expected:
         raise RuntimeError(f"game/game.cc provenance mismatch ({digest}); expected pinned baseline {BASELINE}")
     source = source_bytes.decode("utf-8-sig")
+    anchor = re.search(r"m_textMessage\.dimensions\.middle\(\)\.center\(([-+0-9.]+)f\);", source)
+    if not anchor:
+        raise RuntimeError("could not find the pinned notification text placement in Game constructor")
     return (method_body(source, "void Game::loading("),
-            method_body(source, "void Game::drawLoading("))
+            method_body(source, "void Game::drawLoading("), float(anchor.group(1)))
 
 
 HARNESS = r'''#include <cmath>
@@ -116,7 +120,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--record", action="store_true", help="write observed output fixture")
     args = parser.parse_args()
-    loading, drawing = original_bodies()
+    loading, drawing, notification_y = original_bodies()
     with tempfile.TemporaryDirectory() as tmp:
         cpp, exe = Path(tmp) / "probe.cc", Path(tmp) / "probe"
         cpp.write_text(build_harness(loading, drawing))
@@ -124,8 +128,8 @@ def main() -> None:
         output = subprocess.check_output([str(exe)], text=True)
     observed = [json.loads(line) for line in output.splitlines()]
     fixture = {"evidence": "executable original C++ loading and drawLoading method bodies with recording stubs; not desktop capture",
-               "baseline": BASELINE, "source": ["game/game.cc::Game::loading", "game/game.cc::Game::drawLoading"],
-               "observed": observed}
+               "baseline": BASELINE, "source": ["game/game.cc::Game::loading", "game/game.cc::Game::drawLoading", "game/game.cc::Game::Game notification placement"],
+               "notification_anchor": [0.0, notification_y], "observed": observed}
     encoded = json.dumps(fixture, indent=2) + "\n"
     if args.record:
         FIXTURE.write_text(encoded)

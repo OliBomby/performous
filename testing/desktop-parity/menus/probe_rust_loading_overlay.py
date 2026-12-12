@@ -29,6 +29,8 @@ def item(source: str, marker: str) -> str:
 
 def main() -> None:
     source = (ROOT / "rust/src/loading.rs").read_text()
+    cpp_fixture = json.loads((HERE / "loading-component.json").read_text())
+    notification_y = cpp_fixture["notification_anchor"][1]
     declarations = """#[derive(Clone, Debug, PartialEq)] struct LoadingOverlay { status: String, progress: f32 }
 #[derive(Clone, Copy, Debug, PartialEq)] struct Segment { left:f32, right:f32, top:f32, bottom:f32, alpha:f32 }
 #[derive(Clone, Copy)] struct Rect { x:f32, y:f32, w:f32, h:f32 }
@@ -78,17 +80,18 @@ fn main() {
     for row in rows:
         events = row["events"]
         assert events[0].startswith("label:message_text.svg:Loading ")
-        expected_anchor = f":{row['viewport'][0]//2}:{row['viewport'][1]//2}"
+        expected_y = row["viewport"][1] // 2 + round(row["viewport"][0] * notification_y)
+        expected_anchor = f":{row['viewport'][0]//2}:{expected_y}"
         if not events[0].endswith(expected_anchor):
             raise AssertionError(f"status anchor {events[0]!r}, expected suffix {expected_anchor!r}")
         assert all(event.startswith("bar:") for event in events[1:])
         first_bar = events[1].split(":")
         print(f"PASS {row['viewport'][0]}x{row['viewport'][1]} p={row['progress']:.1f}: "
-              f"status anchor=({row['viewport'][0]//2},{row['viewport'][1]//2}) px, "
+              f"status anchor=({row['viewport'][0]//2},{expected_y}) px, "
               f"first bar rect=({float(first_bar[1]):.1f},{float(first_bar[2]):.1f},"
               f"{float(first_bar[3]):.1f},{float(first_bar[4]):.1f}) px; "
               f"label-before-{len(events)-1} bar segment(s)")
-    print("Rendered text bounds and overlap are not established by this recorder.")
+    print("The source C++ notification anchor is read from the pinned constructor probe; this recorder checks that anchor and the label-before-bar draw order.")
 
 
 if __name__ == "__main__":
