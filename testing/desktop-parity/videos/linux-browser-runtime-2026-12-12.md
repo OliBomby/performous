@@ -1,0 +1,9 @@
+# Linux browser video runtime check
+
+On 2026-12-12, the Linux release binary (`b4997dbdff79e7620a1d26b85f4c5662a9bbf9b43b839387eb4fc2f1cacd3305`) rendered decoded video frames in the Songs browser. The app launched with no positional song folder; a fresh user config set `graphic/video=true` and `paths/songs=/tmp/performous-video-live/browser-song`. Runtime used `PERFORMOUS_FFMPEG=/tmp/performous-ffmpeg-root/usr/bin/ffmpeg`, the matching ffprobe override, Xvfb `:125`, PulseAudio TCP `4793`, and `--audio 'dev=default out=2'`.
+
+The selectable fixture had `#PREVIEWSTART:0` and `#VIDEO:video.avi`, a 20-second 44.1 kHz WAV, and a 20-second 10 fps 320x180 MJPEG AVI: red 0–5s, green 5–10s, blue 10–15s, yellow 15–20s. During browser preview, the app had an active 44.1 kHz stereo Pulse sink input and a live FFmpeg child decoding this AVI to RGBA raw video.
+
+At screen pixel (1100, 300), captures visibly changed red `(254,0,0)` → blue `(0,0,254)` → yellow `(254,255,0)` → red `(254,0,0)`. PNGs and SHA-256 values are in `/tmp/performous-video-live-browser2/`: `songs.png` `1f8e2bbb4cf39f86e876e229c56ffc4f567256e25c2852f88c8d532b89a74a0c`, `browser-5.png` `0be4e3bace59370ecf5a88165da2dcc28277e4c7eba93f9ed90d8597b228531e`, `browser-10.png` `4d65aefb7517fe6dd7b8ed0035fd886d55edcda8499ddec8ed2fb3e5147cc022`, and `browser-15.png` `1f8e2bbb4cf39f86e876e229c56ffc4f567256e25c2852f88c8d532b89a74a0c`.
+
+Capture times were 16:39:38.791, 16:40:07.353, 16:40:12.714, and 16:40:18.047 UTC. The first screenshot followed Enter by about three seconds; with 5-second color sections and a 20-second loop, the observed colors are consistent with an advancing preview clock. Pinned C++ `game/song_playback.cc` defaults to 5s for songs under 50s (30s otherwise) only when preview start is NaN; explicit `#PREVIEWSTART:0` remains zero. This confirms Linux browser rendering with resolvable tools and active preview audio. It does not characterize Windows runtime behavior.
