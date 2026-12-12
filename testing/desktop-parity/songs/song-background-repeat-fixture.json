@@ -24,6 +24,7 @@
   },
   "current_rust": {
     "draw_calls": 30,
+    "screen_y_orientation": "screen_point y increases downward; first destination row uses source y=0 (top row)",
     "tiles_row_major_xywh": [
       [
         -0.52,
@@ -386,6 +387,7 @@
     "screen_songs.cc": "535e453bfe1a7823cf6c2bdf08c2c19051746f94e5d4c25695704cdae5cd741b",
     "texture.hh": "3c3fffaccca952debf9f3d06956adae1d4fecff66dd5adc6225409a00c80fa9a",
     "view.rs": "81742153e5cbb176faed21c0e03976dd4078e06ef50995910d64af43b5819dc6",
+    "theme.rs": "9b34d44e1ecdb4afbde22f18ebb56472c5717bd57eeeed8ab302ebd45c31e62e",
     "render.rs": "12788038d4572478f58eb3dca0c2b423026aa177dac099918fd0b0ce80faf0c8"
   },
   "scope": "Executable source/formula characterization only; no native Windows FPS or arrow-latency claim."

@@ -35,6 +35,7 @@ def main():
     texture = (cpp_root / 'game/texture.hh').read_text()
     rust_view = (ROOT / 'rust/src/view.rs').read_text()
     rust_render = (ROOT / 'rust/src/desktop/render.rs').read_text()
+    rust_theme = (ROOT / 'rust/src/theme.rs').read_text()
 
     require('TexCoords(static_cast<float>(x), 0.0f, static_cast<float>(x + 5.0), 5.0f)' in screen,
             'C++ tiled branch no longer emits x..x+5 and y=0..5 UVs')
@@ -46,6 +47,10 @@ def main():
             'C++ top-left UV to top-left vertex orientation changed')
     require('for row in 0..5' in rust_view and 'for column in 0..6' in rust_view,
             'Rust tiled quad count changed; revise this fixture')
+    require('sy + (dst_y as f32 + 0.5 - y) * y_step' in rust_render,
+            'Rust vertical sample direction changed; revise this fixture')
+    require('pub fn picture_region(' in rust_theme and 'screen_height() * 0.5 + screen_width() * y' in rust_theme,
+            'Rust picture screen y orientation changed; revise this fixture')
     require('(coordinate - 0.5).clamp(0.0, (extent - 1) as f32)' in rust_render,
             'Rust axis sampling stopped clamping to edge; revise this fixture')
 
@@ -89,6 +94,7 @@ def main():
         },
         'current_rust': {
             'draw_calls': len(rust_tiles),
+            'screen_y_orientation': 'screen_point y increases downward; first destination row uses source y=0 (top row)',
             'tiles_row_major_xywh': rust_tiles,
             'clamp_at_unit_uv_seam_four_indices_xy': clamped_indices,
         },
@@ -106,6 +112,7 @@ def main():
             'screen_songs.cc': hashlib.sha256((cpp_root / 'game/screen_songs.cc').read_bytes()).hexdigest(),
             'texture.hh': hashlib.sha256((cpp_root / 'game/texture.hh').read_bytes()).hexdigest(),
             'view.rs': hashlib.sha256((ROOT / 'rust/src/view.rs').read_bytes()).hexdigest(),
+            'theme.rs': hashlib.sha256((ROOT / 'rust/src/theme.rs').read_bytes()).hexdigest(),
             'render.rs': hashlib.sha256((ROOT / 'rust/src/desktop/render.rs').read_bytes()).hexdigest(),
         },
         'scope': 'Executable source/formula characterization only; no native Windows FPS or arrow-latency claim.',
