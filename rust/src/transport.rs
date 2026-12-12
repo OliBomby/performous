@@ -45,7 +45,13 @@ fn is_current_request(request_sequence: u64, current_sequence: u64) -> bool {
 }
 
 fn playback_start(queued: Option<&Loaded>, current_position: f64) -> f64 {
-    queued.map_or(current_position, |loaded| loaded.request.start)
+    queued.map_or(current_position, |loaded| {
+        if loaded.request.preview {
+            loaded.request.start
+        } else {
+            current_position
+        }
+    })
 }
 
 fn automatic_preview_start(is_ini: bool, background_duration: f64) -> f64 {
@@ -645,6 +651,27 @@ mod tests {
 
         assert_eq!(playback_start(Some(&queued), 27.5), 5.0);
         assert_eq!(playback_start(None, 27.5), 27.5);
+    }
+
+    #[test]
+    fn gameplay_lead_in_uses_elapsed_transport_position_after_decode() {
+        for requested_start in [-1.0, -5.0] {
+            let queued = Loaded {
+                request: Request {
+                    sequence: 42,
+                    tracks: vec![("MAIN".into(), PathBuf::from("song.ogg"))],
+                    start: requested_start,
+                    looping: false,
+                    preview: false,
+                    normalize: false,
+                    preview_ini: None,
+                },
+                result: Err("test fixture".into()),
+            };
+
+            assert_eq!(playback_start(Some(&queued), requested_start + 0.5), requested_start + 0.5);
+            assert!(playback_start(Some(&queued), 0.0) >= 0.0);
+        }
     }
 
     #[test]

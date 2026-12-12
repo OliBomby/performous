@@ -38,11 +38,12 @@ struct Music {{ double srate=48000.0; std::int64_t m_pos=0;
   void seek(double time) {{{seek_body}}}
   void callback(std::int64_t samples) {{ m_pos += samples; }}
 }};
-int main() {{ Music music; music.seek(-5.0);
+int main() {{ for (double start : {{-1.0, -5.0}}) {{ Music music; music.seek(start);
   for (int elapsed=0; elapsed<=6; ++elapsed) {{
-    std::cout << elapsed << "\\t" << double(music.m_pos)/(music.srate*2.0) << "\\n";
+    std::cout << start << "\\t" << elapsed << "\\t" << double(music.m_pos)/(music.srate*2.0) << "\\n";
     music.callback(96000);
   }}
+}}
 }}
 '''
 
@@ -61,18 +62,19 @@ for body_end in range(body_start, len(transport)):
 playback_start = transport[fn_start:body_end]
 if "if position >= 0.0" not in transport:
     raise SystemExit("could not find pinned Rust nonnegative activation gate")
-rust = f'''struct Request {{ start: f64 }}
+rust = f'''struct Request {{ start: f64, preview: bool }}
 struct Loaded {{ request: Request }}
 {playback_start}
 fn main() {{
- let gameplay=Loaded {{ request: Request {{ start: -5.0 }} }};
+ for start in [-1.0, -5.0] {{ let gameplay=Loaded {{ request: Request {{ start, preview: false }} }};
  for elapsed in 0..=6 {{
-   let clock_position = -5.0 + f64::from(elapsed);
+   let clock_position = start + f64::from(elapsed);
    let launch = playback_start(Some(&gameplay), clock_position) >= 0.0;
-   println!("{{}}\\t{{}}\\t{{}}", elapsed, clock_position, launch);
+   println!("gameplay\\t{{}}\\t{{}}\\t{{}}", start, elapsed, launch);
  }}
- let generic_preview=Loaded {{ request: Request {{ start: 5.0 }} }};
- println!("preview\\t{{}}", playback_start(Some(&generic_preview), 0.0) >= 0.0);
+ }}
+ let positive_preview=Loaded {{ request: Request {{ start: 5.0, preview: true }} }};
+ println!("preview\\tstart=5.0\\tposition=27.5\\tlaunch={{}}", playback_start(Some(&positive_preview), 27.5) >= 0.0);
 }}
 '''
 
@@ -86,14 +88,15 @@ with tempfile.TemporaryDirectory(prefix="gameplay-lead-in-") as temp:
     cpp_rows = subprocess.check_output([str(d / "cpp")], text=True).splitlines()
     rust_rows = subprocess.check_output([str(d / "rust")], text=True).splitlines()
 
-print("elapsed_s\tC++ cursor_s\tRust clock_s\tRust activates")
-cpp_by_time = {int(row.split("\t")[0]): float(row.split("\t")[1]) for row in cpp_rows}
-for row in rust_rows[:-1]:
-    elapsed, clock_position, launch = row.split("\t")
-    print(f"{elapsed}\t{cpp_by_time[int(elapsed)]:.1f}\t{float(clock_position):.1f}\t{launch}")
-preview_name, preview_value = rust_rows[-1].split("\t")
-print(f"{preview_name}\tstart=5.0\tactivates={preview_value}")
-gameplay_rows = rust_rows[:-1]
-differences = sum((cpp_by_time[int(row.split("\t")[0])] >= 0.0) != (row.split("\t")[2] == "true") for row in gameplay_rows)
-print(f"Compared {len(gameplay_rows)} gameplay time points; activation differences {differences}; generic preview control: {'match' if preview_value == 'true' else 'DIFFERENCE'}.")
-print("C++ callback starts reading nonnegative audio at elapsed 5 s; Rust gameplay remains gated after the lead-in.")
+print("mode\tstart_s\telapsed_s\tC++ cursor_s\tRust activates")
+cpp_by_case = {(float(row.split("\t")[0]), int(row.split("\t")[1])): float(row.split("\t")[2]) for row in cpp_rows}
+gameplay_rows = [row for row in rust_rows if row.startswith("gameplay")]
+for row in gameplay_rows:
+    mode, start, elapsed, launch = row.split("\t")
+    cursor = cpp_by_case[(float(start), int(elapsed))]
+    print(f"{mode}\t{float(start):.1f}\t{elapsed}\t{cursor:.1f}\t{launch}")
+differences = sum((cpp_by_case[(float(row.split("\t")[1]), int(row.split("\t")[2]))] >= 0.0) != (row.split("\t")[3] == "true") for row in gameplay_rows)
+preview_match = rust_rows[-1].endswith("launch=true")
+print(f"Compared {len(gameplay_rows)} gameplay elapsed points; activation differences {differences}; positive preview control: {'match' if preview_match else 'DIFFERENCE'}.")
+if differences or not preview_match:
+    raise SystemExit(1)
