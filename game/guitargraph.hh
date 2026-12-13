@@ -49,6 +49,11 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void onBigStreak(int streak) override;
 	void onChordPassed(double time) override;
 
+	// Reuse geometry buffers between frames.
+	rust::Vec<instrument::Fret> m_visible;
+	rust::Vec<instrument::NeckBeat> m_neckBeats;
+	rust::Vec<instrument::TailRow> m_strip;
+
 	// Media
 	Texture m_tail;
 	Texture m_tail_glow;

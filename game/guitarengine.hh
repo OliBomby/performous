@@ -69,6 +69,7 @@ class GuitarEngine {
 
 	// State
 	Settings settings;
+	void visible(double time, rust::Vec<instrument::Fret>& out) const { m_core->visible(time, out); }
 	/// Random part (0..1) of the whammy value, replaceable so that a recorded game can be replayed exactly
 	std::function<double()> whammyNoise = [] { return std::rand() / double(RAND_MAX); };
 	Difficulty difficulty() const { return static_cast<Difficulty>(m_core->state().level); }

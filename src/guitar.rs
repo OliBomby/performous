@@ -1,6 +1,8 @@
 //! Guitar, bass and drums. Chords own their timing data. Holds reference hit
 //! events by index, so neither event growth nor a chart change can dangle them.
+mod neck;
 use crate::animation::Animation;
+pub use neck::{fill_strip, fret_alpha, fret_y, head, neck_beats, tail};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
@@ -55,8 +57,48 @@ pub mod ffi {
         effect: Effect,
         value: f64,
     }
+    struct Fret {
+        chord: usize,
+        fret: u32,
+        begin: f32,
+        end: f32,
+        release: f64,
+        tap: bool,
+    }
+
+    struct NeckBeat {
+        time: f64,
+        y: f32,
+        texture: f32,
+        alpha: f32,
+    }
+
+    #[derive(Default)]
+    struct Head {
+        y: f32,
+        cap: f32,
+        end: f32,
+        alpha: f32,
+        scale: f32,
+        sustain: bool,
+    }
+
+    struct TailRow {
+        y: f32,
+        alpha: f32,
+        texture: f32,
+        shake: bool,
+    }
+
     extern "Rust" {
         type Guitar;
+        fn visible(self: &Guitar, time: f64, out: &mut Vec<Fret>);
+        fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>);
+        fn fret_y(time: f32) -> f32;
+        fn fret_alpha(time: f32) -> f32;
+        fn head(begin: f64, end: f64, hit: bool, animation: f64, release: f64) -> Head;
+        fn tail(head: &Head, glow: bool, time: f64, whammy: f32, out: &mut Vec<TailRow>);
+        fn fill_strip(begin: f64, end: f64, out: &mut Vec<TailRow>);
         fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
         fn base_pitch(level: u32) -> u32;
         fn select(self: &mut Guitar, lanes: Vec<Lane>, level: u32) -> bool;
