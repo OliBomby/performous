@@ -1,0 +1,315 @@
+//! Karaoke row selection, scrolling and syllable animation. Text stays in
+//! the host's track so the font renderer can use the original UTF-8 bytes.
+use super::ffi::{Line, LyricLayout, Note, Rank, ScoreLayout, SingerPosition};
+use crate::animation::Animation;
+use std::collections::VecDeque;
+
+struct Row {
+    start: usize,
+    end: usize,
+    expires: f64,
+    spacing: Animation,
+    fade: Animation,
+}
+
+#[derive(Default)]
+pub struct Lyrics {
+    next: usize,
+    rows: VecDeque<Row>,
+    display: [Line; 2],
+    count: usize,
+}
+
+pub fn lyrics() -> Box<Lyrics> {
+    Box::default()
+}
+
+impl Lyrics {
+    pub fn reset(&mut self) {
+        self.next = 0;
+        self.rows.clear();
+        self.count = 0;
+    }
+
+    pub fn next_begin(&self, notes: &[Note]) -> f64 {
+        notes.get(self.next).map_or(f64::NAN, |note| note.begin)
+    }
+
+    pub fn advance(&mut self, notes: &[Note], time: f64) {
+        self.count = 0;
+        loop {
+            if let Some(first) = self.rows.front()
+                && time > first.expires
+            {
+                if let Some(second) = self.rows.get(1) {
+                    let shift = first.spacing.get() + 1.0;
+                    second.spacing.value.set(second.spacing.value.get() + shift);
+                }
+                self.rows.pop_front();
+                continue;
+            }
+
+            let Some(note) = notes.get(self.next) else {
+                break;
+            };
+            if note.sleep {
+                // Consecutive separators have no drawable syllables.
+                self.next += 1;
+                continue;
+            }
+            if time.is_nan() || note.begin.is_nan() || note.begin >= time + 4.0 {
+                break;
+            }
+            let start = self.next;
+            while self.next < notes.len() && !notes[self.next].sleep {
+                self.next += 1;
+            }
+            let end = self.next;
+            self.next += usize::from(end < notes.len());
+            let mut fade = Animation::new(0.0, 0.6);
+            fade.target = 1.0;
+            self.rows.push_back(Row {
+                start,
+                end,
+                expires: notes[end - 1].end,
+                spacing: Animation::new(0.0, 2.0),
+                fade,
+            });
+        }
+    }
+
+    pub fn lines(&mut self, notes: &[Note], time: f64, spacing: f32, progressive: bool) {
+        self.count = 0;
+        for row in &self.rows {
+            // Further rows keep scrolling while only the first two are drawn.
+            let offset = (row.spacing.get() * f64::from(spacing)) as f32;
+            let Some(line) = self.display.get_mut(self.count) else {
+                continue;
+            };
+            let Some(words) = notes.get(row.start..row.end) else {
+                continue;
+            };
+            line.start = row.start;
+            line.offset = offset;
+            line.zoom.clear();
+            line.zoom
+                .extend(words.iter().map(|note| zoom(note, time, progressive)));
+            line.alpha = row.fade.get() as f32;
+            self.count += 1;
+        }
+    }
+
+    pub fn visible(&self) -> &[Line] {
+        &self.display[..self.count]
+    }
+}
+
+fn zoom(note: &Note, time: f64, progressive: bool) -> f32 {
+    if time < note.begin || time.is_nan() || note.begin.is_nan() {
+        return 1.0;
+    }
+    let duration = note.end - note.begin;
+    let elapsed = time - note.begin;
+    if progressive && duration > 0.0 {
+        (1.0 + 0.15 * elapsed / duration).min(1.1) as f32
+    } else if time < note.end {
+        (1.1 - 0.1 * elapsed / duration) as f32
+    } else {
+        1.0
+    }
+}
+
+pub fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout {
+    use SingerPosition as P;
+    let (y, bottom, spacing) = match position {
+        P::Full if karaoke >= 2 => (0.0, false, 0.04),
+        P::Top => (-0.06, false, 0.04),
+        P::Left | P::Right => (-0.1, true, 0.06),
+        _ => (-0.07, true, 0.04),
+    };
+    LyricLayout { y, bottom, spacing }
+}
+
+pub fn score_layout(
+    position: SingerPosition,
+    count: usize,
+    active: usize,
+    previous: f64,
+    fade: f64,
+) -> ScoreLayout {
+    use SingerPosition as P;
+    let rank = if fade <= 0.0 || fade.is_nan() {
+        Rank::Hidden
+    } else if previous > 0.95 {
+        Rank::Perfect
+    } else if previous > 0.9 {
+        Rank::Excellent
+    } else if previous > 0.8 {
+        Rank::Great
+    } else if previous > 0.6 {
+        Rank::Good
+    } else if previous > 0.5 {
+        Rank::Ok
+    } else {
+        Rank::Hidden
+    };
+    let j = active as f32;
+    let right = matches!(position, P::Top | P::Bottom);
+    let (icon_x, icon_size, score_x, score_size, y) = match position {
+        P::Full if count < 9 => (
+            -0.5 + 0.01 + 0.125 * j,
+            0.035,
+            -0.425 + 0.01 + 0.125 * j,
+            0.035,
+            0.055,
+        ),
+        P::Full => (
+            -0.506 + 0.01 + 0.0905 * j,
+            0.028,
+            -0.519 + 0.08 + 0.0905 * j,
+            0.029,
+            0.053,
+        ),
+        P::Top | P::Bottom => (0.35, 0.05, 0.45, 0.05, 0.025 + 0.05 * j),
+        _ => (
+            -0.5 + 0.01 + 0.25 * j,
+            0.075,
+            -0.35 + 0.01 + 0.25 * j,
+            0.075,
+            0.055,
+        ),
+    };
+    let zoom = 3.0 / (2.0 + fade);
+    ScoreLayout {
+        icon_x,
+        icon_y: if position == P::Full { 0.05 } else { y },
+        icon_size,
+        score_x,
+        score_size,
+        y,
+        rank_x: if right {
+            0.30
+        } else {
+            -0.350 + 0.01 + 0.25 * j
+        },
+        rank_y: if right { y } else { 0.11 },
+        rank_size: ((if right { 0.05 } else { 0.055 }) * zoom) as f32,
+        rank_alpha: (fade * 2.0).clamp(0.0, 1.0) as f32,
+        rank,
+        align_right: right,
+        center_y: position == P::Bottom,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+
+    fn syllable(start: f64, end: f64) -> Note {
+        Note {
+            begin: start,
+            end,
+            ..Note::default()
+        }
+    }
+
+    fn rest() -> Note {
+        Note {
+            sleep: true,
+            ..Note::default()
+        }
+    }
+
+    #[test]
+    fn four_second_lookahead_and_line_expiration_are_strict() {
+        let notes = [
+            syllable(0.0, 1.0),
+            rest(),
+            syllable(2.0, 3.0),
+            rest(),
+            syllable(4.0, 5.0),
+        ];
+        let mut lyrics = lyrics();
+        WALL.set(0);
+        lyrics.advance(&notes, 0.0);
+        assert_eq!(lyrics.next_begin(&notes), 4.0);
+        WALL.set(500_000_000);
+        lyrics.advance(&notes, 1.0);
+        lyrics.lines(&notes, 1.0, 0.04, false);
+        assert!(lyrics.next_begin(&notes).is_nan());
+        assert_eq!(lyrics.visible().len(), 2);
+        assert_eq!(lyrics.visible()[0].alpha, 0.3);
+        assert_eq!(lyrics.visible()[0].start, 0);
+        lyrics.advance(&notes, 1.01);
+        lyrics.lines(&notes, 1.01, 0.04, false);
+        assert_eq!(lyrics.visible()[0].start, 2);
+        assert_eq!(lyrics.visible()[0].offset, 0.04);
+        assert_eq!(lyrics.visible()[1].start, 4);
+        WALL.set(750_000_000);
+        lyrics.lines(&notes, 1.26, 0.04, false);
+        assert_eq!(lyrics.visible()[0].offset, 0.02);
+        lyrics.advance(&notes, 6.0);
+        assert!(lyrics.visible().is_empty());
+        lyrics.reset();
+        assert_eq!(lyrics.next_begin(&notes), 0.0);
+    }
+
+    #[test]
+    fn blank_lines_and_end_of_song_are_safe() {
+        let mut state = lyrics();
+        assert!(state.next_begin(&[]).is_nan());
+        let notes = [rest(), rest(), syllable(1.0, 2.0), rest(), rest()];
+        state.advance(&notes, 1.5);
+        state.lines(&notes, 1.5, 0.04, false);
+        assert_eq!(state.visible().len(), 1);
+        assert_eq!(state.visible()[0].start, 2);
+        assert!(state.next_begin(&notes).is_nan());
+        state.advance(&notes, 5.0);
+        assert!(state.visible().is_empty());
+    }
+
+    #[test]
+    fn zoom_modes_preserve_syllable_boundaries() {
+        let note = syllable(1.0, 2.0);
+        assert_eq!(zoom(&note, 0.99, false), 1.0);
+        assert_eq!(zoom(&note, 1.0, false), 1.1);
+        assert_eq!(zoom(&note, 1.5, false), 1.05);
+        assert_eq!(zoom(&note, 2.0, false), 1.0);
+        assert_eq!(zoom(&note, 1.0, true), 1.0);
+        assert_eq!(zoom(&note, 1.5, true), 1.075);
+        assert_eq!(zoom(&note, 2.0, true), 1.1);
+        assert_eq!(zoom(&syllable(1.0, 1.0), 1.0, true), 1.0);
+    }
+
+    #[test]
+    fn player_count_alignment_and_rank_thresholds() {
+        use SingerPosition as P;
+        let eight = score_layout(P::Full, 8, 2, 0.5, 1.0);
+        let nine = score_layout(P::Full, 9, 2, 0.95, 0.25);
+        assert_eq!(
+            (eight.icon_size, eight.score_size, eight.rank),
+            (0.035, 0.035, Rank::Hidden)
+        );
+        assert_eq!(
+            (nine.icon_size, nine.score_size, nine.rank),
+            (0.028, 0.029, Rank::Excellent)
+        );
+        assert_eq!((nine.icon_y, nine.y, nine.rank_alpha), (0.05, 0.053, 0.5));
+        assert!(layout(P::Full, 1).bottom);
+        assert!(!layout(P::Full, 2).bottom);
+        assert_eq!(layout(P::Left, 0).spacing, 0.06);
+        for (score, rank) in [
+            (0.51, Rank::Ok),
+            (0.6, Rank::Ok),
+            (0.8, Rank::Good),
+            (0.9, Rank::Great),
+            (1.0, Rank::Perfect),
+        ] {
+            let result = score_layout(P::Bottom, 4, 1, score, 1.0);
+            assert!(result.align_right && result.center_y);
+            assert_eq!(result.rank, rank);
+            assert_eq!(result.rank_y, result.y);
+        }
+    }
+}

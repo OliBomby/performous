@@ -15,6 +15,9 @@ class NoteGraph {
 	enum class Position { FULLSCREEN, TOP, BOTTOM, LEFT, RIGHT };
 	/// constructor
 	NoteGraph(VocalTrack const& vocal, NoteGraphScalerPtr const&);
+	rust::Slice<notegraph::Note const> chart() const {
+		return {m_scaler->notes.data(), m_scaler->notes.size()};
+	}
 	/// resets NoteGraph and Notes
 	void reset();
 	/** draws NoteGraph (notelines, notes, waves)

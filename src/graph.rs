@@ -1,7 +1,9 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod lyrics;
 use crate::animation::remainder;
 use crate::vocals::{frequency_to_note, pitch_difference};
+pub use lyrics::{Lyrics, layout, lyrics, score_layout};
 use std::f64::consts::TAU;
 
 #[allow(unsafe_code)]
@@ -54,7 +56,75 @@ pub mod ffi {
         channels: [f32; 4],
         known: bool,
     }
+    #[derive(PartialEq, Eq)]
+    enum SingerPosition {
+        #[cxx_name = "FULL"]
+        Full,
+        #[cxx_name = "TOP"]
+        Top,
+        #[cxx_name = "BOTTOM"]
+        Bottom,
+        #[cxx_name = "LEFT"]
+        Left,
+        #[cxx_name = "RIGHT"]
+        Right,
+    }
+
+    #[derive(PartialEq, Eq, Debug)]
+    enum Rank {
+        Hidden,
+        Perfect,
+        Excellent,
+        Great,
+        Good,
+        Ok,
+    }
+
+    struct ScoreLayout {
+        icon_x: f32,
+        icon_y: f32,
+        icon_size: f32,
+        score_x: f32,
+        score_size: f32,
+        y: f32,
+        rank_x: f32,
+        rank_y: f32,
+        rank_size: f32,
+        rank_alpha: f32,
+        rank: Rank,
+        align_right: bool,
+        center_y: bool,
+    }
+
+    struct LyricLayout {
+        y: f32,
+        bottom: bool,
+        spacing: f32,
+    }
+
+    #[derive(Default)]
+    struct Line {
+        start: usize,
+        alpha: f32,
+        offset: f32,
+        zoom: Vec<f32>,
+    }
     extern "Rust" {
+        type Lyrics;
+        fn lyrics() -> Box<Lyrics>;
+        fn reset(self: &mut Lyrics);
+        fn next_begin(self: &Lyrics, notes: &[Note]) -> f64;
+        fn advance(self: &mut Lyrics, notes: &[Note], time: f64);
+        fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout;
+        fn lines(self: &mut Lyrics, notes: &[Note], time: f64, spacing: f32, progressive: bool);
+        fn visible(self: &Lyrics) -> &[Line];
+        fn score_layout(
+            position: SingerPosition,
+            count: usize,
+            active: usize,
+            previous: f64,
+            fade: f64,
+        ) -> ScoreLayout;
         fn color(name: &str) -> Color;
         fn fixed(mode: u32, span: f32) -> bool;
         fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range;

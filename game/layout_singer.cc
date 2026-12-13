@@ -10,7 +10,7 @@
 #include <fmt/format.h>
 
 LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, NoteGraphScalerPtr const& scaler, std::shared_ptr<ThemeSing> theme):
-  m_vocal(vocal), m_noteGraph(vocal, scaler), m_lyricit(vocal.notes.begin()), m_lyrics(), m_database(database), m_theme(theme), m_hideLyrics() {
+  m_vocal(vocal), m_noteGraph(vocal, scaler), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
 	m_score_text[0] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_score_text[1] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_score_text[2] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
@@ -25,80 +25,59 @@ LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, NoteGraphScale
 LayoutSinger::~LayoutSinger() {}
 
 void LayoutSinger::reset() {
-	m_lyricit = m_vocal.notes.begin();
-	m_lyrics.clear();
+	m_lyrics->reset();
+}
+
+namespace {
+	std::string rankText(notegraph::Rank rank) {
+		using Rank = notegraph::Rank;
+		switch (rank) {
+			case Rank::Perfect: return _("Perfect");
+			case Rank::Excellent: return _("Excellent");
+			case Rank::Great: return _("Great");
+			case Rank::Good: return _("Good");
+			case Rank::Ok: return _("OK");
+			case Rank::Hidden: return {};
+		}
+		return {};
+	}
 }
 
 void LayoutSinger::drawScore(Window& window, PositionMode position) {
-	unsigned int i = 0;
-	float j = 0.0f;
-	for (std::list<Player>::const_iterator p = m_database.cur.begin(); p != m_database.cur.end(); ++p, ++i) {
-		if (p->m_vocal.name != m_vocal.name) continue;
-		Color color(p->m_color.r, p->m_color.g, p->m_color.b, p->activity());
+	size_t index = 0, active = 0;
+	for (auto const& player: m_database.cur) {
+		auto slot = index++ % 4;
+		if (player.m_vocal.name != m_vocal.name) continue;
+		Color color(player.m_color.r, player.m_color.g, player.m_color.b, player.activity());
 		if (color.a == 0.0f) continue;
-		m_score_text[i % 4]->render(fmt::format("{:04d}", p->getScore()));
-		switch(position) {
-			case LayoutSinger::PositionMode::FULL:
-				m_player_icon->dimensions.left(-0.5f + 0.01f + 0.125f * j).fixedWidth(0.035f).screenTop(0.055f);
-				if (m_database.cur.size() < 9){
-					m_player_icon->dimensions.left(-0.5f + 0.01f + 0.125f * j).fixedWidth(0.035f).screenTop(0.05f);
-					m_score_text[i%4]->dimensions().middle(-0.425f + 0.01f + 0.125f * j).fixedHeight(0.035f).screenTop(0.055f);}
-				else{
-					m_player_icon->dimensions.left(-0.506f + 0.01f + 0.0905f * j).fixedWidth(0.028f).screenTop(0.050f);
-					m_score_text[i%4]->dimensions().middle(-0.519f + 0.08f + 0.0905f * j).fixedHeight(0.029f).screenTop(0.053f);}
-				break;
-			case LayoutSinger::PositionMode::TOP:
-				m_player_icon->dimensions.right(0.35f).fixedHeight(0.050f).screenTop(0.025f + 0.050f * j);
-				m_score_text[i%4]->dimensions().right(0.45f).fixedHeight(0.050f).screenTop(0.025f + 0.050f * j);
-				break;
-			case LayoutSinger::PositionMode::BOTTOM:
-				m_player_icon->dimensions.right(0.35f).fixedHeight(0.050f).center(0.025f + 0.050f * j);
-				m_score_text[i%4]->dimensions().right(0.45f).fixedHeight(0.050f).center(0.025f + 0.050f * j);
-				break;
-			case LayoutSinger::PositionMode::LEFT:
-			case LayoutSinger::PositionMode::RIGHT:
-				m_player_icon->dimensions.left(-0.5f + 0.01f + 0.25f * j).fixedWidth(0.075f).screenTop(0.055f);
-				m_score_text[i%4]->dimensions().middle(-0.350f + 0.01f + 0.25f * j).fixedHeight(0.075f).screenTop(0.055f);
-				break;
-		}
+		auto& score = *m_score_text[slot];
+		score.render(fmt::format("{:04d}", player.getScore()));
+		auto layout = notegraph::score_layout(position, m_database.cur.size(), active++,
+			player.m_prevLineScore, player.m_feedbackFader.get());
+		auto place = [&](Dimensions& dim, float x, float y, float size, bool icon = false) {
+			if (layout.align_right) dim.right(x);
+			else if (icon) dim.left(x);
+			else dim.middle(x);
+			if (icon && !layout.align_right) dim.fixedWidth(size);
+			else dim.fixedHeight(size);
+			if (layout.center_y) dim.center(y);
+			else dim.screenTop(y);
+		};
+		place(m_player_icon->dimensions, layout.icon_x, layout.icon_y, layout.icon_size, true);
+		place(score.dimensions(), layout.score_x, layout.y, layout.score_size);
 		{
 			ColorTrans c(window, color);
 			m_player_icon->draw(window);
-			m_score_text[i%4]->draw(window);
+			score.draw(window);
 		}
-		// Give some feedback on how well the last lyrics row went
-		double fact = p->m_feedbackFader.get();
-		if (p->m_prevLineScore > 0.5 && fact > 0) {
-			std::string prevLineRank;
-			double fzoom = 3.0 / (2.0 + fact);
-			if (p->m_prevLineScore > 0.95) prevLineRank = _("Perfect");
-			else if (p->m_prevLineScore > 0.9) prevLineRank = _("Excellent");
-			else if (p->m_prevLineScore > 0.8) prevLineRank = _("Great");
-			else if (p->m_prevLineScore > 0.6) prevLineRank = _("Good");
-			else if (p->m_prevLineScore > 0.4) prevLineRank = _("OK");
-			m_line_rank_text[i%4]->render(prevLineRank);
-			switch(position) {
-				case LayoutSinger::PositionMode::FULL:
-					m_line_rank_text[i%4]->dimensions().middle(-0.350f + 0.01f + 0.25f * j).fixedHeight(static_cast<float>(0.055*fzoom)).screenTop(0.11f);
-					break;
-				case LayoutSinger::PositionMode::TOP:
-					m_line_rank_text[i%4]->dimensions().right(0.30f).fixedHeight(static_cast<float>(0.05*fzoom)).screenTop(0.025f + 0.050f * j);
-					break;
-				case LayoutSinger::PositionMode::BOTTOM:
-					m_line_rank_text[i%4]->dimensions().right(0.30f).fixedHeight(static_cast<float>(0.05*fzoom)).center(0.025f + 0.050f * j);
-					break;
-				case LayoutSinger::PositionMode::LEFT:
-				case LayoutSinger::PositionMode::RIGHT:
-					m_line_rank_text[i%4]->dimensions().middle(-0.350f + 0.01f + 0.25f * j).fixedHeight(static_cast<float>(0.055*fzoom)).screenTop(0.11f);
-					break;
-			}
-			{
-				color.a = static_cast<float>(clamp(fact*2.0));
-				ColorTrans c(window, color);
-				m_line_rank_text[i%4]->draw(window);
-			}
+		if (layout.rank != notegraph::Rank::Hidden) {
+			auto& rank = *m_line_rank_text[slot];
+			rank.render(rankText(layout.rank));
+			place(rank.dimensions(), layout.rank_x, layout.rank_y, layout.rank_size);
+			color.a = layout.rank_alpha;
+			ColorTrans c(window, color);
+			rank.draw(window);
 		}
-		++j;
 	}
 }
 
@@ -122,63 +101,38 @@ void LayoutSinger::draw(Window& window, double time, PositionMode position) {
 		}
 	}
 
-	// Draw the lyrics
 	if (!m_hideLyrics) {
-		float linespacing = 0.0f;
-		Dimensions pos;
-		switch(position) {
-			case LayoutSinger::PositionMode::FULL:
-				if(config["game/karaoke_mode"].ui() >= 2) {
-					pos.center(0.0f);
-				} else {
-					pos.screenBottom(-0.07f);
+		auto chart = m_noteGraph.chart();
+		m_lyrics->advance(chart, time);
+		if (m_theme) {
+			auto layout = notegraph::layout(position, config["game/karaoke_mode"].ui());
+			Dimensions pos;
+			if (layout.bottom) pos.screenBottom(layout.y);
+			else pos.center(layout.y);
+			m_lyrics->lines(chart, time, layout.spacing, config["game/Textstyle"].ui() != 0);
+			bool current = true;
+			for (auto const& line: m_lyrics->visible()) {
+				pos.move(0.0f, line.offset);
+				m_sentence.clear();
+				m_sentence.reserve(line.zoom.size());
+				auto index = line.start;
+				for (float zoom: line.zoom) {
+					m_sentence.emplace_back(m_vocal.notes.at(index++).syllable);
+					m_sentence.back().factor = zoom;
 				}
-				linespacing = 0.04f;
-				break;
-			case LayoutSinger::PositionMode::TOP:
-				pos.center(-0.06f);
-				linespacing = 0.04f;
-				break;
-			case LayoutSinger::PositionMode::BOTTOM:
-				pos.screenBottom(-0.07f);
-				linespacing = 0.04f;
-				break;
-			case LayoutSinger::PositionMode::LEFT:
-			case LayoutSinger::PositionMode::RIGHT:
-				pos.screenBottom(-0.1f);
-				linespacing = 0.06f;
-				break;
-		}
-		bool dirty;
-		do {
-			dirty = false;
-			if (!m_lyrics.empty() && m_lyrics[0].expired(time)) {
-				// Add extra spacing to replace the removed row
-				if (m_lyrics.size() > 1) m_lyrics[1].extraspacing.move(m_lyrics[0].extraspacing.get() + 1.0);
-				m_lyrics.pop_front();
-				dirty = true;
-			}
-			if (!dirty && m_lyricit != m_vocal.notes.end() && m_lyricit->begin < time + 4.0) {
-				m_lyrics.push_back(LyricRow(m_lyricit, m_vocal.notes.end()));
-				dirty = true;
-			}
-		} while (dirty);
-		if (m_theme.get()) // if there is a theme, draw the lyrics with it
-		{
-			for (size_t i = 0; i < m_lyrics.size(); ++i, pos.move(0.0f, linespacing)) {
-				pos.move(0.0f, static_cast<float>(m_lyrics[i].extraspacing.get() * linespacing));
-				if (i == 0)
-					m_lyrics[0].draw(window, m_theme->lyrics_now, time, pos);
-				else if (i == 1)
-					m_lyrics[1].draw(window, m_theme->lyrics_next, time, pos);
+				auto& text = current ? m_theme->lyrics_now : m_theme->lyrics_next;
+				ColorTrans c(window, Color::alpha(line.alpha));
+				text.dimensions = pos;
+				text.draw(window, m_sentence, true);
+				current = false;
+				pos.move(0.0f, layout.spacing);
 			}
 		}
 	}
 
-	if (!config["game/karaoke_mode"].ui())
-		drawScore(window, position); // draw score if not in karaoke mode
+	if (!config["game/karaoke_mode"].ui()) drawScore(window, position);
 }
 
 double LayoutSinger::lyrics_begin() const {
-	return m_lyricit->begin;
+	return m_lyrics->next_begin(m_noteGraph.chart());
 }
