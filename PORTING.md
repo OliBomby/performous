@@ -51,14 +51,20 @@ or packaging procedure for the desktop executable, dependencies and data.
   interpolation, microphone FFT and pitch analysis, audio buffering and mixing
   primitives, playlist mutations, karaoke note scaling and geometry. Rust also
   computes the dance and fretboard geometry and owns decoded RGB buffers,
-  the video queue, presentation timing and seek coordination.
+  the video queue, presentation timing and seek coordination. Singer
+  layout, lyric timing, syllable animation and line ranks are in Rust.
+* Rust stores the song catalog, player profiles and score history. It
+  handles song ID allocation, live song links, filtered player selection,
+  score admission, queries, winner selection, awards and bar placement.
+  The host still reads and writes XML, calls ICU for collation and search,
+  resolves picture paths and draws the results.
 * Rust reads binary MIDI and handles tempo conversion, MIDI track mapping,
   note processing for UltraStar, SingStar and StepMania and parts of INI
   parsing. The C++ loaders still coordinate file discovery, metadata,
   encodings, XML traversal and construction of the shared song model.
 * The remaining C++ host includes startup, input devices, screens, OpenGL,
   fonts, FFmpeg and PortAudio integration, configuration, song library,
-  database, networking and the web server. The web frontend is unchanged.
+  database adapters, networking and the web server. The web frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock and
   opaque shared song references. Rust denies unsafe code outside the bridge
   modules. The host still needs native sanitizers. Extremely large MIDI beat
@@ -140,10 +146,49 @@ byte-for-byte with the same scripted pitch inputs delivered in two 10 ms
 ticks per frame. A second set of 28 matched with the microphone disabled.
 These cover only one song and one display configuration.
 
+### Rechecks at `97da8102`
+
+All 42 Rust tests passed on Rust 1.88 and the installed stable toolchain.
+All 281 native tests passed on Linux in release and sanitizer builds, and
+in the Windows x64 build under Wine. Linux song entry, seeks, restart and
+reload with the changing-resolution video completed under the sanitizers.
+The Windows build entered the singing screen and exited normally under Wine.
+MinGW emitted `-Wmaybe-uninitialized` warnings in generated CXX bindings.
+
+The recorded-game, chart, microphone and geometry comparisons above were
+repeated with matching outputs. Both 28-frame checks matched again. A third
+run with scripted tones continued through a 45-second song and the results
+animation. All 48 sampled 640×360 RGBA frames matched exactly, including 16
+frames with the score window visible. The three runs sample some of the
+same frames.
+
+### Database and profile checks at `97da8102`
+
+Ten new native tests ran against both the original and the mixed build.
+These cover song ID collisions, rescanning, broken-song flags, score ties,
+query limits, profile selection, accented searches and XML round trips.
+The reference reuses zero when its only player ID is zero, so a second
+implicit insertion leaves the first profile in place. The Rust implementation
+preserves this. A separate regression test exercises an empty picture
+element, which the original loader could dereference as a null text node.
+
+A temporary C++ driver used the same seeded inputs on each build. It compared
+250 queries across 8,000 score submissions. All 20,277 lines of output matched,
+including the record counts, query lengths, ordered rows and lookup checksum.
+The table gives median elapsed times for five alternating runs pinned to one
+logical CPU on a shared host. These operations exclude file I/O and drawing.
+
+| Batch | Original | Mixed |
+| --- | ---: | ---: |
+| Construct and link 1,000 synthetic songs | 16.738 ms | 12.434 ms |
+| Look up 100,000 live song IDs | 461.614 ms | 7.331 ms |
+| Submit 8,000 scores | 92.660 ms | 1.900 ms |
+| Read 4,000 best scores | 78.640 ms | 0.149 ms |
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 270 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 281 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.
