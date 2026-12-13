@@ -49,7 +49,9 @@ or packaging procedure for the desktop executable, dependencies and data.
 
 * Rust owns the dance, guitar, bass and drum rules, vocal scoring, animation
   interpolation, microphone FFT and pitch analysis, audio buffering and mixing
-  primitives, playlist mutations, karaoke note scaling and geometry.
+  primitives, playlist mutations, karaoke note scaling and geometry. Rust also
+  computes the dance and fretboard geometry and owns decoded RGB buffers,
+  the video queue, presentation timing and seek coordination.
 * Rust reads binary MIDI and handles tempo conversion, MIDI track mapping,
   note processing for UltraStar, SingStar and StepMania and parts of INI
   parsing. The C++ loaders still coordinate file discovery, metadata,
@@ -61,8 +63,87 @@ or packaging procedure for the desktop executable, dependencies and data.
   opaque shared song references. Rust denies unsafe code outside the bridge
   modules. The host still needs native sanitizers. Extremely large MIDI beat
   grids are rejected before expansion to prevent unbounded memory use
-  (8,388,608 beat entries, 64 MiB).
+  (8,388,608 beat entries, 64 MiB). The video queue holds up to 20 frames
+  with a 512 MiB pixel budget. Individual RGB frames above that size and
+  invalid dimensions are rejected. The converter follows mid-stream format
+  changes. MPEG-TS seeks skip predictive frames until the next keyframe.
+  Sustain and fill tessellation limits interior rows to 65,536 to stop
+  malformed timestamps from producing unbounded loops.
 * The replay unit test uses the repository's recorded games and deterministic
   timestamps. It checks hashes of the original engine's frame-by-frame score,
   streak, longest streak and instrument meter. Run it alongside the native
   tests to exercise both the Rust rules and their callers.
+
+## Local comparison with the reference
+
+The following are observations from this migration on Linux x86-64. The
+reference is `d7ed6e21` and the mixed build is `f4ad4ca4`. Both used the
+same dependencies, GCC release flags `-O2 -DNDEBUG` and the same assets.
+The additional comparison drivers were temporary local builds. The Rust
+tests and native replay suite are in the repository.
+
+* All 20,939 recorded frame states from 14 games matched exactly. Comparing
+  parsed chart data from 100 synthetic UltraStar cases and four generated
+  band/dance songs produced 26,245 identical output lines.
+* The microphone comparison used 1,500 blocks across 11,025, 22,050, 44,100,
+  48,000 and 96,000 Hz. Peak levels, detected tones and harmonics, selected
+  frequencies and monitor samples matched the reference output.
+* Geometry comparisons covered 240,000 karaoke bar vertices, 30,000 star
+  placements, 225,248 pitch-wave vertices, 50,000 fret heads and 730,385
+  sustain rows. All compared values matched.
+* A virtual audio device and Xvfb exercised song entry, guide synth, vocal
+  suppression, seeking, restart, reload and shutdown, including a video that
+  switched from 318×178 to 642×360. Linux native tests also ran with AddressSanitizer
+  and UndefinedBehaviorSanitizer on the C++ side. Leak detection was disabled
+  for the graphical run.
+
+### CPU measurements
+
+These measurements use five alternating runs pinned to one logical CPU. Each
+run replayed 14 games 31 times with the JSON loaded before timing. A separate
+instrumented pass timed individual calls using the steady clock. The table
+shows medians across the five runs of each call's median and 95th percentile.
+The clock resolution and call overhead matter at these timescales. Guitar
+measurements include bass and drums.
+
+| Operation | Original median | Mixed median | Original p95 | Mixed p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Dance input | 40 ns | 30 ns | 260 ns | 60 ns |
+| Guitar input | 40 ns | 40 ns | 450 ns | 340 ns |
+| Dance update | 70 ns | 20 ns | 190 ns | 30 ns |
+| Guitar update | 100 ns | 40 ns | 220 ns | 90 ns |
+| Dance chart change | 10.91 µs | 7.26 µs | 21.19 µs | 12.67 µs |
+| Guitar chart change | 7.03 µs | 4.39 µs | 12.24 µs | 9.58 µs |
+
+For 155 timed passes, the median time per set of 14 games was 15.23 ms
+original and 14.70 ms mixed. Tail latency varied widely on this shared host.
+The last p95 was 45.07 ms original and 17.16 ms mixed, while an earlier
+build measured 25.68 ms and 37.75 ms respectively. Median time per 15,000
+microphone blocks was 0.841 s original and 0.708 s mixed. These CPU results
+exclude graphics and physical input/output latency.
+
+### Desktop measurements
+
+Two Linux runs per build on a 640×360 virtual display used the built-in
+frame profiler with the same song, background, keyboard sequence and virtual
+audio device. The sequence included vocal suppression, synth, forward and
+backward seeks, restart and reload. Median frame times were 4.62 and 4.38 ms
+original, 4.55 and 4.44 ms mixed. The corresponding 95th percentiles were
+6.94 and 6.67 ms original, 6.52 and 6.41 ms mixed. The slowest event batches
+in the mixed build took 569 and 573 ms versus 562 and 561 ms in the reference.
+The tests do not establish equal or better action latency in every case.
+
+A separate fixed-clock comparison read RGBA from OpenGL at two intro and
+26 singing frames. With virtual microphone capture running freely, 16 singing
+frames differed around the score and pitch display. All 28 frames matched
+byte-for-byte with the same scripted pitch inputs delivered in two 10 ms
+ticks per frame. A second set of 28 matched with the microphone disabled.
+These cover only one song and one display configuration.
+
+### Remaining checks
+
+Exercise native Windows and macOS builds with physical controllers, displays
+and audio devices. The MinGW x64 cross-build, 270 Windows tests and a song
+launch have been exercised through Wine. That leaves native drivers and
+packaging unverified. Full visual equivalence across themes and screens,
+long-running stability and end-to-end response time remain open.
