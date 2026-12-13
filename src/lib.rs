@@ -10,6 +10,7 @@ pub mod guitar;
 pub mod midi;
 pub mod playback;
 pub mod playlist;
+pub mod scores;
 pub mod vocals;
 
 #[cfg(test)]

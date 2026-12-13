@@ -2,32 +2,31 @@
 
 #include "configuration.hh"
 #include "libxml++.hh"
+#include "rust/cxx.h"
 
-
-#include <algorithm>
-#include <sstream>
 #include <stdexcept>
 
-const unsigned Hiscore::MaximumScorePoints = 10000;
-const unsigned Hiscore::MaximumStoredScores = 16;
+namespace {
+	template <typename Indices>
+	Hiscore::HiscoreVector collect(highscores::History const& history, Indices const& indices) {
+		auto entries = history.entries();
+		Hiscore::HiscoreVector scores;
+		scores.reserve(indices.size());
+		for (auto i: indices) {
+			auto const& e = entries.at(i);
+			scores.emplace_back(e.score, e.player, e.song, e.level,
+				std::string(e.track), std::chrono::seconds(e.timestamp));
+		}
+		return scores;
+	}
+}
 
 bool Hiscore::reachedHiscore(unsigned score, SongId songid, unsigned short level, std::string const& track) const {
-	if (score > MaximumScorePoints) {
-		throw std::logic_error("Invalid score value, maximum is " + std::to_string(MaximumScorePoints) + " but got " + std::to_string(score));
+	try {
+		return m_hiscore->qualifies(score, songid, level, track, config["game/highscore_minimum"].ui());
+	} catch (rust::Error const& e) {
+		throw std::logic_error(e.what());
 	}
-	if (score < config["game/highscore_minimum"].ui() ) {
-		return false; // come on, did you even try to sing?
-	}
-
-	unsigned position = 0;
-	for (auto const& elem: m_hiscore) {
-		if (elem.songid != songid) continue;
-		if (elem.track != track) continue;
-		if (elem.level != level) continue;
-		if (score > elem.score) return true;
-		if (++position >= MaximumStoredScores) return false;
-	}
-	return true; // nothing found for that song -> true
 }
 
 void Hiscore::addHiscore(unsigned score, const PlayerId& playerid, SongId songid, unsigned short level, std::string const& track) {
@@ -35,49 +34,31 @@ void Hiscore::addHiscore(unsigned score, const PlayerId& playerid, SongId songid
 }
 
 void Hiscore::addHiscore(HiscoreItem&& item) {
-	if (item.track.empty())
-		throw std::runtime_error("No track given");
-	if (!reachedHiscore(item.score, item.songid, item.level, item.track))
-		return;
-	m_hiscore.insert(std::move(item));
+	try {
+		m_hiscore->insert({item.score, item.playerid, item.songid, item.level, rust::String(item.track),
+			item.unixtime.count()}, config["game/highscore_minimum"].ui());
+	} catch (rust::Error const& e) {
+		if (item.track.empty()) throw std::runtime_error(e.what());
+		throw std::logic_error(e.what());
+	}
 }
 
 Hiscore::HiscoreVector Hiscore::queryHiscore(std::optional<PlayerId> playerid, std::optional<SongId> songid, std::string const& track, std::optional<unsigned> max) const {
-	HiscoreVector hv;
-	for (auto const& h: m_hiscore) {
-		if (playerid && playerid.value() != h.playerid) continue;
-		if (songid && songid.value() != h.songid) continue;
-		if (currentLevel() != h.level) continue;
-		if (!track.empty() && track != h.track) continue;
-		if (max && --max.value() == 0) break;
-		hv.push_back(h);
-	}
-	return hv;
+	highscores::Filter filter{currentLevel(), playerid.has_value(), playerid.value_or(0),
+		songid.has_value(), songid.value_or(0), max.value_or(0)};
+	return collect(*m_hiscore, m_hiscore->query(filter, track));
 }
 
 bool Hiscore::hasHiscore(const SongId& songid) const {
-	return std::any_of(m_hiscore.begin(),m_hiscore.end(), [&songid, level = currentLevel()](auto const& h) {
-		return songid == h.songid && level == h.level;
-	});
+	return !m_hiscore->for_song(songid, currentLevel()).empty();
 }
 
 unsigned Hiscore::getHiscore(SongId songid) const {
-	for (auto const& score: m_hiscore) {
-		if (songid == score.songid && currentLevel() == score.level) {
-			return score.score;
-		}
-	}
-
-	return 0;
+	return m_hiscore->top(songid, currentLevel());
 }
 
 std::vector<HiscoreItem> Hiscore::getHiscores(SongId songid) const {
-	auto scores = std::vector<HiscoreItem>{};
-
-	std::copy_if(m_hiscore.begin(), m_hiscore.end(), std::back_inserter(scores),
-		[&](auto const& score){return songid == score.songid && currentLevel() == score.level;});
-
-	return scores;
+	return collect(*m_hiscore, m_hiscore->for_song(songid, currentLevel()));
 }
 
 void Hiscore::load(xmlpp::NodeSet const& nodes) {
@@ -119,13 +100,15 @@ void Hiscore::load(xmlpp::NodeSet const& nodes) {
 }
 
 void Hiscore::save(xmlpp::Element *hiscores) {
-	for (auto const& h: m_hiscore) {
+	auto entries = m_hiscore->entries();
+	for (auto i: m_hiscore->sorted()) {
+		auto const& h = entries.at(i);
 		xmlpp::Element* hiscore = xmlpp::add_child_element(hiscores, "hiscore");
-		hiscore->set_attribute("playerid", std::to_string(h.playerid));
-		hiscore->set_attribute("songid", std::to_string(h.songid));
-		hiscore->set_attribute("track", h.track);
+		hiscore->set_attribute("playerid", std::to_string(h.player));
+		hiscore->set_attribute("songid", std::to_string(h.song));
+		hiscore->set_attribute("track", std::string(h.track));
 		hiscore->set_attribute("level", std::to_string(h.level));
-		hiscore->set_attribute("unixtime", std::to_string(h.unixtime.count()));
+		hiscore->set_attribute("unixtime", std::to_string(h.timestamp));
 		hiscore->add_child_text(std::to_string(h.score));
 	}
 }

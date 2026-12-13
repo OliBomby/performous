@@ -3,6 +3,29 @@
 #include "database.hh"
 
 #include <algorithm>
+#include <vector>
+
+namespace {
+	using highscores::Award;
+	using highscores::Category;
+
+	std::string awardText(Award award) {
+		switch (award) {
+			case Award::NoPlayer: return _("No player!");
+			case Award::HitSinger: return _("Hit singer");
+			case Award::LeadSinger: return _("Lead singer");
+			case Award::Maniac: return _("Maniac");
+			case Award::Hoofer: return _("Hoofer");
+			case Award::Virtuoso: return _("Virtuoso");
+			case Award::Rocker: return _("Rocker");
+			case Award::RisingStar: return _("Rising star");
+			case Award::Amateur: return _("Amateur");
+			case Award::Loser: return _("Loser");
+			case Award::ToneDeaf: return _("Tone deaf");
+		}
+		return {};
+	}
+}
 
 ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& database):
   m_game(game),
@@ -16,15 +39,25 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 	game.showLogo();
 	m_pos.setTarget(0.0);
 	m_database.scores.clear();
+	std::vector<ScoreItem> candidates;
+	std::vector<highscores::ResultItem> scores;
+	candidates.reserve(m_database.cur.size() + instruments.size());
+	scores.reserve(m_database.cur.size() + instruments.size());
+	auto add = [&](unsigned score, input::DevType type, std::string const& track, std::string const& name, Color color) {
+		auto category = type == input::DevType::VOCALS ? Category::Singing :
+			(type == input::DevType::DANCEPAD ? Category::Dancing : Category::Band);
+		candidates.emplace_back(score, type, track, name, color);
+		scores.push_back({score, category});
+	};
 
 	// Singers
-	m_database.cur.remove_if([](Player const& p){ return p.getScore() < 500; }); // Dead.
+	m_database.cur.remove_if([](Player const& p){ return !highscores::active(p.getScore(), Category::Singing); }); // Dead.
 	for (Player const& p: m_database.cur) {
-		m_database.scores.emplace_back(p.getScore(), input::DevType::VOCALS, "Vocals", "vocals", Color(p.m_color.r, p.m_color.g, p.m_color.b));
+		add(p.getScore(), input::DevType::VOCALS, "Vocals", "vocals", Color(p.m_color.r, p.m_color.g, p.m_color.b));
 	}
 
 	// Instruments
-	instruments.erase(std::remove_if(instruments.begin(), instruments.end(),[](std::unique_ptr<InstrumentGraph> const& i){ return i->getScore() < 100; }), instruments.end()); // Dead.
+	instruments.erase(std::remove_if(instruments.begin(), instruments.end(),[](std::unique_ptr<InstrumentGraph> const& i){ return !highscores::active(i->getScore(), Category::Band); }), instruments.end()); // Dead.
 	for (std::unique_ptr<InstrumentGraph> const& i: instruments) {
 		input::DevType const& type = i->getGraphType();
 		std::string const& track_simple = i->getTrack();
@@ -36,37 +69,12 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 		else if (track_simple == TrackName::BASS)
 			color = Color(0.5f, 0.3f, 0.1f);
 
-		m_database.scores.emplace_back(i->getScore(), type, track, track_simple, color);
+		add(i->getScore(), type, track, track_simple, color);
 	}
 
-	if (m_database.scores.empty())
-		m_rank = _("No player!");
-	else {
-		// Determine winner
-		m_database.scores.sort([](ScoreItem i, ScoreItem j) -> bool { return (i.score>j.score); });
-		ScoreItem const& winner = *std::max_element(m_database.scores.begin(), m_database.scores.end());
-		const unsigned topScore = winner.score;
-		// Determine rank
-		if (winner.type == input::DevType::VOCALS) {
-			if (topScore > 8000) m_rank = _("Hit singer");
-			else if (topScore > 6000) m_rank = _("Lead singer");
-			else if (topScore > 4000) m_rank = _("Rising star");
-			else if (topScore > 2000) m_rank = _("Amateur");
-			else m_rank = _("Tone deaf");
-		} else if (winner.type == input::DevType::DANCEPAD) {
-			if (topScore > 8000) m_rank = _("Maniac");
-			else if (topScore > 6000) m_rank = _("Hoofer");
-			else if (topScore > 4000) m_rank = _("Rising star");
-			else if (topScore > 2000) m_rank = _("Amateur");
-			else m_rank = _("Loser");
-		} else {
-			if (topScore > 8000) m_rank = _("Virtuoso");
-			else if (topScore > 6000) m_rank = _("Rocker");
-			else if (topScore > 4000) m_rank = _("Rising star");
-			else if (topScore > 2000) m_rank = _("Amateur");
-			else m_rank = _("Tone deaf");
-		}
-	}
+	auto results = highscores::results({scores.data(), scores.size()});
+	for (auto i: results.order) m_database.scores.push_back(std::move(candidates.at(i)));
+	m_rank = awardText(results.award);
 	m_bg.dimensions.middle().center();
 }
 
@@ -80,19 +88,18 @@ void ScoreWindow::draw() {
 	auto& window = m_game.getWindow();
 	Transform trans(window, translate(vec3(0.0f, static_cast<float>(m_pos.get()), 0.0f)));
 	m_bg.draw(window);
-	const float spacing = 0.1f + 0.1f / static_cast<float>(m_database.scores.size());
 	unsigned i = 0;
 	for (ScoreItem const& s: m_database.scores) {
 		unsigned score = s.score;
 		ColorTrans c(window, s.color);
-		float x = spacing * (0.5f + static_cast<float>(i) - 0.5f * static_cast<float>(m_database.scores.size()));
-		m_scoreBar.dimensions.fixedWidth(0.09f).middle(x).bottom(0.20f);
-		m_scoreBar.draw(window, static_cast<float>(score) / 10000.0f);
+		auto bar = highscores::bar(score, i, m_database.scores.size());
+		m_scoreBar.dimensions.fixedWidth(0.09f).middle(bar.x).bottom(0.20f);
+		m_scoreBar.draw(window, bar.fraction);
 		m_score_text.render(std::to_string(score));
-		m_score_text.dimensions().middle(x).top(0.24f).fixedHeight(0.042f);
+		m_score_text.dimensions().middle(bar.x).top(0.24f).fixedHeight(0.042f);
 		m_score_text.draw(window);
 		m_score_text.render(s.track_simple);
-		m_score_text.dimensions().middle(x).top(0.20f).fixedHeight(0.042f);
+		m_score_text.dimensions().middle(bar.x).top(0.20f).fixedHeight(0.042f);
 		m_score_text.draw(window);
 		++i;
 	}

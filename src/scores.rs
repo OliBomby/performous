@@ -1,0 +1,229 @@
+//! Score history and end-of-song results. Stable ties matter both when
+//! choosing a winner and when writing old scores back to the XML database.
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "highscores")]
+pub mod ffi {
+    struct Entry {
+        score: u32,
+        player: u32,
+        song: u32,
+        level: u16,
+        track: String,
+        timestamp: i64,
+    }
+    #[derive(Copy, Clone, Default)]
+    struct Filter {
+        level: u16,
+        by_player: bool,
+        player: u32,
+        by_song: bool,
+        song: u32,
+        maximum: u32,
+    }
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Category {
+        Singing,
+        Dancing,
+        Band,
+    }
+    #[derive(PartialEq, Eq, Debug)]
+    enum Award {
+        NoPlayer,
+        HitSinger,
+        LeadSinger,
+        Maniac,
+        Hoofer,
+        Virtuoso,
+        Rocker,
+        RisingStar,
+        Amateur,
+        Loser,
+        ToneDeaf,
+    }
+    struct ResultItem {
+        score: u32,
+        category: Category,
+    }
+    struct Results {
+        order: Vec<usize>,
+        award: Award,
+    }
+    struct Bar {
+        x: f32,
+        fraction: f32,
+    }
+    extern "Rust" {
+        type History;
+        fn history() -> Box<History>;
+        fn entries(self: &History) -> &[Entry];
+        fn sorted(self: &History) -> Vec<usize>;
+        fn qualifies(
+            self: &History,
+            score: u32,
+            song: u32,
+            level: u16,
+            track: &str,
+            minimum: u32,
+        ) -> Result<bool>;
+        fn insert(self: &mut History, item: Entry, minimum: u32) -> Result<()>;
+        fn query(self: &History, filter: Filter, track: &str) -> Vec<usize>;
+        fn for_song(self: &History, song: u32, level: u16) -> &[usize];
+        fn top(self: &History, song: u32, level: u16) -> u32;
+        fn active(score: u32, category: Category) -> bool;
+        fn results(items: &[ResultItem]) -> Results;
+        fn bar(score: u32, index: usize, count: usize) -> Bar;
+    }
+}
+
+use ffi::{Award, Bar, Category, Entry, Filter, ResultItem, Results};
+
+const MAX_SCORE: u32 = 10_000;
+const TOP: usize = 16;
+
+#[derive(Default)]
+pub struct History {
+    entries: Vec<Entry>,
+    // Posting lists are descending by score, then ascending by insertion order.
+    by_song: HashMap<(u32, u16), Vec<usize>>,
+}
+
+pub fn history() -> Box<History> {
+    Box::default()
+}
+
+impl History {
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn sorted(&self) -> Vec<usize> {
+        let mut order: Vec<_> = (0..self.entries.len()).collect();
+        order.sort_by_key(|&i| Reverse(self.entries[i].score));
+        order
+    }
+
+    pub fn for_song(&self, song: u32, level: u16) -> &[usize] {
+        self.by_song.get(&(song, level)).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn top(&self, song: u32, level: u16) -> u32 {
+        self.for_song(song, level)
+            .first()
+            .map_or(0, |&i| self.entries[i].score)
+    }
+
+    pub fn qualifies(
+        &self,
+        score: u32,
+        song: u32,
+        level: u16,
+        track: &str,
+        minimum: u32,
+    ) -> Result<bool, String> {
+        if score > MAX_SCORE {
+            return Err(format!(
+                "Invalid score value, maximum is {MAX_SCORE} but got {score}"
+            ));
+        }
+        if score < minimum {
+            return Ok(false);
+        }
+        let mut position = 0;
+        for &i in self.for_song(song, level) {
+            let item = &self.entries[i];
+            if score > item.score {
+                break;
+            }
+            if item.track == track {
+                position += 1;
+                if position == TOP {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn insert(&mut self, item: Entry, minimum: u32) -> Result<(), String> {
+        if item.track.is_empty() {
+            return Err("No track given".into());
+        }
+        if self.qualifies(item.score, item.song, item.level, &item.track, minimum)? {
+            // The threshold limits new admissions. Existing results survive
+            // until the database is saved and read again.
+            let order = self.by_song.entry((item.song, item.level)).or_default();
+            let at = order.partition_point(|&i| self.entries[i].score >= item.score);
+            order.insert(at, self.entries.len());
+            self.entries.push(item);
+        }
+        Ok(())
+    }
+
+    pub fn query(&self, filter: Filter, track: &str) -> Vec<usize> {
+        // Original optional limit is decremented before emitting a row.
+        // Zero wraps around and behaves like an unlimited query.
+        let limit = filter.maximum.wrapping_sub(1) as usize;
+        let mut matches = Vec::new();
+        let accepts = |&i: &usize| {
+            let e = &self.entries[i];
+            e.level == filter.level
+                && (!filter.by_player || e.player == filter.player)
+                && (track.is_empty() || e.track == track)
+        };
+        if filter.by_song {
+            matches.extend(
+                self.for_song(filter.song, filter.level)
+                    .iter()
+                    .copied()
+                    .filter(accepts)
+                    .take(limit),
+            );
+        } else {
+            matches.extend((0..self.entries.len()).filter(accepts));
+            matches.sort_by_key(|&i| Reverse(self.entries[i].score));
+            matches.truncate(limit);
+        }
+        matches
+    }
+}
+
+pub fn active(score: u32, category: Category) -> bool {
+    score
+        >= if category == Category::Singing {
+            500
+        } else {
+            100
+        }
+}
+
+pub fn results(items: &[ResultItem]) -> Results {
+    let mut order: Vec<_> = (0..items.len())
+        .filter(|&i| active(items[i].score, items[i].category))
+        .collect();
+    order.sort_by_key(|&i| Reverse(items[i].score));
+    let award = match order.first().map(|&i| (items[i].category, items[i].score)) {
+        None => Award::NoPlayer,
+        Some((Category::Singing, 8001..)) => Award::HitSinger,
+        Some((Category::Dancing, 8001..)) => Award::Maniac,
+        Some((_, 8001..)) => Award::Virtuoso,
+        Some((Category::Singing, 6001..)) => Award::LeadSinger,
+        Some((Category::Dancing, 6001..)) => Award::Hoofer,
+        Some((_, 6001..)) => Award::Rocker,
+        Some((_, 4001..)) => Award::RisingStar,
+        Some((_, 2001..)) => Award::Amateur,
+        Some((Category::Dancing, _)) => Award::Loser,
+        _ => Award::ToneDeaf,
+    };
+    Results { order, award }
+}
+
+pub fn bar(score: u32, index: usize, count: usize) -> Bar {
+    let spacing = 0.1 + 0.1 / count.max(1) as f32;
+    Bar {
+        x: spacing * (0.5 + index as f32 - 0.5 * count as f32),
+        fraction: score as f32 / MAX_SCORE as f32,
+    }
+}
