@@ -1,75 +1,65 @@
 #include "playlist.hh"
-#include "song.hh"
 #include <algorithm>
 #include <random>
 
 void PlayList::addSong(std::shared_ptr<Song> song) {
 	std::lock_guard<std::mutex> l(m_mutex);
-	m_list.push_back(song);
-}
-
-std::shared_ptr<Song> PlayList::getNext() {
-	std::lock_guard<std::mutex> l(m_mutex);
-	if (isEmpty()) return std::shared_ptr<Song>();
-	std::shared_ptr<Song> nextSong;
-	nextSong = m_list[0];
-	m_list.erase(m_list.begin());
-	currentlyActive = nextSong;
-	return nextSong;
-}
-
-PlayList::SongList& PlayList::getList() {
-	return m_list;
-}
-
-
-bool PlayList::isEmpty() {
-	return m_list.empty();
-}
-
-void PlayList::shuffle() {
-	std::lock_guard<std::mutex> l(m_mutex);
-	std::shuffle(m_list.begin(), m_list.end(), std::mt19937(std::random_device()()));
-}
-
-void PlayList::clear() {
-	std::lock_guard<std::mutex> l(m_mutex);
-	m_list.clear();
-}
-
-bool PlayList::removeSong(unsigned index) {
-	std::lock_guard<std::mutex> l(m_mutex);
-	if (index >= m_list.size()) return false;
-	m_list.erase(m_list.begin() + index);
-	return true;
-}
-void PlayList::swap(unsigned index1, unsigned index2) {
-	std::lock_guard<std::mutex> l(m_mutex);
-	if (index1 >= m_list.size() || index2 >= m_list.size()) return;
-	std::shared_ptr<Song> song1 = m_list[index1];
-	m_list[index1] = m_list[index2];
-	m_list[index2] = song1;
-}
-void PlayList::move(unsigned fromIndex, unsigned toIndex)
-{
-	std::lock_guard<std::mutex> l(m_mutex);
-	if (fromIndex >= m_list.size() || toIndex >= m_list.size()) return;
-	if (fromIndex > toIndex)
-	{
-		std::rotate(m_list.rend() - fromIndex - 1, m_list.rend() - fromIndex, m_list.rend() - toIndex);
-	}
-	else 
-	{
-		std::rotate(m_list.begin() + fromIndex, m_list.begin() + fromIndex + 1, m_list.begin() + toIndex + 1);
-	}
+	m_queue->push(std::move(song));
+	m_snapshot.reset();
 }
 
 std::shared_ptr<Song> PlayList::getSong(unsigned index) {
 	std::lock_guard<std::mutex> l(m_mutex);
-	if (index >= m_list.size()) return std::shared_ptr<Song>();
-	std::shared_ptr<Song> nextSong;
-	nextSong = m_list[index];
-	m_list.erase(m_list.begin() + index);
-	currentlyActive = nextSong;
-	return nextSong;
+	auto song = m_queue->take(index);
+	if (song) m_snapshot.reset();
+	return song;
+}
+
+std::shared_ptr<PlayList::SongList const> PlayList::snapshot() const {
+	std::lock_guard<std::mutex> l(m_mutex);
+	if (!m_snapshot) {
+		auto view = std::make_shared<SongList>();
+		auto songs = m_queue->entries();
+		view->reserve(songs.size());
+		for (auto const& entry: songs) view->push_back(entry.song);
+		m_snapshot = std::move(view);
+	}
+	return m_snapshot;
+}
+
+size_t PlayList::size() const {
+	std::lock_guard<std::mutex> l(m_mutex);
+	return m_queue->entries().size();
+}
+
+void PlayList::shuffle() {
+	std::lock_guard<std::mutex> l(m_mutex);
+	auto range = m_queue->shuffle_range();
+	std::shuffle(range.data(), range.data() + range.size(), std::mt19937(std::random_device()()));
+	m_snapshot.reset();
+}
+
+void PlayList::clear() {
+	std::lock_guard<std::mutex> l(m_mutex);
+	m_queue->clear();
+	m_snapshot.reset();
+}
+
+bool PlayList::removeSong(unsigned index) {
+	std::lock_guard<std::mutex> l(m_mutex);
+	if (!m_queue->remove(index)) return false;
+	m_snapshot.reset();
+	return true;
+}
+
+void PlayList::swap(unsigned index1, unsigned index2) {
+	std::lock_guard<std::mutex> l(m_mutex);
+	m_queue->swap(index1, index2);
+	m_snapshot.reset();
+}
+
+void PlayList::move(unsigned fromIndex, unsigned toIndex) {
+	std::lock_guard<std::mutex> l(m_mutex);
+	m_queue->move_song(fromIndex, toIndex);
+	m_snapshot.reset();
 }

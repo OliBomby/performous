@@ -8,7 +8,9 @@
 
 #include <fmt/format.h>
 
-#include <algorithm>
+#include "performous-core/src/charts.rs.h"
+#include "rust/cxx.h"
+#include <iterator>
 #include <stdexcept>
 
 /// @file
@@ -36,7 +38,7 @@ void TxtSongParser::parse(Song& song) {
 
 /// 'Magick' to check if this file looks like correct format
 bool TxtSongParser::check(std::string const& data) {
-	return data[0] == '#' && data[1] >= 'A' && data[1] <= 'Z';
+	return data.size() >= 2 && data[0] == '#' && data[1] >= 'A' && data[1] <= 'Z';
 }
 
 /// Parse header data for Songs screen
@@ -54,72 +56,49 @@ void TxtSongParser::txtParseHeader(Song& song) {
 		addBPM(song, 0, m_bpm, m_gap);
 }
 
-/// Parse notes
+namespace {
+	void importVoice(Song& song, std::string const& name, charts::Voice const& voice) {
+		if (voice.notes.empty()) {
+			song.eraseVocalTrack(name);
+			return;
+		}
+		SongParserUtil::importNotes(song.getVocalTrack(name), voice);
+	}
+}
+
 void TxtSongParser::txtParse(Song& song) {
 	std::string line;
-	m_curSinger = CurrentSinger::P1;
-	if (!song.vocalTracks.empty()) { song.vocalTracks.clear(); }
+	song.vocalTracks.clear();
 	song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(TrackName::VOCAL_LEAD));
 	song.insertVocalTrack(DUET_P2, VocalTrack(DUET_P2));
-	while (getline(line) && txtParseField(song, line)) {} // Parse the header again
-	txtResetState(song);
-	while (txtParseNote(song, line) && getline(line)) {} // Parse notes
-	// Workaround for the terminating : 1 0 0 line, written by some converters
-	// FIXME: Should we do this for all tracks?
-
-	for (auto const& name: { TrackName::VOCAL_LEAD, DUET_P2 }) {
-		Notes& notes = song.getVocalTrack(name).notes;
-		auto it = notes.rbegin();
-		if (!notes.empty() && it->type != Note::Type::SLEEP && it->begin == it->end) notes.pop_back();
-		if (notes.empty()) song.eraseVocalTrack(name);
-	}
-
-	if (song.hasDuet()) {
-		bool skip;
-		Notes s1, s2, merged, finalDuet;
-		s1 = song.getVocalTrack(TrackName::VOCAL_LEAD).notes;
-		s2 = song.getVocalTrack(SongParserUtil::DUET_P2).notes;
-		std::merge(s1.begin(), s1.end(), s2.begin(), s2.end(), std::back_inserter(merged), Note::ltBegin);
-		VocalTracks const& tracks = song.vocalTracks;
-		std::string duetName = tracks.at(TrackName::VOCAL_LEAD).name + " & " + tracks.at(SongParserUtil::DUET_P2).name;
-		song.insertVocalTrack(SongParserUtil::DUET_BOTH, duetName);
-		VocalTrack& duetTrack = song.getVocalTrack(SongParserUtil::DUET_BOTH);
-		Notes& duetNotes = duetTrack.notes;
-		duetNotes.clear();
-
-		for (auto currentNote: merged) {
-			skip = false;
-			if (!finalDuet.empty()) {
-				if (currentNote.type == Note::Type::SLEEP) {
-					auto prevToLast = ++(finalDuet.rbegin());
-					if (finalDuet.size() >= 2 && prevToLast->type == Note::Type::SLEEP) {
-						SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.", song.filename);
-						skip = true;
-					}
-				}
-				else {
-					if (Note::overlapping(finalDuet.back(),currentNote)) {
-						SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Will try to fix overlap (most likely between both singers) with a linebreak.", song.filename);
-						Note lineBreak = Note();
-						lineBreak.type = Note::Type::SLEEP;
-						double beatDur = getBPM(song, finalDuet.back().begin).step;
-						double newEnd = (currentNote.begin - 2*beatDur);
-						lineBreak.begin = lineBreak.end = newEnd;
-						if (finalDuet.back().type != Note::Type::SLEEP) {
-							finalDuet.back().end = newEnd;
-							if (currentNote.type == Note::Type::SLEEP) { skip = true; }
-							if (!skip) { finalDuet.push_back(lineBreak); }
-						}
-					}
-				}
-			}
-			if (!skip) { finalDuet.push_back(currentNote); }
+	while (getline(line) && txtParseField(song, line)) {}
+	line.push_back('\n');
+	line.append(std::istreambuf_iterator<char>{m_ss}, {});
+	try {
+		auto parsed = charts::ultrastar(line, m_linenum, m_bpm, m_gap, m_relative);
+		song.m_bpms.clear();
+		for (auto const& t: parsed.tempos)
+			song.m_bpms.emplace_back(t.begin, t.tick, static_cast<float>(15.0 / t.step));
+		for (auto n: parsed.short_notes)
+			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
+		for (auto const& warning: parsed.warnings) {
+			if (!song.b0rked.empty()) song.b0rked += "\n";
+			song.b0rked += std::string(warning);
+			SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, std::string(warning));
 		}
-		auto finalNote = std::unique(finalDuet.begin(), finalDuet.end(), Note::equal);
-		finalDuet.erase(finalNote, finalDuet.end());
-		duetNotes.swap(finalDuet);
-		duetTrack.noteMin = std::min(song.getVocalTrack(TrackName::VOCAL_LEAD).noteMin, song.getVocalTrack(SongParserUtil::DUET_P2).noteMin);
-		duetTrack.noteMax = std::max(song.getVocalTrack(TrackName::VOCAL_LEAD).noteMax, song.getVocalTrack(SongParserUtil::DUET_P2).noteMax);
+		for (unsigned i = 0; i < parsed.skipped_breaks; ++i)
+			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.", song.filename);
+		for (unsigned i = 0; i < parsed.overlaps; ++i)
+			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Will try to fix overlap (most likely between both singers) with a linebreak.", song.filename);
+		importVoice(song, TrackName::VOCAL_LEAD, parsed.lead);
+		importVoice(song, DUET_P2, parsed.second);
+		if (song.hasDuet()) {
+			auto name = song.getVocalTrack(TrackName::VOCAL_LEAD).name + " & " + song.getVocalTrack(DUET_P2).name;
+			song.insertVocalTrack(DUET_BOTH, name);
+			importVoice(song, DUET_BOTH, parsed.duet);
+		}
+	} catch (rust::Error const& e) {
+		throw SongParserException(song, e.what(), m_linenum);
 	}
 }
 
@@ -164,132 +143,4 @@ bool TxtSongParser::txtParseField(Song& song, std::string const& line) {
 	else if (key == "COMMENT") song.comment = value.substr(value.find_first_not_of(" "));
 	else if (key == "TAGS") song.tags = value.substr(value.find_first_not_of(" "));
 	return true;
-}
-
-bool TxtSongParser::txtParseNote(Song& song, std::string line) {
-    const int MAX_STARTBEAT = 262144; // 2^18, about 2 hours on an average song (depends on BPM)
-    const int MAX_LENGTH = 2048; // A very long note
-	if (line.empty() || line == "\r") return true;
-	if (line[0] == '#') throw SongParserException(song, "Key found in the middle of notes", m_linenum);
-	if (line[line.size() - 1] == '\r') line.erase(line.size() - 1);
-	if (line[0] == 'E') return false;
-	std::istringstream iss(line);
-	if (line[0] == 'B') {
-		int ts;
-		float bpm;
-		iss.ignore();
-		if (!(iss >> ts >> bpm) || ts < 0 || ts > MAX_STARTBEAT)
-        	throw SongParserException(song, "Invalid BPM line format", m_linenum);
-		addBPM(song, static_cast<unsigned int>(ts), bpm, m_gap);
-		return true;
-	}
-	if (line[0] == 'P') {
-		if (m_relative) // FIXME?
-			throw SongParserException(song, "Relative note timing not supported with multiple singers", m_linenum);
-		if (line.size() < 2) throw SongParserException(song, fmt::format("Invalid player info line [too short]: {}", line), m_linenum);
-		else if (line[1] == '1') m_curSinger = CurrentSinger::P1;
-		else if (line[1] == '2') m_curSinger = CurrentSinger::P2;
-		else if (line[1] == '3') m_curSinger = CurrentSinger::BOTH;
-		else if (line.size() < 3) throw SongParserException(song, fmt::format("Invalid player info line [too short]: {}", line), m_linenum);
-		else if (line[2] == '1') m_curSinger = CurrentSinger::P1;
-		else if (line[2] == '2') m_curSinger = CurrentSinger::P2;
-		else if (line[2] == '3') m_curSinger = CurrentSinger::BOTH;
-		else throw SongParserException(song, fmt::format("Invalid player info line [malformed]: {}", line), m_linenum);
-		txtResetState(song);
-		return true;
-	}
-	Note n;
-	n.type = Note::Type(iss.get());
-	unsigned int ts = m_txt.prevts;
-	switch (n.type) {
-		case Note::Type::NORMAL:
-		case Note::Type::RAP:
-		case Note::Type::FREESTYLE:
-		case Note::Type::GOLDEN:
-		case Note::Type::GOLDENRAP:
-		{
-			int readTs = 0;  // read as signed int to check for negative values
-			int readLength = 0;
-			unsigned int length = 0;
-			if (!(iss >> readTs >> readLength >> n.note) || readTs < 0 || readTs > MAX_STARTBEAT || readLength < 0 || readLength > MAX_LENGTH)
-				throw SongParserException(song, "Invalid note line format", m_linenum);
-			ts = static_cast<unsigned int>(readTs);
-			length = static_cast<unsigned int>(readLength);
-			if (length < 1) {
-				SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, m_linenum);
-				length = 1;
-			}
-			n.notePrev = n.note; // No slide notes in TXT yet.
-			if (m_relative) ts += m_txt.relativeShift;
-			if (iss.get() == ' ') std::getline(iss, n.syllable);
-			n.end = tsTime(song, ts + length, m_gap);
-		}
-		break;
-		case Note::Type::SLEEP:
-		{
-			unsigned int end;
-			if (!(iss >> ts >> end)) end = ts;
-			if (m_relative) {
-				ts += m_txt.relativeShift;
-				end += m_txt.relativeShift;
-				m_txt.relativeShift = end;
-			}
-			n.end = tsTime(song, end, m_gap);
-		}
-		break;
-		case Note::Type::SLIDE:
-		case Note::Type::TAP:
-		case Note::Type::HOLDBEGIN:
-		case Note::Type::HOLDEND:
-		case Note::Type::ROLL:
-		case Note::Type::MINE:
-		case Note::Type::LIFT:
-		default:
-			throw SongParserException(song, "Unknown note type", m_linenum);
-	}
-	n.begin = tsTime(song, ts, m_gap);
-	VocalTrack& vocal = song.getVocalTrack(
-	  (m_curSinger == CurrentSinger::P1) || (m_curSinger == CurrentSinger::BOTH)
-	  ? TrackName::VOCAL_LEAD : DUET_P2);
-	Notes& notes = vocal.notes;
-	if (m_relative && notes.empty()) m_txt.relativeShift = ts;
-	m_txt.prevts = ts;
-	// FIXME: These work-arounds don't work for P3 (both singers) case
-	if (n.begin < m_txt.prevtime) {
-		// Oh no, overlapping notes (b0rked file)
-		// Can't do this because too many songs are b0rked: throw std::runtime_error("Note overlaps with previous note");
-		if (notes.size() >= 1) {
-			Note& p = notes.back();
-			if (p.begin > n.begin) {
-				std::string msg{fmt::format("Skipped overlapping notes: {} and {}.", p.syllable, n.syllable)};
-				fmt::format_to(std::back_inserter(song.b0rked), fmt::runtime("{}{}"), !song.b0rked.empty() ? "\n" : "", msg);
-				SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, msg);
-				return true;
-			}
-		} else throw SongParserException(song, "The first note has a negative timestamp");
-	}
-	double prevtime = m_txt.prevtime;
-	m_txt.prevtime = n.end;
-	if (n.type != Note::Type::SLEEP && n.end > n.begin) {
-		vocal.noteMin = std::min(vocal.noteMin, n.note);
-		vocal.noteMax = std::max(vocal.noteMax, n.note);
-	}
-	if (n.type == Note::Type::SLEEP) {
-		if (notes.empty()) return true; // Ignore sleeps at song beginning
-		else {
-			Note& p = notes.back();
-			n.begin = n.end = prevtime; // Normalize sleep notes
-
-			if (p.type == Note::Type::SLEEP) return true; // Ignore consecutive sleeps
-		}
-	}
-	notes.push_back(n);
-	if (m_curSinger == CurrentSinger::BOTH) { song.getVocalTrack(DUET_P2).notes.push_back(n); }
-	return true;
-}
-
-void TxtSongParser::txtResetState(Song& song) {
-	m_txt = TXTState();
-	song.m_bpms.clear();
-	if (m_bpm != 0.0f) { addBPM (song, 0, m_bpm, m_gap); }
 }

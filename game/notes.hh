@@ -97,8 +97,6 @@ struct Note {
 	}
 	/// Check if two notes overlap
 	static bool overlapping(Note const& a, Note const& b) { return (a.end > b.begin && a.type != Note::Type::SLEEP && b.type != Note::Type::SLEEP); }
-  private:
-	double scoreMultiplier() const;
 };
 
 

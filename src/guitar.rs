@@ -1,0 +1,785 @@
+//! Guitar, bass and drums. Chords own their timing data. Holds reference hit
+//! events by index, so neither event growth nor a chart change can dangle them.
+use crate::animation::Animation;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "instrument")]
+pub mod ffi {
+    #[derive(Clone, Copy, Default)]
+    struct Span {
+        begin: f64,
+        end: f64,
+    }
+    struct Lane {
+        pitch: u32,
+        notes: Vec<Span>,
+    }
+    #[derive(Default)]
+    struct Chord {
+        begin: f64,
+        end: f64,
+        ends: [f64; 5],
+        releases: [f64; 5],
+        fret: [bool; 5],
+        cymbal: [bool; 5],
+        event: [usize; 5],
+        polyphony: u32,
+        status: u32,
+        tappable: bool,
+        passed: bool,
+        score: f32,
+    }
+    #[derive(Default)]
+    struct State {
+        score: f64,
+        factor: f64,
+        meter: f64,
+        streak: i32,
+        longest: i32,
+        solo: bool,
+        whammy: f64,
+        fill_hits: f32,
+        level: u32,
+    }
+    enum Effect {
+        Miss,
+        Flame,
+        Kick,
+        ErrorMeter,
+        Power,
+        SoloEnded,
+        Streak,
+        Passed,
+    }
+    struct Notification {
+        effect: Effect,
+        value: f64,
+    }
+    extern "Rust" {
+        type Guitar;
+        fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
+        fn base_pitch(level: u32) -> u32;
+        fn select(self: &mut Guitar, lanes: Vec<Lane>, level: u32) -> bool;
+        fn reset_score(self: &mut Guitar);
+        fn state(self: &Guitar) -> &State;
+        fn chords(self: &Guitar) -> &[Chord];
+        fn solos(self: &Guitar) -> &[Span];
+        fn fills(self: &Guitar) -> &[Span];
+        fn fill_index(self: &Guitar) -> usize;
+        fn can_activate(self: &Guitar) -> bool;
+        fn starpower(self: &Guitar) -> f64;
+        fn correctness(self: &Guitar) -> f64;
+        fn glow(self: &Guitar, event: usize) -> f64;
+        fn whammy(self: &Guitar, event: usize) -> f64;
+        fn pressed(self: &Guitar, button: u32) -> bool;
+        fn set_pressed(self: &mut Guitar, button: u32, down: bool);
+        fn begin_frame(self: &mut Guitar, time: f64);
+        fn input(
+            self: &mut Guitar,
+            time: f64,
+            button: u32,
+            value: f64,
+            noise: f64,
+            penalty: bool,
+            volume: u32,
+        ) -> &[Notification];
+        fn update(self: &mut Guitar, time: f64, volume: u32) -> &[Notification];
+    }
+}
+
+use ffi::{Chord, Effect, Lane, Notification, Span, State};
+
+const WINDOW: f64 = 0.15;
+const PAST: f32 = -0.2;
+const FUTURE: f32 = 1.5;
+const KIDS: u32 = 0;
+const PICK_UP: u32 = 10;
+const PICK_DOWN: u32 = 11;
+const GODMODE: u32 = 0xf00;
+const WHAMMY: u32 = 0xf01;
+
+pub fn base_pitch(level: u32) -> u32 {
+    [60, 60, 72, 84, 96]
+        .get(level as usize)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn points(error: f64) -> f32 {
+    if error < 0.03 {
+        50.0
+    } else if error < 0.05 {
+        45.0
+    } else if error < 0.1 {
+        30.0
+    } else if error < WINDOW {
+        15.0
+    } else {
+        0.0
+    }
+}
+
+impl Span {
+    fn length(self) -> f64 {
+        self.end - self.begin
+    }
+    fn in_window(self, t: f64) -> bool {
+        t >= self.begin - WINDOW && t <= self.end + WINDOW
+    }
+}
+
+impl Chord {
+    fn matches(&self, frets: &[bool; 5]) -> bool {
+        if self.polyphony != 1 {
+            return self.fret == *frets;
+        }
+        // Single notes allow lower frets to be held down.
+        self.fret.iter().rposition(|&x| x) == frets.iter().rposition(|&x| x)
+    }
+}
+
+struct Hit {
+    end: f64,
+    held_until: f64,
+    glow: Animation,
+    whammy: Animation,
+}
+
+#[derive(Default)]
+struct Chart {
+    chords: Vec<Chord>,
+    solos: Vec<Span>,
+    fills: Vec<Span>,
+    maximum: f64,
+}
+
+impl Chart {
+    fn build(lanes: &[Lane], level: u32, drums: bool, bre: bool) -> Self {
+        let find = |pitch| {
+            lanes
+                .iter()
+                .find(|l| l.pitch == pitch)
+                .map(|l| l.notes.as_slice())
+                .unwrap_or_default()
+        };
+        let base = base_pitch(level);
+        let mut pending: [&[Span]; 5] = std::array::from_fn(|i| find(base + i as u32));
+        let mut chart = Self::default();
+        while let Some(time) = pending
+            .iter()
+            .filter_map(|s| s.first().map(|n| n.begin))
+            .min_by(f64::total_cmp)
+        {
+            let mut chord = Chord {
+                begin: time,
+                ..Default::default()
+            };
+            for (fret, notes) in pending.iter_mut().enumerate() {
+                let Some((note, tail)) = notes.split_first() else {
+                    continue;
+                };
+                if note.begin > time {
+                    continue;
+                }
+                chord.end = chord.end.max(note.end);
+                chord.ends[fret] = note.end;
+                chord.fret[fret] = true;
+                chord.polyphony += 1;
+                chart.maximum += 50.0;
+                if note.length() > 0.0 {
+                    chart.maximum += 50.0 * note.length();
+                }
+                *notes = tail;
+            }
+            if !drums
+                && chord.polyphony == 1
+                && let Some(prev) = chart.chords.last()
+            {
+                chord.tappable = prev.end + WINDOW >= time
+                    && !prev.fret.iter().zip(chord.fret).any(|(&a, b)| a && b);
+            }
+            chart.chords.push(chord);
+        }
+
+        if drums {
+            // The original leaves notes after the last tom marker as toms.
+            for fret in 2..5 {
+                let mut next = 0;
+                for tom in find(108 + fret as u32) {
+                    while let Some(chord) = chart.chords.get_mut(next) {
+                        if chord.begin >= tom.end {
+                            break;
+                        }
+                        chord.cymbal[fret] = chord.fret[fret] && chord.begin < tom.begin;
+                        next += 1;
+                    }
+                }
+            }
+        }
+        chart
+            .solos
+            .extend(find(103).iter().copied().filter(|s| s.length() >= 6.0));
+        chart.fills.extend_from_slice(find(124));
+        if (!drums || bre)
+            && let Some(last) = chart.fills.last()
+        {
+            chart.maximum += 50.0 * last.length();
+        }
+        chart
+    }
+}
+
+pub struct Guitar {
+    drums: bool,
+    pro: bool,
+    bre: bool,
+    chart: Chart,
+    next: usize,
+    first_visible: usize,
+    fill: Option<usize>,
+    fill_score: f32,
+    solo_score: f32,
+    solo_total: f32,
+    milestone: i32,
+    state: State,
+    hits: Vec<Hit>,
+    holds: [Option<usize>; 5],
+    pressed: [bool; 10],
+    correctness: Animation,
+    power: Animation,
+    effects: Vec<Notification>,
+}
+
+pub fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar> {
+    Box::new(Guitar {
+        drums,
+        pro,
+        bre,
+        chart: Chart::default(),
+        next: 0,
+        first_visible: 0,
+        fill: None,
+        fill_score: 0.0,
+        solo_score: 0.0,
+        solo_total: 0.0,
+        milestone: 0,
+        state: State::default(),
+        hits: Vec::new(),
+        holds: [None; 5],
+        pressed: [false; 10],
+        correctness: Animation::new(1.0, 5.0),
+        power: Animation::new(0.0, 0.1),
+        effects: Vec::with_capacity(8),
+    })
+}
+
+impl Guitar {
+    pub fn select(&mut self, lanes: Vec<Lane>, level: u32) -> bool {
+        let base = base_pitch(level);
+        if base == 0 || !lanes.iter().any(|l| (base..base + 5).contains(&l.pitch)) {
+            return false;
+        }
+        let mut chart = Chart::build(&lanes, level, self.drums, self.bre);
+        let usable = chart.chords.len() > 1;
+        if usable {
+            self.state.level = level;
+        } else {
+            chart = Chart::build(&lanes, self.state.level, self.drums, self.bre);
+        }
+        self.state.factor = 10000.0 / chart.maximum;
+        self.chart = chart;
+        self.next = 0;
+        self.first_visible = 0;
+        self.fill = None;
+        usable
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+    pub fn chords(&self) -> &[Chord] {
+        &self.chart.chords
+    }
+    pub fn fills(&self) -> &[Span] {
+        &self.chart.fills
+    }
+    pub fn solos(&self) -> &[Span] {
+        &self.chart.solos
+    }
+    pub fn fill_index(&self) -> usize {
+        self.fill.unwrap_or(self.chart.fills.len())
+    }
+    fn fill_span(&self) -> Option<Span> {
+        self.fill.map(|i| self.chart.fills[i])
+    }
+    pub fn can_activate(&self) -> bool {
+        self.state.meter > 6000.0
+    }
+    pub fn starpower(&self) -> f64 {
+        self.power.get()
+    }
+    pub fn correctness(&self) -> f64 {
+        self.correctness.get()
+    }
+    pub fn glow(&self, event: usize) -> f64 {
+        self.hits
+            .get(event.wrapping_sub(1))
+            .map_or(0.0, |h| h.glow.get())
+    }
+    pub fn whammy(&self, event: usize) -> f64 {
+        self.hits
+            .get(event.wrapping_sub(1))
+            .map_or(0.0, |h| h.whammy.get())
+    }
+    pub fn pressed(&self, button: u32) -> bool {
+        self.pressed.get(button as usize).copied().unwrap_or(false)
+    }
+    pub fn set_pressed(&mut self, button: u32, down: bool) {
+        if let Some(key) = self.pressed.get_mut(button as usize) {
+            *key = down;
+        }
+    }
+
+    fn emit(&mut self, effect: Effect, value: f64) {
+        self.effects.push(Notification { effect, value });
+    }
+
+    fn end_streak(&mut self) {
+        self.state.streak = 0;
+        self.milestone = 0;
+    }
+    fn count_hit(&mut self) {
+        self.state.streak += 1;
+        self.state.longest = self.state.longest.max(self.state.streak);
+    }
+    pub fn reset_score(&mut self) {
+        self.end_streak();
+        self.state.longest = 0;
+        self.state.score = 0.0;
+        self.state.meter = 0.0;
+    }
+    fn activate(&mut self) {
+        if self.can_activate() {
+            self.state.meter = 0.0;
+            self.power.value.set(1.0);
+            self.emit(Effect::Power, 0.0);
+        }
+    }
+
+    pub fn begin_frame(&mut self, time: f64) {
+        self.state.whammy = 0.0;
+        let fills = &self.chart.fills;
+        let Some(last) = fills.len().checked_sub(1) else {
+            return;
+        };
+        let horizon = time + f64::from(FUTURE);
+        if let Some(i) = self.fill {
+            if time > fills[i].end - f64::from(PAST) && (i != last || (self.drums && !self.bre)) {
+                self.clear_fill();
+            }
+        } else if self.drums && self.can_activate() {
+            self.fill = fills.iter().position(|f| f.begin >= horizon);
+        } else if (!self.drums && fills[last].begin >= horizon)
+            || (self.drums && self.bre && fills[last].begin <= horizon)
+        {
+            self.fill = Some(last);
+        }
+    }
+
+    fn clear_fill(&mut self) {
+        self.state.fill_hits = 0.0;
+        self.fill_score = 0.0;
+        self.fill = None;
+    }
+
+    fn finish_ending(&mut self) {
+        if self.state.fill_hits > 0.0
+            && self.next + 1 == self.chart.chords.len()
+            && let Some(fill) = self.fill_span()
+        {
+            let length = fill.length() as f32;
+            if self.state.fill_hits / length >= 6.0 {
+                self.state.score += f64::from(self.fill_score);
+                self.state.score += f64::from(50.0 * length);
+            }
+            self.clear_fill();
+        }
+    }
+
+    fn end_hold(&mut self, fret: usize, time: f64, volume: f64) {
+        let Some(i) = self.holds[fret].take() else {
+            return;
+        };
+        self.hits[i].glow.target = 0.0;
+        self.hits[i].whammy.step(0.0);
+        if time > 0.0
+            && let Some(chord) = self
+                .chart
+                .chords
+                .iter_mut()
+                .find(|c| time > c.begin + WINDOW && time < c.end - WINDOW)
+        {
+            chord.releases[fret] = time;
+            self.correctness.value.set(f64::from(volume as f32));
+        }
+    }
+
+    fn fail(&mut self, time: f64, fret: i32, penalty: bool, volume: f64) {
+        if fret == -1 {
+            for i in 0..5 {
+                self.end_hold(i, time, volume);
+            }
+        }
+        if self.starpower() < f64::from(0.01_f32) {
+            self.emit(Effect::Miss, f64::from(fret));
+            if penalty {
+                self.state.score -= if self.state.level == KIDS { 25.0 } else { 50.0 };
+            }
+            self.correctness.step(volume);
+        }
+        self.end_streak();
+    }
+
+    fn record_hit(&mut self, fret: usize) {
+        let chord = &mut self.chart.chords[self.next];
+        if !chord.fret[fret] {
+            return;
+        } // Kids can hit an absent pad.
+        let glow = Animation::new(0.0, 5.0);
+        glow.value.set(1.0);
+        if !self.drums {
+            self.holds[fret] = Some(self.hits.len());
+        }
+        self.hits.push(Hit {
+            end: chord.ends[fret],
+            held_until: chord.begin,
+            glow,
+            whammy: Animation::new(0.0, 0.5),
+        });
+        chord.event[fret] = self.hits.len();
+    }
+
+    pub fn input(
+        &mut self,
+        time: f64,
+        button: u32,
+        value: f64,
+        noise: f64,
+        penalty: bool,
+        volume: u32,
+    ) -> &[Notification] {
+        self.effects.clear();
+        let down = value != 0.0;
+        let volume = f64::from(volume.min(100)) / 100.0;
+        if self.drums {
+            let layer = button >> 8;
+            let pad = (button & 255) as usize;
+            if down && layer < 8 && pad < 5 {
+                self.drum_hit(time, layer, pad, penalty, volume);
+            }
+        } else {
+            if button == GODMODE && down {
+                self.activate();
+            }
+            if button == WHAMMY {
+                self.state.whammy = (1.0 + value + 2.0 * noise) / 4.0;
+            }
+            if button < 5 && !down {
+                self.end_hold(button as usize, time, volume);
+            }
+            self.play(time, button, down, penalty, volume);
+        }
+        if self.state.score < 0.0 {
+            self.state.score = 0.0;
+        }
+        &self.effects
+    }
+
+    fn closest(
+        &self,
+        time: f64,
+        mut accepts: impl FnMut(usize, &Chord) -> bool,
+    ) -> Option<(usize, f64)> {
+        let mut tolerance = WINDOW;
+        let mut best = None;
+        for (i, chord) in self.chart.chords.iter().enumerate().skip(self.next) {
+            if chord.begin > time + tolerance {
+                break;
+            }
+            let error = chord.begin - time;
+            if accepts(i, chord) && error.abs() < tolerance {
+                tolerance = error.abs();
+                best = Some((i, error));
+            }
+        }
+        best
+    }
+
+    fn drum_hit(&mut self, time: f64, layer: u32, fret: usize, penalty: bool, volume: f64) {
+        if let Some(fill) = self.fill_span().filter(|f| f.in_window(time)) {
+            self.state.fill_hits += 1.0;
+            if fret == 4
+                && time >= fill.end - WINDOW
+                && (!self.bre || self.fill_index() + 1 != self.chart.fills.len())
+            {
+                if f64::from(self.state.fill_hits) >= 6.0 * fill.length() {
+                    self.activate();
+                    self.state.score += f64::from(self.fill_score);
+                }
+                self.fill_score = 0.0;
+                self.state.fill_hits = 0.0;
+            }
+            self.emit(Effect::Flame, fret as f64);
+            return;
+        }
+        let kids = self.state.level == KIDS;
+        let Some((best, error)) = self.closest(time, |_, c| {
+            let available = if kids {
+                c.status != c.polyphony
+            } else {
+                c.fret[fret] && c.event[fret] == 0
+            };
+            available && (!self.pro || fret <= 1 || layer == if c.cymbal[fret] { 2 } else { 1 })
+        }) else {
+            self.fail(time, fret as i32, penalty, volume);
+            return;
+        };
+        if self.chart.chords[self.next..best]
+            .iter()
+            .any(|c| c.status < c.polyphony)
+        {
+            self.end_streak();
+        }
+        self.next = best;
+        let chord = &mut self.chart.chords[best];
+        chord.status += 1;
+        self.correctness.step(1.0);
+        self.correctness.target = f64::from(chord.status) / f64::from(chord.polyphony);
+        let score = points(if kids { error.abs() / 2.0 } else { error.abs() });
+        chord.score += score;
+        let complete = chord.status == chord.polyphony;
+        self.record_hit(fret);
+        self.state.score += f64::from(score);
+        if !self.chart.fills.is_empty() {
+            self.state.meter += f64::from(score);
+        }
+        self.emit(Effect::Flame, fret as f64);
+        if fret == 0 {
+            self.emit(Effect::Kick, 0.0);
+        }
+        if complete {
+            self.count_hit();
+            self.finish_ending();
+            self.emit(Effect::ErrorMeter, f64::from(error as f32));
+        }
+    }
+
+    fn play(&mut self, time: f64, button: u32, down: bool, penalty: bool, volume: f64) {
+        let picked = matches!(button, PICK_UP | PICK_DOWN) && down;
+        if self.fill_span().is_some_and(|f| f.in_window(time)) {
+            if down && button < 5 {
+                self.state.fill_hits += 1.0;
+                self.emit(Effect::Flame, f64::from(button));
+            }
+            return;
+        }
+
+        let mut frets = [false; 5];
+        let inactive = || self.starpower() < f64::from(0.001_f32);
+        if picked {
+            frets.copy_from_slice(&self.pressed[1..6]);
+        } else {
+            if button >= 5 || (self.correctness() < 0.5 && inactive()) {
+                return;
+            }
+            let fret = button as usize;
+            if self.pressed[fret + 2..6].iter().any(|&held| held) {
+                return;
+            }
+            if down {
+                frets[fret] = true;
+            } else if let Some(lower) = self.pressed[1..fret + 1].iter().rposition(|&held| held) {
+                frets[lower] = true;
+            } else {
+                return;
+            }
+        }
+
+        let Some((best, error)) = self.closest(time, |i, c| {
+            if c.status > 1 {
+                return false;
+            }
+            if !picked
+                && (c.status > 0
+                    || !c.tappable
+                    || ((i == 0 || self.chart.chords[i - 1].status == 0) && inactive()))
+            {
+                return false;
+            }
+            c.matches(&frets)
+        }) else {
+            if picked {
+                self.fail(time, -1, penalty, volume);
+            }
+            return;
+        };
+        self.next = best;
+        let chord = &mut self.chart.chords[best];
+        let first = chord.score == 0.0;
+        self.state.score -= f64::from(chord.score);
+        self.state.meter -= f64::from(chord.score);
+        chord.score = points(error.abs()) * chord.polyphony as f32;
+        chord.status = 1 + u32::from(picked);
+        self.state.score += f64::from(chord.score);
+        self.state.meter += f64::from(chord.score);
+        let played = chord.fret;
+        if first {
+            self.count_hit();
+        }
+        self.correctness.step(1.0);
+        self.emit(Effect::ErrorMeter, f64::from(error as f32));
+        for (fret, hit) in played.into_iter().enumerate() {
+            if hit {
+                self.record_hit(fret);
+                if first {
+                    self.emit(Effect::Flame, fret as f64);
+                }
+            }
+        }
+        self.finish_ending();
+    }
+
+    fn update_holds(&mut self, time: f64, volume: f64) {
+        let mut count = 0;
+        let mut holding = false;
+        for (fret, index) in self.holds.into_iter().enumerate() {
+            let Some(i) = index else { continue };
+            holding = true;
+            let hit = &mut self.hits[i];
+            hit.glow.step(1.0);
+            hit.whammy.target = self.state.whammy;
+            if self.state.whammy > 0.0 {
+                hit.whammy.value.set(hit.whammy.value.get() + 0.5);
+                if hit.whammy.get() > 1.0 {
+                    hit.whammy.value.set(1.0);
+                }
+            }
+            let last = if hit.end < time { hit.end } else { time };
+            let elapsed = last - hit.held_until;
+            if elapsed < 0.0 {
+                continue;
+            }
+            count += 1;
+            self.state.score += elapsed * 50.0 * self.correctness.get();
+            let multiplier = if hit.whammy.get() > f64::from(0.01_f32) {
+                2.0
+            } else {
+                1.0
+            };
+            self.state.meter += f64::from((elapsed * 50.0 * multiplier) as f32);
+            hit.held_until = time;
+            if time >= hit.end {
+                self.end_hold(fret, time, volume);
+            }
+        }
+        if holding && let Some(chord) = self.chart.chords.get(self.next) {
+            self.correctness.target =
+                (f64::from(count) / f64::from(chord.polyphony)).clamp(0.0, 1.0);
+        }
+    }
+
+    pub fn update(&mut self, time: f64, volume: u32) -> &[Notification] {
+        self.effects.clear();
+        let volume = f64::from(volume.min(100)) / 100.0;
+        while let Some(c) = self.chart.chords.get(self.next) {
+            if time.is_nan() || c.begin + WINDOW >= time {
+                break;
+            }
+            let missed = if self.drums {
+                c.status < c.polyphony
+            } else {
+                c.status == 0
+            };
+            if self.state.solo {
+                self.solo_score += c.score;
+                self.solo_total += c.polyphony as f32 * 50.0;
+            } else if self.solo_total > 0.0 {
+                self.emit(
+                    Effect::SoloEnded,
+                    f64::from((self.solo_score / self.solo_total * 100.0) as u32),
+                );
+                self.solo_score = 0.0;
+                self.solo_total = 0.0;
+            }
+            if missed {
+                self.end_streak();
+            }
+            self.emit(Effect::Passed, time);
+            self.next += 1;
+        }
+        if self
+            .chart
+            .chords
+            .get(self.next)
+            .is_some_and(|c| c.begin < time && c.status == 0)
+        {
+            self.correctness.target = volume;
+        }
+        if !self.drums {
+            self.update_holds(time, volume);
+        }
+        self.state.solo = self
+            .chart
+            .solos
+            .iter()
+            .any(|s| time >= s.begin && time <= s.end);
+        if self.state.streak >= self.milestone + 50 {
+            self.milestone += 50;
+            self.state.meter += 500.0;
+            self.emit(Effect::Streak, f64::from(self.milestone));
+        }
+        if self.starpower() > 0.01 {
+            self.correctness.step(1.0);
+        }
+        if !time.is_nan() {
+            self.lookahead(time);
+        }
+        &self.effects
+    }
+
+    fn lookahead(&mut self, time: f64) {
+        let fill = self
+            .fill_span()
+            .filter(|f| f.begin - time <= f64::from(FUTURE));
+        // Passed chords stay hidden even after a seek. Skip the contiguous
+        // prefix only, since a sustain may outlast several following chords.
+        for chord in &mut self.chart.chords[self.first_visible..] {
+            let begin = (chord.begin - time) as f32;
+            if begin > FUTURE {
+                break;
+            }
+            let end = if self.drums {
+                begin
+            } else {
+                (chord.end - time) as f32
+            };
+            if end < PAST {
+                chord.passed = true;
+            } else if !chord.passed
+                && chord.status == 0
+                && fill.is_some_and(|f| f.in_window(chord.begin))
+            {
+                chord.status = chord.polyphony;
+                self.fill_score += chord.polyphony as f32 * 50.0;
+            }
+        }
+        while self
+            .chart
+            .chords
+            .get(self.first_visible)
+            .is_some_and(|c| c.passed)
+        {
+            self.first_visible += 1;
+        }
+    }
+}

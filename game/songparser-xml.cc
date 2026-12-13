@@ -1,6 +1,7 @@
 #include "songparser-xml.hh"
 
 #include "i18n.hh"
+#include "performous-core/src/charts.rs.h"
 #include "libxml++.hh"
 #include "songparserutil.hh"
 #include "util.hh"
@@ -34,16 +35,8 @@ void XmlSongParser::parse(Song& song) {
 /// 'Magick' to check if this file looks like correct format
 bool XmlSongParser::check(std::string const& data) {
 	static const std::string header = "<?";
-	return std::equal(header.begin(), header.end(), data.begin());
+	return data.compare(0, header.size(), header) == 0;
 }
-
-
-/*
-// LibXML2 logging facility
-extern "C" void xmlLogger(void* logger, char const* msg, ...) { if (logger) *(std::ostream*)logger << msg; }
-void enableXMLLogger(std::ostream& os = std::cerr) { xmlSetGenericErrorFunc(&os, xmlLogger); }
-void disableXMLLogger() { xmlSetGenericErrorFunc(NULL, xmlLogger); }
-*/
 
 namespace {
 	/// Value of a mandatory attribute; throws (instead of dereferencing null) when a song file omits it
@@ -60,13 +53,8 @@ namespace {
 		}
 		void load(std::string const& buf) {
 			set_substitute_entities();
-			/*
-			struct DisableLogger {
-				DisableLogger() { disableXMLLogger(); }
-				~DisableLogger() { enableXMLLogger(); }
-			} disabler;
-			*/
 			parse_memory(buf);
+			if (!get_document() || !get_document()->get_root_node()) throw std::runtime_error("Missing XML root element");
 			nsmap["ss"] = get_document()->get_root_node()->get_namespace_uri();
 		}
 		bool find(xmlpp::Element const& elem, std::string xpath, xmlpp::const_NodeSet& n) {
@@ -76,12 +64,6 @@ namespace {
 		}
 		bool find(std::string const& xpath, xmlpp::const_NodeSet& n) {
 			return find(*get_document()->get_root_node(), xpath, n);
-		}
-		bool getValue(std::string const& xpath, std::string& result) {
-			xmlpp::const_NodeSet n;
-			if (!find(xpath, n)) return false;
-			result = xmlpp::get_first_child_text(dynamic_cast<const xmlpp::Element&>(*n[0]))->get_content();
-			return true;
 		}
 	};
 
@@ -94,17 +76,6 @@ namespace {
 		return true;
 	}
 
-	void addNoteToTrack(VocalTrack& vocal, const Note& note) {
-		if (note.type == Note::Type::SLEEP) {
-			// Skip extra sleep notes
-			if (vocal.notes.empty() || vocal.notes.back().type == Note::Type::SLEEP) return;
-		}
-		else {
-			vocal.noteMin = std::min(vocal.noteMin, note.note);
-			vocal.noteMax = std::max(vocal.noteMax, note.note);
-		}
-		vocal.notes.push_back(note);
-	}
 }
 
 /// Parse header data for Songs screen
@@ -167,73 +138,46 @@ void XmlSongParser::xmlParse(Song& song) {
 	if (tracks.empty()) throw std::runtime_error("No valid tracks or sentences found");
 	// Process each vocalTrack separately; use the same XML (version 1) track twice if needed
 	unsigned players = clamp<unsigned>(static_cast<unsigned>(song.vocalTracks.size()), 1, 2);  // Don't count "Together" track
+	std::vector<charts::Tempo> tempos;
+	for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
 	auto vocalIt = song.vocalTracks.begin();
 	for (unsigned player = 0; player < players; ++player, ++vocalIt) {
 		if (vocalIt == song.vocalTracks.end()) throw std::logic_error("SongParser-xml vocalIt past the end");
 		VocalTrack& vocal = vocalIt->second;
 		auto const& trackElem = dynamic_cast<xmlpp::Element const&>(*tracks[player % tracks.size()]);
-		std::string sentenceSinger = "Solo 1";  // The default value
 		xmlpp::const_NodeSet sentences;
 		dom.find(trackElem, "ss:SENTENCE", sentences);
-		unsigned ts = 0;
-		for (auto it = sentences.begin(); it != sentences.end(); ++it ) {
-			auto const& sentenceNode = dynamic_cast<xmlpp::Element const&>(**it);
-			// Check if SENTENCE has new attributes
-			{
-				auto attr = sentenceNode.get_attribute("Part");
-				if (attr) song.songsections.push_back(Song::SongSection(attr->get_value(), tsTime(song, ts, 0.0)));
-				attr = sentenceNode.get_attribute("Singer");
-				if (attr) sentenceSinger = attr->get_value();
+		rust::Vec<charts::Sentence> rows;
+		rows.reserve(sentences.size());
+		for (auto const& node: sentences) {
+			auto const& element = dynamic_cast<xmlpp::Element const&>(*node);
+			charts::Sentence row{};
+			if (auto part = element.get_attribute("Part")) {
+				row.has_section = true;
+				row.section = std::string(part->get_value());
 			}
-			// Begin each sentence with sleep (extras will be purged in addNoteToTrack)
-			{
-				Note sleep;
-				sleep.type = Note::Type::SLEEP;
-				sleep.begin = sleep.end = tsTime(song, ts, 0.0);
-				addNoteToTrack(vocal, sleep);
+			if (auto singer = element.get_attribute("Singer")) {
+				row.has_singer = true;
+				row.singer = std::string(singer->get_value());
 			}
-			// Notes of a sentence
 			xmlpp::const_NodeSet notes;
-			dom.find(sentenceNode, "ss:NOTE", notes);
+			dom.find(element, "ss:NOTE", notes);
+			row.notes.reserve(notes.size());
 			for (auto const& elem: notes) {
-				auto const& noteNode = dynamic_cast<xmlpp::Element const&>(*elem);
-				Note n = xmlParseNote(song, noteNode, ts);
-				if (n.note == 0.0f) continue;
-				// Skip sentences that do not belong to current player
-				if (player != 0 && sentenceSinger == "Solo 1") continue;
-				if (players > 1 && player != 1 && sentenceSinger == "Solo 2") continue;
-				// Actually add the note to current player's track...
-				addNoteToTrack(vocal, n);
-			}  // notes
-		}  // sentences
-	} // players (vocal tracks)
-}
-
-Note XmlSongParser::xmlParseNote(Song& song, xmlpp::Element const& noteNode, unsigned& ts) {
-	Note n;
-	std::string lyric = requiredAttribute(noteNode, "Lyric");
-	// Pretty print hyphenation
-	if (lyric.size() > 0 && lyric[lyric.size() - 1] == '-') {
-		if (lyric.size() > 1 && lyric[lyric.size() - 2] == ' ') lyric.erase(lyric.size() - 2);
-		else lyric[lyric.size() - 1] = '~';
+				auto const& note = dynamic_cast<xmlpp::Element const&>(*elem);
+				charts::XmlNote value{};
+				value.lyric = requiredAttribute(note, "Lyric");
+				assign(value.pitch, requiredAttribute(note, "MidiNote"));
+				assign(value.duration, requiredAttribute(note, "Duration"));
+				value.freestyle = note.get_attribute("FreeStyle") != nullptr;
+				value.bonus = note.get_attribute("Bonus") != nullptr;
+				row.notes.push_back(std::move(value));
+			}
+			rows.push_back(std::move(row));
+		}
+		auto melody = charts::singstar(std::move(rows), {tempos.data(), tempos.size()}, player, players);
+		importNotes(vocal, melody.voice);
+		for (auto const& part: melody.sections)
+			song.songsections.emplace_back(std::string(part.name), part.begin);
 	}
-	else {
-		lyric += ' ';
-	}
-	int note;
-	double duration;
-	SongParserUtil::assign(note, requiredAttribute(noteNode, "MidiNote").c_str());
-	SongParserUtil::assign(duration, requiredAttribute(noteNode, "Duration").c_str());
-	if (noteNode.get_attribute("FreeStyle")) n.type = Note::Type::FREESTYLE;
-	else if (noteNode.get_attribute("Bonus")) n.type = Note::Type::GOLDEN;
-	else n.type = Note::Type::NORMAL;
-
-	n.begin = tsTime(song, ts, 0.0);
-	ts += static_cast<unsigned>(duration);
-	n.end = tsTime(song, ts, 0.0);
-	n.syllable = lyric;
-	n.note = static_cast<float>(note);
-	n.notePrev = static_cast<float>(note);
-
-	return n;
 }

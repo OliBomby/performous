@@ -46,7 +46,8 @@ class NoteGraph {
 	AnimValue m_nlTop, m_nlBottom;
 	Notes::const_iterator m_songit;
 	double m_time;
-	float m_max, m_min, m_noteUnit, m_baseY, m_baseX;
+	notegraph::View m_view{};
+	rust::Vec<notegraph::Vertex> m_waveVertices;
 	const NoteGraphScalerPtr m_scaler;
 };
 

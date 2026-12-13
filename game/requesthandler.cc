@@ -262,12 +262,12 @@ void RequestHandler::Post(web::http::http_request request)
 		try {
 			unsigned songIdToMove = jsonPostBody[utility::conversions::to_string_t("songId")].as_number().to_uint32();
 			unsigned positionToMoveTo = jsonPostBody[utility::conversions::to_string_t("position")].as_number().to_uint32();
-			unsigned sizeOfPlaylist = static_cast<unsigned>(m_game.getCurrentPlayList().getList().size());
-			if (songIdToMove > sizeOfPlaylist - 1) {
+			unsigned sizeOfPlaylist = static_cast<unsigned>(m_game.getCurrentPlayList().size());
+			if (songIdToMove >= sizeOfPlaylist) {
 				request.reply(web::http::status_codes::BadRequest, "Not gonna move the unknown song you've provided \"" + std::to_string(songIdToMove + 1) + "\". Please make a valid request.");
 				return;
 			}
-			if (positionToMoveTo <= sizeOfPlaylist - 1) {
+			if (positionToMoveTo < sizeOfPlaylist) {
 				m_game.getCurrentPlayList().move(songIdToMove, positionToMoveTo);
 				ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
 				m_pp->triggerSongListUpdate();

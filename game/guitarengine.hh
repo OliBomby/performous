@@ -11,41 +11,8 @@
 #include <map>
 #include <vector>
 
-struct GuitarChord {
-	double begin, end;
-	bool fret[5];
-	bool fret_cymbal[5];
-	Duration const* dur[5];
-	unsigned polyphony;
-	bool tappable;
-	bool passed; // Set to true for notes that should not re-appear when rewinding
-	unsigned status; // Guitar: 0 = not played, 1 = tapped, 2 = picked, drums: number of pads hit
-	float score;
-	mutable AnimValue hitAnim[5]; // Graphics only
-	double releaseTimes[5];
-	GuitarChord(): begin(), end(), polyphony(), tappable(), passed(), status(), score() {
-		std::fill(fret, fret + 5, false);
-		std::fill(fret_cymbal, fret_cymbal + 5, false);
-		std::fill(dur, dur + 5, static_cast<Duration const*>(nullptr));
-		std::fill(hitAnim, hitAnim + 5, AnimValue(0.0, 1.5));
-		std::fill(releaseTimes, releaseTimes + 5, 0.0);
-	}
-	bool matches(bool const* fretPressed) {
-		if (polyphony == 1) {
-			bool shadowed = true;
-			for (int i = 0; i < 5; ++i) {
-				if (fret[i]) shadowed = false;
-				if (!shadowed && fret[i] != fretPressed[i]) return false;
-			}
-			return true;
-		}
-		return std::equal(fret, fret + 5, fretPressed);
-	}
-};
-
-static inline bool operator==(GuitarChord const& a, GuitarChord const& b) {
-	return std::equal(a.fret, a.fret + 5, b.fret);
-}
+#include "performous-core/src/guitar.rs.h"
+#include <array>
 
 /// Gameplay rules and scoring of guitar, bass and drums tracks, without graphics, audio or config.
 /// Feed it the song time and input events; it reports what happened through a Listener.
@@ -96,7 +63,7 @@ class GuitarEngine {
 
 	// Call these once per frame, in this order: beginFrame, setPressed/input for each event, update
 	void beginFrame(double time);
-	void setPressed(unsigned num, bool pressed) { m_pressed[num] = pressed; } ///< Guitar frets held: num = fret + 1
+	void setPressed(unsigned num, bool pressed) { m_core->set_pressed(num, pressed); } ///< Guitar frets held: num = fret + 1
 	void input(double time, input::Event ev);
 	void update(double time);
 
@@ -104,76 +71,34 @@ class GuitarEngine {
 	Settings settings;
 	/// Random part (0..1) of the whammy value, replaceable so that a recorded game can be replayed exactly
 	std::function<double()> whammyNoise = [] { return std::rand() / double(RAND_MAX); };
-	Difficulty difficulty() const { return m_level; }
-	typedef std::vector<GuitarChord> Chords;
-	Chords const& chords() const { return m_chords; }
-	std::vector<PlayEvent> const& events() const { return m_events; }
-	unsigned noteEvent(Duration const* dur) const; ///< Index + 1 in events() of the note's hit, 0 if not played
-	std::vector<Duration> const& solos() const { return m_solos; }
-	Durations const& drumfills() const { return m_drumfills; }
-	Durations::const_iterator drumfillIt() const { return m_dfIt; } ///< Current drum fill, drumfills().end() if none
-	float drumfillHits() const { return m_drumfillHits; }
-	double getNotesBeginTime() const { return m_chords.front().begin; }
-	bool pressed(unsigned num) const { return m_pressed[num]; }
-	bool solo() const { return m_solo; }
-	bool canActivateStarpower() const { return (m_starmeter > 6000); }
-	AnimValue const& starpower() const { return m_starpower; }
-	AnimValue const& correctness() const { return m_correctness; }
-	double score() const { return m_score; }
-	double scoreFactor() const { return m_scoreFactor; }
-	double starmeter() const { return m_starmeter; }
-	int streak() const { return m_streak; }
-	int longestStreak() const { return m_longestStreak; }
-	double whammy() const { return m_whammy; }
+	Difficulty difficulty() const { return static_cast<Difficulty>(m_core->state().level); }
+	auto chords() const { return m_core->chords(); }
+	auto solos() const { return m_core->solos(); }
+	auto drumfills() const { return m_core->fills(); }
+	auto drumfillIt() const { return drumfills().begin() + static_cast<std::ptrdiff_t>(m_core->fill_index()); }
+	float drumfillHits() const { return m_core->state().fill_hits; }
+	double getNotesBeginTime() const { return chords().empty() ? getInf() : chords().front().begin; }
+	bool pressed(unsigned num) const { return m_core->pressed(num); }
+	bool solo() const { return m_core->state().solo; }
+	bool canActivateStarpower() const { return m_core->can_activate(); }
+	double starpower() const { return m_core->starpower(); }
+	double correctness() const { return m_core->correctness(); }
+	double score() const { return m_core->state().score; }
+	double scoreFactor() const { return m_core->state().factor; }
+	double starmeter() const { return m_core->state().meter; }
+	int streak() const { return m_core->state().streak; }
+	int longestStreak() const { return m_core->state().longest; }
+	double whammy() const { return m_core->state().whammy; }
 	bool proMode() const { return m_proMode; }
+	double glow(size_t event) const { return m_core->glow(event); }
+	double whammy(size_t event) const { return m_core->whammy(event); }
+	AnimValue& hitAnimation(size_t chord, unsigned fret) { return m_animation[chord][fret]; }
 
   private:
-	/// Rules over the chords from time + past to time + future (the visible part of the neck, where they
-	/// used to run while drawing): mark chords as passed and give the notes under a drum fill / Big Rock
-	/// Ending for free.
-	void updateLookahead(double time);
-	void updateChords();
-	bool updateTom(unsigned int tomTrack, int fretId); // returns true if this tom track exists
-	void activateStarpower();
-	double missVolumeTarget() const;
-	void fail(double time, int fret);
-	void endHold(unsigned fret, double time = 0.0);
-	void endBRE();
-	void endStreak() { m_streak = 0; m_bigStreak = 0; }
-	void updateDrumFill(double time);
-	void drumHit(double time, unsigned layer, unsigned fret);
-	void guitarPlay(double time, input::Event const& ev);
-
+	void notify(rust::Slice<instrument::Notification const> effects);
 	Listener& m_listener;
-	bool m_drums; /// are we using drums?
-	bool m_proMode; /// true if pro drums. (it would be better to split guitar/trum tracks into sep classes)
-	bool m_songHasBRE;
-	unsigned m_pads = 5;
-	Difficulty m_level;
-	InstrumentTrack const* m_track = nullptr;
-	Chords m_chords;
-	Chords::iterator m_chordIt;
-	typedef std::map<Duration const*, unsigned> NoteStatus; // Note in song to m_events[unsigned - 1] or 0 for not played
-	NoteStatus m_notes;
-	std::vector<PlayEvent> m_events;
-	unsigned m_holds[max_panels]; /// active hold notes
-	bool m_pressed[max_panels]; /// is certain panel pressed currently
-	std::vector<Duration> m_solos; /// holds guitar solos
-	std::vector<Duration> m_drumfills; /// holds drum fills (used for activating GodMode)
-	Durations::const_iterator m_dfIt; /// current drum fill
-	AnimValue m_correctness;
-	AnimValue m_starpower; /// how long the GodMode lasts (also used in fading the effect)
-	double m_score; /// unnormalized scores
-	double m_scoreFactor; /// normalization factor
-	double m_starmeter; /// when this is high enough, GodMode becomes available
-	int m_streak; /// player's current streak/combo
-	int m_longestStreak; /// player's longest streak/combo
-	int m_bigStreak; /// next limit when a popup appears
-	float m_drumfillHits; /// keeps track that enough hits are scored
-	float m_drumfillScore; /// max score for the notes under drum fill
-	float m_soloTotal; /// maximum solo score
-	float m_soloScore; /// score during solo
-	bool m_solo; /// are we currently playing a solo
-	bool m_hasTomTrack; /// true if the track has at least one tom track
-	double m_whammy; /// whammy value for pitch shift
+	bool m_drums;
+	bool m_proMode;
+	rust::Box<instrument::Guitar> m_core;
+	std::vector<std::array<AnimValue, 5>> m_animation;
 };

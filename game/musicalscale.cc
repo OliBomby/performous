@@ -1,5 +1,6 @@
 #include "musicalscale.hh"
 #include "util.hh"
+#include "performous-core/src/vocals.rs.h"
 
 #include <fmt/format.h>
 
@@ -9,14 +10,13 @@ MusicalScale& MusicalScale::clear() { m_freq = m_note = getNaN(); return *this; 
 
 MusicalScale& MusicalScale::setFreq(double freq) {
 	m_freq = freq;
-	m_note = m_baseId + 12.0 * std::log(freq / m_baseFreq) / std::log(2.0);
-	if (!isValid()) m_note = getNaN();
+	m_note = vocals::frequency_to_note(freq, m_baseFreq);
 	return *this;
 }
 
 MusicalScale& MusicalScale::setNote(double note) {
 	m_note = note;
-	m_freq = m_baseFreq * std::pow(2.0, (m_note - m_baseId) / 12.0);
+	m_freq = vocals::note_to_frequency(note, m_baseFreq);
 	return *this;
 }
 

@@ -1,0 +1,16 @@
+//! Gameplay and song loading shared by the desktop game and the replay tests.
+#![deny(unsafe_code)]
+
+pub mod animation;
+pub mod audio;
+pub mod charts;
+pub mod dance;
+pub mod graph;
+pub mod guitar;
+pub mod midi;
+pub mod playback;
+pub mod playlist;
+pub mod vocals;
+
+#[cfg(test)]
+mod replays;

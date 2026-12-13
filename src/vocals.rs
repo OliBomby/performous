@@ -1,0 +1,332 @@
+//! Vocal score integration. Time intervals may straddle more than one syllable.
+use crate::animation::remainder;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "vocals")]
+pub mod ffi {
+    #[derive(Copy, Clone)]
+    struct Note {
+        begin: f64,
+        end: f64,
+        pitch: f32,
+        kind: u8,
+    }
+
+    #[derive(Copy, Clone)]
+    struct Light {
+        index: usize,
+        fade: f32,
+        power: f32,
+        star: bool,
+        finished: bool,
+    }
+
+    #[derive(Copy, Clone)]
+    struct Feedback {
+        score: f64,
+        previous_line: f64,
+        flash: bool,
+        activity: u32,
+    }
+
+    #[derive(Copy, Clone)]
+    struct Reading {
+        detected: bool,
+        pitch: f64,
+        frequency: f64,
+        db: f64,
+    }
+
+    struct Frame {
+        player: usize,
+        frequency: f64,
+        db: f64,
+        feedback: Feedback,
+        light_end: usize,
+    }
+
+    #[derive(Default)]
+    struct Updates {
+        frames: Vec<Frame>,
+        lights: Vec<Light>,
+    }
+
+    extern "Rust" {
+        type Session;
+        fn new_session() -> Box<Session>;
+        fn add(self: &mut Session, notes: Vec<Note>, factor: f64, end: f64);
+        fn record(self: &Session, readings: &[Reading], difficulty: u32);
+        fn receive(self: &Session, updates: &mut Updates);
+        fn delay(self: &Session, position: f64) -> f64;
+        fn pitch_difference(target: f64, pitch: f64) -> f64;
+        fn full(difficulty: u32) -> f64;
+        fn nonzero(difficulty: u32) -> f64;
+        fn maximum(self: &Note) -> f64;
+        fn overlap(self: &Note, begin: f64, end: f64) -> f64;
+        fn power(self: &Note, pitch: f64, difficulty: u32) -> f32;
+        fn score(self: &Note, pitch: f64, begin: f64, end: f64, difficulty: u32) -> f64;
+        fn frequency_to_note(frequency: f64, base: f64) -> f64;
+        fn note_to_frequency(pitch: f64, base: f64) -> f64;
+    }
+}
+
+use ffi::{Feedback, Frame, Light, Note, Reading, Updates};
+use std::sync::Mutex;
+
+pub fn frequency_to_note(frequency: f64, base: f64) -> f64 {
+    let pitch = 69.0 + 12.0 * (frequency / base).ln() / std::f64::consts::LN_2;
+    if (0.0..=127.0).contains(&pitch) {
+        pitch
+    } else {
+        f64::NAN
+    }
+}
+
+pub fn note_to_frequency(pitch: f64, base: f64) -> f64 {
+    base * 2.0_f64.powf((pitch - 69.0) / 12.0)
+}
+
+pub fn pitch_difference(target: f64, pitch: f64) -> f64 {
+    remainder(pitch - target, 12.0)
+}
+
+pub fn full(difficulty: u32) -> f64 {
+    if difficulty == 2 { 0.2151 } else { 0.5 }
+}
+
+pub fn nonzero(difficulty: u32) -> f64 {
+    match difficulty {
+        2 => 0.5,
+        1 => 1.0,
+        _ => 1.5,
+    }
+}
+
+impl Note {
+    fn weight(&self) -> f64 {
+        match self.kind {
+            b'*' | b'G' => 2.0,
+            b'F' | b'R' | b':' | b'+' | b'1'..=b'4' | b'M' | b'L' => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    pub fn maximum(&self) -> f64 {
+        self.weight() * (self.end - self.begin)
+    }
+
+    pub fn overlap(&self, begin: f64, end: f64) -> f64 {
+        let start = if begin < self.begin {
+            self.begin
+        } else {
+            begin
+        };
+        let finish = if self.end < end { self.end } else { end };
+        (finish - start).max(0.0)
+    }
+
+    pub fn power(&self, pitch: f64, difficulty: u32) -> f32 {
+        if self.kind == b'F' {
+            return 1.0;
+        }
+        let error = pitch_difference(f64::from(self.pitch), pitch).abs();
+        let limit = nonzero(difficulty);
+        ((limit - error) / (limit - full(difficulty))).clamp(0.0, 1.0) as f32
+    }
+
+    pub fn score(&self, pitch: f64, begin: f64, end: f64, difficulty: u32) -> f64 {
+        self.weight() * f64::from(self.power(pitch, difficulty)) * self.overlap(begin, end)
+    }
+}
+
+pub struct Singer {
+    notes: Vec<Note>,
+    factor: f64,
+    next: usize,
+    note_score: f64,
+    line_score: f64,
+    line_max: f64,
+    feedback: Feedback,
+    lights: Vec<Light>,
+}
+
+pub fn new_singer(notes: Vec<Note>, factor: f64) -> Box<Singer> {
+    Box::new(Singer {
+        notes,
+        factor,
+        next: 0,
+        note_score: 0.0,
+        line_score: 0.0,
+        line_max: 0.0,
+        feedback: Feedback {
+            score: 0.0,
+            previous_line: -1.0,
+            flash: false,
+            activity: 0,
+        },
+        lights: Vec::with_capacity(2),
+    })
+}
+
+impl Singer {
+    pub fn lights(&self) -> &[Light] {
+        &self.lights
+    }
+
+    fn rank(&mut self) {
+        if self.line_max != 0.0 {
+            return;
+        }
+        for note in self.notes[..self.next]
+            .iter()
+            .rev()
+            .take_while(|n| n.kind != b'-')
+        {
+            self.line_max += self.factor * note.maximum();
+        }
+        self.feedback.previous_line = if self.line_max > 0.0 {
+            self.feedback.flash = true;
+            self.line_score / self.line_max
+        } else {
+            -1.0
+        };
+        self.line_score = 0.0;
+    }
+
+    pub fn advance(
+        &mut self,
+        begin: f64,
+        end: f64,
+        detected: bool,
+        pitch: f64,
+        difficulty: u32,
+    ) -> &Feedback {
+        self.feedback.activity = if detected {
+            1000
+        } else {
+            self.feedback.activity.saturating_sub(1)
+        };
+        self.feedback.flash = false;
+        self.lights.clear();
+        while let Some(&note) = self.notes.get(self.next) {
+            if end < note.begin {
+                break;
+            }
+            let duration = note.overlap(begin, end);
+            let power = if detected {
+                note.power(pitch, difficulty)
+            } else {
+                0.0
+            };
+            if detected {
+                let added = self.factor * (note.weight() * f64::from(power) * duration);
+                self.feedback.score += added;
+                self.note_score += added;
+                self.line_score += added;
+            }
+            if note.kind == b'-' {
+                self.rank();
+            } else {
+                self.line_max = 0.0;
+            }
+            let finished = end >= note.end || note.end.is_nan();
+            let star = finished
+                && matches!(note.kind, b':' | b'+' | b'*' | b'G')
+                && self.note_score / self.factor / note.maximum() > 0.8;
+            self.lights.push(Light {
+                index: self.next,
+                fade: 0.05_f64.powf(duration) as f32,
+                power,
+                star,
+                finished,
+            });
+            if !finished {
+                break;
+            }
+            self.next += 1;
+            self.note_score = 0.0;
+        }
+        if self.next == self.notes.len() {
+            self.rank();
+        }
+        self.feedback.score = self.feedback.score.clamp(0.0, 1.0);
+        &self.feedback
+    }
+}
+
+/// Only the worker changes scoring state. Presentation takes ownership of all
+/// completed ticks in one swap, so it never waits on the worker during drawing.
+#[derive(Default)]
+pub struct Session(Mutex<Scoring>);
+
+#[derive(Default)]
+struct Scoring {
+    voices: Vec<(Box<Singer>, usize)>,
+    tick: usize,
+    time: f64,
+    pending: Updates,
+}
+
+pub fn new_session() -> Box<Session> {
+    Box::default()
+}
+
+const TIMESTEP: f64 = 0.01;
+
+impl Session {
+    pub fn add(&mut self, notes: Vec<Note>, factor: f64, end: f64) {
+        // A sparse or malformed chart must not preallocate the entire pitch history.
+        let ticks = if end.is_finite() {
+            (end / TIMESTEP) as usize
+        } else {
+            0
+        };
+        self.0
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .voices
+            .push((new_singer(notes, factor), ticks));
+    }
+
+    pub fn delay(&self, position: f64) -> f64 {
+        let time = self.0.lock().unwrap_or_else(|e| e.into_inner()).time;
+        if position.is_nan() {
+            TIMESTEP
+        } else {
+            (time - position).clamp(0.0, TIMESTEP)
+        }
+    }
+
+    pub fn record(&self, readings: &[Reading], difficulty: u32) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let tick = state.tick;
+        let begin = tick as f64 * TIMESTEP;
+        let end = (tick + 1) as f64 * TIMESTEP;
+        let Scoring {
+            voices, pending, ..
+        } = &mut *state;
+        for (player, ((voice, limit), reading)) in voices.iter_mut().zip(readings).enumerate() {
+            if tick >= *limit {
+                continue;
+            }
+            let feedback = *voice.advance(begin, end, reading.detected, reading.pitch, difficulty);
+            pending.lights.extend_from_slice(voice.lights());
+            pending.frames.push(Frame {
+                player,
+                frequency: reading.frequency,
+                db: reading.db,
+                feedback,
+                light_end: pending.lights.len(),
+            });
+        }
+        state.tick += 1;
+        state.time += TIMESTEP;
+    }
+
+    pub fn receive(&self, updates: &mut Updates) {
+        updates.frames.clear();
+        updates.lights.clear();
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::swap(&mut state.pending, updates);
+    }
+}

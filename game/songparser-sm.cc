@@ -2,12 +2,12 @@
 
 #include "fs.hh"
 #include "songparserutil.hh"
-#include "unicode.hh"
+#include "performous-core/src/charts.rs.h"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <map>
+#include <iterator>
 #include <stdexcept>
 
 /// @file
@@ -41,7 +41,7 @@ void SmSongParser::parse(Song& song) {
 
 /// 'Magick' to check if this file looks like correct format
 bool SmSongParser::check(std::string const& data) {
-	if (data[0] != '#' || data[1] < 'A' || data[1] > 'Z') return false;
+	if (data.size() < 2 || data[0] != '#' || data[1] < 'A' || data[1] > 'Z') return false;
 	for (char ch: data) {
 		if (ch == '\n') return false;
 		if (ch == ';') return true;
@@ -77,50 +77,23 @@ bool SmSongParser::smParseField(Song& song, std::string line) {
 	if (pos == std::string::npos) throw std::runtime_error("Invalid sm format, should be #key:value");
 	std::string key = trim(line.substr(1, pos - 1));
 	if (key == "NOTES") {
-		/*All remaining data is parsed here.
-			All five lines of note metadata is read first and then smParseNotes is called to read
-			the actual note data.
-			All data is read into song.danceTracks map container.
-		*/
-
-		while (getline(line)) {
-			//<NotesType>:
-			std::string notestype = trim(line.substr(0, line.find_first_of(':')));
-			notestype = UnicodeUtil::toLower(notestype);
-			//<Description>:
-			if(!getline(line)) { throw std::runtime_error("Required note data missing"); }
-			std::string description = trim(line.substr(0, line.find_first_of(':')));
-			//<DifficultyClass>:
-			if(!getline(line)) { throw std::runtime_error("Required note data missing"); }
-			std::string difficultyclass = trim(line.substr(0, line.find_first_of(':')));
-			difficultyclass = UnicodeUtil::toUpper(difficultyclass);
-			DanceDifficulty danceDifficulty = DanceDifficulty::COUNT;
-			if(difficultyclass == "BEGINNER") danceDifficulty = DanceDifficulty::BEGINNER;
-			if(difficultyclass == "EASY") danceDifficulty = DanceDifficulty::EASY;
-			if(difficultyclass == "MEDIUM") danceDifficulty = DanceDifficulty::MEDIUM;
-			if(difficultyclass == "HARD") danceDifficulty = DanceDifficulty::HARD;
-			if(difficultyclass == "CHALLENGE") danceDifficulty = DanceDifficulty::CHALLENGE;
-
-			//ignoring difficultymeter and radarvalues
-			//<DifficultyMeter>:
-			if(!getline(line)) { throw std::runtime_error("Required note data missing"); }
-			if(!getline(line)) { throw std::runtime_error("Required note data missing"); }
-
-			//<NoteData>:
-			Notes notes = smParseNotes(song, line);
-
-			//Here all note data from the current track is inserted into containers
-			// TODO: support other track types. For now all others are simply ignored.
-			if (notestype == "dance-single" || notestype == "dance-double" || notestype == "dance-solo"
-			  || notestype == "pump-single" || notestype == "ez2-single" || notestype == "ez2-real"
-			  || notestype == "para-single") {
-				DanceTrack danceTrack(description, notes);
-				if (song.danceTracks.find(notestype) == song.danceTracks.end() ) {
-					DanceDifficultyMap danceDifficultyMap;
-					song.danceTracks.insert(std::make_pair(notestype, danceDifficultyMap));
-				}
-				song.danceTracks[notestype].insert(std::make_pair(danceDifficulty, danceTrack));
+		std::vector<charts::Tempo> tempos;
+		for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
+		std::string input(std::istreambuf_iterator<char>{m_ss}, {});
+		for (auto const& track: charts::steps(input, {tempos.data(), tempos.size()}, m_linenum, m_tsEnd)) {
+			Notes notes;
+			notes.reserve(track.arrows.size());
+			for (auto const& a: track.arrows) {
+				auto& note = notes.emplace_back();
+				note.type = static_cast<Note::Type>(a.kind);
+				note.begin = a.begin;
+				note.end = a.end;
+				note.phase = a.phase;
+				note.note = static_cast<float>(a.panel);
 			}
+			std::string description(track.description);
+			song.danceTracks[std::string(track.mode)].try_emplace(
+				static_cast<DanceDifficulty>(track.difficulty), description, notes);
 		}
 		return false;
 	}
@@ -180,93 +153,6 @@ bool SmSongParser::smParseField(Song& song, std::string line) {
 	// Add beat info to song
 	return true;
 }
-
-
-
-
-Notes SmSongParser::smParseNotes(Song& song, std::string line) {
-	//container for dance songs
-	typedef std::map<unsigned, Note> DanceChord;	//int indicates "arrow" position (cmp. fret in guitar)
-	typedef std::vector<DanceChord> DanceChords;
-
-	DanceChords chords;	//temporary container for notes
-	Notes notes;
-	unsigned measure = 1;
-	double begin = 0.0;
-	bool forceMeasure = false;
-
-	std::map<unsigned, unsigned> holdMarks; // Keeps track of hold notes not yet terminated
-
-	while (forceMeasure || getline(line)) {
-		if (forceMeasure) { line = ";"; forceMeasure = false; }
-		trim(line); // Remove whitespace
-		if (line.empty()) continue;
-		if (line.substr(0, 2) == "//") continue;  // Skip comments
-		if (line[0] == '#') break;  // HACK: This should read away the next #NOTES: line
-		if (line[0] == ',' || line[0] == ';') {
-			double end = tsTime(song, measure * 16.0, m_gap);
-			unsigned div = static_cast<unsigned>(chords.size());
-			double step = (end - begin) / div;
-			for (unsigned note = 0u; note < div; ++note) {
-				double t = begin + note * step;
-				double phase = double(note) / div;
-				for (auto& elem: chords[note]) {
-					unsigned& holdIdx = holdMarks[elem.first];  // holdIdx for current arrow
-					Note& n = elem.second;
-					n.begin = n.end = t;
-					n.phase = phase;
-					// TODO: Proper LIFT handling
-					if (n.type == Note::Type::TAP || n.type == Note::Type::MINE || n.type == Note::Type::LIFT) notes.push_back(n);
-					// TODO: Proper ROLL handling
-					if (n.type == Note::Type::HOLDBEGIN || n.type == Note::Type::ROLL) {
-						notes.push_back(n);  // Note added now, end time will be fixed later
-						holdIdx = static_cast<unsigned>(notes.size()); // Store index in notes plus one
-						continue;
-					}
-					if (n.type == Note::Type::HOLDEND) {
-						if (holdIdx == 0) throw std::runtime_error("Hold end without beginning");
-						notes[static_cast<unsigned>(holdIdx - 1)].end = t;
-					}
-					holdIdx = 0;
-				}
-			}
-			chords.clear();
-			begin = end;
-			++measure;
-			continue;
-		}
-		/*Note data is read into temporary container chords before
-		finally reading it into vector notes. This is done so that the bpm and time stamp values
-		would be easier to count afterwards.
-		*/
-		DanceChord chord;
-		// Deal with ; or , being on a same line
-		if (line[line.size()-1] == ';' || line[line.size()-1] == ',') {
-			forceMeasure = true;
-			line = line.substr(0, line.size()-1);
-		}
-		for(unsigned i = 0; i < line.size(); i++) {
-			char notetype = line[i];
-			if (notetype == '0') continue;
-			Note note;
-			if(notetype == '1') note.type = Note::Type::TAP;
-			else if(notetype == '2') note.type = Note::Type::HOLDBEGIN;
-			else if(notetype == '3') note.type = Note::Type::HOLDEND;
-			else if(notetype == '4') note.type = Note::Type::ROLL;
-			else if(notetype == 'M') note.type = Note::Type::MINE;
-			else if(notetype == 'L') note.type = Note::Type::LIFT;
-			else if(notetype >= 'a' && notetype <= 'z') note.type = Note::Type::TAP;
-			else if(notetype >= 'A' && notetype <= 'Z') note.type = Note::Type::TAP;
-			else throw std::runtime_error(std::string("Invalid note command: ") + notetype);
-			note.note = static_cast<float>(i);
-			chord[i] = note;
-		}
-		chords.push_back(chord);
-	}
-	m_tsEnd = std::max(m_tsEnd, static_cast<unsigned>(std::round(measure * 16.0)));
-	return notes;
-}
-
 /// Convert a stop into <time, duration> (as stored in the song)
 std::pair<double, double> SmSongParser::smStopConvert(Song& song, std::pair<double, double> s) {
 	s.first = tsTime(song, s.first, m_gap);

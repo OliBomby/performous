@@ -190,7 +190,7 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 		} else if (type == "d") {
 			endFrame(i, false);
 			setWall(e[2].get<double>());
-			engine.correctness().get();  // Drawing reads it (and the screen right after), which moves the animation
+			engine.correctness();  // Drawing reads it (and the screen right after), which moves the animation
 		} else if (type == "c") {
 			auto const index = e[1].get<std::size_t>();
 			auto const& chart = player.at("charts").at(index);

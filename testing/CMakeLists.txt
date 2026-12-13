@@ -78,6 +78,7 @@ if(GTest_FOUND)
 	set(SOURCES ${SOURCE_FILES} ${HEADER_FILES} ${GAME_SOURCES})
 
 	add_executable(performous_test ${SOURCES})
+	target_link_libraries(performous_test PRIVATE performous_core)
 	target_compile_definitions(performous_test PRIVATE REPLAY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/replays")
 
 	find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS program_options iostreams locale)

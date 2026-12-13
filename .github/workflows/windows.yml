@@ -129,6 +129,10 @@ jobs:
           echo '::echo::on'
           echo 'action_echo=enabled' >> $GITHUB_OUTPUT
           echo workpath=$(echo '${{ github.workspace }}' | sed 's|\\|/|g') >> $GITHUB_ENV
+      - name: Install Rust target for MinGW
+        shell: pwsh
+        run: rustup target add x86_64-pc-windows-gnu
+
       - name: Install MSYS2.
         uses: msys2/setup-msys2@v2
         with:

@@ -38,6 +38,7 @@
 #include <exception>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -338,6 +339,10 @@ int main(int argc, char** argv) {
 	// Installed first so that it covers everything below. See fatalErrorHandler() for why we
 	// use this instead of wrapping main() in a try/catch.
 	std::set_terminate(fatalErrorHandler);
+#if BOOST_OS_WINDOWS
+	// Establish the CRT descriptors before the logger redirects stderr.
+	Platform platform;
+#endif
 	std::srand(static_cast<unsigned>(std::time(nullptr)));
 	// Parse commandline options
 	std::vector<std::string> devices;
@@ -397,9 +402,20 @@ int main(int argc, char** argv) {
 		std::cout << cmdline << "\n  Any arguments without a switch are interpreted as song folders.\n" << std::endl;
 		return EXIT_SUCCESS;
 	}
+	// Configuration queries the host APIs. Keep PortAudio alive until after
+	// the game shuts down, but handle unavailable audio before creating it.
+	std::optional<portaudio::Init> audioSystem;
+	try {
+		audioSystem.emplace();
+	} catch (portaudio::Error const& e) {
+		std::cerr << e.what() << " (" << e.code() << ')' << std::endl;
+		return EXIT_FAILURE;
+	}
 	PathCache::pathBootstrap();
 	SpdLogger spdLogger(levelEnum);
+#if !BOOST_OS_WINDOWS
 	Platform platform;
+#endif
 	// No try/catch here on purpose: uncaught exceptions go to fatalErrorHandler().
 	outputOptionalFeatureStatus();
 

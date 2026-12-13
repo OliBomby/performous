@@ -3,6 +3,8 @@
 #include "fs.hh"
 #include "notes.hh"
 #include "animvalue.hh"
+#include "performous-core/src/vocals.rs.h"
+#include "performous-core/src/graph.rs.h"
 
 #include <optional>
 #include <string>
@@ -21,35 +23,20 @@ struct Player {
 	/// player color for bars, waves, scores
 	Color m_color;
 	/// typedef for pitch
-	typedef std::vector<std::pair<double, double> > pitch_t;
+	using pitch_t = std::vector<notegraph::Pitch>;
 	/// player's pitch
 	pitch_t m_pitch;
-	/// current position in pitch vector (first unused spot)
-	size_t m_pos;
 	/// score for current song
 	double m_score;
-	/// score for current note
-	double m_noteScore;
-	/// score for current line
-	double m_lineScore;
-	/// maximum score for the previous line
-	double m_maxLineScore;
 	/// score for the previous line (normalized [0,1])
 	double m_prevLineScore;
 	/// fader for text feedback display
 	AnimValue m_feedbackFader;
 	/// activity timer
 	unsigned m_activitytimer;
-	/// score iterator
-	Notes::const_iterator m_scoreIt;
-	/// constructor
-	Player(VocalTrack& vocal, Analyzer& analyzer, size_t frames);
-	/// prepares analyzer
-	void prepare();
-	/// updates player stats
-	void update();
-	/// calculate how well last lyrics row went
-	void calcRowRank();
+	Player(VocalTrack& vocal, Analyzer& analyzer, vocals::Session& session);
+	vocals::Reading reading() const;
+	void apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights);
 	/// player activity singing
 	float activity() const { return static_cast<float>(m_activitytimer / 300.0); }
 	/// get player's score

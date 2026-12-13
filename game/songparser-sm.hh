@@ -20,7 +20,6 @@ private:
 	/// Parses the entire file, including notes; parse() drops the notes again for a header-only pass.
 	void smParseHeader(Song&);
 	bool smParseField(Song&, std::string line);
-	Notes smParseNotes(Song&, std::string line);
 	std::pair<double, double> smStopConvert(Song&, std::pair<double, double> s);
 	bool getline(std::string& line);
 

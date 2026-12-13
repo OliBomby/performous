@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animvalue.hh"
+#include "performous-core/src/dance.rs.h"
 #include "notes.hh"
 #include "playevent.hh"
 #include "util.hh"
@@ -31,7 +32,7 @@ class DanceEngine {
 	/// Points of a hit, from its error from a perfect hit (in seconds)
 	static double points(double error);
 	/// Accuracy [0, 1] of a hit, from its error (in seconds)
-	static double accuracy(double error) { return 1.0 - (std::abs(error) / maxTolerance); }
+	static double accuracy(double error) { return dance::accuracy(error); }
 
 	/// Notifications of what happened, for popups and for hiding idle players
 	struct Listener {
@@ -65,26 +66,15 @@ class DanceEngine {
 	DanceNotes& notes() { return m_notes; } ///< Mutable for the hit animations
 	DanceNotes const& notes() const { return m_notes; }
 	double getNotesBeginTime() const { return m_notes.empty() ? getInf() : m_notes.front().note.begin; }
-	bool pressed(unsigned panel) const { return m_pressed[panel]; }
-	double score() const { return m_score; }
-	double scoreFactor() const { return m_scoreFactor; }
-	int streak() const { return m_streak; }
-	int longestStreak() const { return m_longestStreak; }
+	bool pressed(unsigned panel) const { return m_core->pressed(panel); }
+	double score() const { return m_core->score().points; }
+	double scoreFactor() const { return m_core->factor(); }
+	int streak() const { return m_core->score().streak; }
+	int longestStreak() const { return m_core->score().longest; }
 
   private:
-	/// Score the notes that have left their timing window
-	void passNotes(double time);
-
+	void syncNotes();
 	Listener& m_listener;
-	Stops const& m_stops;
-	DanceNotes m_notes; /// contains the dancing notes for current game mode and difficulty
-	DanceNotes::iterator m_notesIt; /// the first note that hasn't gone away yet
-	DanceNotes::iterator m_activeNotes[max_panels]; /// hold notes that are currently pressed down
-	bool m_pressed[max_panels]; /// is certain panel pressed currently
-	bool m_insideStop = false;
-	double m_score = 0.0; /// unnormalized scores
-	double m_scoreFactor = 1.0; /// normalization factor
-	int m_streak = 0; /// player's current streak/combo
-	int m_longestStreak = 0; /// player's longest streak/combo
-	int m_bigStreak = 0; /// next limit when a popup appears
+	rust::Box<dance::Dance> m_core;
+	DanceNotes m_notes;
 };

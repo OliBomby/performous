@@ -51,9 +51,6 @@ struct Platform {
 	
 #if (BOOST_OS_WINDOWS)
 	static int stderr_fd;
-  private:
-	static std::unique_ptr<FILE, decltype(&fclose)> stdErrStream;
-	static std::unique_ptr<HANDLE, decltype(&CloseHandle)> stdOutHandle;
 #else
 	static constexpr int stderr_fd = STDERR_FILENO;
 #endif

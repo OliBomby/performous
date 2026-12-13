@@ -76,8 +76,6 @@ class ConfigItem;
 /** @short High level audio playback API **/
 class Audio {
 	friend int getBackend();
-		// static because Port audio once for the whole software lifetime
-	static portaudio::Init init;
 	struct Impl;
 	std::unique_ptr<Impl> self;
 	friend class ScreenSongs;
@@ -156,21 +154,24 @@ class Music {
   public:
 	std::unordered_map<std::string, std::unique_ptr<Track>> tracks; ///< Audio decoders
 	double srate; ///< Sample rate
-	std::int64_t m_pos = 0; ///< Current sample position
+	std::atomic<std::int64_t> m_pos{0}; ///< Current sample position
 	bool m_preview;
 	class AudioClock m_clock;
 	Seconds durationOf(std::int64_t samples) const { return 1.0s * samples / srate / 2.0; }
 	float* sampleStartPtr = nullptr;
 	float* sampleEndPtr = nullptr;
   public:
-	bool suppressCenterChannel = false;
+	std::atomic<bool> suppressCenterChannel{false};
 	double fadeLevel = 0.0;
 	double fadeRate = 0.0;
-	using Buffer = std::vector<float>;
+	std::vector<float> mixbuf;
 	Music(Game&, Audio::Files const& files, unsigned int sr, bool preview);
 	/// Sums the stream to output sample range, returns true if the stream still has audio left afterwards.
 	bool operator()(float* begin, float* end);
-	void seek(double time) { m_pos = static_cast<std::int64_t>(time * srate * 2.0); }
+	void seek(double time) {
+		double position = time * srate * 2.0;
+		if (std::isfinite(position) && std::abs(position) < 0x1p63) m_pos = static_cast<std::int64_t>(position);
+	}
 	/// Get the current position in seconds
 	double pos() const { return m_clock.pos().count(); }
 	double duration() const;

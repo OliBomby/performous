@@ -46,179 +46,63 @@ namespace {
 }
 
 AudioBuffer::uFvec AudioBuffer::makePreviewBuffer() {
-	uFvec fvec(new_fvec(static_cast<uint_t>(m_data.size() / 2)));
-	float previewVol = float(config["audio/preview_volume"].ui()) / 100.0f;
-	{
-		std::lock_guard<std::mutex> l(m_mutex);
-		for (size_t rpos = 0, bpos = 0; rpos < m_data.size(); rpos += 2, bpos ++) {
-			fvec->data[bpos] = (((da::conv_from_s16(m_data.at(rpos)) + da::conv_from_s16(m_data.at(rpos + 1))) / 2) / previewVol);
-		}
-	}
+	uFvec fvec(new_fvec(static_cast<uint_t>(m_size / 2)));
+	if (!fvec) throw std::bad_alloc();
+	m_stream->preview({fvec->data, fvec->length}, float(config["audio/preview_volume"].ui()) / 100.0f);
 	return fvec;
 }
 
-bool AudioBuffer::wantMore() {
-	return m_write_pos < m_read_pos + static_cast<std::int64_t>(m_data.size() / 2);
-}
-
-/// Should the input stop waiting?
-bool AudioBuffer::condition() {
-	return m_quit || m_seek_asked || wantMore();
-}
-
-void AudioBuffer::operator()(const std::int16_t *data, std::int64_t count, std::int64_t sample_position) {
-	if (sample_position < 0) {
-		SpdLogger::warn(LogSystem::FFMPEG, "Negative audio sample_position={} seconds, frame ignored.", sample_position);
+void AudioBuffer::operator()(const std::int16_t *data, std::int64_t count, std::int64_t position) {
+	if (position < 0) {
+		SpdLogger::warn(LogSystem::FFMPEG, "Negative audio sample_position={} seconds, frame ignored.", position);
 		return;
 	}
-
-	std::unique_lock<std::mutex> l(m_mutex);
-	if (sample_position < m_read_pos) {
-		// frame to be dropped as being before read... arrived too last or due to a seek.
-		return;
-	}
-
-	m_cond.wait(l, [this]{ return  condition(); });
-	if (m_quit || m_seek_asked) return;
-
-	if (m_write_pos != sample_position) {
-		SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", m_write_pos, sample_position);
-	}
-
-	m_write_pos = sample_position;
-	std::int64_t write_pos_in_ring = m_write_pos % static_cast<std::int64_t>(m_data.size());
-	auto first_hunk_size = std::min(count, static_cast<std::int64_t>(m_data.size()) - write_pos_in_ring);
-	std::copy(data, data + first_hunk_size, m_data.begin() + write_pos_in_ring);
-	// second part is when data wrapped in the ring buffer
-	std::copy(data + first_hunk_size, data + count, m_data.begin());
-	m_write_pos += count;
-	m_cond.notify_all();
+	if (!data || count <= 0) return;
+	auto expected = m_stream->write({data, static_cast<size_t>(count)}, position);
+	if (expected != position)
+		SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", expected, position);
 }
 
-bool AudioBuffer::prepare(std::int64_t pos) {
-	// perform fake read to trigger any potential seek
-	if (!read(nullptr, 0, pos, 1)) return true;
+bool AudioBuffer::prepare(std::int64_t pos) { return m_stream->prepare(pos); }
 
-	std::unique_lock<std::mutex> l(m_mutex);
-	// Has enough been prebuffered already and is the requested position still within buffer
-	auto ring_size = static_cast<std::int64_t>(m_data.size());
-	return m_write_pos > m_read_pos + ring_size / 16 && m_write_pos <= m_read_pos + ring_size;
-}
-
-// pos may be negative because upper layer may request 'extra time' before
-// starting the play back. In this case, the buffer is filled of zero.
-//
 bool AudioBuffer::read(float* begin, std::int64_t samples, std::int64_t pos, float volume) {
-	if (pos < 0) {
-		std::int64_t negative_samples;
-		if (samples + pos > 0) negative_samples = samples - (samples + pos);
-		else negative_samples = samples;
-
-		// put zeros to negative positions
-		std::fill(begin, begin + negative_samples, 0);
-
-		if (negative_samples == samples) return true;
-
-		// if there are remaining samples to read in positive land, do the 'normal' read
-		pos = 0;
-		samples -= negative_samples;
-	}
-
-	std::unique_lock<std::mutex> l(m_mutex);
-	if (eof(pos + samples) || m_quit)
-		return false;
-
-
-	if ( m_replayGainDecibels != 0.0 )  // If Replay Gain is defined at all
-	{
-		// A replay gain was defined, apply the linear gain factor and the volume to the samples
-		volume *= static_cast<float>(m_replayGainFactor);
-	}
-
-	// one cannot read more data than the size of buffer
-	std::int64_t size = static_cast<std::int64_t>(m_data.size());
-	samples = std::min(samples, size);
-	if (pos >= m_read_pos + size - samples || pos < m_read_pos) {
-		// in case request position is not in the current possible range, we trigger a seek
-		// Note: m_write_pos is not checked on purpose: if pos is after
-		// m_write_pos, zeros present in buffer will be returned
-		std::fill(begin, begin + samples, 0);
-		m_read_pos = pos + samples;
-		m_seek_asked = true;
-		std::fill(m_data.begin(), m_data.end(), 0);
-		m_cond.notify_all();
-		return true;
-	}
-
-	for (std::int64_t s = 0; s < samples; ++s) {
-		begin[s] += volume * da::conv_from_s16(m_data[static_cast<size_t>((m_read_pos + s)) % m_data.size()]);
-	}
-
-	m_read_pos = pos + samples;
-	m_cond.notify_all();
-	return true;
+	if (samples < 0 || (!begin && samples != 0)) return false;
+	return m_stream->read({begin, static_cast<size_t>(samples)}, pos, volume);
 }
-
-double AudioBuffer::duration() { return m_duration; }
 
 AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
-	m_data(size), m_sps(rate * AUDIO_CHANNELS) {
-		auto ffmpeg = std::make_unique<AudioFFmpeg>(file, rate, std::ref(*this));
-		m_duration = ffmpeg->duration();
-		m_replayGainDecibels = ffmpeg->getReplayGainInDecibels();
-		m_replayGainFactor = ffmpeg->getReplayGainVolumeFactor();
-		reader_thread = std::async(std::launch::async, [this, ffmpeg = std::move(ffmpeg)] {
-			auto errors = 0u;
-			std::unique_lock<std::mutex> l(m_mutex);
-			while (!m_quit) {
-				if (m_seek_asked) {
-					m_seek_asked = false;
-					m_write_pos = m_read_pos;
-					auto seek_pos = static_cast<double>(m_read_pos) / double(m_sps);  // m_read_pos counts interleaved samples
-
-					UnlockGuard<decltype(l)> unlocked(l); // release lock during seek
-					ffmpeg->seek(seek_pos);
-					continue;
-				}
-
-				try {
-					UnlockGuard<decltype(l)> unlocked(l); // release lock during possibly blocking ffmpeg stuff
-
-					ffmpeg->handleOneFrame();
+	m_size(size), m_stream(playback::stream(size, rate)) {
+	auto ffmpeg = std::make_unique<AudioFFmpeg>(file, rate, std::ref(*this));
+	m_duration = ffmpeg->duration();
+	auto gain = ffmpeg->getReplayGainInDecibels() == 0.0 ? 1.0f : static_cast<float>(ffmpeg->getReplayGainVolumeFactor());
+	m_stream->configure(m_duration, gain);
+	reader_thread = std::async(std::launch::async, [this, ffmpeg = std::move(ffmpeg)] {
+		unsigned errors = 0;
+		bool eof = false;
+		for (;;) {
+			auto request = m_stream->request(eof);
+			if (request.action == playback::Action::Stop) return;
+			eof = false;
+			try {
+				if (request.action == playback::Action::Seek) ffmpeg->seek(request.seconds);
+				else ffmpeg->handleOneFrame();
+				errors = 0;
+			} catch (FFmpeg::Eof const&) {
+				eof = true;
+			} catch (std::exception const& e) {
+				SpdLogger::error(LogSystem::FFMPEG, "Error={}.", e.what());
+				if (++errors > 2 || request.action == playback::Action::Seek) {
+					eof = true;
 					errors = 0;
-				} catch (const FFmpeg::Eof&) {
-					// now we know exact eof_pos
-					m_eof_pos = m_write_pos;
-					// Wait here on eof: either quit is asked, either a new seek
-					// was asked and return back reading frames
-					m_cond.wait(l, [this]{ return m_quit || m_seek_asked; });
-				} catch (const std::exception& e) {
-					{
-						UnlockGuard<decltype(l)> unlocked(l); // unlock while doing IOs
-						SpdLogger::error(LogSystem::FFMPEG, "Error={}.", e.what());
-					}
-					if (++errors > 2) {
-						SpdLogger::error(LogSystem::FFMPEG, "Terminating due to multiple errors.");
-						// Stop decoding as if at EOF instead of retrying forever; a seek may still restart it
-						m_eof_pos = m_write_pos;
-						m_cond.wait(l, [this]{ return m_quit || m_seek_asked; });
-						errors = 0;
-					}
 				}
 			}
-		});
+		}
+	});
 }
 
 AudioBuffer::~AudioBuffer() {
-	{
-		std::unique_lock<std::mutex> l(m_mutex);
-		m_read_pos = 0;
-		m_write_pos = 0;
-		std::fill(m_data.begin(), m_data.end(), 0);
-		m_quit = true;
-	}
-	m_cond.notify_all();
-	reader_thread.get();
+	m_stream->stop();
+	reader_thread.wait();
 }
 
 static void printFFmpegInfo() {
@@ -431,9 +315,11 @@ AudioFFmpeg::AudioFFmpeg(fs::path const& filename, int rate, AudioCb audioCb) :
 		if (!m_resampleContext) throw std::runtime_error("Cannot create resampling context");
 
 #if (LIBAVUTIL_VERSION_INT) >= (AV_VERSION_INT(57,28,100)) // ffmpeg 5.1
-	AVChannelLayout inLayout;
-	AVChannelLayout outLayout;
-	av_channel_layout_default(&outLayout, AUDIO_CHANNELS);
+	struct Layout: AVChannelLayout {
+		Layout(): AVChannelLayout{} {}
+		~Layout() { av_channel_layout_uninit(this); }
+	};
+	Layout inLayout, outLayout;
 	if (m_codecContext->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
 		FFMPEG_CHECKED(av_channel_layout_copy, (&inLayout, &m_codecContext->ch_layout), __PRETTY_FUNCTION__);
 	}
@@ -470,7 +356,8 @@ void FFmpeg::avcodec_free_context(AVCodecContext *avctx) {
 void FFmpeg::handleOneFrame() {
 	bool read_one = false;
 	do {
-				std::unique_ptr<AVPacket, std::function<void(AVPacket*)>> pkt(av_packet_alloc(), [] (auto *pkt) { av_packet_free(&pkt); });
+		std::unique_ptr<AVPacket, std::function<void(AVPacket*)>> pkt(av_packet_alloc(), [] (auto *pkt) { av_packet_free(&pkt); });
+		if (!pkt) throw std::bad_alloc();
 		auto ret = av_read_frame(m_formatContext.get(), pkt.get());
 		if(ret == AVERROR_EOF) {
 			// End of file: no more data to read.
@@ -501,7 +388,10 @@ void FFmpeg::seek(double time) {
 	// request time, thus it allows us to drop some frames to reach the
 	// exact point where asked to seek
 	int flags = AVSEEK_FLAG_BACKWARD;
-	av_seek_frame(m_formatContext.get(), -1, static_cast<std::int64_t>(time * AV_TIME_BASE), flags);
+	double timestamp = time * AV_TIME_BASE;
+	if (!std::isfinite(timestamp) || std::abs(timestamp) >= 0x1p63)
+		throw std::runtime_error("Invalid seek position");
+	check(av_seek_frame(m_formatContext.get(), -1, static_cast<std::int64_t>(timestamp), flags), "av_seek_frame");
 }
 
 void AudioFFmpeg::seek(double time) {
@@ -513,6 +403,7 @@ void FFmpeg::handleSomeFrames() {
 		int ret;
 		do {
 		uFrame frame{av_frame_alloc()};
+		if (!frame) throw std::bad_alloc();
 		ret = avcodec_receive_frame(m_codecContext.get(), frame.get());
 		if (ret == AVERROR_EOF) {
 			// End of file: no more data.
@@ -551,20 +442,26 @@ void VideoFFmpeg::processFrame(uFrame frame) {
 }
 
 void AudioFFmpeg::processFrame(uFrame frame) {
-	// resample to output
-	std::int16_t *output;
-	int out_samples = swr_get_out_samples(m_resampleContext.get(), frame->nb_samples);
-	av_samples_alloc((std::uint8_t**)&output, nullptr, AUDIO_CHANNELS, out_samples,
-			AV_SAMPLE_FMT_S16, 0);
-	out_samples = swr_convert(m_resampleContext.get(), (std::uint8_t**)&output, out_samples,
-			(const std::uint8_t**)&frame->data[0], frame->nb_samples);
-	// The output is now an interleaved array of 16-bit samples
+	int capacity = swr_get_out_samples(m_resampleContext.get(), frame->nb_samples);
+	check(capacity, "swr_get_out_samples");
+	if (capacity == 0) return;
+	std::uint8_t* output = nullptr;
+	check(av_samples_alloc(&output, nullptr, AUDIO_CHANNELS, capacity, AV_SAMPLE_FMT_S16, 0), "av_samples_alloc");
+	std::unique_ptr<std::uint8_t, decltype(&av_free)> storage(output, av_free);
+	int count = swr_convert(m_resampleContext.get(), &output, capacity,
+		const_cast<const std::uint8_t**>(frame->extended_data), frame->nb_samples);
+	check(count, "swr_convert");
 	if (m_position_in_48k_frames == -1) {
-		m_position_in_48k_frames = static_cast<std::int64_t>(m_position * m_rate + 0.5f);
+		double position = m_position * m_rate + 0.5;
+		if (!std::isfinite(position) || std::abs(position) >= 0x1p62)
+			throw std::runtime_error("Invalid decoded audio timestamp");
+		m_position_in_48k_frames = static_cast<std::int64_t>(position);
 	}
-	handleAudioData(output, out_samples * AUDIO_CHANNELS, m_position_in_48k_frames * AUDIO_CHANNELS /* pass in samples */);
-	av_freep(&output);
-	m_position_in_48k_frames += out_samples;
+	if (m_position_in_48k_frames > std::numeric_limits<std::int64_t>::max() / AUDIO_CHANNELS - count)
+		throw std::runtime_error("Audio timestamp overflow");
+	handleAudioData(reinterpret_cast<const std::int16_t*>(output), std::int64_t(count) * AUDIO_CHANNELS,
+		m_position_in_48k_frames * AUDIO_CHANNELS);
+	m_position_in_48k_frames += count;
 	m_position += frame->nb_samples * av_q2d(m_formatContext->streams[m_streamId]->time_base);
 }
 

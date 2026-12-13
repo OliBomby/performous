@@ -7,12 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace animclock {
-	inline Time realNow() { return Clock::now(); }
-	/// Time source of every AnimValue. Tests replace it to make animations (and gameplay that
-	/// depends on them, e.g. correctness or GodMode) deterministic.
-	inline Time (*now)() = &realNow;
-}
+#include "performous-core/src/animation.rs.h"
 
 /// class for simple/linear animation/transition of values
 class AnimValue {
@@ -36,10 +31,7 @@ class AnimValue {
 	void setRate(double value) { m_rate = value; }
 	/// get current anim value
 	double get() const {
-		double maxadj = m_rate * duration();
-		double diff = m_value - m_target;
-		double adj = std::min(maxadj, std::fabs(diff));
-		if (diff > 0.0) m_value -= adj; else m_value += adj;
+		m_value = animation::advance(m_value, m_target, m_rate, duration());
 		return m_value;
 	}
 
@@ -65,38 +57,11 @@ class AnimAcceleration {
 	void setMargins(double left, double right) { m_marginLeft = left; m_marginRight = right; }
 	/// get current value
 	double getValue() {
-		const double acceleration = 50.0; // the coefficient of velocity changes (animation speed)
-		const double overshoot = 0.95; // Over 1.0 decelerates too late, less than 1.0 decelerates too early
 		if (m_songs == 0) return m_target;
-		double num = m_marginLeft + m_songs + m_marginRight;
 		auto curtime = Clock::now();
 		double duration = Seconds(curtime - m_time).count();
 		m_time = curtime;
-		if (!(duration > 0.0)) return m_position; // Negative value or NaN, or no songs - skip processing
-		if (duration > 1.0) {
-			// More than one second has elapsed, assume that we have stopped on target already
-			m_velocity = 0.0;
-			return m_position = m_target;
-		}
-		std::size_t rounds = static_cast<size_t>(1.0 + 1000.0 * duration); // 1 ms or shorter timesteps
-		double t = duration / static_cast<double>(rounds);
-		for (std::size_t i = 0; i < rounds; ++i) {
-			double d = remainder(m_target - m_position, num); // Distance (via shortest way)
-			// Allow it to stop nicely, without jitter
-			if (almostEqual(m_velocity, 0.0, 0.1) && almostEqual(d, 0.0, 0.01)) {
-				m_velocity = 0.0;
-				m_position = m_target;
-				break;
-			}
-			double a = d > 0.0 ? acceleration : -acceleration; // Acceleration vector
-			// Are we going to right direction && can we stop in time if we start decelerating now?
-			if (d * m_velocity > 0.0 && std::abs(m_velocity) > 2.0 * overshoot * acceleration * d / m_velocity) a *= -1.0;
-			// Apply Newtonian mechanics
-			m_velocity += t * a;
-			m_position += t * m_velocity;
-		}
-		if ((m_position = fmod(m_position, num)) < 0.0) m_position += num; // Normalize to [0, num]
-		if (m_position > m_marginLeft + m_songs) m_position -= num; // Normalize to [-m_marginLeft, songs + m_marginRight]
+		animation::ease(m_position, m_velocity, m_target, m_marginLeft, m_songs, m_marginRight, duration);
 		return m_position;
 	}
 	/// get target

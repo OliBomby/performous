@@ -1,11 +1,15 @@
 [tools]
+rust = "stable"
 cmake = "3.31.12"
 ninja = "1.13.2"
 python = "3.14.2"
 
 [tasks."windows:deps"]
 description = "Provision the Windows x64 cross-compiler and libraries on Linux"
-run = "python win32/mingw64/linux-deps.py"
+run = [
+  "rustup target add x86_64-pc-windows-gnu",
+  "python win32/mingw64/linux-deps.py",
+]
 
 [tasks."windows:build"]
 description = "Cross-compile the Windows 11 x64 build from Linux"

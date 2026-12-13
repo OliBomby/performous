@@ -1,4 +1,5 @@
 #include "midiparser.hh"
+#include "performous-core/src/charts.rs.h"
 #include "songparserutil.hh"
 
 #include "unicode.hh"
@@ -15,6 +16,20 @@
 #include <string>
 
 namespace SongParserUtil {
+
+	void importNotes(VocalTrack& track, charts::Voice const& voice) {
+		track.noteMin = voice.low;
+		track.noteMax = voice.high;
+		track.notes.reserve(voice.notes.size());
+		for (auto const& syllable: voice.notes) {
+			auto& n = track.notes.emplace_back();
+			n.type = static_cast<Note::Type>(syllable.kind);
+			n.begin = syllable.begin;
+			n.end = syllable.end;
+			n.note = n.notePrev = syllable.pitch;
+			n.syllable = std::string(syllable.text);
+		}
+	}
 
 	void assign (int& var, std::string const& str) {
 		try {
@@ -210,10 +225,8 @@ namespace SongParserUtil {
 		std::string fixUpMsg;
 		for (auto& nt : song.vocalTracks) {
 			VocalTrack& vocal = nt.second;
-			// Remove empty sentences
+			// Normalize breaks and fix overlapping notes.
 			{
-				Note::Type lastType = Note::Type::NORMAL;
-
 				for (auto itn = vocal.notes.begin(); itn != vocal.notes.end();) {
 					if (itn->type == Note::Type::SLEEP) { itn->end = itn->begin; ++itn; continue; }
 					auto next = (itn + 1);
@@ -236,15 +249,7 @@ namespace SongParserUtil {
 							next->begin = next->end = itn->end;
 						}
 					}
-					Note::Type type = itn->type;
-					if (type == Note::Type::SLEEP && lastType == Note::Type::SLEEP) {
-						itn = vocal.notes.erase(itn);
-						fmt::format_to(std::back_inserter(fixUpMsg), "\n{}Discarding empty sentence at position={}", SpdLogger::newLineDec, itn->begin);
-					}
-					else {
-						++itn;
-					}
-					lastType = type;
+					++itn;
 				}
 			}
 			// Adjust negative notes

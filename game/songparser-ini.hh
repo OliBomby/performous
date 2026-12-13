@@ -3,7 +3,6 @@
 #include "isongparser.hh"
 #include "song.hh"
 
-#include <sstream>
 #include <string>
 
 /// Parses the Frets on Fire INI song format. INI songs have no notes of their own — the note
@@ -18,8 +17,7 @@ public:
 
 private:
 	void iniParseHeader(Song&);
-	bool getline(std::string& line);
 
-	std::stringstream m_ss;
+	std::string m_content;
 	unsigned m_linenum = 0;
 };

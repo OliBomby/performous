@@ -1,0 +1,32 @@
+find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin" REQUIRED)
+
+set(rust_dir "${CMAKE_BINARY_DIR}/cargo")
+set(rust_output "${rust_dir}/release")
+set(rust_env "CARGO_TARGET_DIR=${rust_dir}")
+set(rust_args)
+if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(rust_target x86_64-pc-windows-gnu)
+    list(APPEND rust_args --target ${rust_target})
+    set(rust_output "${rust_dir}/${rust_target}/release")
+    list(APPEND rust_env
+        "CXX_x86_64_pc_windows_gnu=${CMAKE_CXX_COMPILER}"
+        "AR_x86_64_pc_windows_gnu=${CMAKE_AR}")
+endif()
+
+set(rust_lib "${rust_output}/${CMAKE_STATIC_LIBRARY_PREFIX}performous_core${CMAKE_STATIC_LIBRARY_SUFFIX}")
+file(GLOB_RECURSE rust_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.rs")
+add_custom_command(OUTPUT "${rust_lib}"
+    COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${CARGO_EXECUTABLE}"
+        build --lib --locked --release --target-dir "${rust_dir}" ${rust_args}
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    DEPENDS Cargo.toml Cargo.lock build.rs game/chrono.hh game/song_fwd.hh ${rust_sources}
+    COMMENT "Building Performous Rust core and C++ bindings"
+    VERBATIM)
+add_custom_target(performous_cargo DEPENDS "${rust_lib}")
+add_library(performous_core INTERFACE)
+add_dependencies(performous_core performous_cargo)
+target_include_directories(performous_core SYSTEM INTERFACE "${rust_dir}/cxxbridge")
+target_link_libraries(performous_core INTERFACE "${rust_lib}" ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(performous_core INTERFACE ws2_32 userenv bcrypt ntdll advapi32 synchronization)
+endif()

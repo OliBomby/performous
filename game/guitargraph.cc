@@ -443,7 +443,7 @@ Color const GuitarGraph::colorize(Color c, double time) const {
 	for (auto const& solo: m_engine.solos()) {
 		if (time >= solo.begin && time <= solo.end) { c = soloC; break; }
 	}
-	float f = static_cast<float>(m_engine.starpower().get());
+	float f = static_cast<float>(m_engine.starpower());
 	if (f < 0.001f) return c;
 	f = std::sqrt(std::sqrt(f));
 	c.r = blend(godmodeC.r, c.r, f);
@@ -488,7 +488,9 @@ void GuitarGraph::drawNotes(double time) {
 	glmath::vec4 neckglow{};  // Used for calculating the average neck color
 
 	// Iterate chords
-	for (auto const& chord: m_engine.chords()) {
+	auto chords = m_engine.chords();
+	for (size_t i = 0; i < chords.size(); ++i) {
+		auto const& chord = chords[i];
 		float tBeg = static_cast<float>(chord.begin - time);
 		float tEnd = static_cast<float>(m_drums ? tBeg : chord.end - time);
 		if (tBeg > future) break;
@@ -500,14 +502,14 @@ void GuitarGraph::drawNotes(double time) {
 		  && chord.begin <= dfIt->end + maxTolerance) continue;
 		// Loop through the frets
 		for (unsigned fret = 0; fret < m_pads; ++fret) {
-			if (!chord.fret[fret] || (tBeg > maxTolerance && chord.releaseTimes[fret] > 0)) continue;
+			if (!chord.fret[fret] || (tBeg > maxTolerance && chord.releases[fret] > 0)) continue;
 			if (tEnd > future) tEnd = future;
-			unsigned event = m_engine.noteEvent(chord.dur[fret]);
+			auto event = chord.event[fret];
 			float glow = 0.0f;
 			float whammy = 0.0f;
 			if (event > 0) {
-				glow = static_cast<float>(m_engine.events()[event - 1].glow.get());
-				whammy = static_cast<float>(m_engine.events()[event - 1].whammy.get());
+				glow = static_cast<float>(m_engine.glow(event));
+				whammy = static_cast<float>(m_engine.whammy(event));
 			}
 			// Set the default color (disabled state)
 			Color c(0.5f, 0.5f, 0.5f);
@@ -520,11 +522,12 @@ void GuitarGraph::drawNotes(double time) {
 				c.g += glow * 0.2f;
 				c.b += glow * 0.2f;
 			}
-			if (glow > 0.5f && tEnd < 0.1f && chord.hitAnim[fret].get() == 0.0) chord.hitAnim[fret].setTarget(1.0);
+			auto& hitAnim = m_engine.hitAnimation(i, fret);
+			if (glow > 0.5f && tEnd < 0.1f && hitAnim.get() == 0.0) hitAnim.setTarget(1.0);
 			// Call the actual note drawing function
-			bool tap = m_drums ? chord.fret_cymbal[fret] : chord.tappable;
-			drawNote(fret, c, tBeg, tEnd, whammy, tap, glow > 0.5f, chord.hitAnim[fret].get(),
-			  chord.releaseTimes[fret] > 0.0 ? chord.releaseTimes[fret] - time : getNaN());
+			bool tap = m_drums ? chord.cymbal[fret] : chord.tappable;
+			drawNote(fret, c, tBeg, tEnd, whammy, tap, glow > 0.5f, hitAnim.get(),
+			  chord.releases[fret] > 0.0 ? chord.releases[fret] - time : getNaN());
 		}
 	}
 	// Mangle neck glow color as needed
@@ -609,7 +612,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 			m_flames[fret].clear(); continue;
 		}
 		Texture* ftex = &m_flame;
-		if (m_engine.starpower().get() > 0.01f) ftex = &m_flame_godmode;
+		if (m_engine.starpower() > 0.01f) ftex = &m_flame_godmode;
 		float x = getFretX(fret);
 		for (auto it = m_flames[fret].begin(); it != m_flames[fret].end();) {
 			float flameAnim = static_cast<float>(it->get());
@@ -761,7 +764,7 @@ void GuitarGraph::drawNote(unsigned fret, Color color, double tBeg, double tEnd,
 	}
 	// Hammer note caps
 	if (tappable) {
-		float l = std::max(0.3f, static_cast<float>(m_engine.correctness().get()));
+		float l = std::max(0.3f, static_cast<float>(m_engine.correctness()));
 		float s = static_cast<float>(1.0f - hitAnim);
 		ColorTrans c(window, Color(l, l, l, s));
 		m_tappableObj.draw(window, x, yBeg, 0.0f, s);

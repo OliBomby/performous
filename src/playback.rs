@@ -1,0 +1,291 @@
+//! Decoded stereo audio. Positions and queue lengths count interleaved samples.
+use crate::vocals::note_to_frequency;
+use std::sync::{Condvar, Mutex, MutexGuard};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "playback")]
+pub mod ffi {
+    #[derive(PartialEq, Eq, Debug)]
+    enum Action {
+        Decode,
+        Seek,
+        Stop,
+    }
+    struct Request {
+        action: Action,
+        seconds: f64,
+    }
+    struct Guide {
+        begin: f64,
+        end: f64,
+        note: f32,
+        sleep: bool,
+    }
+    extern "Rust" {
+        type Stream;
+        fn stream(capacity: usize, rate: u32) -> Box<Stream>;
+        fn configure(self: &mut Stream, duration: f64, gain: f32);
+        fn request(self: &Stream, eof: bool) -> Request;
+        fn stop(self: &Stream);
+        fn write(self: &Stream, samples: &[i16], position: i64) -> i64;
+        fn read(self: &Stream, output: &mut [f32], position: i64, volume: f32) -> bool;
+        fn prepare(self: &Stream, position: i64) -> bool;
+        fn preview(self: &Stream, output: &mut [f32], volume: f32);
+        fn fade(
+            output: &mut [f32],
+            samples: &[f32],
+            level: &mut f64,
+            rate: &mut f64,
+            volume: f32,
+            suppress: bool,
+        ) -> bool;
+        fn add(output: &mut [f32], samples: &[f32], volume: f32);
+        fn synth(output: &mut [f32], notes: &[Guide], position: f64, phase: &mut f64, rate: f64);
+    }
+}
+use ffi::{Action, Guide, Request};
+
+struct Buffer {
+    data: Box<[i16]>,
+    write: i64,
+    read: i64,
+    eof: Option<i64>,
+    seek: bool,
+    quit: bool,
+}
+
+pub struct Stream {
+    state: Mutex<Buffer>,
+    changed: Condvar,
+    samples_per_second: f64,
+    duration: f64,
+    gain: f32,
+}
+
+pub fn stream(capacity: usize, rate: u32) -> Box<Stream> {
+    Box::new(Stream {
+        state: Mutex::new(Buffer {
+            data: vec![0; capacity].into_boxed_slice(),
+            write: 0,
+            read: 0,
+            eof: None,
+            seek: false,
+            quit: false,
+        }),
+        changed: Condvar::new(),
+        samples_per_second: f64::from(rate) * 2.0,
+        duration: f64::INFINITY,
+        gain: 1.0,
+    })
+}
+
+fn sample(value: i16) -> f32 {
+    f32::from(value) / 32767.0
+}
+
+impl Stream {
+    pub fn configure(&mut self, duration: f64, gain: f32) {
+        self.duration = duration;
+        self.gain = gain;
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Buffer> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn stop(&self) {
+        self.lock().quit = true;
+        self.changed.notify_all();
+    }
+
+    /// The decoder sleeps at EOF until playback requests a seek or shutdown.
+    pub fn request(&self, eof: bool) -> Request {
+        let mut b = self.lock();
+        if eof {
+            b.eof = Some(b.write);
+            b = self
+                .changed
+                .wait_while(b, |b| !b.quit && !b.seek)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        let action = if b.quit {
+            Action::Stop
+        } else if b.seek {
+            b.seek = false;
+            b.write = b.read;
+            Action::Seek
+        } else {
+            Action::Decode
+        };
+        Request {
+            action,
+            seconds: b.read as f64 / self.samples_per_second,
+        }
+    }
+
+    /// Report an unexpected position for the host's gap log. Drop obsolete
+    /// frames if a consumer has moved on while the decoder was asleep.
+    pub fn write(&self, samples: &[i16], position: i64) -> i64 {
+        let b = self.lock();
+        let size = b.data.len();
+        if position < b.read || size == 0 {
+            return position;
+        }
+        let mut b = self
+            .changed
+            .wait_while(b, |b| {
+                !b.quit && !b.seek && b.write >= b.read.saturating_add((size / 2) as i64)
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if b.quit || b.seek || position < b.read {
+            return position;
+        }
+        let expected = b.write;
+        let mut offset = (position % size as i64) as usize;
+        // A decoded frame can be larger than the ring. Never copy past a wrap.
+        for chunk in samples.chunks(size) {
+            let first = chunk.len().min(size - offset);
+            b.data[offset..offset + first].copy_from_slice(&chunk[..first]);
+            b.data[..chunk.len() - first].copy_from_slice(&chunk[first..]);
+            offset = (offset + chunk.len()) % size;
+        }
+        b.write = position.saturating_add(samples.len() as i64);
+        self.changed.notify_all();
+        expected
+    }
+
+    pub fn prepare(&self, position: i64) -> bool {
+        if !self.read(&mut [], position, 1.0) {
+            return true;
+        }
+        let b = self.lock();
+        let buffered = b.write - b.read;
+        let size = b.data.len() as i64;
+        buffered > size / 16 && buffered <= size
+    }
+
+    pub fn read(&self, output: &mut [f32], position: i64, volume: f32) -> bool {
+        let mut count = output.len();
+        if position < 0 {
+            let skipped = position.unsigned_abs().min(count as u64) as usize;
+            output[..skipped].fill(0.0);
+            count -= skipped;
+            if count == 0 {
+                return true;
+            }
+            // The original mixes a block crossing zero at offset zero.
+        }
+        let pos = position.max(0);
+        let Some(end) = pos.checked_add(count as i64) else {
+            return false;
+        };
+        let mut b = self.lock();
+        if b.quit
+            || b.eof.is_some_and(|p| end >= p)
+            || end as f64 / self.samples_per_second >= self.duration
+        {
+            return false;
+        }
+        let size = b.data.len();
+        if size == 0 {
+            return false;
+        }
+        count = count.min(size);
+        let output = &mut output[..count];
+        if pos < b.read || pos - b.read >= (size - count) as i64 {
+            output.fill(0.0);
+            b.seek = true;
+            b.data.fill(0);
+        } else {
+            let start = (b.read % size as i64) as usize;
+            let (before, after) = b.data.split_at(start);
+            let gain = volume * self.gain;
+            let (first, rest) = output.split_at_mut(count.min(after.len()));
+            for (dest, src) in first.iter_mut().zip(after) {
+                *dest += gain * sample(*src);
+            }
+            for (dest, src) in rest.iter_mut().zip(before) {
+                *dest += gain * sample(*src);
+            }
+        }
+        b.read = pos + count as i64;
+        self.changed.notify_all();
+        true
+    }
+
+    pub fn preview(&self, output: &mut [f32], volume: f32) {
+        let b = self.lock();
+        for (frame, dest) in b.data.as_chunks::<2>().0.iter().zip(output) {
+            *dest = ((sample(frame[0]) + sample(frame[1])) / 2.0) / volume;
+        }
+    }
+}
+
+pub fn fade(
+    output: &mut [f32],
+    samples: &[f32],
+    level: &mut f64,
+    rate: &mut f64,
+    volume: f32,
+    suppress: bool,
+) -> bool {
+    for (out, input) in output.chunks_mut(2).zip(samples.chunks(2)) {
+        *level += *rate;
+        if *level <= 0.0 {
+            return false;
+        }
+        if *level > 1.0 {
+            *level = 1.0;
+            *rate = 0.0;
+        }
+        for (dest, src) in out.iter_mut().zip(input) {
+            *dest += (f64::from(*src) * *level * f64::from(volume)) as f32;
+        }
+    }
+    if suppress {
+        for [left, right] in output.as_chunks_mut::<2>().0 {
+            *left -= *right;
+            *right = *left;
+        }
+    }
+    true
+}
+
+pub fn add(output: &mut [f32], samples: &[f32], volume: f32) {
+    for (dest, src) in output.iter_mut().zip(samples) {
+        *dest += src * volume;
+    }
+}
+
+pub fn synth(output: &mut [f32], notes: &[Guide], position: f64, phase: &mut f64, rate: f64) {
+    if output.is_empty() {
+        return;
+    }
+    for s in output.iter_mut() {
+        *s *= 0.3;
+    }
+    let Some(n) = notes
+        .iter()
+        .find(|n| n.end >= position || n.end.is_nan() || position.is_nan())
+    else {
+        *phase = 0.0;
+        return;
+    };
+    if n.sleep || n.begin > position {
+        *phase = 0.0;
+        return;
+    }
+    let note = f64::from(n.note % 12.0);
+    let d = (note + 1.0) / 13.0;
+    let freq = note_to_frequency(note + 48.0, 440.0);
+    let increment = std::f64::consts::TAU * freq / rate;
+    for frame in output.chunks_mut(2) {
+        let value = d * 0.2 * phase.sin()
+            + 0.2 * (2.0 * *phase).sin()
+            + (1.0 - d) * 0.2 * (4.0 * *phase).sin();
+        *phase += increment;
+        for s in frame {
+            *s += value as f32;
+        }
+    }
+}

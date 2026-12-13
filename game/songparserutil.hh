@@ -6,7 +6,10 @@
 #include <istream>
 #include <string>
 
+namespace charts { struct Voice; }
+
 namespace SongParserUtil {
+	void importNotes(VocalTrack& track, charts::Voice const& voice);
 	const std::string DUET_P2 = "Duet singer";	// FIXME
 	const std::string DUET_BOTH = "Both singers";	// FIXME
 	/// Parse an int from string and assign it to a variable

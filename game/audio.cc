@@ -71,17 +71,6 @@ namespace {
 		return ret;
 	}
 
-	/**
-	 * Pitch shifter.
-	 * @param begin start of the buffer
-	 * @param end end of the buffer
-	 * @param factor shift factor from 0 (no shift) to 1 (maximum)
-	 */
-	template <typename It> void PitchShift(It begin, It end, double factor) {
-		//FIXME: Dummy volume bender
-		for (It i = begin; i != end; ++i)
-			*i *= factor * factor; // Decrease music volume
-	}
 }
 
 void AudioClock::timeSync(Seconds audioPos, Seconds length) {
@@ -156,50 +145,17 @@ std::unique_ptr<aubio_tempo_t, void(*)(aubio_tempo_t*)> Audio::aubioTempo =
 std::recursive_mutex Audio::aubio_mutex;
 
 bool Music::operator()(float* begin, float* end) {
-	std::int64_t samples = end - begin;
-	m_clock.timeSync(durationOf(m_pos), durationOf(samples)); // Keep the clock synced
+	auto samples = static_cast<std::size_t>(end - begin);
+	auto position = m_pos.fetch_add(static_cast<std::int64_t>(samples));
+	m_clock.timeSync(durationOf(position), durationOf(static_cast<std::int64_t>(samples)));
 	bool eof = true;
-	Buffer mixbuf(static_cast<size_t>(samples));
+	mixbuf.assign(samples, 0.0f);
 	for (auto& kv: tracks) {
 		Track& t = *kv.second;
-// #if 0 // FIXME: Include this code bit once there is a sane pitch shifting algorithm
-// //            if (it->first == "guitar") std::cout << t.pitchFactor << std::endl;
-//             if (t.pitchFactor != 0) { // Pitch shift
-//                 Buffer tempbuf(end - begin);
-//                 // Get audio to temp buffer
-//                 if (t.mpeg.audioQueue(tempbuf.data(), tempbuf.data() + tempbuf.size(), m_pos, t.fadeLevel)) eof = false;
-//                 // Do the magic
-//                 PitchShift(tempbuf.begin(), tempbuf.end(), t.pitchFactor);
-//                 // Mix with other tracks
-//                 Buffer::iterator m = mixbuf.begin();
-//                 Buffer::iterator b = tempbuf.begin();
-//                 while (b != tempbuf.end())
-//                     *m++ += (*b++);
-//             // Otherwise just get the audio and mix it straight away
-//             } else
-// #endif
-		if (t.audioBuffer.read(mixbuf.data(), static_cast<std::int64_t>(mixbuf.size()), m_pos, static_cast<float>(t.fadeLevel))) eof = false;
+		if (t.audioBuffer.read(mixbuf.data(), static_cast<std::int64_t>(samples), position, static_cast<float>(t.fadeLevel))) eof = false;
 	}
-	m_pos += samples;
 	const float volume = static_cast<float>(m_preview ? config["audio/preview_volume"].ui() : config["audio/music_volume"].ui()) / 100.0f;
-	for (size_t i = 0, iend = mixbuf.size(); i != iend; ++i) {
-		if (i % 2 == 0) {
-			fadeLevel += fadeRate;
-			if (fadeLevel <= 0.0f) return false;
-			if (fadeLevel > 1.0f) { fadeLevel = 1.0f; fadeRate = 0.0f; }
-		}
-		begin[i] += static_cast<float>(mixbuf[i] * fadeLevel * volume);
-	}
-	// suppress center channel vocals
-	if(suppressCenterChannel && !m_preview) {
-		float diffLR;
-		for (size_t i=0; i<mixbuf.size(); i+=2) {
-			diffLR = begin[i] - begin[i+1];
-			begin[i] = diffLR;
-			begin[i+1] = diffLR;
-		}
-	}
-	return !eof;
+	return playback::fade({begin, samples}, {mixbuf.data(), samples}, fadeLevel, fadeRate, volume, suppressCenterChannel && !m_preview) && !eof;
 }
 
 double Music::duration() const {
@@ -217,10 +173,10 @@ bool Music::prepare() {
 				auto previewSamples = audioBuffer.makePreviewBuffer();
 				fvec_t* previewBeats = ScreenSongs::previewBeatsBuffer.get();
 				intptr_t readptr = 0;
-				fvec_t* tempoSamplePtr = new_fvec(Audio::aubio_hop_size);
+				fvec_t tempoSample{Audio::aubio_hop_size, nullptr};
 				std::lock_guard<std::recursive_mutex> l(Audio::aubio_mutex);
 				ScreenSongs* sSongs = dynamic_cast<ScreenSongs*>(m_game.getScreen("Songs"));
-				if (!sSongs->getSongs().currentPtr()) return false;
+				if (!sSongs || !previewBeats || !Audio::aubioTempo || !sSongs->getSongs().currentPtr()) return false;
 				double pstart = sSongs->getSongs().currentPtr()->getPreviewStart();
 				pstart = (std::isnan(pstart) ? 0.0 : pstart);
 				double first_period = 0.0, first_beat = 0.0;
@@ -228,8 +184,8 @@ bool Music::prepare() {
 				Song::Beats& beats = sSongs->getSongs().currentPtr()->beats;
 				if (!sSongs->getSongs().currentPtr()->hasControllers()) {
 				while ((readptr + Audio::aubio_hop_size) <= previewSamples->length) {
-					tempoSamplePtr->data = &previewSamples->data[readptr];
-					aubio_tempo_do(Audio::aubioTempo.get(),tempoSamplePtr,previewBeats);
+					tempoSample.data = &previewSamples->data[readptr];
+					aubio_tempo_do(Audio::aubioTempo.get(), &tempoSample, previewBeats);
 					if (previewBeats->data[0] != 0) {
 						double beatSecs = aubio_tempo_get_last_s(Audio::aubioTempo.get());
 							if (beats.empty()) { // Store time and period of first detected beat.
@@ -242,7 +198,7 @@ bool Music::prepare() {
 				}
 					if (!beats.empty()) {
 						double newBeat = first_beat - first_period;
-						while (newBeat > 0.02) {
+						while (newBeat > 0.02 && first_period > 0.0 && newBeat - first_period < newBeat) {
 							extra_beats.push_back(newBeat + pstart);
 							newBeat -= first_period;
 						}
@@ -274,6 +230,7 @@ struct Sample {
   private:
 	std::int64_t m_pos;
 	AudioBuffer audioBuffer;
+	std::vector<float> mixbuf;
 	bool eof;
   public:
 	Sample(fs::path const& filename, unsigned sr) : m_pos(), audioBuffer(filename, sr), eof(true) { }
@@ -287,14 +244,12 @@ struct Sample {
 			return;
 		}
 		std::int64_t size = end - begin;
-		std::vector<float> mixbuf(static_cast<size_t>(size));
+		mixbuf.assign(static_cast<size_t>(size), 0.0f);
 		if(!audioBuffer.read(mixbuf.data(), size, m_pos, 1.0)) {
 			eof = true;
 		}
 		const auto failVolume = static_cast<float>(config["audio/fail_volume"].ui()) / 100.0f;
-		for (size_t i = 0, iend = mixbuf.size(); i != iend; ++i) {
-			begin[i] += mixbuf[i] * failVolume;
-		}
+		playback::add({begin, mixbuf.size()}, {mixbuf.data(), mixbuf.size()}, failVolume);
 		m_pos += end - begin;
 	}
 	void reset() {
@@ -304,33 +259,11 @@ struct Sample {
 };
 
 struct Synth {
-  private:
-	Notes m_notes;
-	double srate; ///< Sample rate
-  public:
-	Synth(Notes const& notes, unsigned int sr) : m_notes(notes), srate(sr) {}
-	void operator()(float* begin, float* end, double position) {
-		static double phase = 0.0;
-		for (float *i = begin; i < end; ++i) *i *= 0.3f; // Decrease music volume
-		std::int64_t size = end - begin;
-		if (end <= begin) return;
-		std::vector<float> mixbuf(static_cast<size_t>(size));
-		Notes::const_iterator it = m_notes.begin();
-
-		while (it != m_notes.end() && it->end < position) ++it;
-		if (it == m_notes.end() || it->type == Note::Type::SLEEP || it->begin > position) { phase = 0.0; return; }
-		float note = std::fmod(it->note, 12.0f);
-		double d = (note + 1.0) / 13.0;
-		double freq = MusicalScale().setNote(note + 4.0 * 12.0).getFreq();
-		double value = 0.0;
-		// Synthesize tones
-		for (size_t i = 0, iend = mixbuf.size(); i != iend; ++i) {
-			if (i % 2 == 0) {
-				value = d * 0.2 * std::sin(phase) + 0.2 * std::sin(2 * phase) + (1.0 - d) * 0.2 * std::sin(4 * phase);
-				phase += TAU * freq / srate;
-			}
-			begin[i] += static_cast<float>(value);
-		}
+	std::vector<playback::Guide> notes;
+	double rate;
+	Synth(Notes const& track, unsigned sr): rate(sr) {
+		notes.reserve(track.size());
+		for (auto const& n: track) notes.push_back({n.begin, n.end, n.note, n.type == Note::Type::SLEEP});
 	}
 };
 
@@ -346,6 +279,7 @@ struct Output {
 	std::mutex samples_mutex;
 	std::mutex synth_mutex;
 	std::unique_ptr<Synth> synth;
+	double phase = 0.0;
 	std::unique_ptr<Music> preloading;
 	std::vector<std::unique_ptr<Music>> playing, disposing;
 	std::vector<Analyzer*> mics;  // Used for audio pass-through
@@ -363,7 +297,15 @@ struct Output {
 			if (!playing.empty()) playing[0]->fadeRate = -preloading->fadeRate;  // Fade out the old music
 			playing.insert(playing.begin(), std::move(preloading));
 		}
-		// Process commands
+		// A sample can be unloaded on the main thread. Defer the batch if a
+		// reset would race that operation, without blocking the audio callback.
+		std::unique_lock<std::mutex> sampleLock(samples_mutex, std::defer_lock);
+		for (auto const& cmd: commands) {
+			if (cmd.type == Command::Type::SAMPLE_RESET) {
+				if (!sampleLock.try_lock()) return;
+				break;
+			}
+		}
 		for (auto const& cmd: commands) {
 			switch (cmd.type) {
 			case Command::Type::TRACK_FADE:
@@ -426,7 +368,8 @@ struct Output {
 		{
 			std::unique_lock<std::mutex> l(synth_mutex, std::defer_lock);
 			if(l.try_lock() && synth.get() && !playing.empty()) {
-				(*synth.get())(begin, end, playing[0]->pos());
+				playback::synth({begin, static_cast<size_t>(end - begin)}, {synth->notes.data(), synth->notes.size()},
+					playing[0]->pos(), phase, synth->rate);
 			}
 		}
 	}
@@ -462,11 +405,11 @@ bool Device::isChannel(std::string const& name) const {
 
 int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames) try {
 	for (std::size_t i = 0; i < mics.size(); ++i) {
-		if (!mics[i]) continue;  // No analyzer? -> Channel not used
+		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used
 		da::sample_const_iterator it = da::sample_const_iterator(inbuf + i, in);
 		mics[i]->input(it, it + frames);
 	}
-	if (outptr) outptr->callback(outbuf, outbuf + 2 * frames, rate);
+	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
 	return paContinue;
 } catch (std::exception& e) {
 
@@ -592,8 +535,6 @@ struct Audio::Impl {
 		}
 	}
 };
-
-portaudio::Init Audio::init;
 
 Audio::Audio() {
 	aubio_tempo_set_silence(Audio::aubioTempo.get(), -50.0f);

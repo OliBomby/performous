@@ -34,3 +34,19 @@ TEST(PlayList, ValidIndicesStillWork) {
 	EXPECT_EQ(list.getSong(0), last);
 	EXPECT_EQ(list.getList().size(), 1u);
 }
+
+TEST(PlayList, WebEditsKeepAnInProgressFrameValid) {
+	PlayList list;
+	fill(list, 4);
+	auto frame = list.snapshot();
+	EXPECT_EQ(list.snapshot(), frame);
+	list.move(3, 0);
+	EXPECT_EQ(list.getNext(), frame->at(3));
+	list.move(0, 2);
+	EXPECT_EQ(list.getNext(), frame->at(1));
+	list.clear();
+	EXPECT_TRUE(list.isEmpty());
+	EXPECT_EQ(list.getNext(), nullptr);
+	EXPECT_EQ(frame->size(), 4u);
+	EXPECT_NE(frame->front(), nullptr);
+}

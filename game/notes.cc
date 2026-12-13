@@ -2,76 +2,30 @@
 
 #include "configuration.hh"
 #include "util.hh"
+#include "performous-core/src/vocals.rs.h"
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
 
 Note::Note(): begin(getNaN()), end(getNaN()), phase(getNaN()), power(getNaN()), type(Note::Type::NORMAL), note(), notePrev() {}
 
-double Note::diff(double note, double n) { return remainder(n - note, 12.0); }
-double Note::maxScore() const { return scoreMultiplier() * (end - begin); }
-
-double Note::clampDuration(double b, double e) const {
-	double len = std::min(e, end) - std::max(b, begin);
-	return len > 0.0 ? len : 0.0;
+namespace {
+	vocals::Note scoringNote(Note const& n) {
+		return {n.begin, n.end, n.note, static_cast<std::uint8_t>(n.type)};
+	}
+	unsigned difficulty() { return config["game/difficulty"].ui(); }
 }
 
+double Note::diff(double note, double n) { return vocals::pitch_difference(note, n); }
+double Note::maxScore() const { return scoringNote(*this).maximum(); }
+double Note::clampDuration(double b, double e) const { return scoringNote(*this).overlap(b, e); }
 double Note::score(double n, double b, double e) const {
-	return scoreMultiplier() * powerFactor(n) * clampDuration(b, e);
+	return scoringNote(*this).score(n, b, e, type == Type::FREESTYLE ? 0 : difficulty());
 }
-
-double Note::scoreMultiplier() const {
-	switch(type) {
-		case Note::Type::GOLDEN:
-		case Note::Type::GOLDENRAP:
-			return 2.0;
-		case Note::Type::SLEEP:
-			return 0.0;
-		case Note::Type::FREESTYLE:
-		case Note::Type::RAP:
-		case Note::Type::NORMAL:
-		case Note::Type::SLIDE:
-		case Note::Type::TAP:
-		case Note::Type::HOLDBEGIN:
-		case Note::Type::HOLDEND:
-		case Note::Type::ROLL:
-		case Note::Type::MINE:
-		case Note::Type::LIFT:
-			return 1.0;
-	}
-	return 0.0;
-}
-
-double thresholdForFullScore() {
-	switch(GameDifficulty(config["game/difficulty"].ui())){
-		case GameDifficulty::PERFECT:
-			return 0.2151;
-		case GameDifficulty::HARD:
-			return 0.5;
-		case GameDifficulty::NORMAL:
-		default:
-			return 0.5;
-	}
-}
-
-double thresholdForNonzeroScore() {
-	switch(GameDifficulty(config["game/difficulty"].ui())){
-		case GameDifficulty::PERFECT:
-			return 0.5;
-		case GameDifficulty::HARD:
-			return 1.0;
-		case GameDifficulty::NORMAL:
-		default:
-			return 1.5;
-	}
-}
-
-float Note::powerFactor(double note) const {
-	if (type == Note::Type::FREESTYLE) return 1.0;
-	double error = std::abs(diff(note));
-	double thresholdFull = thresholdForFullScore();
-	double thresholdNonzero = thresholdForNonzeroScore();
-	return static_cast<float>(clamp((thresholdNonzero - error)/(thresholdNonzero - thresholdFull), 0.0, 1.0));
+double thresholdForFullScore() { return vocals::full(difficulty()); }
+double thresholdForNonzeroScore() { return vocals::nonzero(difficulty()); }
+float Note::powerFactor(double n) const {
+	return scoringNote(*this).power(n, type == Type::FREESTYLE ? 0 : difficulty());
 }
 
 Duration::Duration(): begin(getNaN()), end(getNaN()) {}

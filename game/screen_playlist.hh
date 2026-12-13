@@ -12,7 +12,7 @@
 #include "webcam.hh"
 #include "theme.hh"
 #include "configuration.hh"
-#include <mutex>
+#include <atomic>
 #include <vector>
 #include <unordered_map>
 
@@ -59,8 +59,7 @@ private:
 	AnimValue m_nextTimer;
 	void draw_menu_options();
 	bool keyPressed;
-	bool needsUpdate = false;
-	mutable std::mutex m_mutex;
+	std::atomic<bool> needsUpdate{false};
 	Texture& getCover(Song const& song);
 	std::unique_ptr<Texture> m_singCover;
 	std::unique_ptr<Texture> m_instrumentCover;

@@ -13,3 +13,32 @@ TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_cra
 	Song song;
 	EXPECT_THROW(XmlSongParser(xml).parse(song), SongParserException);
 }
+
+TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
+	const std::string xml = R"(<?xml version="1.0"?>
+<MELODY Resolution="Semiquaver" Tempo="120">
+<!--Artist: Test--><!--Title: Song-->
+<TRACK Name="Player1" Artist="A"/><TRACK Name="Player2" Artist="B"/>
+<SENTENCE Singer="Solo 1" Part="Beginning">
+<NOTE Lyric="First-" MidiNote="60" Duration="2" Bonus="yes"/>
+<NOTE Lyric="" MidiNote="0" Duration="2"/>
+</SENTENCE>
+<SENTENCE Singer="Solo 2">
+<NOTE Lyric="Second -" MidiNote="64" Duration="4" FreeStyle="yes"/>
+</SENTENCE>
+</MELODY>)";
+	Song song;
+	song.path = fs::temp_directory_path();
+	XmlSongParser(xml).parse(song);
+	XmlSongParser(xml).parse(song);
+	auto const& a = song.vocalTracks.at("Player1").notes;
+	auto const& b = song.vocalTracks.at("Player2").notes;
+	ASSERT_GE(a.size(), 1u);
+	ASSERT_EQ(b.size(), 1u);
+	EXPECT_EQ(a.front().syllable, "First~");
+	EXPECT_EQ(a.front().type, Note::Type::GOLDEN);
+	EXPECT_EQ(b.front().syllable, "Second");
+	EXPECT_EQ(b.front().type, Note::Type::FREESTYLE);
+	EXPECT_EQ(b.front().begin, 0.5);
+	EXPECT_EQ(b.front().end, 1.0);
+}

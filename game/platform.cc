@@ -119,35 +119,24 @@ int Platform::defaultBackEnd() {
 }
 
 #if (BOOST_OS_WINDOWS)
-std::unique_ptr<FILE, decltype(&fclose)> Platform::stdErrStream{nullptr, fclose};
-std::unique_ptr<HANDLE, decltype(&CloseHandle)> Platform::stdOutHandle{nullptr, CloseHandle};
-int Platform::stderr_fd;
+int Platform::stderr_fd = 2;
 
 void Platform::initWindowsConsole() {
-	if (AttachConsole(ATTACH_PARENT_PROCESS) == 0 && (fileno(stdout) == -2 || fileno(stderr) == -2)) {
-		auto ptr = stdErrStream.get();
-		freopen_s(&ptr, "NUL", "w", stderr);
-	}
-	else {
-		freopen_s((FILE**)stderr, "CONOUT$", "w", stderr);
-		freopen_s((FILE**)stdout, "CONOUT$", "w", stdout);
-		HANDLE hStdout = CreateFile(
-			"CONOUT$", GENERIC_READ | GENERIC_WRITE,
-			FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
-		);
-		if (hStdout == INVALID_HANDLE_VALUE) {
-			fmt::print(stderr, "Unable to get a handle to the stdout console. Error={}", GetLastError());
-		}
-		else {
-			stdOutHandle.reset(&hStdout);
-			SetStdHandle(STD_OUTPUT_HANDLE, *stdOutHandle);
-			std::setvbuf(stdout, nullptr, _IONBF, 0);
-			std::cout.clear();
-			std::wcout.clear();
-		}
-	}
+	// Preserve inherited pipes and redirected files. A GUI launch can have
+	// no standard handles, and its parent may not have a console either.
+	bool attached = AttachConsole(ATTACH_PARENT_PROCESS) != 0;
+	auto ensureOutput = [attached](FILE* file) {
+		if (fileno(file) >= 0) return;
+		FILE* opened = nullptr;
+		if (!attached || freopen_s(&opened, "CONOUT$", "w", file) != 0)
+			freopen_s(&opened, "NUL", "w", file);
+	};
+	ensureOutput(stdout);
+	ensureOutput(stderr);
 	stderr_fd = fileno(stderr);
+	std::cout.clear();
+	std::wcout.clear();
+	std::cerr.clear();
 }
 
 extern "C" {

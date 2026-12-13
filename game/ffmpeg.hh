@@ -1,6 +1,7 @@
 #pragma once
 
 #include "chrono.hh"
+#include "performous-core/src/playback.rs.h"
 #include "texture.hh"
 #include "util.hh"
 #include "libda/sample.hpp"
@@ -148,33 +149,11 @@ class AudioBuffer {
 	void operator()(const std::int16_t *data, std::int64_t count, std::int64_t sample_position);
 	bool prepare(std::int64_t pos);
 	bool read(float* begin, std::int64_t samples, std::int64_t pos, float volume = 1.0f);
-	bool terminating();
-	double duration();
+	double duration() const { return m_duration; }
 
   private:
-	// must be called holding the mutex
-	bool eof(std::int64_t pos) const {
-		return (m_eof_pos != -1 && pos >= m_eof_pos) || (double(pos) / m_sps >= m_duration);
-	}
-
-	bool wantSeek();
-	bool wantMore();
-	/// Should the input stop waiting?
-	bool condition();
-
-	mutable std::mutex m_mutex;
-	std::condition_variable m_cond;
-
-	std::vector<std::int16_t> m_data;
-	std::int64_t m_write_pos = 0;
-	std::int64_t m_read_pos = 0;
-	std::int64_t m_eof_pos = -1; // -1 until we get the read end from ffmpeg
-
-	const unsigned m_sps;
-	double m_duration{ 0 };
-	double m_replayGainDecibels{ 0.0 };
-	double m_replayGainFactor{ 0.0 };
-	bool m_seek_asked { false };
-	bool m_quit{ false };
+	size_t m_size;
+	rust::Box<playback::Stream> m_stream;
+	double m_duration = 0.0;
 	std::future<void> reader_thread;
 };

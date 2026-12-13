@@ -7,7 +7,9 @@ namespace portaudio {
 AudioDevices::AudioDevices(PaHostApiTypeId backend) {
 	PaHostApiIndex backendIndex = Pa_HostApiTypeIdToHostApiIndex((backend == portaudio::AutoBackendType ? defaultBackEnd() : backend));
 	if (backendIndex == paHostApiNotFound) backendIndex = Pa_HostApiTypeIdToHostApiIndex(defaultBackEnd());
-	for (int i = 0, end = Pa_GetHostApiInfo(backendIndex)->deviceCount; i != end; ++i) {
+	auto const* host = Pa_GetHostApiInfo(backendIndex);
+	if (!host) return;
+	for (int i = 0; i < host->deviceCount; ++i) {
 		PaDeviceInfo const* info = Pa_GetDeviceInfo(Pa_HostApiDeviceIndexToDeviceIndex(backendIndex, i));
 		if (!info) continue;
 		std::string name = UnicodeUtil::convertToUTF8(info->name);

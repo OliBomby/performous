@@ -16,3 +16,4 @@ CMakeFiles
 out/*
 profiler*.txt
 infolog*.txt
+/target/

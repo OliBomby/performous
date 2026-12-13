@@ -1,46 +1,30 @@
-
 #pragma once
 
 #include "song.hh"
-#include <cstdint>
+#include "performous-core/src/playlist.rs.h"
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <vector>
 
-class PlayList
-{
+class PlayList {
 public:
-	//needs function that returns the song properties in a list for display on screen
-
-	typedef std::vector< std::shared_ptr<Song> > SongList;
-
-	/// Adds a new song to the queue
+	using SongList = std::vector<std::shared_ptr<Song>>;
 	void addSong(std::shared_ptr<Song> song);
-	/// Returns the next song and removes it from the queue
-	std::shared_ptr<Song> getNext();
-	/// Returns all currently queued songs
-	SongList& getList();
-	///array-access should replace getList!!
-	std::shared_ptr<Song> operator[](unsigned index) { return m_list[index]; }
-	/// Returns true if the queue is empty
-	bool isEmpty();
-	/// Randomizes the order of the playlist
-	void shuffle();
-	///clears list
-	void clear();
-	/// Removes a song; returns false (and does nothing) if the index is out of range
-	bool removeSong(unsigned index);
-	/// Swaps two songs (no-op if an index is out of range)
-	void swap (unsigned index1, unsigned index2);
-	/// Moves a song from an index to another index (no-op if an index is out of range)
-	void move(unsigned fromIndex, unsigned toIndex);
-	/// Gets a specific song and removes it from the queue (null if the index is out of range)
+	std::shared_ptr<Song> getNext() { return getSong(0); }
 	std::shared_ptr<Song> getSong(unsigned index);
-	/// this is for the webserver, to avoid crashing when adding the current playing song
-	std::shared_ptr<Song> currentlyActive;
-private:
-	SongList m_list;
-	mutable std::mutex m_mutex;
-};
+	/// Keep the same view for an entire frame, even when web requests edit the queue.
+	std::shared_ptr<SongList const> snapshot() const;
+	SongList getList() const { return *snapshot(); }
+	bool isEmpty() const { return size() == 0; }
+	size_t size() const;
+	void shuffle();
+	void clear();
+	bool removeSong(unsigned index);
+	void swap(unsigned index1, unsigned index2);
+	void move(unsigned fromIndex, unsigned toIndex);
 
+private:
+	rust::Box<playlist::Queue> m_queue = playlist::new_queue();
+	mutable std::mutex m_mutex;
+	mutable std::shared_ptr<SongList const> m_snapshot;
+};

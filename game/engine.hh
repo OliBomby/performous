@@ -1,5 +1,6 @@
 #pragma once
 
+#include "performous-core/src/vocals.rs.h"
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -8,11 +9,14 @@
 class Audio;
 class Database;
 class VocalTrack;
+struct Player;
 
 /// performous engine
 class Engine {
 	Audio& m_audio;
-	double m_time;
+	rust::Box<vocals::Session> m_session;
+	vocals::Updates m_updates;
+	std::vector<Player*> m_players;
 	std::atomic<bool> m_quit{ false };
 	Database& m_database;
 	std::unique_ptr<std::thread> m_thread;
@@ -23,11 +27,12 @@ class Engine {
 	/// Construct an engine thread with vocal tracks and players specified by parameters
 	Engine(Audio& audio, VocalTrackPtrs vocals, Database& database);
 	~Engine() { kill(); }
+	void present();
 	/// Terminates processing
-	void kill() { 
+	void kill() {
 		m_quit = true;
 		if (m_thread->joinable()) m_thread->join();
-		}
+	}
 	/** Used internally for std::thread. Do not call this yourself. (std::thread requires this to be public). **/
 	void operator()();
 };

@@ -12,7 +12,7 @@
 const double Engine::TIMESTEP = 0.01;
 
 Engine::Engine(Audio& audio, VocalTrackPtrs vocals, Database& database):
-  m_audio(audio), m_time(), m_quit(), m_database(database)
+  m_audio(audio), m_session(vocals::new_session()), m_quit(), m_database(database)
 {
 	auto& analyzers = m_audio.analyzers();
 	if (analyzers.size() != vocals.size()) throw std::logic_error("Engine requires the same number of vocal tracks as there are analyzers.");
@@ -21,23 +21,34 @@ Engine::Engine(Audio& audio, VocalTrackPtrs vocals, Database& database):
 	m_database.scores.clear();
 	unsigned i = 0;
 	for (Analyzer& a: analyzers) {
-		// Calculate the space required for pitch frames
-		size_t frames = static_cast<size_t>(vocals[i]->endTime / Engine::TIMESTEP);
-		m_database.cur.push_back(Player(*vocals[i], a, frames));
+		m_database.cur.emplace_back(*vocals.at(i), a, *m_session);
+		m_players.push_back(&m_database.cur.back());
 		++i;
 	}
 	m_thread.reset(new std::thread(std::ref(*this)));
 }
 
+// Only the render thread writes to the graph, pitch history, and feedback animations.
+void Engine::present() {
+	m_session->receive(m_updates);
+	size_t begin = 0;
+	for (auto const& frame: m_updates.frames) {
+		m_players.at(frame.player)->apply(frame, {m_updates.lights.data() + begin, frame.light_end - begin});
+		begin = frame.light_end;
+	}
+}
+
 void Engine::operator()() try {
+	std::vector<vocals::Reading> readings;
+	readings.reserve(m_players.size());
 	while (!m_quit) {
-		for (Player& player: m_database.cur) player.prepare();
+		for (auto* player: m_players) player->m_analyzer.process();
 		double t = m_audio.getPosition() - config["audio/round-trip"].f();
-		double timeLeft = m_time - t;
-		if (timeLeft != timeLeft || timeLeft > 1.0) timeLeft = 1.0;  // FIXME: Workaround for NaN values and other weirdness (should fix the weirdness instead)
-		if (timeLeft > 0.0) { std::this_thread::sleep_for(std::min(TIMESTEP, timeLeft) * 1s); continue; }
-		for (Player& player: m_database.cur) player.update();
-		m_time += TIMESTEP;
+		double delay = m_session->delay(t);
+		if (delay > 0.0) { std::this_thread::sleep_for(delay * 1s); continue; }
+		readings.clear();
+		for (auto* player: m_players) readings.push_back(player->reading());
+		m_session->record({readings.data(), readings.size()}, config["game/difficulty"].ui());
 	}
 } catch (std::exception const& e) {
 	// An exception escaping a thread function calls std::terminate: stop scoring instead of killing the game

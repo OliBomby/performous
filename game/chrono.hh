@@ -10,3 +10,15 @@ using Seconds = std::chrono::duration<double>;
 static inline Clock::duration clockDur(Seconds d) {
 	return std::chrono::duration_cast<Clock::duration>(d);
 }
+
+#include <cstdint>
+
+namespace animclock {
+	inline Time realNow() { return Clock::now(); }
+	/// Time source of every AnimValue. Tests replace it to make animations (and gameplay that
+	/// depends on them, e.g. correctness or GodMode) deterministic.
+	inline Time (*now)() = &realNow;
+	inline std::int64_t ticks() noexcept {
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(now().time_since_epoch()).count();
+	}
+}

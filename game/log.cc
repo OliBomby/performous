@@ -97,22 +97,28 @@ struct StderrGrabber {
 	IOStream stream;
 	std::streambuf* backup;
 	std::future<void> logger;
-#if (BOOST_OS_WINDOWS)
-	int handle_fd;
-#endif
+	int handle_fd = -1;
 	StderrGrabber(): backup(std::cerr.rdbuf()) {
-#if (BOOST_OS_WINDOWS)
-	handle_fd = dup(Platform::stderr_fd);
- 	SpdLogger::trace(LogSystem::LOGGER, "stderr fileno={}, stdout fileno={}, handle_fd={}", Platform::stderr_fd, fileno(stdout), handle_fd);
-	stream.open((HANDLE)_get_osfhandle(handle_fd), boost::iostreams::close_handle);
+		if (Platform::stderr_fd < 0) return;
+		handle_fd = dup(Platform::stderr_fd);
+		if (handle_fd < 0) return;
+#if BOOST_OS_WINDOWS
+		stream.open(boost::iostreams::file_descriptor_sink(reinterpret_cast<HANDLE>(_get_osfhandle(handle_fd)), boost::iostreams::never_close_handle));
 #else
-	stream.open(dup(Platform::stderr_fd), boost::iostreams::close_handle);
+		stream.open(boost::iostreams::file_descriptor_sink(handle_fd, boost::iostreams::never_close_handle));
 #endif
-		std::cerr.rdbuf(stream.rdbuf());  // Make std::cerr write to our stream (which connects to normal stderr)
 		std::array<int,2> fd;
-		if (pipe(fd.data()) == -1) SpdLogger::notice(LogSystem::STDERR, "`pipe` returned an error: {}", std::strerror(errno));
-		dup2(fd[1], Platform::stderr_fd);  // Close stderr and replace it with a copy of pipe begin
-		close(fd[1]);  // Close the original pipe begin
+		if (pipe(fd.data()) == -1) {
+			SpdLogger::notice(LogSystem::STDERR, "`pipe` returned an error: {}", std::strerror(errno));
+			return;
+		}
+		if (dup2(fd[1], Platform::stderr_fd) < 0) {
+			close(fd[0]);
+			close(fd[1]);
+			return;
+		}
+		close(fd[1]);
+		std::cerr.rdbuf(stream.rdbuf());
 		SpdLogger::info(LogSystem::STDERR, "Standard error output redirected here.");
 		logger = std::async(std::launch::async, [fdpipe = fd[0]] {
 			std::string line;
@@ -122,7 +128,7 @@ struct StderrGrabber {
 				line += ch;
 				if (ch != '\n') continue;
 
-				if (line.substr(9,4) != "]:::" && line.find(" / ERROR") == std::string::npos) { // Don't forward our own errors.
+				if ((line.size() < 13 || line.compare(9, 4, "]:::") != 0) && line.find(" / ERROR") == std::string::npos) { // Don't forward our own errors.
 					// Errors of libraries show on the console too (such as Xlib's, just before it exits)
 					inError = line.find("rror") != std::string::npos || (inError && line.front() == ' ');
 					std::string_view const text(line.data(), line.size() - 1);  // Without the newline
@@ -139,13 +145,13 @@ struct StderrGrabber {
 		});
 	}
 	~StderrGrabber() {
-#if (BOOST_OS_WINDOWS)
-	dup2(handle_fd, Platform::stderr_fd);
-#else
-	int handle = stream->handle();
-		dup2(handle, Platform::stderr_fd);  // Restore stderr (closes the pipe, terminating the thread)
-#endif
-		std::cerr.rdbuf(backup);  // Restore original rdbuf (that writes to normal stderr)
+		if (handle_fd < 0) return;
+		if (logger.valid()) {
+			std::cerr.rdbuf(backup);
+			dup2(handle_fd, Platform::stderr_fd); // Closing the pipe releases the reader.
+		}
+		stream.close();
+		close(handle_fd);
 	}
 };
 

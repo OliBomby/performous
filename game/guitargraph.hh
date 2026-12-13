@@ -26,7 +26,7 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void changeDifficulty(int dir = 1) override;
 	double getWhammy() const override { return m_engine.whammy(); }
 	unsigned getScore() const override { return static_cast<unsigned>(clamp(m_engine.score() * m_engine.scoreFactor(), 0.0, 10000.0)); }
-	double correctness() const override { return m_engine.correctness().get(); }
+	double correctness() const override { return m_engine.correctness(); }
 	bool canSaveReport() const override { return true; }
 	void saveReport() override;
 

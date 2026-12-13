@@ -8,7 +8,6 @@
 class MusicalScale {
   private:
 	double m_baseFreq;
-	static const int m_baseId = 69;  ///< MIDI note that corresponds to baseFreq
 	double m_freq;
 	double m_note;
   public:
@@ -16,6 +15,7 @@ class MusicalScale {
 	MusicalScale& clear();  ///< Clear current note/freq values
 	MusicalScale& setFreq(double freq);  ///< Set note by frequency
 	MusicalScale& setNote(double note);  ///< Set note by note value
+	double tuning() const { return m_baseFreq; }
 	double getFreq() const { return m_freq; }  ///< Get the note frequency
 	double getNote() const { return m_note; }  ///< Get the precise (non-rounded) note id for a the frequency
 	float getNoteId() const;   ///< Get the nearest note for the frequency

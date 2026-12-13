@@ -118,6 +118,8 @@ void ScreenSing::prepareVoicesMenu(unsigned moveSelectionTo) {
 }
 
 void ScreenSing::setupVocals() {
+	m_engine.reset();
+	m_database.cur.clear();
 	if (!m_song->vocalTracks.empty()) {
 		m_layout_singer.clear();
 		Engine::VocalTrackPtrs selectedTracks;
@@ -194,6 +196,7 @@ void ScreenSing::exit() {
 	getGame().controllers.enableEvents(false);
 	m_engine.reset();
 	m_score_window.reset();
+	m_database.cur.clear();
 	m_menu.clear();
 	m_instruments.clear();
 	m_layout_singer.clear();
@@ -402,7 +405,7 @@ void ScreenSing::manageEvent(input::NavEvent const& event) {
 	if (nav == input::NavButton::START && m_instruments.empty() && !m_layout_singer.empty() && !m_audio.isPaused()) {
 		// Open score dialog early
 		if (status == Song::Status::FINISHED) {
-			if (m_engine) m_engine->kill(); // Kill the engine thread
+			if (m_engine) { m_engine->kill(); m_engine->present(); }
 			m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database); // Song finished, but no score window -> show it
 		}
 		// Skip instrumental breaks
@@ -602,6 +605,7 @@ void ScreenSing::draw() {
 
 	instrumentLayout(time);
 
+	if (m_engine && !m_score_window) m_engine->present();
 	bool fullSinger = m_instruments.empty() && m_layout_singer.size() <= 1;
 	for (unsigned i = 0; i < m_layout_singer.size(); ++i) {
 		m_layout_singer[i]->draw(window, time, fullSinger ? LayoutSinger::PositionMode::FULL : (i == 0 ? LayoutSinger::PositionMode::TOP : LayoutSinger::PositionMode::BOTTOM));
@@ -684,7 +688,7 @@ void ScreenSing::draw() {
 		  && m_audio.getLength() - time <= (m_song->instrumentTracks.empty() && m_song->danceTracks.empty() ? 3.0 : 0.2) )) {
 			// Time to create the score window
 			m_quitTimer.setValue(config["game/results_timeout"].ui());
-			if (m_engine) m_engine->kill(); // kill the engine thread (to avoid consuming memory)
+			if (m_engine) { m_engine->kill(); m_engine->present(); }
 			m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
 		}
 	}

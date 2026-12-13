@@ -117,9 +117,6 @@ public:
 	size_t m_stream; /// audio stream number
 	input::DevicePtr m_dev;
 	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
-	using Event = PlayEvent;
-	typedef std::vector<Event> Events;
-	Events m_events;
 	typedef std::vector<Popup> Popups;
 	Popups m_popups;
 	Menu m_menu;

@@ -2,7 +2,6 @@
 
 #include "configuration.hh"
 #include "database.hh"
-#include "engine.hh"
 #include "player.hh"
 #include "graphic/color_trans.hh"
 #include "graphic/transform.hh"
@@ -32,36 +31,10 @@ void NoteGraph::reset() {
 }
 
 namespace {
-	void drawNotebar(Window& window, Texture const& texture, float x, float ybeg, float yend, float w, float h_x, float h_y) {
+	void drawNotebar(Window& window, Texture const& texture, notegraph::Bar const& bar) {
 		glutil::VertexArray va;
 		UseTexture tblock(window, texture);
-
-		// The front cap begins
-		va.texCoord(0.0f, 0.0f).vertex(x, ybeg);
-		va.texCoord(0.0f, 1.0f).vertex(x, ybeg + h_y);
-		if (w >= 2.0f * h_x) {
-			// Calculate the y coordinates of the middle part
-			float tmp = h_x / w;  // h_x = cap size (because it is a h_x by h_x square)
-			float y1 = (1.0f - tmp) * ybeg + tmp * yend;
-			float y2 = tmp * ybeg + (1.0f - tmp) * yend;
-			// The middle part between caps
-			va.texCoord(0.5f, 0.0f).vertex(x + h_x, y1);
-			va.texCoord(0.5f, 1.0f).vertex(x + h_x, y1 + h_y);
-			va.texCoord(0.5f, 0.0f).vertex(x + w - h_x, y2);
-			va.texCoord(0.5f, 1.0f).vertex(x + w - h_x, y2 + h_y);
-		} else {
-			// Note is too short to even fit caps, crop to fit.
-			float ymid = 0.5f * (ybeg + yend);
-			float crop = 0.25f * w / h_x;
-			va.texCoord(crop, 0.0f).vertex(x + 0.5f * w, ymid);
-			va.texCoord(crop, 1.0f).vertex(x + 0.5f * w, ymid + h_y);
-			va.texCoord(1.0f - crop, 0.0f).vertex(x + 0.5f * w, ymid);
-			va.texCoord(1.0f - crop, 1.0f).vertex(x + 0.5f * w, ymid + h_y);
-		}
-		// The rear cap ends
-		va.texCoord(1.0f, 0.0f).vertex(x + w, yend);
-		va.texCoord(1.0f, 1.0f).vertex(x + w, yend + h_y);
-
+		for (auto const& p: bar.vertices) va.texCoord(p.u, p.v).vertex(p.x, p.y);
 		va.draw();
 	}
 }
@@ -101,11 +74,9 @@ void NoteGraph::draw(Window& window, double time, Database const& database, Posi
 			dimensions.stretch(0.50f, 0.50f).center().right();
 			break;
 	}
-	m_max = static_cast<float>(m_nlTop.get() + 7.0f);
-	m_min = static_cast<float>(m_nlBottom.get() - 7.0f);
-	m_noteUnit = -dimensions.h() / std::max(48.0f * dimensions.h(), m_max - m_min);
-	m_baseY = -0.5f * (m_min + m_max) * m_noteUnit + dimensions.yc();
-	m_baseX = static_cast<float>(baseLine - m_time * pixUnit + dimensions.xc());  // FIXME: Moving in X direction requires additional love (is b0rked now, keep it centered at zero)
+	auto top = m_nlTop.get();
+	auto bottom = m_nlBottom.get();
+	m_view = notegraph::project(time, top, bottom, dimensions.h(), dimensions.xc(), dimensions.yc());
 
 	// Fading notelines handing
 	if (m_songit == m_vocal.notes.end() || m_songit->begin > m_time + 3.0) m_notealpha -= 0.02f;
@@ -122,16 +93,11 @@ void NoteGraph::draw(Window& window, double time, Database const& database, Posi
 	for (auto it = m_songit; it != m_vocal.notes.end() && it->begin < m_time - (baseLine - 0.5f) / pixUnit; ++it) {
 		float player_star_offset = 0;
 		for (std::vector<Color>::const_iterator it_col = it->stars.begin(); it_col != it->stars.end(); ++it_col) {
-			float x = static_cast<float>(m_baseX + it->begin * pixUnit + m_noteUnit); // left x coordinate: begin minus border (side borders -noteUnit wide)
-			float w = static_cast<float>((it->end - it->begin) * pixUnit - m_noteUnit * 2.0f); // width: including borders on both sides
-			float hh = -m_noteUnit;
-			float centery = m_baseY + (it->note + 0.4f) * m_noteUnit; // Star is 0.4 notes higher than current note
-			float centerx = x + w - (player_star_offset + 1.2f) * hh; // Star is 1.2 units from end
-			float rot = static_cast<float>(std::remainder(time * 5.0, TAU)); // They rotate!
-			bool smallerNoteGraph = ((position == NoteGraph::Position::TOP) || (position == NoteGraph::Position::BOTTOM));
-			float zoom = (std::abs((rot-180) / 360.0f) * 0.8f + 0.6f) * (smallerNoteGraph ? 2.3f : 2.0f) * hh;
+			auto const& note = m_scaler->notes[static_cast<size_t>(it - m_vocal.notes.begin())];
+			auto star = m_view.star(note, player_star_offset, position == Position::TOP || position == Position::BOTTOM);
+			float zoom = star.zoom;
 			using namespace glmath;
-			Transform trans(window, translate(vec3(centerx, centery, 0.0f)) * rotate(rot, vec3(0.0f, 0.0f, 1.0f)));
+			Transform trans(window, translate(vec3(star.x, star.y, 0.0f)) * rotate(star.rotation, vec3(0.0f, 0.0f, 1.0f)));
 			{
 				ColorTrans c(window, Color(it_col->r, it_col->g, it_col->b, it_col->a));
 				m_star_hl.draw(window, Dimensions().stretch(zoom*1.2f, zoom*1.2f).center().middle(), TexCoords());
@@ -144,7 +110,7 @@ void NoteGraph::draw(Window& window, double time, Database const& database, Posi
 
 void NoteGraph::drawNotes(Window& window) {
 	// Draw note lines
-	m_notelines.draw(window, Dimensions().stretch(dimensions.w(), (m_max - m_min - 13) * m_noteUnit).middle(dimensions.xc()).center(dimensions.yc()), TexCoords(0.0f, (-m_min - 7.0f) / 12.0f, 1.0f, (-m_max + 6.0f) / 12.0f));
+	m_notelines.draw(window, Dimensions().stretch(dimensions.w(), (m_view.max - m_view.min - 13) * m_view.unit).middle(dimensions.xc()).center(dimensions.yc()), TexCoords(0.0f, (-m_view.min - 7.0f) / 12.0f, 1.0f, (-m_view.max + 6.0f) / 12.0f));
 
 	// Draw notes
 	for (auto it = m_songit; it != m_vocal.notes.end() && it->begin < m_time - (baseLine - 0.5f) / pixUnit; ++it) {
@@ -165,7 +131,7 @@ void NoteGraph::drawNotes(Window& window) {
 			case Note::Type::RAP: //handle RAP notes like freestyle for now
 			{
 				Dimensions dim;
-				dim.middle(static_cast<float>(m_baseX + 0.5f * (it->begin + it->end) * pixUnit)).center(static_cast<float>(m_baseY + it->note * m_noteUnit)).stretch(static_cast<float>(it->end - it->begin) * pixUnit, -m_noteUnit * 12.0f);
+				dim.middle(static_cast<float>(m_view.base_x + 0.5f * (it->begin + it->end) * pixUnit)).center(static_cast<float>(m_view.base_y + it->note * m_view.unit)).stretch(static_cast<float>(it->end - it->begin) * pixUnit, -m_view.unit * 12.0f);
 				float xoffset = static_cast<float>(0.1 * m_time / m_notebarfs.dimensions.ar());
 				m_notebarfs.draw(window, dim, TexCoords(xoffset, 0.0f, xoffset + dim.ar() / m_notebarfs.dimensions.ar(), 1.0f));
 				if (alpha > 0.0f) {
@@ -184,17 +150,12 @@ void NoteGraph::drawNotes(Window& window) {
 			default:
 				throw std::logic_error("Unknown note type: don't know how to render");
 		}
-		float x = static_cast<float>(m_baseX + it->begin * pixUnit + m_noteUnit); // left x coordinate: begin minus border (side borders -noteUnit wide)
-		float bar_height = barHeight();
-		float ybeg = m_baseY + (it->notePrev +bar_height) * m_noteUnit; // top y coordinate (on the one higher note line)
-		float yend = m_baseY + (it->note +bar_height) * m_noteUnit; // top y coordinate (on the one higher note line)
-		float w = static_cast<float>(it->end - it->begin) * pixUnit - m_noteUnit * 2.0f; // width: including borders on both sides
-		float h_x = -m_noteUnit * 2.0f; // height: 0.5 border + 1.0 bar + 0.5 border = 2.0
-		float h_y = h_x * bar_height; //
-		drawNotebar(window, *t1, x, ybeg, yend, w, h_x, h_y);
+		auto const& note = m_scaler->notes[static_cast<size_t>(it - m_vocal.notes.begin())];
+		auto bar = m_view.bar(note, barHeight());
+		drawNotebar(window, *t1, bar);
 		if (alpha > 0.0f) {
 			ColorTrans c(window, Color::alpha(alpha));
-			drawNotebar(window, *t2, x, ybeg, yend, w, h_x, h_y);
+			drawNotebar(window, *t2, bar);
 		}
 	}
 }
@@ -222,53 +183,14 @@ void NoteGraph::drawWaves(Window& window, Database const& database) {
 	for (const Player& player: sortedPlayers) {
 		if (player.m_vocal.name != m_vocal.name)
 			continue;
-		float const texOffset = static_cast<float>(2.0 * m_time); // Offset for animating the wave texture
-		Player::pitch_t const& pitch = player.m_pitch;
-		size_t const beginIdx = static_cast<size_t>(std::max(0.0, m_time - 0.5 / pixUnit) / Engine::TIMESTEP); // At which pitch idx to start displaying the wave
-		size_t const endIdx = player.m_pos;
-		size_t idx = beginIdx;
-		// Go back until silence (NaN freq) to allow proper wave phase to be calculated
-		if (beginIdx < endIdx) while (idx > 0 && pitch[idx].first == pitch[idx].first) --idx;
-		// Start processing
-		float tex = texOffset;
-		double t = static_cast<double>(idx) * Engine::TIMESTEP;
-		double oldval = getNaN();
+		auto const& notes = m_scaler->notes;
+		auto const& pitch = player.m_pitch;
+		m_view.wave({notes.data(), notes.size()}, {pitch.data(), pitch.size()}, m_vocal.scale.tuning(), waveThickness(), m_waveVertices);
 		glutil::VertexArray va;
-		auto noteIt = m_vocal.notes.begin();
-		glmath::vec4 c(player.m_color.r, player.m_color.g, player.m_color.b, 1.0f);
-		for (; idx < endIdx; ++idx, t += Engine::TIMESTEP) {
-			double const freq = pitch[idx].first;
-			// If freq is NaN, we have nothing to process
-			if (freq != freq) { oldval = getNaN(); tex = texOffset; continue; }
-			tex += static_cast<float>(freq * 0.001); // Wave phase (texture coordinate)
-			if (idx < beginIdx) continue; // Skip graphics rendering if out of screen
-			float x = static_cast<float>(-0.2f + (t - m_time) * pixUnit);
-			// Find the currently active note(s)
-			while (noteIt != m_vocal.notes.end() && (noteIt->type == Note::Type::SLEEP || t > noteIt->end)) ++noteIt;
-			auto notePrev = noteIt;
-			while (notePrev != m_vocal.notes.begin() && (notePrev->type == Note::Type::SLEEP || t < notePrev->begin)) --notePrev;
-			bool hasNote = (noteIt != m_vocal.notes.end());
-			bool hasPrev = notePrev->type != Note::Type::SLEEP && t >= notePrev->begin;
-			double val;
-			if (hasNote && hasPrev) val = 0.5 * (noteIt->note + notePrev->note);
-			else if (hasNote) val = noteIt->note;
-			else val = notePrev->note;
-			// Now val contains the active note value. The following calculates note value for current freq:
-			val += Note::diff(val, MusicalScale(m_vocal.scale).setFreq(freq).getNote());
-			// Graphics positioning & animation:
-			float y = static_cast<float>(m_baseY + val * m_noteUnit);
-			double thickness = clamp(1.0 + pitch[idx].second / 60.0) + 0.5;
-			thickness *= NoteGraph::waveThickness() * (1.0 + 0.2 * std::sin(tex - 2.0 * texOffset)); // Further animation :)
-			thickness *= -m_noteUnit;
-			// If there has been a break or if the pitch change is too fast, terminate and begin a new one
-			if (oldval != oldval || std::abs(oldval - val) > 1) strip(va);
-			// Add a point or a pair of points
-			if (!va.size()) va.texCoord(tex, 0.5f).color(c).vertex(x, y);
-			else {
-				va.texCoord(tex, 0.0f).color(c).vertex(x, y - static_cast<float>(thickness));
-				va.texCoord(tex, 1.0f).color(c).vertex(x, y + static_cast<float>(thickness));
-			}
-			oldval = val;
+		glmath::vec4 color(player.m_color.r, player.m_color.g, player.m_color.b, 1.0f);
+		for (auto const& p: m_waveVertices) {
+			if (p.v == 0.5f) strip(va);
+			va.texCoord(p.u, p.v).color(color).vertex(p.x, p.y);
 		}
 		strip(va);
 	}

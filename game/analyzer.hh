@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <complex>
 #include <vector>
-#include <list>
+#include <string>
 #include <algorithm>
 #include <cmath>
 
@@ -21,7 +21,7 @@ class Analyzer {
 	/// fast fourier transform vector
 	using fft_t = std::vector<std::complex<float>>;
 	/// list of tones
-	using tones_t = std::list<Tone>;
+	using tones_t = std::vector<Tone>;
 	/// constructor
 	Analyzer(double rate, std::string id, unsigned step = 200);
 	/** Add input data to buffer. This is thread-safe (against other functions). **/
@@ -32,9 +32,9 @@ class Analyzer {
 	/** Call this to process all data input so far. **/
 	void process();
 	/** Get the raw FFT. **/
-	fft_t const& getFFT() const { return m_fft; }
+	fft_t getFFT() const;
 	/** Get the peak level in dB (negative value, 0.0 = clipping). **/
-	double getPeak() const { return 10.0 * log10(m_peak); }
+	double getPeak() const { return m_analyzer->peak(); }
 	/** Get a list of all tones detected. **/
 	tones_t const& getTones() const { return m_tones; }
 	/** Find a tone within the singing range; prefers strong tones around 200-400 Hz. **/
@@ -45,21 +45,10 @@ class Analyzer {
 	std::string const& getId() const { return m_id; }
 
   private:
-	bool calcFFT();
-	void calcTones();
-	void mergeWithOld(tones_t& tones) const;
-
-	const unsigned m_step;
-	RingBuffer<2 * FFT_N> m_buf;  // Twice the FFT size should give enough room for sliding window and for engine delays
-	RingBuffer<4096> m_passthrough;
-	double m_resampleFactor;
-	double m_resamplePos;
-	double m_rate;
 	std::string m_id;
-	std::vector<float> m_window;
-	fft_t m_fft;
-	std::vector<float> m_fftLastPhase;
-	double m_peak;
+	RingBuffer<2 * FFT_N> m_buf;
+	RingBuffer<4096> m_passthrough;
+	rust::Box<microphone::Monitor> m_monitor;
+	mutable rust::Box<microphone::Analyzer> m_analyzer;
 	tones_t m_tones;
-	mutable double m_oldfreq;
 };

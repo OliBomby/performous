@@ -1,0 +1,323 @@
+//! Karaoke graph. Preserve single precision coordinates and texture interpolation
+//! while using double precision song time, just as in the original renderer.
+use crate::animation::remainder;
+use crate::vocals::{frequency_to_note, pitch_difference};
+use std::f64::consts::TAU;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "notegraph")]
+pub mod ffi {
+    #[derive(Copy, Clone, Default)]
+    struct Note {
+        begin: f64,
+        end: f64,
+        pitch: f32,
+        previous: f32,
+        sleep: bool,
+    }
+    struct Range {
+        min1: f32,
+        min2: f32,
+        max1: f32,
+        max2: f32,
+    }
+    #[derive(Copy, Clone)]
+    struct Pitch {
+        frequency: f64,
+        db: f64,
+    }
+    struct View {
+        time: f64,
+        unit: f32,
+        base_x: f32,
+        base_y: f32,
+        min: f32,
+        max: f32,
+    }
+    #[derive(Copy, Clone, Default)]
+    struct Vertex {
+        x: f32,
+        y: f32,
+        u: f32,
+        v: f32,
+    }
+    struct Star {
+        x: f32,
+        y: f32,
+        rotation: f32,
+        zoom: f32,
+    }
+    struct Bar {
+        vertices: [Vertex; 8],
+    }
+    struct Color {
+        channels: [f32; 4],
+        known: bool,
+    }
+    extern "Rust" {
+        fn color(name: &str) -> Color;
+        fn fixed(mode: u32, span: f32) -> bool;
+        fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range;
+        fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) -> View;
+        fn star(self: &View, note: &Note, offset: f32, small: bool) -> Star;
+        fn bar(self: &View, note: &Note, height: f32) -> Bar;
+        fn wave(
+            self: &View,
+            notes: &[Note],
+            pitch: &[Pitch],
+            tuning: f64,
+            width: f32,
+            vertices: &mut Vec<Vertex>,
+        );
+    }
+}
+
+use ffi::{Bar, Color, Note, Pitch, Range, Star, Vertex, View};
+
+const PIXELS: f32 = 0.2;
+const STEP: f64 = 0.01;
+
+pub fn fixed(mode: u32, span: f32) -> bool {
+    match mode {
+        1 => true,
+        2..=5 => span <= (mode * 6) as f32,
+        _ => false,
+    }
+}
+
+pub fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range {
+    let mut result = Range {
+        min1: high,
+        min2: high,
+        max1: low,
+        max2: low,
+    };
+    for n in notes {
+        if dynamic && (n.begin >= time + 15.0 || time.is_nan() || n.begin.is_nan()) {
+            break;
+        }
+        if n.sleep {
+            continue;
+        }
+        result.min1 = result.min1.min(n.pitch);
+        result.max1 = result.max1.max(n.pitch);
+        if !dynamic || n.begin <= time + 8.0 {
+            result.min2 = result.min2.min(n.pitch);
+            result.max2 = result.max2.max(n.pitch);
+        }
+    }
+    result
+}
+
+pub fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) -> View {
+    let max = (top + 7.0) as f32;
+    let min = (bottom - 7.0) as f32;
+    let unit = -height / (48.0 * height).max(max - min);
+    View {
+        time,
+        unit,
+        base_x: (f64::from(-PIXELS) - time * f64::from(PIXELS) + f64::from(x)) as f32,
+        base_y: -0.5 * (min + max) * unit + y,
+        min,
+        max,
+    }
+}
+
+impl View {
+    fn left(&self, n: &Note) -> f32 {
+        (f64::from(self.base_x) + n.begin * f64::from(PIXELS) + f64::from(self.unit)) as f32
+    }
+
+    pub fn star(&self, n: &Note, offset: f32, small: bool) -> Star {
+        let w = ((n.end - n.begin) * f64::from(PIXELS) - f64::from(self.unit * 2.0)) as f32;
+        let rotation = remainder(self.time * 5.0, TAU) as f32;
+        Star {
+            x: self.left(n) + w - (offset + 1.2) * -self.unit,
+            y: self.base_y + (n.pitch + 0.4) * self.unit,
+            rotation,
+            zoom: (((rotation - 180.0) / 360.0).abs() * 0.8 + 0.6)
+                * (if small { 2.3 } else { 2.0 })
+                * -self.unit,
+        }
+    }
+
+    pub fn bar(&self, n: &Note, height: f32) -> Bar {
+        let x = self.left(n);
+        let y0 = self.base_y + (n.previous + height) * self.unit;
+        let y1 = self.base_y + (n.pitch + height) * self.unit;
+        let cap = -self.unit * 2.0;
+        let w = (n.end - n.begin) as f32 * PIXELS + cap;
+        let h = cap * height;
+        let mut vertices = [Vertex::default(); 8];
+        let mut column = |i: usize, x: f32, y: f32, u: f32| {
+            vertices[2 * i] = Vertex { x, y, u, v: 0.0 };
+            vertices[2 * i + 1] = Vertex {
+                x,
+                y: y + h,
+                u,
+                v: 1.0,
+            };
+        };
+        column(0, x, y0, 0.0);
+        if w >= 2.0 * cap {
+            let t = cap / w;
+            column(1, x + cap, (1.0 - t) * y0 + t * y1, 0.5);
+            column(2, x + w - cap, t * y0 + (1.0 - t) * y1, 0.5);
+        } else {
+            // Short notes crop the two caps, preserving their aspect ratio.
+            let mid = 0.5 * (y0 + y1);
+            let crop = 0.25 * w / cap;
+            column(1, x + 0.5 * w, mid, crop);
+            column(2, x + 0.5 * w, mid, 1.0 - crop);
+        }
+        column(3, x + w, y1, 1.0);
+        Bar { vertices }
+    }
+
+    pub fn wave(
+        &self,
+        notes: &[Note],
+        pitch: &[Pitch],
+        tuning: f64,
+        width: f32,
+        vertices: &mut Vec<Vertex>,
+    ) {
+        vertices.clear();
+        if notes.is_empty() {
+            return;
+        }
+        let first = ((self.time - 0.5 / f64::from(PIXELS)).max(0.0) / STEP) as usize;
+        if first >= pitch.len() {
+            return;
+        }
+        // Texture phase is accumulated from the last break, even offscreen.
+        let mut start = first;
+        while start > 0 && !pitch[start].frequency.is_nan() {
+            start -= 1;
+        }
+        let offset = (2.0 * self.time) as f32;
+        let mut u = offset;
+        let mut time = start as f64 * STEP;
+        let mut last = f64::NAN;
+        let mut next = 0;
+        for (index, s) in pitch.iter().enumerate().skip(start) {
+            let t = time;
+            time += STEP;
+            if s.frequency.is_nan() {
+                last = f64::NAN;
+                u = offset;
+                continue;
+            }
+            u += (s.frequency * 0.001) as f32;
+            if index < first {
+                continue;
+            }
+            let x = (f64::from(-PIXELS) + (t - self.time) * f64::from(PIXELS)) as f32;
+            while notes.get(next).is_some_and(|n| n.sleep || t > n.end) {
+                next += 1;
+            }
+            // After the last note the old renderer dereferenced the end iterator.
+            let mut prev = next.min(notes.len() - 1);
+            while prev > 0 && (notes[prev].sleep || t < notes[prev].begin) {
+                prev -= 1;
+            }
+            let previous = &notes[prev];
+            let target = match notes.get(next) {
+                Some(n) if !previous.sleep && t >= previous.begin => {
+                    0.5 * f64::from(n.pitch + previous.pitch)
+                }
+                Some(n) => f64::from(n.pitch),
+                None => f64::from(previous.pitch),
+            };
+            let value = target + pitch_difference(target, frequency_to_note(s.frequency, tuning));
+            let y = (f64::from(self.base_y) + value * f64::from(self.unit)) as f32;
+            if last.is_nan() || (last - value).abs() > 1.0 {
+                vertices.push(Vertex { x, y, u, v: 0.5 });
+            } else {
+                let mut h = (1.0 + s.db / 60.0).clamp(0.0, 1.0) + 0.5;
+                h *=
+                    f64::from(width) * (1.0 + 0.2 * (f64::from(u) - 2.0 * f64::from(offset)).sin());
+                h *= f64::from(-self.unit);
+                vertices.push(Vertex {
+                    x,
+                    y: y - h as f32,
+                    u,
+                    v: 0.0,
+                });
+                vertices.push(Vertex {
+                    x,
+                    y: y + h as f32,
+                    u,
+                    v: 1.0,
+                });
+            }
+            last = value;
+        }
+    }
+}
+
+fn linear(component: u8) -> f32 {
+    let c = f32::from(component) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn hex(mut text: &str) -> Option<[u8; 4]> {
+    let mut rgba = [0, 0, 0, 255];
+    for (i, c) in rgba.iter_mut().enumerate() {
+        text = text.trim_ascii_start();
+        let count = text
+            .bytes()
+            .take(2)
+            .take_while(u8::is_ascii_hexdigit)
+            .count();
+        if count == 0 {
+            if i == 3 {
+                break;
+            }
+            return None;
+        }
+        *c = u8::from_str_radix(&text[..count], 16).ok()?;
+        text = &text[count..];
+    }
+    Some(rgba)
+}
+
+pub fn color(name: &str) -> Color {
+    let value: u32 = match name {
+        "maroon" => 0x800000ff,
+        "red" => 0xff0000ff,
+        "green" => 0x008000ff,
+        "lime" => 0x00ff00ff,
+        "navy" => 0x000080ff,
+        "blue" => 0x0000ffff,
+        "purple" => 0x800080ff,
+        "fuchsia" => 0xff00ffff,
+        "olive" => 0x808000ff,
+        "yellow" => 0xffff00ff,
+        "teal" => 0x008080ff,
+        "aqua" => 0x00ffffff,
+        "white" => 0xffffffff,
+        "none" => 0,
+        "black" => 0x000000ff,
+        "gray" => 0x808080ff,
+        "silver" => 0xc0c0c0ff,
+        _ => match name.strip_prefix('#').and_then(hex) {
+            Some(bytes) => u32::from_be_bytes(bytes),
+            None => {
+                return Color {
+                    channels: [1.0, 0.0, 1.0, 1.0],
+                    known: false,
+                };
+            }
+        },
+    };
+    let [r, g, b, a] = value.to_be_bytes();
+    Color {
+        channels: [linear(r), linear(g), linear(b), f32::from(a) / 255.0],
+        known: true,
+    }
+}

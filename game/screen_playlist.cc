@@ -108,13 +108,13 @@ void ScreenPlaylist::draw() {
 		Screen* s = getGame().getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*> (s);
 		assert(ss);
-		if(getGame().getCurrentPlayList().isEmpty()) {
+		if (auto next = getGame().getCurrentPlayList().getNext()) {
+			ss->setSong(next);
+		} else {
 			m_songs.setFilter("");
 			if (m_songs.empty()) { getGame().activateScreen("Songs"); return; }  // Nothing to pick from (e.g. type filter)
 			unsigned randomsong = static_cast<unsigned>(std::rand()) % static_cast<unsigned>(m_songs.size());
 			ss->setSong(m_songs[randomsong]);
-		} else {
-			ss->setSong(getGame().getCurrentPlayList().getNext());
 		}
 		getGame().activateScreen("Sing");
 	}
@@ -124,12 +124,9 @@ void ScreenPlaylist::draw() {
 	if (overlay_menu.isOpen()) {
 		drawMenu();
 	}
-	if(needsUpdate) {
-		std::lock_guard<std::mutex> l(m_mutex);
-		createSongListMenu();
-		needsUpdate = false;
-	}
-	auto const& playlist = getGame().getCurrentPlayList().getList();
+	if (needsUpdate.exchange(false)) createSongListMenu();
+	auto snapshot = getGame().getCurrentPlayList().snapshot();
+	auto const& playlist = *snapshot;
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
 		if(i < 9) { //only draw the first 9 covers
 			Texture& s = getCover(*playlist[i]);
@@ -182,8 +179,8 @@ void ScreenPlaylist::createEscMenu() {
 		Screen* s = getGame().getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*> (s);
 		assert(ss);
-		if(!getGame().getCurrentPlayList().isEmpty()) {
-			ss->setSong(getGame().getCurrentPlayList().getNext());
+		if (auto next = getGame().getCurrentPlayList().getNext()) {
+			ss->setSong(next);
 		} else {
 			m_songs.setFilter("");
 			if (m_songs.empty()) { getGame().activateScreen("Songs"); return; }  // Nothing to pick from (e.g. type filter)
@@ -305,9 +302,9 @@ void ScreenPlaylist::createSongListMenu() {
 // 	std::string playlist;
 	unsigned count = 1;
 	songlist_menu.clear();
-	SongList& currentList = getGame().getCurrentPlayList().getList();
+	auto currentList = getGame().getCurrentPlayList().snapshot();
 	float totaldurationSeconds = 0.0;
-	for (auto const& song: currentList) {
+	for (auto const& song: *currentList) {
 		//timestamp handles
 
 		std::string songinfo = fmt::format("#{}: {} - {} +{:%T}", count, song->artist, song->title, std::chrono::seconds(static_cast<unsigned>(totaldurationSeconds)));
@@ -343,8 +340,10 @@ void ScreenPlaylist::createSongMenu(unsigned songNumber) {
 		Screen* s = game.getScreen("Sing");
 		ScreenSing* ss = dynamic_cast<ScreenSing*>(s);
 		assert(ss);
-		ss->setSong(game.getCurrentPlayList().getSong(songNumber - 1u));
-		game.activateScreen("Sing");
+		if (auto next = game.getCurrentPlayList().getSong(songNumber - 1u)) {
+			ss->setSong(next);
+			game.activateScreen("Sing");
+		}
 	});
 	overlay_menu.add(MenuOption(_("Remove"), _("Remove this song from the list"))).call([this, songNumber]() {
 		// Minus 1 so it doesn´t remove #2 when you´ve selected #1
@@ -363,7 +362,7 @@ void ScreenPlaylist::createSongMenu(unsigned songNumber) {
 			overlay_menu.close();
 		});
 	}
-	unsigned size = static_cast<unsigned>(getGame().getCurrentPlayList().getList().size());
+	unsigned size = static_cast<unsigned>(getGame().getCurrentPlayList().size());
 	if (songNumber < size) { //can't move down the last song
 		overlay_menu.add(MenuOption(_("Move down"), _("Move this song down the list"))).call([this, songNumber]() {
 			getGame().getCurrentPlayList().swap(songNumber -1, songNumber);
@@ -377,6 +376,5 @@ void ScreenPlaylist::createSongMenu(unsigned songNumber) {
 }
 
 void ScreenPlaylist::triggerSongListUpdate() {
-std::lock_guard<std::mutex> l (m_mutex);
-needsUpdate = true;
+	needsUpdate = true;
 }

@@ -1,244 +1,102 @@
-
-#include "log.hh"
-#include "midifile.hh"
 #include "midiparser.hh"
+#include "midifile.hh"
 #include "song.hh"
 #include "songparserutil.hh"
 #include "unicode.hh"
-#include "util.hh"
+#include "rust/cxx.h"
 
-#include <boost/algorithm/string.hpp>
-
-#include <stdexcept>
-
-/// @file
-/// Functions used for parsing MIDI files (FoF and other song formats)
-
-using namespace SongParserUtil;
-
-const std::string HARMONIC_1 = "Harmonic 1";
-const std::string HARMONIC_2 = "Harmonic 2";
-const std::string HARMONIC_3 = "Harmonic 3";
+#include <algorithm>
 
 namespace {
-	bool isVocalTrack(std::string name) {
-		if(name == TrackName::VOCAL_LEAD) return true;
-		else if(name == TrackName::VOCAL_BACKING) return true;
-		else if(name == HARMONIC_1) return true;
-		else if(name == HARMONIC_2) return true;
-		else if(name == HARMONIC_3) return true;
-		return false;
+	std::string_view rawText(rust::Vec<std::uint8_t> const& bytes) {
+		return {reinterpret_cast<char const*>(bytes.data()), bytes.size()};
 	}
-	/// Change the MIDI track name to Performous track name
-	/// Return false if not valid
-	bool mangleTrackName(std::string& name) {
-		if (name == "T1 GEMS") { // Some old MIDI files have a track named T1 GEMS
-			name = TrackName::GUITAR; return true;
+
+	void addVocals(Song& song, midi::File const& file, midi::Track const& track, std::string const& name) {
+		VocalTrack vocal(name);
+		rust::Vec<rust::String> text;
+		text.reserve(track.lyrics.size());
+		for (auto const& lyric: track.lyrics)
+			text.emplace_back(UnicodeUtil::convertToUTF8(rawText(lyric.text)));
+		try {
+			for (auto const& s: file.syllables(track, std::move(text), song.start)) {
+				Note n;
+				n.begin = s.begin;
+				n.end = s.end;
+				n.note = s.pitch;
+				n.notePrev = s.previous;
+				n.type = static_cast<Note::Type>(s.kind);
+				n.syllable = std::string(s.text);
+				if (n.type != Note::Type::SLEEP) {
+					vocal.noteMin = std::min(vocal.noteMin, n.note);
+					vocal.noteMax = std::max(vocal.noteMax, n.note);
+				}
+				vocal.notes.push_back(std::move(n));
+			}
+		} catch (rust::Error const& e) {
+			throw SongParserException(song, e.what());
 		}
-		else if (name.substr(0, 5) != "PART ") return false;
-		else name.erase(0, 5);
-		if (name == "GUITAR COOP") name = TrackName::GUITAR_COOP;
-		else if (name == "RHYTHM") name = TrackName::GUITAR_RHYTHM;
-		else if (name == "DRUM") name = TrackName::DRUMS;
-		else if (name == "DRUMS") name = TrackName::DRUMS;
-		else if (name == "BASS") name = TrackName::BASS;
-		else if (name == "KEYS") return false; // TODO: RB3 5 lane keyboard track
-		else if (name == "GUITAR") name = TrackName::GUITAR;
-		else if (name == "VOCALS") name = TrackName::VOCAL_LEAD;
-		else if (name == "HARM1") name = HARMONIC_1;
-		else if (name == "HARM2") name = HARMONIC_2;
-		else if (name == "HARM3") name = HARMONIC_3;
-		// expert stuffs
-		else if (name == "REAL_KEYS_X") return false; // TODO: RB3 pro keyboard expert track
-		else if (name == "REAL_KEYS_H") return false; // TODO: RB3 pro keyboard hard track
-		else if (name == "REAL_KEYS_M") return false; // TODO: RB3 pro keyboard medium track
-		else if (name == "REAL_KEYS_E") return false; // TODO: RB3 pro keyboard easy track
-		else if (name == "REAL_BASS") return false; // TODO: RB3 pro bass track
-		else if (name == "REAL_GUITAR") return false; // TODO: RB3 pro guitar 17 frets (Mustang) track
-		else if (name == "REAL_GUITAR_22") return false; // TODO: RB3 pro guitar 22 frets (Squier) track
-		else return false;
-		return true;
+		song.insertVocalTrack(name, vocal);
 	}
 }
 
 void MidiParser::parseHeader(Song& song) {
-	if (!song.vocalTracks.empty()) {
-		song.vocalTracks.clear();
-	}
-	if (!song.instrumentTracks.empty()) {
-		song.instrumentTracks.clear();
-	}
-	// Parse tracks from midi
+	song.vocalTracks.clear();
+	song.instrumentTracks.clear();
 	MidiFileParser midi(song.midifilename);
-	for (MidiFileParser::Tracks::const_iterator it = midi.tracks.begin(); it != midi.tracks.end(); ++it) {
-		// Figure out the track name
-		std::string name = it->name;
-		// Check for harmony tracks first (they don't have "PART " prefix)
-		if (name == "HARM1") name = HARMONIC_1;
-		else if (name == "HARM2") name = HARMONIC_2;
-		else if (name == "HARM3") name = HARMONIC_3;
-		else if (!mangleTrackName(name)) {
-			// Not a recognized track
-			if (midi.tracks.size() == 1) name = TrackName::GUITAR; // Original (old) FoF songs only have one track
-			else continue; // not a valid track
-		}
-		// Add dummy notes to tracks so that they can be seen in song browser
-		if (isVocalTrack(name)) song.insertVocalTrack(name, VocalTrack(name));
-		else {
-			for (auto const& elem: it->notes) {
-				// If a track has not enough notes on any level, ignore it
-				if (elem.second.size() > 3) { song.instrumentTracks.insert(make_pair(name,InstrumentTrack(name))); break; }
-			}
-		}
+	for (auto const& track: midi.tracks) {
+		std::string name(track.name);
+		if (name.empty()) continue;
+		if (track.vocal) song.insertVocalTrack(name, VocalTrack(name));
+		else if (std::any_of(track.lanes.begin(), track.lanes.end(), [](auto const& l) { return l.notes.size() > 3; }))
+			song.instrumentTracks.try_emplace(name, name);
 	}
-	addBPM(song, 0, static_cast<float>(6e7 / midi.tempochanges.front().value), 0.0);
-	SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", 6e7 / midi.tempochanges.front().value);
+	auto bpm = 6e7 / midi.tempochanges.front().value;
+	SongParserUtil::addBPM(song, 0, static_cast<float>(bpm), 0.0);
+	SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", bpm);
 }
 
-/// Parse notes
 void MidiParser::parseNotes(Song& song) {
 	song.vocalTracks.clear();
 	song.instrumentTracks.clear();
-
 	MidiFileParser midi(song.midifilename);
-	int reversedNoteCount = 0;
-	for (std::uint32_t ts = 0, end = midi.ts_last + midi.division; ts < end; ts += midi.division) song.beats.push_back(midi.get_seconds(ts) + song.start);
-	for (MidiFileParser::Tracks::const_iterator it = midi.tracks.begin(); it != midi.tracks.end(); ++it) {
-		// Figure out the track name
-		std::string name = it->name;
-		// Check for harmony tracks first (they don't have "PART " prefix)
-		if (name == "HARM1") name = HARMONIC_1;
-		else if (name == "HARM2") name = HARMONIC_2;
-		else if (name == "HARM3") name = HARMONIC_3;
-		else if (!mangleTrackName(name)) {
-			// Not a recognized track
-			if (midi.tracks.size() == 1) name = TrackName::GUITAR; // Original (old) FoF songs only have one track
-			else continue; // not a valid track
+	auto const& file = midi.file;
+	unsigned reversed = 0;
+	auto const end = static_cast<std::uint64_t>(file.ts_last) + file.division;
+	for (std::uint64_t t = 0; t < end; t += file.division)
+		song.beats.push_back(file.seconds(static_cast<std::uint32_t>(t)) + song.start);
+	for (auto const& track: midi.tracks) {
+		std::string name(track.name);
+		if (name.empty()) continue;
+		if (track.vocal) {
+			addVocals(song, file, track, name);
+			continue;
 		}
-		if (!isVocalTrack(name)) {
-			// Process non-vocal tracks
-			double trackEnd = 0.0;
-			song.instrumentTracks.insert(make_pair(name,InstrumentTrack(name)));
-			NoteMap& nm2 = song.instrumentTracks.find(name)->second.nm;
-			for (auto const& elem: it->notes) {
-				Durations& dur = nm2[elem.first];
-				MidiFileParser::Notes const& notes = elem.second;
-				for (auto const& note: notes) {
-					double beg = midi.get_seconds(note.begin) + song.start;
-					double end = midi.get_seconds(note.end) + song.start;
-					if (end == 0) continue; // Note with no ending
-					if (beg > end) { // Reversed note
-						if (!almostEqual(beg, end, 0.001)) { reversedNoteCount++; continue; }
-						else end = beg; // Allow 1ms error to counter rounding etc errors
-					}
-					dur.push_back(Duration(beg, end));
-					if (trackEnd < end) trackEnd = end;
+		auto& instrument = song.instrumentTracks.try_emplace(name, name).first->second;
+		double trackEnd = 0.0;
+		for (auto const& lane: track.lanes) {
+			auto& notes = instrument.nm[lane.pitch];
+			notes.reserve(notes.size() + lane.notes.size());
+			for (auto const& n: lane.notes) {
+				double begin = file.seconds(n.begin) + song.start;
+				double finish = file.seconds(n.end) + song.start;
+				if (finish == 0) continue;
+				if (begin > finish) {
+					if (!almostEqual(begin, finish, 0.001)) { ++reversed; continue; }
+					finish = begin;
 				}
+				notes.emplace_back(begin, finish);
+				trackEnd = std::max(trackEnd, finish);
 			}
-			// Discard empty tracks
-			// Note: some songs have notes at the very beginning (but are otherwise empty)
-			if (trackEnd < 1.0) song.instrumentTracks.erase(name);
 		}
-		else {
-			// Process vocal tracks
-			VocalTrack vocal(name);
-			for (auto const& lyric: it->lyrics) {
-				Note n;
-				n.begin = midi.get_seconds(lyric.begin) + song.start;
-				n.end = midi.get_seconds(lyric.end) + song.start;
-				n.notePrev = n.note = lyric.note;
-				n.type = n.note > 100 ? Note::Type::SLEEP : Note::Type::NORMAL;
-				if(n.note == 116 || n.note == 103 || n.note == 124)
-					continue; // managed in the next loop (GOLDEN/FREESTYLE notes)
-				else if(n.note > 100) // is it always 105 ?
-					n.type = Note::Type::SLEEP;
-				else
-					n.type = Note::Type::NORMAL;
-				{
-					n.syllable = UnicodeUtil::convertToUTF8(lyric.lyric);
-				}
-				std::string& syl = n.syllable;
-				if (n.type != Note::Type::SLEEP) {
-					if (!syl.empty()) {
-						bool erase = false;
-						// Examine note styles (specified by the last character of the syllable)
-						{
-							char& ch = *syl.rbegin();
-							if (ch == '#') { n.type = Note::Type::FREESTYLE; erase = true; }
-							if (ch == '^') { n.type = Note::Type::GOLDEN; erase = true; }
-							if (ch == '+') { n.type = Note::Type::SLIDE; ch = '~'; }
-						}
-						if (erase) syl.erase(syl.size() - 1);
-						// Add spaces between words, remove hyphens
-						if (!syl.empty()) {
-							char ch = *syl.rbegin();
-							if (ch == '-') syl.erase(syl.size() - 1);
-							else if (ch == '=') { *syl.rbegin() = '-'; }
-							else if (ch != '~') syl += ' ';
-						}
-					}
-					// Special processing for slides (which depend on the previous note)
-					if (n.type == Note::Type::SLIDE) {
-						auto prev = vocal.notes.rbegin();
-						while (prev != vocal.notes.rend() && prev->type == Note::Type::SLEEP) ++prev;
-						if (prev == vocal.notes.rend()) throw SongParserException(song, "The song begins with a slide note", 1);
-						eraseLast(prev->syllable); // Erase the space if there is any
-						{
-							// insert new sliding note
-							Note inter;
-							inter.begin = prev->end;
-							inter.end = n.begin;
-							inter.notePrev = prev->note;
-							inter.note = n.note;
-							inter.type = Note::Type::SLIDE;
-							inter.syllable = std::string("~");
-							vocal.noteMin = std::min(vocal.noteMin, inter.note);
-							vocal.noteMax = std::max(vocal.noteMax,inter.note);
-							vocal.notes.push_back(inter);
-						}
-						{
-							// modifying current note to be normal again
-							n.type = Note::Type::NORMAL;
-						}
-					}
-					vocal.noteMin = std::min(vocal.noteMin, n.note);
-					vocal.noteMax = std::max(vocal.noteMax, n.note);
-					vocal.notes.push_back(n);
-				} else if (!vocal.notes.empty() && vocal.notes.back().type != Note::Type::SLEEP) {
-					eraseLast(vocal.notes.back().syllable);
-					vocal.notes.push_back(n);
-				}
-			}
-			for (auto const& lyric: it->lyrics) {
-				if(lyric.note == 116 || lyric.note == 103 || lyric.note == 124) {
-					for (auto& n: vocal.notes) {
-						if (almostEqual(n.begin, midi.get_seconds(lyric.begin) + song.start) && n.type == Note::Type::NORMAL) {
-							if (lyric.note == 124) {
-								n.type = Note::Type::FREESTYLE;
-							}
-							else {
-								n.type = Note::Type::GOLDEN;
-							}
-							break;
-						}
-					}
-				}
-			}
-			song.insertVocalTrack(name, vocal);
-		}
+		if (trackEnd < 1.0) song.instrumentTracks.erase(name);
 	}
-	// Figure out if we have BRE in the song
-	for (MidiFileParser::CommandEvents::const_iterator it = midi.cmdevents.begin(); it != midi.cmdevents.end(); ++it) {
-		if (*it == "[section big_rock_ending]") song.hasBRE = true;
-	}
-	// Output some warning
-	if (reversedNoteCount > 0) {
-		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", reversedNoteCount, song.midifilename.string());
-	}
-	// copy midi sections to song section
-	// design goals: (1) keep midi parser free of dependencies on song (2) store data in song as parsers are discarded before song
-	// one option would be to pass a song reference to the midi parser however, that conflicts with goal (1)
-	for (auto& sect: midi.midisections) {
-		song.songsections.emplace_back(sect.name, sect.begin);
+	if (file.has_bre) song.hasBRE = true;
+	if (reversed > 0)
+		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", reversed, song.midifilename.string());
+	for (auto const& section: file.sections) {
+		auto name = UnicodeUtil::toTitle(rawText(section.name));
+		std::replace(name.begin(), name.end(), '_', ' ');
+		song.songsections.emplace_back(name, section.begin);
 	}
 }
