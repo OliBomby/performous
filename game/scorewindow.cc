@@ -1,6 +1,7 @@
 #include "scorewindow.hh"
 
 #include "database.hh"
+#include "unicode.hh"
 
 #include <algorithm>
 #include <vector>

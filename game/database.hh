@@ -7,6 +7,7 @@
 #include "players.hh"
 #include "scoreitem.hh"
 #include "songitems.hh"
+#include <list>
 #include <optional>
 #include <string>
 #include <ostream>

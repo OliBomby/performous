@@ -17,6 +17,7 @@ set(SOURCE_FILES
 	"midifiletest.cc"
 	"notegraphscalerfactorytest.cc"
 	"playlisttest.cc"
+	"playerstest.cc"
 	"songitemstest.cc"
 	"songparserfactorytest.cc"
 	"smsongparsertest.cc"
@@ -52,6 +53,7 @@ set(GAME_SOURCES
 	"../game/notegraphscalerfactory.cc"
 	"../game/platform.cc"
 	"../game/playlist.cc"
+	"../game/players.cc"
 	"../game/tone.cc"
 	"../game/util.cc"
 

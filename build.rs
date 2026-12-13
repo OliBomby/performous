@@ -7,6 +7,7 @@ fn main() {
         "src/midi.rs",
         "src/playback.rs",
         "src/playlist.rs",
+        "src/profiles.rs",
         "src/scores.rs",
         "src/vocals.rs",
         "src/audio.rs",

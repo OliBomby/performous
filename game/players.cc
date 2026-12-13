@@ -23,68 +23,52 @@ void Players::load(xmlpp::NodeSet const& n) {
 		if (!n2.empty()) // optional picture element
 		{
 			auto tn = xmlpp::get_first_child_text(dynamic_cast<xmlpp::Element&>(**n2.begin()));
-			picture = tn->get_content();
+			if (tn) picture = tn->get_content();
 		}
 		addPlayer(a_name->get_value(), picture, id);
 	}
 	filter_internal();
 }
 
-void Players::save(xmlpp::Element *players) {
-	for (auto const& p: m_players) {
-		xmlpp::Element* player = xmlpp::add_child_element(players, "player");
-		player->set_attribute("name", p.name);
+void Players::save(xmlpp::Element* players) {
+	auto entries = m_profiles->entries();
+	for (auto index: m_profiles->ordered()) {
+		auto const& p = entries.at(index);
+		auto player = xmlpp::add_child_element(players, "player");
+		player->set_attribute("name", std::string(p.name));
 		player->set_attribute("id", std::to_string(p.id));
-		if (p.picture != "")
-		{
-			xmlpp::Element* picture = xmlpp::add_child_element(player, "picture");
-			picture->add_child_text(p.picture.string());
+		if (!p.picture.empty()) {
+			auto picture = xmlpp::add_child_element(player, "picture");
+			picture->add_child_text(std::string(p.picture));
 		}
 	}
 }
 
 void Players::update() {
-	if (m_dirty) filter_internal();
+	if (m_profiles->dirty()) filter_internal();
 }
 
 std::optional<PlayerId> Players::lookup(std::string const& name) const {
-	for (auto const& p: m_players) {
-		if (p.name == name) return p.id;
-	}
-	return std::nullopt;
+	auto found = m_profiles->named(name);
+	if (!found.found) return std::nullopt;
+	return found.id;
 }
 
-std::optional<std::string> Players::lookup(const PlayerId& id) const {
-	const auto it = m_players.find(PlayerItem(id));
-	if (it == m_players.end()) 
-		return std::nullopt;
-
-	return it->name;
+std::optional<std::string> Players::lookup(PlayerId const& id) const {
+	auto found = m_profiles->find(id);
+	if (found.empty()) return std::nullopt;
+	return std::string(found.at(0).name);
 }
 
-void Players::addPlayer (std::string const& name, std::string const& picture, std::optional<PlayerId> id) {
-	PlayerItem pi;
-	pi.name = name;
-	pi.picture = picture;
-
-	pi.id = id.value_or(assign_id_internal());
-
-	if (pi.picture != "") // no picture, so don't search path
-	{
+void Players::addPlayer(std::string const& name, std::string const& picture, std::optional<PlayerId> id) {
+	auto before = m_profiles->entries().size();
+	auto assigned = m_profiles->add(rust::String(name), rust::String(picture), id.has_value(), id.value_or(0));
+	if (!picture.empty() && m_profiles->entries().size() != before) {
 		try {
-			pi.path =  findFile(fs::path("pictures") / pi.picture);
-		} catch (std::runtime_error const& e)
-		{
-		SpdLogger::error(LogSystem::DATABASE, "Error finding player picture for player {}, id={}, exception={}.", pi.name, pi.id, e.what());
+			m_picturePaths.emplace(assigned, findFile(fs::path("pictures") / picture));
+		} catch (std::runtime_error const& e) {
+			SpdLogger::error(LogSystem::DATABASE, "Error finding player picture for player {}, id={}, exception={}.", name, assigned, e.what());
 		}
-	}
-
-	m_dirty = true;
-	const auto ret = m_players.insert(pi);
-	if (!ret.second)
-	{
-		pi.id = assign_id_internal();
-		m_players.insert(pi); // now do the insert with the fresh id
 	}
 }
 
@@ -94,79 +78,40 @@ void Players::setFilter(std::string const& val) {
 	filter_internal();
 }
 
-PlayerId Players::assign_id_internal() {
-	const auto it = std::max_element(m_players.begin(),m_players.end());
-	
-	if (it != m_players.end() && it->id) 
-		return it->id + 1;
-	
-	return 0;
-}
-
 void Players::filter_internal() {
-	m_dirty = false;
-	auto selection = current();
-
-	try {
-		fplayers_t filtered;
-		if (m_filter.empty()) filtered = fplayers_t(m_players.begin(), m_players.end());
-		else {
-
-			auto filter = icu::UnicodeString::fromUTF8(
-				UnicodeUtil::convertToUTF8(m_filter)
-				);
-			icu::ErrorCode icuError;
-
-			std::copy_if (m_players.begin(), m_players.end(), std::back_inserter(filtered), [&](PlayerItem it){
-			icu::StringSearch search = icu::StringSearch(filter, icu::UnicodeString::fromUTF8(it.name), UnicodeUtil::m_searchCollator.get(), nullptr, icuError);
-			return (search.first(icuError) != USEARCH_DONE);
+	auto indices = m_profiles->ordered();
+	if (!m_filter.empty()) {
+		try {
+			auto entries = m_profiles->entries();
+			auto filter = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(m_filter));
+			icu::ErrorCode error;
+			auto end = std::remove_if(indices.begin(), indices.end(), [&](std::size_t index) {
+				auto name = icu::UnicodeString::fromUTF8(std::string(entries.at(index).name));
+				icu::StringSearch search(filter, name, UnicodeUtil::m_searchCollator.get(), nullptr, error);
+				return search.first(error) == USEARCH_DONE;
 			});
+			indices.truncate(static_cast<std::size_t>(end - indices.begin()));
+		} catch (...) {
+			indices = m_profiles->ordered();
 		}
-		m_filtered.swap(filtered);
-	} catch (...) {
-		fplayers_t(m_players.begin(), m_players.end()).swap(m_filtered);  // Invalid regex => copy everything
 	}
+	auto pos = m_profiles->apply_filter({indices.data(), indices.size()});
 	math_cover.reset();
-
-	// Restore old selection
-	std::ptrdiff_t pos = 0;
-	if (selection.name != "") {
-		auto it = std::find(m_filtered.begin(), m_filtered.end(), selection);
-		math_cover.setTarget(0, 0);
-		if (it != m_filtered.end()) pos = it - m_filtered.begin();
-	}
-	math_cover.setTarget(pos, count());
+	math_cover.setTarget(static_cast<std::ptrdiff_t>(pos), count());
 }
 
-
-/**
-  * \details   Get the player at pos, but acting like a circular buffer,
-  *            so [-1] gives the last, and [size] gives the first, etc.
-  *
-  * \pos       The position within the m_filtered players, or not
-  * \returns   A copy of the PlayerItem
-  */
 PlayerItem Players::operator[](ssize_t pos) const {
-	if (m_filtered.empty())
-		return PlayerItem();
-	// wrap the index between 0 and count()-1 the signed types are important here
-	ssize_t size  = static_cast<ssize_t>( m_filtered.size() );
-	ssize_t index = ((pos % size) + size) % size;
-	return m_filtered[static_cast<size_t>( index )];
+	auto found = m_profiles->at(pos);
+	if (found.empty()) return {};
+	auto const& p = found.at(0);
+	PlayerItem item(p.id);
+	item.name = std::string(p.name);
+	item.picture = std::string(p.picture);
+	auto path = m_picturePaths.find(p.id);
+	if (path != m_picturePaths.end()) item.path = path->second;
+	return item;
 }
 
 void Players::advance(std::ptrdiff_t diff) {
-	const unsigned size = count();
-	if (size == 0) return; // Do nothing if no players are available
-	std::ptrdiff_t current = 0;
-		current = (static_cast<std::ptrdiff_t>(math_cover.getTarget()) + diff) % size;
-	if (current < 0)
-		current += count();
-	math_cover.setTarget(current, count());
-}
-
-PlayerItem Players::current() const {
-	if (math_cover.getTarget() < static_cast<ptrdiff_t>(m_filtered.size())) return m_filtered[static_cast<unsigned>(math_cover.getTarget())];
-	
-	return PlayerItem();
+	if (!isEmpty()) math_cover.setTarget(static_cast<std::ptrdiff_t>(m_profiles->advance(diff)), count());
 }

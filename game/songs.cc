@@ -1,6 +1,7 @@
 #include "songs.hh"
 #include "configuration.hh"
 #include "database.hh"
+#include "unicode.hh"
 #include "fs.hh"
 #include "i18n.hh"
 #include "json.hh"

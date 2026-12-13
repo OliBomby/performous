@@ -62,6 +62,7 @@ void Database::addSong(std::shared_ptr<Song> s) {
 }
 
 void Database::addHiscore(std::shared_ptr<Song> s) {
+	if (!s || scores.empty()) return;
 	auto maybe_playerid = m_players.lookup(m_players.current().name);
 	if (!maybe_playerid.has_value()) {
 		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", m_players.current().name);
@@ -81,6 +82,7 @@ void Database::addHiscore(std::shared_ptr<Song> s) {
 }
 
 bool Database::reachedHiscore(std::shared_ptr<Song> s) const {
+	if (!s || scores.empty()) return false;
 	unsigned score = scores.front().score;
 	const auto track = scores.front().track;
 	const auto songid = m_songs.lookup(s);
@@ -122,6 +124,7 @@ unsigned Database::getHiscore(Song const& s) const {
 }
 
 unsigned Database::getHiscore(SongPtr const& s) const {
+	if (!s) return 0;
 	try {
 		auto const songid = m_songs.getSongId(s);
 
@@ -133,6 +136,7 @@ unsigned Database::getHiscore(SongPtr const& s) const {
 }
 
 std::vector<HiscoreItem> Database::getHiscores(SongPtr const& s) const {
+	if (!s) return {};
 	try {
 		auto const songid = m_songs.getSongId(s);
 
