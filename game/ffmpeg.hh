@@ -94,6 +94,7 @@ class FFmpeg {
 	double m_replayGainFactor = 0.0;   ///< Replay Gain converted into a volume correction
 	// libav-specific variables
 	int m_streamId = -1;
+	bool m_waitForKeyframe = false;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};
 	std::unique_ptr<AVCodecContext, decltype(&avcodec_free_context)> m_codecContext{nullptr, avcodec_free_context};
 };
@@ -127,14 +128,14 @@ class AudioFFmpeg : public FFmpeg {
 
 class VideoFFmpeg : public FFmpeg {
   public:
-	using VideoCb = std::function<void(Bitmap)>;
+	using VideoCb = std::function<void(playback::VideoFrame)>;
 	VideoFFmpeg(fs::path const& file, VideoCb videoCb);
 
   protected:
 	void processFrame(uFrame frame) override;
   private:
 	std::unique_ptr<SwsContext, void(*)(SwsContext*)> m_swsContext{nullptr, sws_freeContext};
-		VideoCb handleVideoData;
+	VideoCb handleVideoData;
 
 };
 

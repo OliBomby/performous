@@ -2,7 +2,7 @@
 
 #include "animvalue.hh"
 #include "texture.hh"
-#include <deque>
+#include "performous-core/src/playback.rs.h"
 #include <future>
 #include <string>
 
@@ -18,29 +18,9 @@ class Video {
 	Dimensions const& dimensions() const { return m_texture.dimensions; }
 
   private:
-	const double m_videoGap;
+	rust::Box<playback::Video> m_queue;
 	Texture m_texture;
-	double m_textureTime;
-	double m_readPosition = 0.0;
+	double m_textureTime = 0.0;
 	AnimValue m_alpha;
-	bool m_quit{false};
 	std::future<void> m_grabber;
-
-	/// trys to pop a video frame from queue
-	bool tryPop(Bitmap& f, double timestamp);
-	/// Add frame to queue
-	void push(Bitmap&& f);
-	/// Clear and unlock the queue
-	void reset();
-	/// return timestamp of next frame to read
-	double headPosition() const { return m_queue.front().timestamp; }
-	/// return timestamp of next frame to read
-	double backPosition() const { return m_queue.back().timestamp; }
-
-	std::deque<Bitmap> m_queue;
-	mutable std::mutex m_mutex;
-	std::condition_variable m_cond;
-	static const unsigned m_max = 20;
-	bool m_seek_asked{false};
 };
-

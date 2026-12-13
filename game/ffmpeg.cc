@@ -8,10 +8,12 @@
 
 #include "aubio/aubio.h"
 
+#include <array>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <system_error>
+#include <string_view>
 #include <thread>
 #include <cmath>
 
@@ -178,7 +180,9 @@ FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename)
 	}
 
 	decltype(m_codecContext) pCodecCtx{avcodec_alloc_context3(codec), avcodec_free_context};
-	avcodec_parameters_to_context(pCodecCtx.get(), m_formatContext->streams[m_streamId]->codecpar);
+	if (!pCodecCtx) throw std::bad_alloc();
+	check(avcodec_parameters_to_context(pCodecCtx.get(), m_formatContext->streams[m_streamId]->codecpar),
+		"avcodec_parameters_to_context");
 	{
 		static std::mutex s_avcodec_mutex;
 		// ffmpeg documentation is clear on the fact that avcodec_open2 is not thread safe.
@@ -300,13 +304,8 @@ double FFmpeg::calculateLinearGain(double gainInDB) const {
 		return pow(10.0, gainInDB / 20.0);
 }
 
-VideoFFmpeg::VideoFFmpeg(fs::path const& filename, VideoCb videoCb) : FFmpeg(filename, AVMEDIA_TYPE_VIDEO), handleVideoData(videoCb) {
-	// Setup software scaling context for YUV to RGB conversion
-	m_swsContext.reset(sws_getContext(
-				m_codecContext->width, m_codecContext->height, m_codecContext->pix_fmt,
-				m_codecContext->width, m_codecContext->height, AV_PIX_FMT_RGB24,
-				SWS_POINT, nullptr, nullptr, nullptr));
-}
+VideoFFmpeg::VideoFFmpeg(fs::path const& filename, VideoCb videoCb):
+	FFmpeg(filename, AVMEDIA_TYPE_VIDEO), handleVideoData(std::move(videoCb)) {}
 
 AudioFFmpeg::AudioFFmpeg(fs::path const& filename, int rate, AudioCb audioCb) :
 	FFmpeg(filename, AVMEDIA_TYPE_AUDIO), m_rate(rate), handleAudioData(audioCb) {
@@ -368,16 +367,16 @@ void FFmpeg::handleOneFrame() {
 
 		if (pkt->stream_index != m_streamId) continue;
 
-				ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
-				if(ret == AVERROR_EOF) {
-						// End of file: no more data to read.
-						throw Eof();
-				} else if(ret == AVERROR(EAGAIN)) {
-						// no room for new data, need to get more frames out of the decoder by
-						// calling avcodec_receive_frame()
-				} else if(ret < 0) {
-						throw Error(*this, ret, __PRETTY_FUNCTION__);
-				}
+		if (m_waitForKeyframe && !(pkt->flags & AV_PKT_FLAG_KEY)) continue;
+		m_waitForKeyframe = false;
+
+		ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
+		if (ret == AVERROR_EOF) throw Eof();
+		if (ret == AVERROR(EAGAIN)) {
+			handleSomeFrames();
+			ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
+		}
+		check(ret, "avcodec_send_packet");
 		handleSomeFrames();
 		read_one = true;
 	} while (!read_one);
@@ -392,6 +391,13 @@ void FFmpeg::seek(double time) {
 	if (!std::isfinite(timestamp) || std::abs(timestamp) >= 0x1p63)
 		throw std::runtime_error("Invalid seek position");
 	check(av_seek_frame(m_formatContext.get(), -1, static_cast<std::int64_t>(timestamp), flags), "av_seek_frame");
+	// Discard reference frames and delayed pictures from the old timeline.
+	if (m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO) {
+		avcodec_flush_buffers(m_codecContext.get());
+		// MPEG transport streams may seek to a predictive picture, even
+		// with AVSEEK_FLAG_BACKWARD. It cannot be decoded in isolation.
+		m_waitForKeyframe = std::string_view(m_formatContext->iformat->name) == "mpegts";
+	}
 }
 
 void AudioFFmpeg::seek(double time) {
@@ -426,19 +432,23 @@ void FFmpeg::handleSomeFrames() {
 }
 
 void VideoFFmpeg::processFrame(uFrame frame) {
-	// Convert into RGB and scale the data
-	auto w = static_cast<unsigned>((m_codecContext->width + 15) & ~15);
-	auto h = static_cast<unsigned>(m_codecContext->height);
-	Bitmap f;
-	f.timestamp = m_position;
-	f.fmt = pix::Format::RGB;
-	f.resize(w, h);
-	{
-		std::uint8_t* data = f.data();
-		int linesize = static_cast<int>(w * 3);
-		sws_scale(m_swsContext.get(), frame->data, frame->linesize, 0, static_cast<int>(h), &data, &linesize);
-	}
-	handleVideoData(std::move(f));  // Takes ownership and may block until there is space
+	auto rgb = playback::rgb_frame(frame->width, frame->height, m_position);
+	// A decoder can change format or dimensions mid-stream. The cached
+	// converter consumes the previous context, including on failure.
+	auto format = static_cast<AVPixelFormat>(frame->format);
+	if (!frame->data[0] || !sws_isSupportedInput(format))
+		throw std::runtime_error("Invalid video pixel format");
+	m_swsContext.reset(sws_getCachedContext(m_swsContext.release(),
+		frame->width, frame->height, format, frame->width, frame->height,
+		AV_PIX_FMT_RGB24, SWS_POINT, nullptr, nullptr, nullptr));
+	if (!m_swsContext) throw std::runtime_error("Cannot initialize video conversion");
+	std::array<std::uint8_t*, 4> planes{rgb.pixels.data()};
+	std::array<int, 4> strides{static_cast<int>(rgb.width * 3)};
+	int rows = sws_scale(m_swsContext.get(), frame->data, frame->linesize, 0,
+		frame->height, planes.data(), strides.data());
+	check(rows, "sws_scale");
+	if (rows != frame->height) throw std::runtime_error("Incomplete video frame");
+	handleVideoData(std::move(rgb));
 }
 
 void AudioFFmpeg::processFrame(uFrame frame) {

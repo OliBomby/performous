@@ -1,6 +1,8 @@
-//! Decoded stereo audio. Positions and queue lengths count interleaved samples.
+//! Decoded audio and video. Audio positions count interleaved samples.
+mod video;
 use crate::vocals::note_to_frequency;
 use std::sync::{Condvar, Mutex, MutexGuard};
+pub use video::{Video, rgb_frame, video_queue};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "playback")]
@@ -21,7 +23,23 @@ pub mod ffi {
         note: f32,
         sleep: bool,
     }
+    #[derive(Default)]
+    struct VideoFrame {
+        timestamp: f64,
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+    }
     extern "Rust" {
+        type Video;
+        fn video_queue(gap: f64) -> Box<Video>;
+        fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame>;
+        fn request(self: &Video, eof: bool) -> Request;
+        fn push(self: &Video, frame: VideoFrame);
+        fn take(self: &Video, time: f64) -> VideoFrame;
+        fn stop(self: &Video);
+        fn fade_target(self: &Video, time: f64, texture_time: f64) -> f32;
+
         type Stream;
         fn stream(capacity: usize, rate: u32) -> Box<Stream>;
         fn configure(self: &mut Stream, duration: f64, gain: f32);

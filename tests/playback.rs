@@ -135,3 +135,59 @@ fn synth_phase_is_continuous_across_buffers_and_resets_on_breaks() {
     assert_eq!(silence, [0.3; 2]);
     assert_eq!(phase, 0.0);
 }
+
+#[test]
+fn video_dimensions_and_texture_padding() {
+    for (width, height) in [(0, 480), (1, -1), (i32::MAX, 1), (2, 16385), (16384, 16384)] {
+        assert!(playback::rgb_frame(width, height, 0.0).is_err());
+    }
+    assert!(playback::rgb_frame(1, 1, f64::NAN).is_err());
+    let frame = playback::rgb_frame(641, 360, 1.0).unwrap();
+    assert_eq!((frame.width, frame.height), (656, 360));
+    assert!(frame.pixels.len() >= 656 * 360 * 3);
+    assert!(frame.pixels.iter().all(|&b| b == 0));
+}
+
+#[test]
+fn video_frame_boundaries_gap_and_fade() {
+    let queue = playback::video_queue(0.25);
+    for t in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        queue.push(playback::rgb_frame(2, 1, t).unwrap());
+    }
+    assert!(queue.take(f64::NAN).pixels.is_empty());
+    assert!(queue.take(0.5).pixels.is_empty());
+    assert_eq!(queue.take(1.0).timestamp, 1.0);
+    assert_eq!(queue.take(1.0).timestamp, 1.25);
+    assert_eq!(queue.take(1.7).timestamp, 1.75);
+    assert_eq!(queue.fade_target(0.75, 1.0), 1.2);
+    assert_eq!(queue.fade_target(0.75, 0.5), -0.5);
+    assert_eq!(queue.take(1.75).timestamp, 2.0);
+    queue.push(Default::default());
+    assert!(queue.take(2.0).pixels.is_empty());
+}
+
+#[test]
+fn video_seeks_replace_queued_frames_and_cancel_pending_writes() {
+    let queue = playback::video_queue(0.0);
+    for i in 0..20 {
+        queue.push(playback::rgb_frame(1, 1, f64::from(i)).unwrap());
+    }
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| queue.push(playback::rgb_frame(1, 1, 20.0).unwrap()));
+        assert!(queue.take(8.0).pixels.is_empty());
+        writer.join().unwrap();
+    });
+    let request = queue.request(false);
+    assert_eq!(request.action, Action::Seek);
+    assert_eq!(request.seconds, 8.0);
+    assert!(queue.take(8.0).pixels.is_empty());
+    assert!(queue.take(4.0).pixels.is_empty());
+    assert_eq!(queue.request(true).action, Action::Seek);
+    assert!(queue.take(8.0).pixels.is_empty());
+    assert_eq!(queue.request(false).action, Action::Decode);
+    std::thread::scope(|s| {
+        let reader = s.spawn(|| queue.request(true));
+        queue.stop();
+        assert_eq!(reader.join().unwrap().action, Action::Stop);
+    });
+}
