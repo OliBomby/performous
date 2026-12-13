@@ -1,0 +1,144 @@
+//! Persistent song IDs. Collation and case comparisons use the same ICU
+//! routines as the browser. The host holds the catalog lock while borrowing
+//! entries, including during replacement of a song after a library rescan.
+use cxx::SharedPtr;
+use ffi::{Record, Song};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "catalog")]
+pub mod ffi {
+    extern "C++" {
+        include!("song_fwd.hh");
+        #[namespace = ""]
+        type Song = crate::playlist::ffi::Song;
+    }
+    struct Record {
+        id: u32,
+        artist: String,
+        title: String,
+        broken: bool,
+        song: SharedPtr<Song>,
+    }
+    extern "Rust" {
+        type Catalog;
+        fn new_catalog() -> Box<Catalog>;
+        fn records(self: &Catalog) -> &[Record];
+        fn ordered(self: &Catalog) -> Vec<usize>;
+        fn candidates(self: &Catalog, artist_bytes: usize, title_bytes: usize) -> &[usize];
+        fn find(self: &Catalog, id: u32) -> &[Record];
+        fn insert(
+            self: &mut Catalog,
+            artist: String,
+            title: String,
+            broken: bool,
+            has_id: bool,
+            requested: u32,
+        ) -> Result<u32>;
+        fn attach(self: &mut Catalog, id: u32, song: SharedPtr<Song>, broken: bool) -> bool;
+        fn identify(self: &Catalog, song: &SharedPtr<Song>) -> Result<u32>;
+    }
+}
+
+#[derive(Default)]
+pub struct Catalog {
+    records: Vec<Record>,
+    by_id: BTreeMap<u32, usize>,
+    by_length: HashMap<(usize, usize), Vec<usize>>,
+    // The catalog retains a shared owner for each address. These keys are
+    // used for identity only and are removed before the owner is dropped.
+    linked: BTreeSet<(usize, u32)>,
+}
+
+pub fn new_catalog() -> Box<Catalog> {
+    Box::default()
+}
+
+impl Catalog {
+    pub fn records(&self) -> &[Record] {
+        &self.records
+    }
+
+    pub fn ordered(&self) -> Vec<usize> {
+        self.by_id.values().copied().collect()
+    }
+
+    pub fn candidates(&self, artist_bytes: usize, title_bytes: usize) -> &[usize] {
+        self.by_length
+            .get(&(artist_bytes, title_bytes))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn find(&self, id: u32) -> &[Record] {
+        self.by_id
+            .get(&id)
+            .map_or(&[], |&index| std::slice::from_ref(&self.records[index]))
+    }
+
+    fn next_id(&self) -> Result<u32, &'static str> {
+        match self.by_id.last_key_value() {
+            None => Ok(0),
+            Some((&u32::MAX, _)) => (0..u32::MAX)
+                .find(|id| !self.by_id.contains_key(id))
+                .ok_or("No song IDs available"),
+            Some((&last, _)) => Ok(last + 1),
+        }
+    }
+
+    pub fn insert(
+        &mut self,
+        artist: String,
+        title: String,
+        broken: bool,
+        has_id: bool,
+        requested: u32,
+    ) -> Result<u32, &'static str> {
+        let id = if has_id && !self.by_id.contains_key(&requested) {
+            requested
+        } else {
+            self.next_id()?
+        };
+        let index = self.records.len();
+        // Matching first checks both UTF-8 byte lengths. The first matching
+        // song in ascending ID order wins, even for an unsorted input file.
+        let group = self
+            .by_length
+            .entry((artist.len(), title.len()))
+            .or_default();
+        let pos = group.partition_point(|&i| self.records[i].id < id);
+        group.insert(pos, index);
+        self.by_id.insert(id, index);
+        self.records.push(Record {
+            id,
+            artist,
+            title,
+            broken,
+            song: SharedPtr::null(),
+        });
+        Ok(id)
+    }
+
+    pub fn attach(&mut self, id: u32, song: SharedPtr<Song>, broken: bool) -> bool {
+        let Some(&index) = self.by_id.get(&id) else {
+            return false;
+        };
+        if song.is_null() {
+            return false;
+        }
+        let record = &mut self.records[index];
+        self.linked.remove(&(record.song.as_ptr() as usize, id));
+        self.linked.insert((song.as_ptr() as usize, id));
+        record.broken = broken;
+        record.song = song;
+        true
+    }
+
+    pub fn identify(&self, song: &SharedPtr<Song>) -> Result<u32, &'static str> {
+        let address = song.as_ptr() as usize;
+        self.linked
+            .range((address, 0)..=(address, u32::MAX))
+            .next()
+            .map(|&(_, id)| id)
+            .ok_or("SongItems::getSongId: Did not find an item matching to song!")
+    }
+}

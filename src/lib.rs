@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod catalog;
 pub mod charts;
 pub mod dance;
 pub mod graph;
