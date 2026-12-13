@@ -63,6 +63,7 @@ class DanceEngine {
 
 	// State
 	Settings settings;
+	dance::Dance const& core() const { return *m_core; }
 	DanceNotes& notes() { return m_notes; } ///< Mutable for the hit animations
 	DanceNotes const& notes() const { return m_notes; }
 	double getNotesBeginTime() const { return m_notes.empty() ? getInf() : m_notes.front().note.begin; }

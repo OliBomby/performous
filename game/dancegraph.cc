@@ -8,29 +8,10 @@
 #include <algorithm>
 
 namespace {
-	// Position mappings for panels
-	static const int mapping4[max_panels] = {0, 1, 2, 3,-1,-1,-1,-1,-1,-1};
-	static const int mapping5[max_panels] = {0, 1, 3, 4, 2,-1,-1,-1,-1,-1};
-	static const int mapping6[max_panels] = {0, 2, 3, 5, 1, 4,-1,-1,-1,-1};
-	static const int mapping7[max_panels] = {0, 2, 4, 6, 1, 5, 3,-1,-1,-1};
-	static const int mapping8[max_panels] = {0, 3, 4, 7, 1, 6, 2, 5,-1,-1};
-	static const int mapping10[max_panels]= {0, 3, 4, 7, 1, 6, 2, 5,-1,-1};
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
 	_("Beginner") _("Easy") _("Medium") _("Hard") _("Challenge")
 	#endif
 	const std::string diffv[] = { "Beginner", "Easy", "Medium", "Hard", "Challenge" };
-	const float past = -0.3f; // Relative time from cursor that is considered past (out of screen)
-	const float future = 2.0f; // Relative time from cursor that is considered future (out of screen)
-	const float timescale = 12.0f; // Multiplier to get graphics units from time
-	const float texCoordStep = -0.25f; // Four beat lines per beat texture
-	// Note: t is difference from playback time so it must be in range [past, future]
-	float time2y(float t) { return timescale * (t - past) / (future - past); }
-	float time2y(double t) { return timescale * (static_cast<float>(t) - past) / (future - past); }
-	float time2a(double t) {
-		float a = static_cast<float>(clamp(1.0 - t / future)); // Note: we want 1.0 alpha already at zero t.
-		return std::pow(a, 0.8f); // Nicer curve
-	}
-	const double maxTolerance = DanceEngine::maxTolerance;
 
 	std::string getRank(double error) {
 		double ac = DanceEngine::accuracy(error);
@@ -69,7 +50,6 @@ DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device
 	// Initialize some arrays
 	for (size_t i = 0; i < max_panels; i++) {
 		m_pressed_anim[i] = AnimValue(0.0, 4.0);
-		m_arrow_map[i] = -1;
 	}
 
 	if(m_song.danceTracks.empty())
@@ -149,19 +129,9 @@ void DanceGraph::setTrack(const std::string& track) {
 void DanceGraph::finalizeTrackChange() {
 	// Determine how many arrow lines are needed
 	m_gamingMode = m_curTrackIt->first;
-	std::string gm = m_gamingMode;
-	if (gm == "dance-single") { m_pads = 4u; std::copy(mapping4, mapping4+max_panels, m_arrow_map); }
-	else if (gm == "dance-double") { m_pads = 8u; std::copy(mapping8, mapping8+max_panels, m_arrow_map); }
-	else if (gm == "dance-couple") { m_pads = 8u; std::copy(mapping8, mapping8+max_panels, m_arrow_map); }
-	else if (gm == "dance-solo") { m_pads = 6u; std::copy(mapping6, mapping6+max_panels, m_arrow_map); }
-	else if (gm == "pump-single") { m_pads = 5u; std::copy(mapping5, mapping5+max_panels, m_arrow_map); }
-	else if (gm == "pump-double") { m_pads = 10u; std::copy(mapping10, mapping10+max_panels, m_arrow_map); }
-	else if (gm == "pump-couple") { m_pads = 10u; std::copy(mapping10, mapping10+max_panels, m_arrow_map); }
-	else if (gm == "ez2-single") { m_pads = 5u; std::copy(mapping5, mapping5+max_panels, m_arrow_map); }
-	else if (gm == "ez2-double") { m_pads = 10u; std::copy(mapping10, mapping10+max_panels, m_arrow_map); }
-	else if (gm == "ez2-real") { m_pads = 7u; std::copy(mapping7, mapping7+max_panels, m_arrow_map); }
-	else if (gm == "para-single") { m_pads = 5u; std::copy(mapping5, mapping5+max_panels, m_arrow_map); }
-	else throw std::runtime_error("Unknown track " + gm);
+	m_layout = dance::layout(m_gamingMode);
+	m_pads = m_layout.panels;
+	if (m_pads == 0) throw std::runtime_error("Unknown track " + m_gamingMode);
 
 	changeDifficulty(0); // Construct new notes
 	setupJoinMenu();
@@ -239,7 +209,7 @@ void DanceGraph::engine() {
 			if (ev.nav == input::NavButton::CANCEL || ev.nav == input::NavButton::START) m_menu.open();
 		}
 		auto buttonId = to_underlying(ev.button.id);
-		if (buttonId < static_cast<decltype(buttonId)>(max_panels)) {
+		if (static_cast<unsigned>(buttonId) < max_panels) {
 			// Gaming controls
 			m_recorder.input(buttonId, ev.value, 0.0);
 			m_engine.input(time, static_cast<unsigned>(buttonId), ev.value != 0.0);
@@ -321,11 +291,7 @@ void DanceGraph::drawArrow(float arrow_i, Texture& tex, float ty1, float ty2) {
 
 /// Draws the dance graph
 void DanceGraph::draw(double time) {
-	for (auto const& stop: m_song.stops) {
-		if (stop.first >= time) break;
-		if (time < stop.first + stop.second) { time = stop.first; break; } // Inside stop
-		time -= stop.second;
-	}
+	time = m_engine.core().chart_time(time);
 
 	auto& window = m_game.getWindow();
 	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
@@ -345,24 +311,19 @@ void DanceGraph::draw(double time) {
 			UseShader us(getShader(window, "dancenote"));
 			m_uniforms.clock = static_cast<float>(time);
 			m_uniforms.noteType = 0;
-			m_uniforms.scale = getScale();
+			m_uniforms.scale = m_layout.scale;
 			for (unsigned arrow_i = 0; arrow_i < m_pads; ++arrow_i) {
 				float l = static_cast<float>(m_pressed_anim[arrow_i].get());
 				m_uniforms.hitAnim = l;
-				m_uniforms.position = glmath::vec2(panel2x(static_cast<float>(arrow_i)), time2y(0.0));
+				m_uniforms.position = glmath::vec2(m_layout.x[arrow_i], m_layout.cursor);
 				glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
 				drawArrow(static_cast<float>(arrow_i), m_arrows_cursor);
 			}
 		}
 
-		// Draw the notes
-		if (time == time) { // Check that time is not NaN
-			for (auto& n: m_engine.notes()) {
-				if (n.note.end - time < past) continue;
-				if (n.note.begin - time > future) continue;
-				drawNote(n, time); // Let's just do all the calculating in the sub, instead of passing them as a long list
-			}
-		}
+		m_engine.core().arrows(time, m_layout, m_visible);
+		for (auto const& arrow: m_visible)
+			drawNote(m_engine.notes()[arrow.index], arrow, time);
 	}
 	drawInfo(time, dimensions); // Go draw some texts and other interface stuff
 }
@@ -371,37 +332,21 @@ void DanceGraph::drawBeats(double time) {
 	auto& window = m_game.getWindow();
 	UseTexture tex(window, m_beat);
 	glutil::VertexArray va;
-	float texCoord = 0.0f;
-	double tBeg = 0.0f, tEnd;
-	float w = static_cast<float>(0.5f * static_cast<float>(m_pads) * getScale());
-	for (auto it = m_song.beats.begin(); it != m_song.beats.end() && tBeg < future; ++it, texCoord += texCoordStep, tBeg = tEnd) {
-		tEnd = *it - time;
-		//if (tEnd < past) continue;
-		/*if (tEnd > future) {
-			// Crop the end off
-			texCoord -= texCoordStep * (tEnd - future) / (tEnd - tBeg);
-			tEnd = future;
-		}*/
-		glmath::vec4 c(1.0f, 1.0f, 1.0f, static_cast<float>(time2a(tEnd)));
-		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(0.0f, texCoord).vertex(-w, time2y(tEnd));
-		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(1.0f, texCoord).vertex(w, time2y(tEnd));
+	dance::beats(time, {m_song.beats.data(), m_song.beats.size()}, m_beats);
+	for (auto const& beat: m_beats) {
+		glmath::vec4 c(1.0f, 1.0f, 1.0f, beat.alpha);
+		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(0.0f, beat.texture).vertex(-m_layout.width, beat.y);
+		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(1.0f, beat.texture).vertex(m_layout.width, beat.y);
 	}
 	va.draw();
 }
 
 /// Draws a single note (or hold)
-void DanceGraph::drawNote(DanceNote& note, double time) {
+void DanceGraph::drawNote(DanceNote& note, dance::Arrow const& arrow, double time) {
 	auto& window = m_game.getWindow();
-	double tBeg = note.note.begin - time;
-	double tEnd = note.note.end - time;
 	float arrow_i = note.note.note;
 	bool mine = note.note.type == Note::Type::MINE;
-	float x = panel2x(arrow_i);
-	float yBeg = time2y(tBeg);
-	float yEnd = time2y(tEnd);
-
-	// Did we hit it?
-	if (note.isHit && (note.releaseTime || std::abs(tEnd) < maxTolerance) && note.hitAnim.getTarget() == 0.0) {
+	if (arrow.glow && note.hitAnim.getTarget() == 0.0) {
 		if (mine) note.hitAnim.setRate(1.0);
 		note.hitAnim.setTarget(1.0, false);
 	}
@@ -411,39 +356,25 @@ void DanceGraph::drawNote(DanceNote& note, double time) {
 		UseShader us(getShader(window, "dancenote"));
 		m_uniforms.hitAnim = static_cast<float>(glow);
 		m_uniforms.clock = static_cast<float>(time);
-		m_uniforms.scale = getScale();
+		m_uniforms.scale = m_layout.scale;
 
-		if (yEnd - yBeg > arrowSize) {
-			// Draw holds
-			if (note.isHit && !note.releaseTime) { // The note is being held down
-				yBeg = std::max(time2y(0.0f), yBeg);
-				yEnd = std::max(time2y(0.0f), yEnd);
-			}
-			if (note.releaseTime) yBeg = time2y(note.releaseTime.value() - time); // Oh noes, it got released!
-			m_uniforms.noteType = 2;
-			m_uniforms.position = glmath::vec2(x, yBeg);
-			glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
+		m_uniforms.noteType = arrow.kind;
+		m_uniforms.position = glmath::vec2(arrow.x, arrow.y);
+		glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
+		if (arrow.kind == 2) {
 			// Draw begin
 			drawArrow(arrow_i, m_arrows_hold, 0.0f, 1.0f/3.0f);
-			if (yEnd - yBeg > 0) {
+			if (arrow.length > 0) {
 				glActiveTexture(GL_TEXTURE0);
 				glBindTexture(m_arrows_hold.type(), m_arrows_hold.id());
 				glutil::VertexArray va;
 				// Middle
 				vertexPair(va, arrow_i, arrowSize, 1.0f/3.0f);
-				float l = (yEnd - yBeg) / getScale();
-				float yMid = std::max(l-arrowSize, arrowSize);
-				vertexPair(va, arrow_i, yMid, 2.0f/3.0f);
-				// End
-				vertexPair(va, arrow_i, l, 1.0f);
+				vertexPair(va, arrow_i, arrow.middle, 2.0f/3.0f);
+				vertexPair(va, arrow_i, arrow.length, 1.0f);
 				va.draw();
 			}
 		} else {
-			// Draw short note
-			if (mine && note.isHit) yBeg = time2y(0.0);
-			m_uniforms.noteType = (mine ? 3 : 1);
-			m_uniforms.position = glmath::vec2(x, yBeg);
-			glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
 			drawArrow((mine ? -1 : arrow_i), (mine ? m_mine : m_arrows));
 		}
 	}
@@ -452,7 +383,7 @@ void DanceGraph::drawNote(DanceNote& note, double time) {
 	double alpha = 1.0 - glow;
 	if (!mine && note.isHit) {
 		std::string text;
-		if (!note.releaseTime && tBeg < tEnd) { // Is being held down and is a hold note
+		if (arrow.holding) { // Is being held down and is a hold note
 			text = "HOLD";
 			alpha = glow = 1.0;
 		} else if (glow > 0.0) { // Released already, display rank
@@ -460,11 +391,11 @@ void DanceGraph::drawNote(DanceNote& note, double time) {
 		}
 		if (!text.empty()) {
 			auto& window = m_game.getWindow();
-			double sc = getScale() * 0.6 * arrowSize * (3.0 + glow);
+			double sc = m_layout.scale * 0.6 * arrowSize * (3.0 + glow);
 			Transform trans(window, glmath::translate(glmath::vec3(0.0f, 0.0f, 0.5f * static_cast<float>(glow)))); // Slightly elevated
 			ColorTrans c(window, Color::alpha(static_cast<float>(std::sqrt(alpha))));
 			m_popupText->render(_(text));
-			m_popupText->dimensions().middle(x).center(time2y(0.0f)).stretch(static_cast<float>(sc), static_cast<float>(sc/2.0));
+			m_popupText->dimensions().middle(arrow.x).center(m_layout.cursor).stretch(static_cast<float>(sc), static_cast<float>(sc/2.0));
 			m_popupText->draw(window);
 		}
 	}

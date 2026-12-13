@@ -38,13 +38,13 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 
 	// Drawing
 	void drawBeats(double time);
-	void drawNote(DanceNote& note, double time);
+	void drawNote(DanceNote& note, dance::Arrow const& arrow, double time);
 	void drawInfo(double time, Dimensions dimensions);
 	void drawArrow(float arrow_i, Texture& tex, float ty1 = 0.0f, float ty2 = 1.0f);
 
-	// Helpers
-	float panel2x(float f) const { return getScale() * (-(static_cast<float>(m_pads) * 0.5f) + m_arrow_map[static_cast<unsigned>(f)] + 0.5f); } /// Get x for an arrow line
-	float getScale() const { return 1.0f / static_cast<float>(m_pads) * 8.0f; }
+	dance::Layout m_layout{};
+	rust::Vec<dance::Arrow> m_visible;
+	rust::Vec<dance::Beat> m_beats;
 	glutil::danceNoteUniforms m_uniforms;
 
 	// DanceEngine::Listener
@@ -62,6 +62,5 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	Texture m_mine;
 
 	// Misc
-	float m_arrow_map[max_panels]; /// game mode dependant mapping of arrows' ordering at cursor
 	GameRecorder m_recorder; /// what happened, for bug reports
 };

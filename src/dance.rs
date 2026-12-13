@@ -35,7 +35,36 @@ pub mod ffi {
         passed: usize,
     }
 
+    struct Layout {
+        panels: u32,
+        scale: f32,
+        x: [f32; 10],
+        cursor: f32,
+        width: f32,
+    }
+
+    struct Beat {
+        y: f32,
+        alpha: f32,
+        texture: f32,
+    }
+
+    struct Arrow {
+        index: usize,
+        x: f32,
+        y: f32,
+        kind: i32,
+        middle: f32,
+        length: f32,
+        glow: bool,
+        holding: bool,
+    }
+
     extern "Rust" {
+        fn layout(mode: &str) -> Layout;
+        fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
+        fn chart_time(self: &Dance, time: f64) -> f64;
+        fn arrows(self: &Dance, time: f64, layout: &Layout, out: &mut Vec<Arrow>);
         type Dance;
         fn new_dance(stops: Vec<Stop>) -> Box<Dance>;
         fn accuracy(error: f64) -> f64;
@@ -53,7 +82,7 @@ pub mod ffi {
     }
 }
 
-use ffi::{Frame, Score, Step, Stop};
+use ffi::{Arrow, Beat, Frame, Layout, Score, Step, Stop};
 
 const WINDOW: f64 = 0.15;
 const PANELS: usize = 10;
@@ -141,21 +170,28 @@ impl Dance {
         }
     }
 
-    pub fn begin_frame(&mut self, mut time: f64) -> Frame {
-        self.changes.clear();
-        let was_stopped = self.stopped;
-        self.stopped = false;
+    fn resolve_stops(&self, mut time: f64) -> (f64, bool) {
         for stop in &self.stops {
             if stop.time >= time {
                 break;
             }
             if time < stop.time + stop.duration {
-                time = stop.time;
-                self.stopped = true;
-                break;
+                return (stop.time, true);
             }
             time -= stop.duration;
         }
+        (time, false)
+    }
+
+    pub fn chart_time(&self, time: f64) -> f64 {
+        self.resolve_stops(time).0
+    }
+
+    pub fn begin_frame(&mut self, song_time: f64) -> Frame {
+        self.changes.clear();
+        let was_stopped = self.stopped;
+        let (time, stopped) = self.resolve_stops(song_time);
+        self.stopped = stopped;
         let first = self.next;
         while let Some(step) = self.steps.get_mut(self.next) {
             if time.is_nan() || time <= step.end + WINDOW {
@@ -258,5 +294,114 @@ impl Dance {
             return self.score.milestone;
         }
         0
+    }
+}
+
+// Coordinate calculations below mirror the single-precision dance shader.
+const PAST: f32 = -0.3;
+const FUTURE: f32 = 2.0;
+const ARROW_SIZE: f32 = 0.4;
+
+fn y(t: f64) -> f32 {
+    12.0 * (t as f32 - PAST) / (FUTURE - PAST)
+}
+
+pub fn layout(mode: &str) -> Layout {
+    let order: &[i8] = match mode {
+        "dance-single" => &[0, 1, 2, 3],
+        "pump-single" | "ez2-single" | "para-single" => &[0, 1, 3, 4, 2],
+        "dance-solo" => &[0, 2, 3, 5, 1, 4],
+        "ez2-real" => &[0, 2, 4, 6, 1, 5, 3],
+        "dance-double" | "dance-couple" => &[0, 3, 4, 7, 1, 6, 2, 5],
+        // The original ten-panel modes use the eight-arrow atlas.
+        "pump-double" | "pump-couple" | "ez2-double" => &[0, 3, 4, 7, 1, 6, 2, 5, -1, -1],
+        _ => &[],
+    };
+    let panels = order.len() as u32;
+    let scale = 1.0 / panels.max(1) as f32 * 8.0;
+    let center = 0.5 * panels as f32;
+    Layout {
+        panels,
+        scale,
+        x: std::array::from_fn(|i| {
+            scale * (-center + f32::from(*order.get(i).unwrap_or(&-1)) + 0.5)
+        }),
+        cursor: y(0.0),
+        width: center * scale,
+    }
+}
+
+pub fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>) {
+    out.clear();
+    let mut texture = 0.0;
+    for beat in times {
+        let t = beat - time;
+        let alpha = (1.0 - t / f64::from(FUTURE)).clamp(0.0, 1.0) as f32;
+        out.push(Beat {
+            y: y(t),
+            alpha: alpha.powf(0.8),
+            texture,
+        });
+        // Include the first vertex pair beyond the horizon to finish the strip.
+        if t.is_nan() || t >= f64::from(FUTURE) {
+            break;
+        }
+        texture -= 0.25;
+    }
+}
+
+impl Dance {
+    pub fn arrows(&self, time: f64, layout: &Layout, out: &mut Vec<Arrow>) {
+        out.clear();
+        if time.is_nan() {
+            return;
+        }
+        let first = self
+            .steps
+            .partition_point(|s| s.end - time < f64::from(PAST));
+        for (index, step) in self.steps.iter().enumerate().skip(first) {
+            if self.earliest[index] - time > f64::from(FUTURE) {
+                break;
+            }
+            let begin = step.begin - time;
+            let end = step.end - time;
+            if begin > f64::from(FUTURE) {
+                continue;
+            }
+            let Some(&x) = layout.x.get(step.panel as usize) else {
+                continue;
+            };
+            let mut head = y(begin);
+            let mut tail = y(end);
+            let mut length = 0.0;
+            let kind = if tail - head > ARROW_SIZE {
+                if step.hit && !step.released {
+                    head = layout.cursor.max(head);
+                    tail = layout.cursor.max(tail);
+                }
+                if step.released {
+                    head = y(step.release_time - time);
+                }
+                length = (tail - head) / layout.scale;
+                2
+            } else if step.mine {
+                if step.hit {
+                    head = layout.cursor;
+                }
+                3
+            } else {
+                1
+            };
+            out.push(Arrow {
+                index,
+                x,
+                y: head,
+                kind,
+                middle: (length - ARROW_SIZE).max(ARROW_SIZE),
+                length,
+                glow: step.hit && (step.released || end.abs() < WINDOW),
+                holding: !step.released && begin < end,
+            });
+        }
     }
 }

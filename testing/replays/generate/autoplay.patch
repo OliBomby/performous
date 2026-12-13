@@ -8,12 +8,14 @@ index f1c534e3..738b0e17 100644
  #include "audio.hh"
  
  #include "chrono.hh"
-@@ -467,6 +469,13 @@ int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames)
+@@ -467,6 +469,14 @@ int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames)
  		mics[i]->input(it, it + frames);
  	}
- 	if (outptr) outptr->callback(outbuf, outbuf + 2 * frames, rate);
+-	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
++	if (!(outptr && outbuf)) return paContinue;
++	outptr->callback(outbuf, outbuf + 2 * frames, rate);
 +	// AUTOPLAY: the null sound device takes samples as fast as it can, play them in real time instead
-+	if (outptr && std::getenv("PERFORMOUS_AUTOPLAY")) {
++	if (std::getenv("PERFORMOUS_AUTOPLAY")) {
 +		static auto const start = std::chrono::steady_clock::now();
 +		static double played = 0.0;
 +		played += static_cast<double>(frames) / rate;
@@ -109,10 +111,9 @@ index 624a1aa7..a9033841 100644
  	std::string getTrack() const override;
  	std::string getDifficultyString() const override;
  	std::string getModeId() const override;
-@@ -63,5 +64,8 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
+@@ -63,4 +64,7 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
  
  	// Misc
- 	float m_arrow_map[max_panels]; /// game mode dependant mapping of arrows' ordering at cursor
 +	std::vector<std::tuple<double, unsigned, double>> m_autoEvents;
 +	std::size_t m_autoPos = 0;
 +	double m_autoEnd = -1.0;
@@ -210,7 +211,7 @@ index 364d5728..c138e678 100644
  		bool benchmarking = config["graphic/fps"].b();
 +		if (static bool autoStarted = false; !autoStarted && songs.doneLoading && autoplaySpec()) {
 +			autoStarted = true;
-+			songs.update();
++			songs.typeChange(Songs::SortChange::RESET);
 +			bool found = false;
 +			for (std::size_t i = 0; i < songs.size(); ++i) {
 +				if (songs[i]->path.string().find((*autoplaySpec())["song"].get<std::string>()) == std::string::npos) continue;
