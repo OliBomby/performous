@@ -103,8 +103,8 @@ TEST(DanceEngine, APressHitsTheClosestNoteInItsWindow) {
 	Player p(makeNotes({tap(0, 1.0), tap(0, 1.1)}));
 	p.step(1.09, 0);  // 90 ms after the first note, 10 ms before the second one
 	p.frame(1.5);
-	EXPECT_FALSE(p.engine.notes()[0].isHit);
-	EXPECT_TRUE(p.engine.notes()[1].isHit);
+	EXPECT_FALSE(p.engine.notes()[0].hit);
+	EXPECT_TRUE(p.engine.notes()[1].hit);
 	EXPECT_EQ(p.engine.score(), 50.0);
 }
 
@@ -126,7 +126,7 @@ TEST(DanceEngine, AHoldScoresWhenHeldToTheEnd) {
 	p.frame(2.0, {{0, false}});
 	p.frame(2.3);
 	EXPECT_EQ(p.engine.score(), 50.0);
-	ASSERT_TRUE(p.engine.notes().front().releaseTime);
+	ASSERT_TRUE(p.engine.notes().front().released);
 }
 
 TEST(DanceEngine, ReleasingAHoldEarlyScoresNothing) {
@@ -136,7 +136,7 @@ TEST(DanceEngine, ReleasingAHoldEarlyScoresNothing) {
 	EXPECT_EQ(p.engine.streak(), 0);
 	p.frame(2.3);
 	EXPECT_EQ(p.engine.score(), 0.0);
-	EXPECT_EQ(*p.engine.notes().front().releaseTime, 1.5);
+	EXPECT_EQ(p.engine.notes().front().release_time, 1.5);
 }
 
 TEST(DanceEngine, AHoldReleasedWithinTheToleranceOfItsEndStillScores) {

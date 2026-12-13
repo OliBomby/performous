@@ -59,7 +59,10 @@ fn replay(report: &Value) -> (usize, u64) {
             })
             .collect(),
     );
-    let mut volume = 0;
+    let mut settings = guitar::ffi::Settings {
+        miss_penalty: penalty,
+        ..Default::default()
+    };
     let mut frame = None;
     let mut frames = 0;
     let mut hash = 0xcbf29ce484222325u64;
@@ -74,7 +77,7 @@ fn replay(report: &Value) -> (usize, u64) {
                 let s = dance.score();
                 (s.points, s.streak, s.longest, 0.0)
             } else {
-                guitar.update(time, volume);
+                guitar.update(time, settings);
                 let s = guitar.state();
                 (s.score, s.streak, s.longest, s.meter)
             };
@@ -110,7 +113,8 @@ fn replay(report: &Value) -> (usize, u64) {
                 } else {
                     let level = index(&chart["level"]);
                     let name = ["kids", "easy", "medium", "hard", "expert"][level];
-                    volume = index(&config[format!("audio/miss_volume_{name}")]) as u32;
+                    settings.miss_volume_percent[level] =
+                        index(&config[format!("audio/miss_volume_{name}")]) as u32;
                     let lanes = chart["notes"]
                         .as_object()
                         .unwrap()
@@ -153,8 +157,7 @@ fn replay(report: &Value) -> (usize, u64) {
                     index(&event[1]) as u32,
                     value,
                     noise,
-                    penalty,
-                    volume,
+                    settings,
                 );
             }
             "d" => {

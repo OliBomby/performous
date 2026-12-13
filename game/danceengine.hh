@@ -1,28 +1,13 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "performous-core/src/dance.rs.h"
 #include "notes.hh"
 #include "playevent.hh"
 #include "util.hh"
 
 #include <cmath>
-#include <optional>
 #include <utility>
 #include <vector>
-
-struct DanceNote {
-	DanceNote(Note const& note) :
-		note(note), hitAnim(0.0, 5.0), releaseTime(), error(getNaN()), score(0), isHit(false) {}
-	Note note;
-	AnimValue hitAnim; /// for animating hits (graphics only)
-	std::optional<double> releaseTime; /// tells when a hold was ended
-	double error; /// time difference between hit and correct time (negative = late)
-	int score;
-	bool isHit;
-};
-
-typedef std::vector<DanceNote> DanceNotes;
 
 /// Gameplay rules and scoring of dance tracks, without graphics, audio or config.
 /// Feed it the song time and the panel presses; it reports what happened through a Listener.
@@ -64,9 +49,11 @@ class DanceEngine {
 	// State
 	Settings settings;
 	dance::Dance const& core() const { return *m_core; }
-	DanceNotes& notes() { return m_notes; } ///< Mutable for the hit animations
-	DanceNotes const& notes() const { return m_notes; }
-	double getNotesBeginTime() const { return m_notes.empty() ? getInf() : m_notes.front().note.begin; }
+	auto notes() const { return m_core->steps(); }
+	double getNotesBeginTime() const {
+		auto steps = notes();
+		return steps.empty() ? getInf() : steps.front().begin;
+	}
 	bool pressed(unsigned panel) const { return m_core->pressed(panel); }
 	double score() const { return m_core->score().points; }
 	double scoreFactor() const { return m_core->factor(); }
@@ -74,8 +61,6 @@ class DanceEngine {
 	int longestStreak() const { return m_core->score().longest; }
 
   private:
-	void syncNotes();
 	Listener& m_listener;
 	rust::Box<dance::Dance> m_core;
-	DanceNotes m_notes;
 };

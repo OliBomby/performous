@@ -164,12 +164,13 @@ void DanceGraph::changeDifficulty(int delta) {
 		changeDifficulty(delta + (delta < 0 ? -1 : 1));
 }
 
-/// Select a difficulty and construct DanceNotes and score normalizer for it
+/// Select a difficulty and construct steps and score normalizer for it
 bool DanceGraph::difficulty(DanceDifficulty level, bool check_only) {
 	// TODO: error handling
 	DanceDifficultyMap const& ddm = m_song.danceTracks.find(m_gamingMode)->second;
 	if (ddm.find(level) == ddm.end()) return false;	else if (check_only) return true;
 	m_engine.setNotes(ddm.find(level)->second.notes);
+	m_hitAnimation.assign(m_engine.notes().size(), AnimValue(0.0, 5.0));
 	m_level = level;
 	m_recorder.chart(m_gamingMode, static_cast<unsigned>(to_underlying(level)));
 	updateJoinMenu();
@@ -322,8 +323,8 @@ void DanceGraph::draw(double time) {
 		}
 
 		m_engine.core().arrows(time, m_layout, m_visible);
-		for (auto const& arrow: m_visible)
-			drawNote(m_engine.notes()[arrow.index], arrow, time);
+		auto notes = m_engine.notes();
+		for (auto const& arrow: m_visible) drawNote(notes[arrow.index], arrow, time);
 	}
 	drawInfo(time, dimensions); // Go draw some texts and other interface stuff
 }
@@ -342,15 +343,16 @@ void DanceGraph::drawBeats(double time) {
 }
 
 /// Draws a single note (or hold)
-void DanceGraph::drawNote(DanceNote& note, dance::Arrow const& arrow, double time) {
+void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, double time) {
 	auto& window = m_game.getWindow();
-	float arrow_i = note.note.note;
-	bool mine = note.note.type == Note::Type::MINE;
-	if (arrow.glow && note.hitAnim.getTarget() == 0.0) {
-		if (mine) note.hitAnim.setRate(1.0);
-		note.hitAnim.setTarget(1.0, false);
+		float arrow_i = static_cast<float>(note.panel);
+	bool mine = note.mine;
+	auto& hitAnim = m_hitAnimation[arrow.index];
+	if (arrow.glow && hitAnim.getTarget() == 0.0) {
+		if (mine) hitAnim.setRate(1.0);
+		hitAnim.setTarget(1.0, false);
 	}
-	double glow = note.hitAnim.get();
+	double glow = hitAnim.get();
 
 	{
 		UseShader us(getShader(window, "dancenote"));
@@ -381,7 +383,7 @@ void DanceGraph::drawNote(DanceNote& note, dance::Arrow const& arrow, double tim
 
 	// Draw a text telling how well we hit
 	double alpha = 1.0 - glow;
-	if (!mine && note.isHit) {
+	if (!mine && note.hit) {
 		std::string text;
 		if (arrow.holding) { // Is being held down and is a hold note
 			text = "HOLD";

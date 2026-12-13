@@ -38,11 +38,12 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 
 	// Drawing
 	void drawBeats(double time);
-	void drawNote(DanceNote& note, dance::Arrow const& arrow, double time);
+	void drawNote(dance::Step const& note, dance::Arrow const& arrow, double time);
 	void drawInfo(double time, Dimensions dimensions);
 	void drawArrow(float arrow_i, Texture& tex, float ty1 = 0.0f, float ty2 = 1.0f);
 
 	dance::Layout m_layout{};
+	std::vector<AnimValue> m_hitAnimation;
 	rust::Vec<dance::Arrow> m_visible;
 	rust::Vec<dance::Beat> m_beats;
 	glutil::danceNoteUniforms m_uniforms;

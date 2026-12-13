@@ -49,10 +49,7 @@ class GuitarEngine {
 		virtual void onChordPassed(double /*time*/) {}
 	};
 	/// Options read from the configuration
-	struct Settings {
-		bool missPenalty = false; ///< game/instrument_miss_penalty
-		unsigned missVolumePercent[static_cast<int>(Difficulty::COUNT)] = {}; ///< audio/miss_volume_*
-	};
+	using Settings = instrument::Settings;
 
 	GuitarEngine(Listener& listener, bool drums, bool proMode, bool songHasBRE);
 
@@ -64,11 +61,11 @@ class GuitarEngine {
 	// Call these once per frame, in this order: beginFrame, setPressed/input for each event, update
 	void beginFrame(double time);
 	void setPressed(unsigned num, bool pressed) { m_core->set_pressed(num, pressed); } ///< Guitar frets held: num = fret + 1
-	void input(double time, input::Event ev);
+	void input(double time, input::Event const& ev);
 	void update(double time);
 
 	// State
-	Settings settings;
+	Settings settings{};
 	void visible(double time, rust::Vec<instrument::Fret>& out) const { m_core->visible(time, out); }
 	/// Random part (0..1) of the whammy value, replaceable so that a recorded game can be replayed exactly
 	std::function<double()> whammyNoise = [] { return std::rand() / double(RAND_MAX); };

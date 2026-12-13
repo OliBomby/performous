@@ -78,7 +78,6 @@ pub mod ffi {
         fn score(self: &Dance) -> &Score;
         fn factor(self: &Dance) -> f64;
         fn steps(self: &Dance) -> &[Step];
-        fn changes(self: &Dance) -> &[usize];
     }
 }
 
@@ -118,7 +117,6 @@ pub struct Dance {
     active: [Option<usize>; PANELS],
     pressed: [bool; PANELS],
     score: Score,
-    changes: Vec<usize>,
 }
 
 pub fn new_dance(stops: Vec<Stop>) -> Box<Dance> {
@@ -143,7 +141,6 @@ impl Dance {
         self.steps = steps;
         self.next = 0;
         self.active.fill(None);
-        self.changes.clear();
     }
 
     pub fn reset_score(&mut self) {
@@ -152,9 +149,6 @@ impl Dance {
 
     pub fn steps(&self) -> &[Step] {
         &self.steps
-    }
-    pub fn changes(&self) -> &[usize] {
-        &self.changes
     }
     pub fn score(&self) -> &Score {
         &self.score
@@ -188,7 +182,6 @@ impl Dance {
     }
 
     pub fn begin_frame(&mut self, song_time: f64) -> Frame {
-        self.changes.clear();
         let was_stopped = self.stopped;
         let (time, stopped) = self.resolve_stops(song_time);
         self.stopped = stopped;
@@ -204,7 +197,6 @@ impl Dance {
                 if !step.released {
                     step.released = true;
                     step.release_time = time;
-                    self.changes.push(self.next);
                 }
             } else if !step.mine {
                 self.score.streak = 0;
@@ -219,7 +211,6 @@ impl Dance {
     }
 
     pub fn input(&mut self, time: f64, panel: u32, pressed: bool, penalty: bool) {
-        self.changes.clear();
         let p = panel as usize;
         if p >= PANELS {
             return;
@@ -233,7 +224,6 @@ impl Dance {
                     step.release_time = time;
                     step.score = 0;
                     self.score.streak = 0;
-                    self.changes.push(i);
                 }
             }
             return;
@@ -264,17 +254,14 @@ impl Dance {
             self.score.longest = self.score.longest.max(self.score.streak);
         }
         self.active[p] = Some(i);
-        self.changes.push(i);
     }
 
     pub fn update(&mut self, time: f64, penalty: bool) -> i32 {
-        self.changes.clear();
-        for (i, step) in self
+        for step in self
             .steps
             .iter_mut()
-            .enumerate()
             .skip(self.next)
-            .take_while(|(_, s)| s.end <= time + WINDOW && time <= s.begin + WINDOW)
+            .take_while(|s| s.end <= time + WINDOW && time <= s.begin + WINDOW)
         {
             if !step.hit
                 && step.mine
@@ -283,7 +270,6 @@ impl Dance {
                 && step.end <= time + WINDOW
             {
                 step.hit = true;
-                self.changes.push(i);
                 if penalty {
                     self.score.points -= 50.0;
                 }

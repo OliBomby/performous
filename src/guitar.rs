@@ -12,6 +12,13 @@ pub mod ffi {
         begin: f64,
         end: f64,
     }
+    #[derive(Clone, Copy, Default)]
+    struct Settings {
+        #[cxx_name = "missPenalty"]
+        miss_penalty: bool,
+        #[cxx_name = "missVolumePercent"]
+        miss_volume_percent: [u32; 5],
+    }
     struct Lane {
         pitch: u32,
         notes: Vec<Span>,
@@ -101,6 +108,7 @@ pub mod ffi {
         fn fill_strip(begin: f64, end: f64, out: &mut Vec<TailRow>);
         fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
         fn base_pitch(level: u32) -> u32;
+        fn lane(pitch: u32, length: usize) -> Lane;
         fn select(self: &mut Guitar, lanes: Vec<Lane>, level: u32) -> bool;
         fn reset_score(self: &mut Guitar);
         fn state(self: &Guitar) -> &State;
@@ -122,14 +130,13 @@ pub mod ffi {
             button: u32,
             value: f64,
             noise: f64,
-            penalty: bool,
-            volume: u32,
+            settings: Settings,
         ) -> &[Notification];
-        fn update(self: &mut Guitar, time: f64, volume: u32) -> &[Notification];
+        fn update(self: &mut Guitar, time: f64, settings: Settings) -> &[Notification];
     }
 }
 
-use ffi::{Chord, Effect, Lane, Notification, Span, State};
+use ffi::{Chord, Effect, Lane, Notification, Settings, Span, State};
 
 const WINDOW: f64 = 0.15;
 const PAST: f32 = -0.2;
@@ -139,6 +146,15 @@ const PICK_UP: u32 = 10;
 const PICK_DOWN: u32 = 11;
 const GODMODE: u32 = 0xf00;
 const WHAMMY: u32 = 0xf01;
+
+// Allocate a complete destination so the host can fill the span array in
+// one pass without crossing the language boundary for each individual note.
+pub fn lane(pitch: u32, length: usize) -> Lane {
+    Lane {
+        pitch,
+        notes: vec![Span::default(); length],
+    }
+}
 
 pub fn base_pitch(level: u32) -> u32 {
     [60, 60, 72, 84, 96]
@@ -501,18 +517,23 @@ impl Guitar {
         chord.event[fret] = self.hits.len();
     }
 
+    fn miss_volume(&self, settings: Settings) -> f64 {
+        let volume = settings.miss_volume_percent[self.state.level as usize];
+        f64::from(volume.min(100)) / 100.0
+    }
+
     pub fn input(
         &mut self,
         time: f64,
         button: u32,
         value: f64,
         noise: f64,
-        penalty: bool,
-        volume: u32,
+        settings: Settings,
     ) -> &[Notification] {
         self.effects.clear();
         let down = value != 0.0;
-        let volume = f64::from(volume.min(100)) / 100.0;
+        let penalty = settings.miss_penalty;
+        let volume = self.miss_volume(settings);
         if self.drums {
             let layer = button >> 8;
             let pad = (button & 255) as usize;
@@ -730,9 +751,9 @@ impl Guitar {
         }
     }
 
-    pub fn update(&mut self, time: f64, volume: u32) -> &[Notification] {
+    pub fn update(&mut self, time: f64, settings: Settings) -> &[Notification] {
         self.effects.clear();
-        let volume = f64::from(volume.min(100)) / 100.0;
+        let volume = self.miss_volume(settings);
         while let Some(c) = self.chart.chords.get(self.next) {
             if time.is_nan() || c.begin + WINDOW >= time {
                 break;
