@@ -3,6 +3,7 @@
 mod assignments;
 pub use assignments::{Bindings, bindings};
 mod devices;
+mod dispatch;
 pub use devices::{EventQueue, queue};
 mod hardware;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
@@ -183,14 +184,23 @@ pub mod ffi {
         type Bindings;
         fn bindings() -> Box<Bindings>;
         fn define(self: &mut Bindings, profile: Profile) -> Definition;
-        fn assign(self: &mut Bindings, source: Source, name: &[u8], native: &[usize])
-        -> Assignment;
 
         type Router;
         fn router() -> Box<Router>;
-        fn route_device(self: &mut Router, event: InputEvent, bindings: &Bindings) -> Batch;
+        fn dispatch_device(
+            self: &mut Router,
+            event: InputEvent,
+            bindings: &Bindings,
+        ) -> Result<bool>;
+        fn identify_device(
+            self: &mut Router,
+            event: InputEvent,
+            bindings: &mut Bindings,
+            name: &[u8],
+            native: &[usize],
+        ) -> Result<()>;
         fn needs_modes(self: &Router) -> bool;
-        fn key_event(self: &mut Router, key: KeyPress, modes: Modes) -> KeyResult;
+        fn dispatch_key(self: &mut Router, key: KeyPress, modes: Modes) -> Result<bool>;
         fn process(self: &mut Router, now: i64);
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
         fn enable_devices(self: &mut Router, enabled: bool);

@@ -6,7 +6,6 @@
 #include "xmlreader.hh"
 #include "rust/cxx.h"
 
-#include <fmt/format.h>
 #include <SDL_joystick.h>
 #include <SDL_keyboard.h>
 
@@ -14,15 +13,6 @@
 #include <regex>
 #include <stdexcept>
 #include <string>
-
-template <>
-struct fmt::formatter<input::InputEvent>: formatter<std::string_view> {
-	template <typename FormatContext>
-	auto format(input::InputEvent const& event, FormatContext& ctx) const {
-		auto text = event.describe();
-		return formatter<std::string_view>::format({text.data(), text.size()}, ctx);
-	}
-};
 
 namespace input {
 	namespace {
@@ -154,12 +144,8 @@ namespace input {
 						config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
 				}
 				auto const& sym = sdlEv.key.keysym;
-				auto key = m_router->key_event({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
+				return m_router->dispatch_key({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
 					sym.mod, static_cast<std::uint16_t>(Platform::shortcutModifier()), ticks(t)}, modes);
-				if (!key.message.empty())
-					SpdLogger::info(LogSystem::CONTROLLERS, "Keyboard mode change: {}.", std::string(key.message));
-				if (key.changed) logInput(key.event);
-				return key.event.button != to_underlying(ButtonId::GENERIC_UNASSIGNED);
 			}
 			for (auto& typehw: m_hw) {
 				InputEvent event{};
@@ -169,36 +155,17 @@ namespace input {
 			return false;
 		}
 
-		void assign(SourceId source) {
-			auto name = m_hw.at(source.type)->getName(static_cast<int>(source.device));
+		void pushHWEvent(InputEvent const& input) {
+			if (m_router->dispatch_device(input, *m_bindings)) return;
+			auto const& source = input.source;
+			auto name = m_hw.at(source.kind)->getName(static_cast<int>(source.device));
 			std::vector<std::size_t> matches;
 			for (auto const& [index, filter]: m_nativeFilters) {
 				if (std::regex_search(name, filter)) matches.push_back(index);
 			}
-			auto result = m_bindings->assign(sourceOf(source),
+			m_router->identify_device(input, *m_bindings,
 				{reinterpret_cast<std::uint8_t const*>(name.data()), name.size()},
 				{matches.data(), matches.size()});
-			if (result.found) {
-				SpdLogger::info(LogSystem::CONTROLLERS, "Controller {} assigned as: {}.", static_cast<unsigned>(source), std::string(result.name));
-			} else {
-				SpdLogger::warn(LogSystem::CONTROLLERS, "Controller {} {} not found in controllers.xml. Please report a bug if this is a game controller.", name, static_cast<unsigned>(source));
-			}
-		}
-
-		void pushHWEvent(InputEvent const& input) {
-			auto batch = m_router->route_device(input, *m_bindings);
-			if (batch.state == SourceState::Unknown) {
-				assign(sourceOf(input.source));
-				batch = m_router->route_device(input, *m_bindings);
-			}
-			if (batch.state == SourceState::Missing) return;
-			for (std::size_t i = 0; i < batch.count; ++i) logInput(batch.events[i]);
-			if (!batch.mapped) SpdLogger::warn(LogSystem::CONTROLLERS, "Controller event {} not mapped.", input);
-			else if (batch.count == 0) SpdLogger::info(LogSystem::CONTROLLERS, "Controller event {} ignored.", input);
-		}
-
-		static void logInput(InputEvent const& input) {
-			SpdLogger::info(LogSystem::CONTROLLERS, "Processing controller event {}.", input);
 		}
 	};
 
