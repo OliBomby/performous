@@ -1594,3 +1594,67 @@ The desktop passed 302 tests under Wine and 302 with Linux ASan/UBSan.
 Playback of the changing-format song completed under the sanitizers.
 The Windows portable folder and ZIP at `2b4bf2f3` matched across 725
 files. The locked log and Unicode folder launch tests passed under Wine.
+
+### Directory scans and the resampled audio queue
+
+`8dbc6480` moves the cache index construction and cancellable directory
+walk into the Rust library. The scan invokes the host on the loader
+thread to open native song objects, handle file timestamps and publish
+the result under the existing locks. Repeated paths still publish
+repeated rows. The last duplicate cache entry wins. The 32-song database,
+cache and XML export matched the reference.
+
+In `6738f40d`, the Rust reader accepts a borrowed block of stereo samples
+from FFmpeg, retries conversion once when the source format changes,
+updates the timeline and writes to the ring. An empty converted block
+can advance the clock even when no samples are written. A skipped input
+frame only updates the stream timestamp. The 620-block mix comparison
+matched all 317,440 samples. The C++ sanitizer build passed 302 tests,
+100 repetitions of the ten decoder cases, changing-format playback and
+360 concurrent local song queries during reloads. The virtual ALSA
+device logged underruns under concurrent load. This run checks stability.
+It does not establish hardware latency or glitch-free audio.
+
+### Asynchronous logging
+
+`b1893bba` removes the spdlog dependency. Rust formats records and routes
+them through one bounded queue to the terminal, infolog and profiler.
+The desktop adapter still supplies formatted application messages,
+stderr descriptors, local clock conversion and native Windows console
+writes. Keep the two distinct profiler formats and the default NOTICE
+fallback for WARN. The profiler receives its own messages before
+the first FPS toggle and adopts the shorter timestamps once attached.
+
+The pre-change and ported Linux binaries ran `--audiohelp` with TRACE,
+DEBUG, INFO, NOTICE, WARN, WARNING, ERROR, OFF and an invalid value.
+All nine matched on stdout, stderr, infolog and profiler after replacing
+only clock times and temporary folder names. Four concurrent senders
+delivered 3,600 messages to both files with exact counts. Rotation
+preserved the previous file byte for byte. Stable, 1.88 and release
+each passed 307 Rust tests, Clippy passed with warnings denied, and
+Windows x64 passed 303 Rust tests under Wine. Linux passed 303 CTest
+cases. Windows under Wine and the Linux sanitizer build each passed
+302 desktop tests. Both macOS Rust archive slices matched the separate
+builds.
+The Windows x64 probe linked with the `b1893bba` test build checked
+both AVI files in full. At 25 frames per second every decoded timestamp
+matched the expected frame index divided by 25 within 1 nanosecond.
+The first clip returned 6,309 frames and the second 3,903 frames. The
+portable ZIP and extracted copy matched on all 725 files. The Windows
+build entered gameplay with both log files open in another process
+without changing either file. It also entered a song from the Unicode
+folder set and shut down normally. Both supplied clips were visible
+behind the notes and lyrics in the packaged game. Forward and backward
+seeks completed without a logged FFmpeg error.
+
+### Camera capture
+
+At `51a40181`, Rust owns webcam selection, the fallback to device zero,
+VGA negotiation, the frame loop and the join. Keep creation, reads and
+destruction of the native object on the same thread. OpenCV still
+supplies BGR pixels and the optional MPEG writer. The adapter compiled
+with and without SAVE_WEBCAM_VIDEO using the Windows SDK. The desktop
+mock exercised the fallback, a failed frame, a disabled writer, pause
+and a higher resolution in 100 consecutive repetitions. Linux passed
+305 CTest cases. Physical camera and writer behavior on each supported
+platform remain open.

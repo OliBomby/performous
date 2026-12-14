@@ -132,8 +132,8 @@ The most recent completed changes are as follows.
   using `/tmp/bs5`.
 
 * In `6ede8e57` Rust handles stderr line assembly and severity. The host
-  still owns the file descriptors, spdlog formatting and asynchronous
-  queue. Test unavailable log files with the CTest case
+  still owns the stderr descriptors. At `b1893bba` Rust also owns the
+  asynchronous worker, record formatting and profiler routing. Test unavailable log files with the CTest case
   `Logging.StartupWithUnavailableFiles`. Keep the Windows log sharing test
   in `tests/assets.rs` running on a Windows target.
 
@@ -160,6 +160,12 @@ The most recent completed changes are as follows.
   `2b4bf2f3` assembles live chart data in `src/library/import.rs`. Compare
   using `bash /tmp/infotimeline` and the export command above.
 
+* `8dbc6480` drives folder traversal and cache matching in Rust. The native
+  visitor publishes the songs under the list lock on the native loader thread.
+  `6738f40d` moves audio frame delivery and format-change retries into Rust.
+  `51a40181` creates and uses the OpenCV source on the webcam worker.
+  Check device behavior on native systems before claiming hardware parity.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -172,9 +178,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `2b4bf2f3`. All 725 files matched the staging copy. Linux release
+from `b1893bba`. All 725 files matched the staging copy. Linux release
 passed 303 CTest cases. Windows under Wine passed 302 GoogleTests and
-299 Rust tests. Both log files can be held open during launch without
+303 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
