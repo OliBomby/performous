@@ -85,10 +85,17 @@ namespace {
 			if (m_scenario == Scenario::Retry && !retry) return Status::Again;
 			return Status::Ready;
 		}
-		Status receive_audio(playback::Timeline&, playback::Stream const&) override {
+		playback::AudioFrame receive_audio() override {
 			m_trace->calls += 'a';
-			return ++m_frames % 2 ? Status::Ready : Status::Again;
+			return {++m_frames % 2 ? Status::Ready : Status::Again, 1, 0, 0, 1. / 48000, 48000};
 		}
+		playback::AudioBlock convert_audio(bool retry) override {
+			m_trace->calls += retry ? 'R' : 'c';
+			if (m_frames == 3 && !retry) return {playback::Conversion::Changed, {}};
+			m_pair[0] = retry ? 32767 : -32767;
+			return {playback::Conversion::Ready, {m_pair, 2}};
+		}
+		void audio_log(bool, rust::Str message) const override { m_trace->errors.emplace_back(message); }
 		playback::VideoFrame receive_video() override {
 			m_trace->calls += 'v';
 			if (m_scenario != Scenario::Full) return {Status::Again, 0, 0, 0, 0, 0.};
@@ -105,6 +112,7 @@ namespace {
 		Scenario m_scenario;
 		unsigned m_packets = 0;
 		unsigned m_frames = 0;
+		std::int16_t m_pair[2]{};
 	};
 }
 
@@ -134,10 +142,16 @@ TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
 	{
 		auto reader = playback::audio_reader({}, 256, 48000);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+		float preview[3]{};
+		reader->samples().preview({preview, 3}, 1.f);
+		EXPECT_EQ(preview[0], -0.5f);
+		EXPECT_EQ(preview[1], 0.5f);
+		EXPECT_EQ(preview[2], 0.f);
 	}
 	EXPECT_EQ(trace->created, trace->opened);
 	EXPECT_EQ(trace->created, trace->destroyed);
-	EXPECT_EQ(trace->calls, "paaraa");
+	// Decode and convert before retrying the packet, then reconfigure once.
+	EXPECT_EQ(trace->calls, "pacaracRa");
 	EXPECT_TRUE(trace->errors.empty());
 	EXPECT_NE(trace->destroyed, std::thread::id{});
 	EXPECT_NE(trace->destroyed, std::this_thread::get_id());

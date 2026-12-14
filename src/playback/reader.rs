@@ -2,7 +2,7 @@
 //! producers before joining them, including readers waiting at EOF.
 use super::{
     Stream, Timeline, Video,
-    ffi::{Action, Codec, Packet, Request, Status},
+    ffi::{Action, AudioFrame, Codec, Conversion, Packet, Request, Status},
     seek_timestamp, stream, timeline,
     video::Picture,
     video_queue,
@@ -27,14 +27,80 @@ trait Sink: Send + Sync + 'static {
     fn end(&self) {}
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AudioIssue {
+    Negative(i64),
+    Gap { expected: i64, received: i64 },
+}
+
+impl Stream {
+    fn publish_pcm(
+        &self,
+        time: &mut Timeline,
+        frame: &AudioFrame,
+        samples: &[i16],
+    ) -> Result<Option<AudioIssue>, &'static str> {
+        if !samples.len().is_multiple_of(2) {
+            return Err("Incomplete stereo frame");
+        }
+        let count = i32::try_from(samples.len() / 2).map_err(|_| "Audio block too large")?;
+        let received = time.audio_block(frame.rate, frame.input, count, frame.time_base)?;
+        if received < 0 {
+            return Ok(Some(AudioIssue::Negative(received)));
+        }
+        if !samples.is_empty() {
+            let expected = self.write(samples, received);
+            if expected != received {
+                return Ok(Some(AudioIssue::Gap { expected, received }));
+            }
+        }
+        Ok(None)
+    }
+}
+
 impl Sink for Stream {
     const VIDEO: bool = false;
 
     fn request(&self, eof: bool) -> Request {
         self.request(eof)
     }
-    fn receive(&self, codec: Pin<&mut Codec>, time: &mut Timeline) -> DecodeResult {
-        Ok(codec.receive_audio(time, self)?)
+    fn receive(&self, mut codec: Pin<&mut Codec>, time: &mut Timeline) -> DecodeResult {
+        let frame = codec.as_mut().receive_audio()?;
+        if frame.status != Status::Ready {
+            return Ok(frame.status);
+        }
+        time.timestamp(frame.pts, frame.start, frame.time_base);
+        let mut retry = false;
+        loop {
+            let block = codec.as_mut().convert_audio(retry)?;
+            match block.conversion {
+                Conversion::Empty => break,
+                Conversion::Changed if !retry => {
+                    if time.has_audio() {
+                        self.format_changed();
+                    }
+                    retry = true;
+                }
+                Conversion::Ready => {
+                    // This slice borrows the codec until the stereo ring has
+                    // copied it. No native object can mutate it in the meantime.
+                    match self.publish_pcm(time, &frame, block.samples)? {
+                        Some(AudioIssue::Negative(at)) => codec.audio_log(
+                            true,
+                            &format!("Negative audio sample_position={at} seconds, frame ignored."),
+                        )?,
+                        Some(AudioIssue::Gap { expected, received }) => codec.audio_log(
+                            false,
+                            &format!("Audio gap: expected={expected}, received={received}."),
+                        )?,
+                        None => {}
+                    }
+                    break;
+                }
+                _ => return Err("Unexpected audio conversion result".into()),
+            }
+        }
+        Ok(frame.status)
     }
     fn stop(&self) {
         self.stop();
@@ -281,4 +347,51 @@ fn decode<Q: Sink>(
         }
     }
     Ok(Status::Ready)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_converted_stereo_pairs_reach_the_ring_and_advance_the_output_clock() {
+        let stream = stream(128, 48000);
+        let frame = AudioFrame {
+            status: Status::Ready,
+            input: 6,
+            pts: 0,
+            start: 0,
+            time_base: 1. / 44100.,
+            rate: 48000,
+        };
+        let mut clock = timeline();
+        assert!(stream.publish_pcm(&mut clock, &frame, &[1]).is_err());
+        assert_eq!(clock.frames, -1);
+        assert_eq!(stream.publish_pcm(&mut clock, &frame, &[]), Ok(None));
+        assert_eq!(clock.frames, 0);
+        let mut samples = [32767, -32767, 0, 0];
+        assert_eq!(stream.publish_pcm(&mut clock, &frame, &samples), Ok(None));
+        samples.fill(0);
+        assert_eq!(clock.frames, 2);
+        let mut out = [0.; 4];
+        assert!(stream.read(&mut out, 0, 1.));
+        assert_eq!(out, [1., -1., 0., 0.]);
+
+        clock.after_seek(false, "");
+        clock.timestamp(12, 0, 1. / 48000.);
+        assert_eq!(
+            stream.publish_pcm(&mut clock, &frame, &[3, 5]),
+            Ok(Some(AudioIssue::Gap {
+                expected: 4,
+                received: 24
+            }))
+        );
+        clock.after_seek(false, "");
+        clock.timestamp(-12, 0, 1. / 48000.);
+        assert_eq!(
+            stream.publish_pcm(&mut clock, &frame, &[7, 9]),
+            Ok(Some(AudioIssue::Negative(-22)))
+        );
+        assert_eq!(stream.lock().write, 26);
+    }
 }

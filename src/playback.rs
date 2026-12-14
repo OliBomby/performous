@@ -48,13 +48,33 @@ pub mod ffi {
         start: i64,
         time_base: f64,
     }
+    struct AudioFrame {
+        status: Status,
+        input: i32,
+        pts: i64,
+        start: i64,
+        time_base: f64,
+        rate: i32,
+    }
+    #[repr(u8)]
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Conversion {
+        Ready,
+        Empty,
+        Changed,
+    }
+    struct AudioBlock<'a> {
+        conversion: Conversion,
+        samples: &'a [i16],
+    }
     struct AudioInfo {
         duration: f64,
         gain: f32,
     }
     // SAFETY: make_codec copies the filename into an owned decoder. Native
-    // calls borrow queues for the call only, and CXX translates exceptions
-    // into Results. No decoder or frame pointer leaves its creating thread.
+    // conversion returns only initialized stereo samples backed by the
+    // decoder until the next mutation. No decoder or frame pointer leaves
+    // its creating thread. CXX translates exceptions into Results.
     unsafe extern "C++" {
         include!("codec.hh");
         type Codec;
@@ -64,11 +84,9 @@ pub mod ffi {
         fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<bool>;
         fn read_packet(self: Pin<&mut Codec>, time: &mut Timeline) -> Result<Packet>;
         fn send_packet(self: Pin<&mut Codec>, retry: bool, drain: bool) -> Result<Status>;
-        fn receive_audio(
-            self: Pin<&mut Codec>,
-            time: &mut Timeline,
-            out: &Stream,
-        ) -> Result<Status>;
+        fn receive_audio(self: Pin<&mut Codec>) -> Result<AudioFrame>;
+        fn convert_audio(self: Pin<&mut Codec>, retry: bool) -> Result<AudioBlock<'_>>;
+        fn audio_log(self: &Codec, warning: bool, message: &str) -> Result<()>;
         fn receive_video(self: Pin<&mut Codec>) -> Result<VideoFrame>;
         fn convert_video(self: Pin<&mut Codec>, pixels: &mut [u8], stride: u32) -> Result<()>;
         fn report(self: &Codec, message: &str) -> Result<()>;
@@ -223,15 +241,6 @@ pub mod ffi {
         fn gain(r128: f64, replay: &[u8]) -> Gain;
         type Timeline;
         fn avi_packet(self: &mut Timeline, dts: i64);
-        fn has_audio(self: &Timeline) -> bool;
-        fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);
-        fn audio_block(
-            self: &mut Timeline,
-            rate: i32,
-            input: i32,
-            output: i32,
-            time_base: f64,
-        ) -> Result<i64>;
         type Output;
         fn output() -> Box<Output>;
         type Music;
@@ -272,8 +281,6 @@ pub mod ffi {
         fn opacity(self: &mut VideoReader, time: f64) -> f32;
 
         type Stream;
-        fn format_changed(self: &Stream);
-        fn write(self: &Stream, samples: &[i16], position: i64) -> i64;
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
     }
 }

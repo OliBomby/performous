@@ -285,12 +285,22 @@ void FFmpeg::convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t strid
 	if (rows != frame->height) throw std::runtime_error("Incomplete video frame");
 }
 
-playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Stream const& out) {
+void FFmpeg::audio_log(bool warning, rust::Str message) const {
+	if (warning) SpdLogger::warn(LogSystem::FFMPEG, "{}", std::string(message));
+	else SpdLogger::debug(LogSystem::FFMPEG, "{}", std::string(message));
+}
+
+playback::AudioFrame FFmpeg::receive_audio() {
 	if (!m_resampleContext) throw std::logic_error("Missing resampler");
 	auto status = receive(AVMEDIA_TYPE_AUDIO);
-	if (status != playback::Status::Ready) return status;
+	if (status != playback::Status::Ready) return {status, 0, 0, 0, 0., 0};
 	auto const& stream = *m_formatContext->streams[m_streamId];
-	time.timestamp(m_frame->pts, stream.start_time, av_q2d(stream.time_base));
+	return {status, m_frame->nb_samples, m_frame->pts, stream.start_time, av_q2d(stream.time_base), m_rate};
+}
+
+playback::AudioBlock FFmpeg::convert_audio(bool retry) {
+	using playback::Conversion;
+	if (!m_resampleContext || !m_frame) throw std::logic_error("Missing audio frame");
 	auto* frame = m_frame.get();
 	// Channel counts, sample rates and formats can change at packet
 	// boundaries. A planar stereo resampler would dereference a missing
@@ -307,7 +317,7 @@ playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Strea
 	if (channels <= 0 || !av_get_bytes_per_sample(format) || frame->sample_rate <= 0 ||
 	    frame->nb_samples < 0 || !frame->extended_data)
 		throw std::runtime_error("Invalid decoded audio frame");
-	if (frame->nb_samples == 0) return status;
+	if (frame->nb_samples == 0) return {Conversion::Empty, {}};
 	auto planes = av_sample_fmt_is_planar(format) ? channels : 1;
 	for (int i = 0; i < planes; ++i)
 		if (!frame->extended_data[i]) throw std::runtime_error("Missing decoded audio plane");
@@ -316,50 +326,39 @@ playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Strea
 	if (!m_converted) throw std::bad_alloc();
 	auto* converted = m_converted.get();
 	auto* context = m_resampleContext.get();
-	for (int attempt = 0; ; ++attempt) {
-		int capacity = swr_get_out_samples(context, frame->nb_samples);
-		check(capacity, "swr_get_out_samples");
-		if (capacity == 0) return status;
-		if (capacity > m_capacity) {
-			av_frame_unref(converted);
-			m_capacity = 0;
-			converted->format = AV_SAMPLE_FMT_S16;
-			converted->sample_rate = m_rate;
-			converted->nb_samples = capacity;
-#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57,28,100)
-			av_channel_layout_default(&converted->ch_layout, AUDIO_CHANNELS);
-#else
-			converted->channel_layout = AV_CH_LAYOUT_STEREO;
-			converted->channels = AUDIO_CHANNELS;
-#endif
-			check(av_frame_get_buffer(converted, 0), "av_frame_get_buffer");
-			m_capacity = capacity;
-		}
+	if (retry) {
+		check(swr_config_frame(context, converted, frame), "swr_config_frame");
+		check(swr_init(context), "swr_init");
+	}
+	int capacity = swr_get_out_samples(context, frame->nb_samples);
+	check(capacity, "swr_get_out_samples");
+	if (capacity == 0) return {Conversion::Empty, {}};
+	if (capacity > m_capacity) {
+		av_frame_unref(converted);
+		m_capacity = 0;
+		converted->format = AV_SAMPLE_FMT_S16;
+		converted->sample_rate = m_rate;
 		converted->nb_samples = capacity;
-		int result = swr_convert_frame(context, converted, frame);
-		if (attempt == 0 && result == AVERROR_INPUT_CHANGED) {
-			if (time.has_audio()) out.format_changed();
-			check(swr_config_frame(context, converted, frame), "swr_config_frame");
-			check(swr_init(context), "swr_init");
-			continue;
-		}
-		check(result, "swr_convert_frame");
-		break;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57,28,100)
+		av_channel_layout_default(&converted->ch_layout, AUDIO_CHANNELS);
+#else
+		converted->channel_layout = AV_CH_LAYOUT_STEREO;
+		converted->channels = AUDIO_CHANNELS;
+#endif
+		check(av_frame_get_buffer(converted, 0), "av_frame_get_buffer");
+		m_capacity = capacity;
 	}
-	int count = converted->nb_samples;
-	auto* output = converted->data[0];
-	auto position = time.audio_block(m_rate, frame->nb_samples, count,
-		av_q2d(m_formatContext->streams[m_streamId]->time_base));
-	if (position < 0) {
-		SpdLogger::warn(LogSystem::FFMPEG, "Negative audio sample_position={} seconds, frame ignored.", position);
-	} else if (count > 0) {
-		auto expected = out.write({reinterpret_cast<const std::int16_t*>(output), static_cast<size_t>(count) * AUDIO_CHANNELS}, position);
-		if (expected != position)
-			SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", expected, position);
-	}
-	return status;
+	converted->nb_samples = capacity;
+	int result = swr_convert_frame(context, converted, frame);
+	if (!retry && result == AVERROR_INPUT_CHANGED) return {Conversion::Changed, {}};
+	check(result, "swr_convert_frame");
+	auto count = converted->nb_samples;
+	if (count < 0 || count > capacity || !converted->data[0] ||
+	    std::int64_t(count) * AUDIO_CHANNELS * 2 > converted->linesize[0])
+		throw std::runtime_error("Invalid converted audio frame");
+	return {Conversion::Ready, {reinterpret_cast<std::int16_t const*>(converted->data[0]),
+		static_cast<std::size_t>(count) * AUDIO_CHANNELS}};
 }
-
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop

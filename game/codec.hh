@@ -10,7 +10,8 @@ namespace playback {
 	enum class Status: std::uint8_t;
 	struct Timeline;
 	struct VideoFrame;
-	struct Stream;
+	struct AudioFrame;
+	struct AudioBlock;
 	struct AudioInfo;
 
 	// Constructed, used and destroyed on one worker. No implementation
@@ -22,7 +23,10 @@ namespace playback {
 		virtual bool seek(std::int64_t timestamp) = 0;
 		virtual Packet read_packet(Timeline& time) = 0;
 		virtual Status send_packet(bool retry, bool drain) = 0;
-		virtual Status receive_audio(Timeline& time, Stream const& out) = 0;
+		virtual AudioFrame receive_audio() = 0;
+		// The output slice borrows the codec until its next mutable call.
+		virtual AudioBlock convert_audio(bool retry) = 0;
+		virtual void audio_log(bool warning, rust::Str message) const = 0;
 		virtual VideoFrame receive_video() = 0;
 		virtual void convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) = 0;
 		virtual void report(rust::Str message) const = 0;

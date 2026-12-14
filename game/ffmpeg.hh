@@ -62,7 +62,9 @@ class FFmpeg final: public playback::Codec {
 	playback::Packet read_packet(playback::Timeline& time) override;
 	playback::Status send_packet(bool retry, bool drain) override;
 	playback::Status receive(AVMediaType type);
-	playback::Status receive_audio(playback::Timeline& time, playback::Stream const& out) override;
+	playback::AudioFrame receive_audio() override;
+	playback::AudioBlock convert_audio(bool retry) override;
+	void audio_log(bool warning, rust::Str message) const override;
 	playback::VideoFrame receive_video() override;
 	void convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) override;
 	void report(rust::Str message) const override;
