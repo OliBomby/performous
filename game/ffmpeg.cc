@@ -65,19 +65,12 @@ void AudioBuffer::operator()(const std::int16_t *data, std::int64_t count, std::
 		SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", expected, position);
 }
 
-bool AudioBuffer::prepare(std::int64_t pos) { return m_stream->prepare(pos); }
-
-bool AudioBuffer::read(float* begin, std::int64_t samples, std::int64_t pos, float volume) {
-	if (samples < 0 || (!begin && samples != 0)) return false;
-	return m_stream->read({begin, static_cast<size_t>(samples)}, pos, volume);
-}
-
 AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
 	m_size(size), m_stream(playback::stream(size, rate)) {
 	auto ffmpeg = std::make_unique<AudioFFmpeg>(file, rate, std::ref(*this));
-	m_duration = ffmpeg->duration();
+	auto duration = ffmpeg->duration();
 	auto gain = ffmpeg->getReplayGainInDecibels() == 0.0 ? 1.0f : static_cast<float>(ffmpeg->getReplayGainVolumeFactor());
-	m_stream->configure(m_duration, gain);
+	m_stream->configure(duration, gain);
 	reader_thread = std::async(std::launch::async, [this, ffmpeg = std::move(ffmpeg)] {
 		unsigned errors = 0;
 		bool eof = false;

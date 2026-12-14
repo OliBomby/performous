@@ -65,7 +65,6 @@ class Audio {
 	struct Impl;
 	std::unique_ptr<Impl> self;
 	friend class ScreenSongs;
-	friend class Music;
   public:
 	typedef std::map<std::string, fs::path> Files;
 	static ConfigItem& backendConfig();
@@ -123,45 +122,4 @@ class Audio {
 	void streamBend(std::string track, double pitchFactor);
 	/** Get sample rate */
 	static float getSR() { return 48000.0f; }
-};
-
-class Music {
-	struct Track {
-		AudioBuffer audioBuffer;
-		double fadeLevel = 1.0;
-		double pitchFactor = 0.0;
-		template <typename... Args> Track(Args&&... args): audioBuffer(std::forward<Args>(args)...) {}
-	};
-	friend class ScreenSongs;
-  public:
-	std::unordered_map<std::string, std::unique_ptr<Track>> tracks; ///< Audio decoders
-	double srate; ///< Sample rate
-	std::atomic<std::int64_t> m_pos{0}; ///< Current sample position
-	bool m_preview;
-	rust::Box<playback::AudioClock> m_clock = playback::audio_clock();
-	Seconds durationOf(std::int64_t samples) const { return 1.0s * samples / srate / 2.0; }
-	float* sampleStartPtr = nullptr;
-	float* sampleEndPtr = nullptr;
-  public:
-	std::atomic<bool> suppressCenterChannel{false};
-	double fadeLevel = 0.0;
-	double fadeRate = 0.0;
-	std::vector<float> mixbuf;
-	Music(Audio::Files const& files, unsigned int sr, bool preview, std::shared_ptr<PreviewBeats> beats);
-	/// Sums the stream to output sample range, returns true if the stream still has audio left afterwards.
-	bool operator()(float* begin, float* end);
-	void seek(double time) {
-		double position = time * srate * 2.0;
-		if (std::isfinite(position) && std::abs(position) < 0x1p63) m_pos = static_cast<std::int64_t>(position);
-	}
-	/// Get the current position in seconds
-	double pos() const { return m_clock->position(); }
-	double duration() const;
-	/// Prepare (seek) all tracks to current position, return true when done (nonblocking)
-	bool prepare();
-	void trackFade(std::string const& name, double fadeLevel);
-	void trackPitchBend(std::string const& name, double pitchFactor);
-
-  private:
-	std::shared_ptr<PreviewBeats> m_beats;
 };

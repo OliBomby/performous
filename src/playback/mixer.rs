@@ -1,0 +1,181 @@
+//! A playing song has one callback-owned mixer and a transport shared
+//! with the renderer and scoring thread. A seek never borrows the mixer.
+use super::{AudioClock, Stream, add, audio_clock, fade};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+
+pub struct Transport {
+    cursor: AtomicI64,
+    clock: Box<AudioClock>,
+    rate: f64,
+    duration: f64,
+    preview: bool,
+    suppress: AtomicBool,
+}
+
+pub fn transport(rate: u32, preview: bool, suppress: bool) -> Box<Transport> {
+    Box::new(Transport {
+        cursor: AtomicI64::new(0),
+        clock: audio_clock(),
+        rate: f64::from(rate),
+        duration: 0.0,
+        preview,
+        suppress: AtomicBool::new(suppress),
+    })
+}
+
+impl Transport {
+    pub fn seek(&self, time: f64) {
+        let position = time * self.rate * 2.0;
+        if position.abs() < 9223372036854775808.0 {
+            self.cursor.store(position as i64, Ordering::Release);
+        }
+    }
+
+    pub fn skip(&self, offset: f64) {
+        self.seek((self.position() + offset).clamp(0.0, self.duration));
+    }
+
+    pub fn position(&self) -> f64 {
+        self.clock.position()
+    }
+    pub fn duration(&self) -> f64 {
+        self.duration
+    }
+    pub fn preview(&self) -> bool {
+        self.preview
+    }
+    pub fn toggle_center(&self) {
+        self.suppress.fetch_xor(true, Ordering::Relaxed);
+    }
+
+    pub fn prepare_track(&self, stream: &Stream, name: &str) -> super::ffi::Preparation {
+        use super::ffi::Preparation;
+        let pos = self.cursor.load(Ordering::Acquire);
+        if !stream.prepare(pos) {
+            Preparation::Waiting
+        } else if name == "background" && self.preview && pos > 0 {
+            Preparation::Analyze
+        } else {
+            Preparation::Ready
+        }
+    }
+
+    fn seconds(&self, samples: i64) -> f64 {
+        samples as f64 / self.rate / 2.0
+    }
+
+    fn advance(&self, count: usize) -> i64 {
+        let position = self.cursor.fetch_add(count as i64, Ordering::AcqRel);
+        self.clock
+            .sync(self.seconds(position), self.seconds(count as i64));
+        position
+    }
+}
+
+struct Track {
+    name: String,
+    stream: Stream,
+    level: f64,
+    pitch: f64,
+}
+
+pub struct Mixer {
+    tracks: Vec<Track>,
+    samples: Vec<f32>,
+    level: f64,
+    speed: f64,
+}
+
+pub fn mixer(rate: u32, fade_time: f64) -> Box<Mixer> {
+    Box::new(Mixer {
+        tracks: Vec::new(),
+        samples: Vec::new(),
+        level: 0.0,
+        speed: 1.0 / f64::from(rate) / fade_time,
+    })
+}
+
+impl Mixer {
+    /// Preserve the reference track order for floating point summation.
+    /// The decoder and this track share the same PCM ring and wakeups.
+    pub fn attach(&mut self, time: &mut Transport, name: String, stream: &Stream) {
+        time.duration = time.duration.max(stream.duration);
+        self.tracks.push(Track {
+            name,
+            stream: stream.clone(),
+            level: 1.0,
+            pitch: 0.0,
+        });
+    }
+
+    pub fn track_level(&mut self, name: &str, level: f64) {
+        if let Some(track) = self.tracks.iter_mut().find(|t| t.name == name) {
+            track.level = level;
+        }
+    }
+
+    pub fn pitch_bend(&mut self, name: &str, pitch: f64) {
+        if let Some(track) = self.tracks.iter_mut().find(|t| t.name == name) {
+            // The original stores the bend but does not resample the track.
+            track.pitch = pitch;
+        }
+    }
+
+    pub fn crossfade(&mut self, next: &Mixer) {
+        self.speed = -next.speed;
+    }
+    pub fn fade_out(&mut self, speed: f64) {
+        self.speed = -speed;
+    }
+
+    pub fn render(&mut self, time: &Transport, output: &mut [f32], volume: u32) -> bool {
+        let position = time.advance(output.len());
+        self.samples.clear();
+        self.samples.resize(output.len(), 0.0);
+        let mut playing = false;
+        for track in &self.tracks {
+            playing |= track
+                .stream
+                .read(&mut self.samples, position, track.level as f32);
+        }
+        fade(
+            output,
+            &self.samples,
+            &mut self.level,
+            &mut self.speed,
+            volume as f32 / 100.0,
+            time.suppress.load(Ordering::Relaxed) && !time.preview,
+        ) && playing
+    }
+}
+
+#[derive(Default)]
+pub struct Effect {
+    position: Option<i64>,
+    samples: Vec<f32>,
+}
+
+pub fn effect() -> Box<Effect> {
+    Box::default()
+}
+
+impl Effect {
+    pub fn trigger(&mut self) {
+        self.position = Some(0);
+    }
+
+    pub fn render_effect(&mut self, source: &Stream, output: &mut [f32], volume: u32) {
+        let Some(position) = self.position.take() else {
+            return;
+        };
+        if output.is_empty() {
+            return;
+        }
+        self.samples.clear();
+        self.samples.resize(output.len(), 0.0);
+        if source.read(&mut self.samples, position, 1.0) {
+            self.position = position.checked_add(output.len() as i64);
+        }
+        add(output, &self.samples, volume as f32 / 100.0);
+    }
+}

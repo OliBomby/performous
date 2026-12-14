@@ -22,14 +22,30 @@ int PaHostApiNameToHostApiTypeId (const std::string& name) {
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 
-Music::Music(Audio::Files const& files, unsigned int sr, bool preview, std::shared_ptr<PreviewBeats> beats)
-: srate(sr), m_preview(preview), m_beats(std::move(beats)) {
-	for (auto const& tf /* trackname-filename pair */: files) {
-		if (tf.second.empty()) continue; // Skip tracks with no filenames; FIXME: Why do we even have those here, shouldn't they be eliminated earlier?
-		tracks.emplace(tf.first, std::make_unique<Track>(tf.second, sr));
+// Only the callback mutates the mixer. The UI and scoring threads can
+// read or seek the transport without borrowing the callback's scratch buffers.
+struct Music {
+	std::unordered_map<std::string, std::unique_ptr<AudioBuffer>> tracks;
+	std::shared_ptr<PreviewBeats> beats;
+	rust::Box<playback::Transport> time;
+	rust::Box<playback::Mixer> mixer;
+
+	Music(Audio::Files const& files, unsigned rate, bool preview, double fadeTime, std::shared_ptr<PreviewBeats> timeline):
+	  beats(std::move(timeline)),
+	  time(playback::transport(rate, preview, config["audio/suppress_center_channel"].b())),
+	  mixer(playback::mixer(rate, fadeTime)) {
+		for (auto const& [name, path]: files) {
+			if (!path.empty()) tracks.emplace(name, std::make_unique<AudioBuffer>(path, rate));
+		}
+		for (auto const& [name, track]: tracks) mixer->attach(*time, rust::String(name), track->stream());
 	}
-	suppressCenterChannel = config["audio/suppress_center_channel"].b();
-}
+
+	bool prepare();
+	bool operator()(float* begin, float* end) {
+		auto volume = config[time->preview() ? "audio/preview_volume" : "audio/music_volume"].ui();
+		return mixer->render(*time, {begin, static_cast<std::size_t>(end - begin)}, volume);
+	}
+};
 
 namespace {
 	constexpr uint_t previewHop = 768;
@@ -57,33 +73,13 @@ void PreviewBeats::analyze(AudioBuffer& buffer) {
 	m_timeline->publish({detected.data(), detected.size()}, firstPeriod);
 }
 
-bool Music::operator()(float* begin, float* end) {
-	auto samples = static_cast<std::size_t>(end - begin);
-	auto position = m_pos.fetch_add(static_cast<std::int64_t>(samples));
-	m_clock->sync(durationOf(position).count(), durationOf(static_cast<std::int64_t>(samples)).count());
-	bool eof = true;
-	mixbuf.assign(samples, 0.0f);
-	for (auto& kv: tracks) {
-		Track& t = *kv.second;
-		if (t.audioBuffer.read(mixbuf.data(), static_cast<std::int64_t>(samples), position, static_cast<float>(t.fadeLevel))) eof = false;
-	}
-	const float volume = static_cast<float>(m_preview ? config["audio/preview_volume"].ui() : config["audio/music_volume"].ui()) / 100.0f;
-	return playback::fade({begin, samples}, {mixbuf.data(), samples}, fadeLevel, fadeRate, volume, suppressCenterChannel && !m_preview) && !eof;
-}
-
-double Music::duration() const {
-	double dur = 0.0;
-	for (auto& kv: tracks) dur = std::max(dur, kv.second->audioBuffer.duration());
-	return dur;
-}
-
 bool Music::prepare() {
-	for (auto& kv: tracks) {
-		auto& audioBuffer = kv.second->audioBuffer;
-		if (!audioBuffer.prepare(m_pos)) return false;
-		if (kv.first == "background" && m_preview && m_pos > 0 && m_beats) {
+	for (auto const& [name, track]: tracks) {
+		auto status = time->prepare_track(track->stream(), name);
+		if (status == playback::Preparation::Waiting) return false;
+		if (status == playback::Preparation::Analyze && beats) {
 			try {
-				m_beats->analyze(audioBuffer);
+				beats->analyze(*track);
 			} catch (std::exception const& e) {
 				SpdLogger::warn(LogSystem::AUDIO, "Preview analysis failed: {}", e.what());
 			}
@@ -92,48 +88,10 @@ bool Music::prepare() {
 	return true;
 }
 
-void Music::trackFade(std::string const& name, double fadeLevel) {
-	auto it = tracks.find(name);
-	if (it == tracks.end()) return;
-	it->second->fadeLevel = fadeLevel;
-}
-
-void Music::trackPitchBend(std::string const& name, double pitchFactor) {
-	auto it = tracks.find(name);
-	if (it == tracks.end()) return;
-	it->second->pitchFactor = pitchFactor;
-}
-
 struct Sample {
-  private:
-	std::int64_t m_pos;
-	AudioBuffer audioBuffer;
-	std::vector<float> mixbuf;
-	bool eof;
-  public:
-	Sample(fs::path const& filename, unsigned sr) : m_pos(), audioBuffer(filename, sr), eof(true) { }
-	void operator()(float* begin, float* end) {
-		if(eof) {
-			// No more data to play in this sample
-			return;
-		}
-		if (end <= begin) {
-			eof = true;
-			return;
-		}
-		std::int64_t size = end - begin;
-		mixbuf.assign(static_cast<size_t>(size), 0.0f);
-		if(!audioBuffer.read(mixbuf.data(), size, m_pos, 1.0)) {
-			eof = true;
-		}
-		const auto failVolume = static_cast<float>(config["audio/fail_volume"].ui()) / 100.0f;
-		playback::add({begin, mixbuf.size()}, {mixbuf.data(), mixbuf.size()}, failVolume);
-		m_pos += end - begin;
-	}
-	void reset() {
-		eof = false;
-		m_pos = 0;
-	}
+	AudioBuffer source;
+	rust::Box<playback::Effect> effect = playback::effect();
+	Sample(fs::path const& filename, unsigned sr): source(filename, sr) {}
 };
 
 struct Synth {
@@ -174,7 +132,7 @@ struct Output {
 		// Move from preloading to playing, if ready
 		if (preloading && preloading->prepare()) {
 			SpdLogger::debug(LogSystem::AUDIO, "preload done -> playing: {}", fmt::ptr(preloading.get()));
-			if (!playing.empty()) playing[0]->fadeRate = -preloading->fadeRate;  // Fade out the old music
+			if (!playing.empty()) playing[0]->mixer->crossfade(*preloading->mixer);  // Fade out the old music
 			playing.insert(playing.begin(), std::move(preloading));
 		}
 		// A sample can be unloaded on the main thread. Defer the batch if a
@@ -189,18 +147,18 @@ struct Output {
 		for (auto const& cmd: commands) {
 			switch (cmd.type) {
 			case Command::Type::TRACK_FADE:
-				if (!playing.empty()) playing[0]->trackFade(cmd.track, cmd.factor);
+				if (!playing.empty()) playing[0]->mixer->track_level(cmd.track, cmd.factor);
 				break;
 			case Command::Type::TRACK_PITCHBEND:
-				if (!playing.empty()) playing[0]->trackPitchBend(cmd.track, cmd.factor);
+				if (!playing.empty()) playing[0]->mixer->pitch_bend(cmd.track, cmd.factor);
 				break;
 			case Command::Type::MUSIC_FADEOUT:
-				if (!playing.empty()) playing[0]->fadeRate = -cmd.factor;
+				if (!playing.empty()) playing[0]->mixer->fade_out(cmd.factor);
 				break;
 			case Command::Type::SAMPLE_RESET:
 				auto it = samples.find(cmd.track);
 				if (it != samples.end())
-					it->second->reset();
+					it->second->effect->trigger();
 				break;
 			}
 		}
@@ -239,8 +197,10 @@ struct Output {
 			// samples should not be created/destroyed on the fly
 			std::unique_lock<std::mutex> l(samples_mutex, std::defer_lock);
 			if(l.try_lock()) {
-				for(auto it = samples.begin() ; it != samples.end() ; ++it) {
-					(*it->second)(begin, end);
+				auto volume = config["audio/fail_volume"].ui();
+				for (auto const& item: samples) {
+					auto& sample = *item.second;
+					sample.effect->render_effect(sample.source.stream(), {begin, static_cast<std::size_t>(end - begin)}, volume);
 				}
 			}
 		}
@@ -249,7 +209,7 @@ struct Output {
 			std::unique_lock<std::mutex> l(synth_mutex, std::defer_lock);
 			if(l.try_lock() && synth.get() && !playing.empty()) {
 				playback::synth({begin, static_cast<size_t>(end - begin)}, {synth->notes.data(), synth->notes.size()},
-					playing[0]->pos(), phase, synth->rate);
+					playing[0]->time->position(), phase, synth->rate);
 			}
 		}
 	}
@@ -411,9 +371,8 @@ void Audio::unloadSample(std::string const& streamId) {
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, std::shared_ptr<PreviewBeats> beats) {
 	Output& o = self->output;
-	auto m = std::make_unique<Music>(filenames, getSR(), preview, std::move(beats));
-	m->seek(startPos);
-	m->fadeRate = 1.0 / getSR() / fadeTime;
+	auto m = std::make_unique<Music>(filenames, getSR(), preview, fadeTime, std::move(beats));
+	m->time->seek(startPos);
 	// Format debug message
 	std::string logmsg{"audio/debug: playMusic("};
 	for (auto& kv: filenames) fmt::format_to(std::back_inserter(logmsg), fmt::runtime("{}={}{}"), kv.first, kv.second.filename().string(), filenames.size() > 1 ? ", " : "");
@@ -463,13 +422,13 @@ void Audio::fadeoutCurrent(double fadeTime) {
 double Audio::getPosition() const {
 	Output& o = self->output;
 	std::lock_guard<std::mutex> l(o.mutex);
-	return (o.playing.empty() || o.preloading.get()) ? getNaN() : o.playing[0]->pos();
+	return (o.playing.empty() || o.preloading.get()) ? getNaN() : o.playing[0]->time->position();
 }
 
 double Audio::getLength() const {
 	Output& o = self->output;
 	std::lock_guard<std::mutex> l(o.mutex);
-	return (o.playing.empty() || o.preloading.get()) ? getNaN() : o.playing[0]->duration();
+	return (o.playing.empty() || o.preloading.get()) ? getNaN() : o.playing[0]->time->duration();
 }
 
 bool Audio::isPlaying() const {
@@ -481,14 +440,14 @@ bool Audio::isPlaying() const {
 void Audio::seek(double offset) {
 	Output& o = self->output;
 	std::lock_guard<std::mutex> l(o.mutex);
-	for (auto& trk: o.playing) trk->seek(clamp(trk->pos() + offset, 0.0, trk->duration()));
+	for (auto& trk: o.playing) trk->time->skip(offset);
 	pause(false);
 }
 
 void Audio::seekPos(double pos) {
 	Output& o = self->output;
 	std::lock_guard<std::mutex> l(o.mutex);
-	for (auto& trk: o.playing) trk->seek(pos);
+	for (auto& trk: o.playing) trk->time->seek(pos);
 	pause(false);
 }
 
@@ -519,9 +478,7 @@ void Audio::toggleSynth(Notes const& notes) {
 void Audio::toggleCenterChannelSuppressor() {
 	Output& o = self->output;
 	std::lock_guard<std::mutex> l(o.mutex);
-	for (size_t i = 0; i < o.playing.size(); i++) {
-		o.playing[i]->suppressCenterChannel = !o.playing[i]->suppressCenterChannel;
-	}
+	for (auto& song: o.playing) song->time->toggle_center();
 }
 
 std::deque<Analyzer>& Audio::analyzers() {

@@ -89,7 +89,6 @@ class FFmpeg {
 
 	fs::path m_filename;
 	double m_position = 0.0;
-	double m_duration = 0.0;
 	double m_replayGainDecibels = 0.0; ///< dB gain factor to normalise perceived loudness
 	double m_replayGainFactor = 0.0;   ///< Replay Gain converted into a volume correction
 	// libav-specific variables
@@ -148,13 +147,10 @@ class AudioBuffer {
 
 	uFvec makePreviewBuffer();
 	void operator()(const std::int16_t *data, std::int64_t count, std::int64_t sample_position);
-	bool prepare(std::int64_t pos);
-	bool read(float* begin, std::int64_t samples, std::int64_t pos, float volume = 1.0f);
-	double duration() const { return m_duration; }
+	playback::Stream const& stream() const { return *m_stream; }
 
   private:
 	size_t m_size;
 	rust::Box<playback::Stream> m_stream;
-	double m_duration = 0.0;
 	std::future<void> reader_thread;
 };

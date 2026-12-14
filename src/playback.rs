@@ -1,11 +1,13 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
 mod clock;
+mod mixer;
 mod preview;
 mod video;
 use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
+pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use preview::{Preview, preview_beats};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 pub use video::{Video, rgb_frame, video_queue};
 
 #[allow(unsafe_code)]
@@ -16,6 +18,12 @@ pub mod ffi {
         Decode,
         Seek,
         Stop,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Preparation {
+        Waiting,
+        Ready,
+        Analyze,
     }
     struct Request {
         action: Action,
@@ -41,10 +49,29 @@ pub mod ffi {
         fn dither(length: f64) -> f64;
     }
     extern "Rust" {
-        type AudioClock;
-        fn audio_clock() -> Box<AudioClock>;
-        fn sync(self: &AudioClock, audio: f64, length: f64);
-        fn position(self: &AudioClock) -> f64;
+        type Transport;
+        fn transport(rate: u32, preview: bool, suppress: bool) -> Box<Transport>;
+        fn seek(self: &Transport, time: f64);
+        fn skip(self: &Transport, offset: f64);
+        fn position(self: &Transport) -> f64;
+        fn duration(self: &Transport) -> f64;
+        fn preview(self: &Transport) -> bool;
+        fn toggle_center(self: &Transport);
+        fn prepare_track(self: &Transport, stream: &Stream, name: &str) -> Preparation;
+
+        type Mixer;
+        fn mixer(rate: u32, fade_time: f64) -> Box<Mixer>;
+        fn attach(self: &mut Mixer, time: &mut Transport, name: String, stream: &Stream);
+        fn track_level(self: &mut Mixer, name: &str, level: f64);
+        fn pitch_bend(self: &mut Mixer, name: &str, pitch: f64);
+        fn crossfade(self: &mut Mixer, next: &Mixer);
+        fn fade_out(self: &mut Mixer, speed: f64);
+        fn render(self: &mut Mixer, time: &Transport, output: &mut [f32], volume: u32) -> bool;
+
+        type Effect;
+        fn effect() -> Box<Effect>;
+        fn trigger(self: &mut Effect);
+        fn render_effect(self: &mut Effect, source: &Stream, output: &mut [f32], volume: u32);
 
         type Preview;
         fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;
@@ -66,18 +93,7 @@ pub mod ffi {
         fn request(self: &Stream, eof: bool) -> Request;
         fn stop(self: &Stream);
         fn write(self: &Stream, samples: &[i16], position: i64) -> i64;
-        fn read(self: &Stream, output: &mut [f32], position: i64, volume: f32) -> bool;
-        fn prepare(self: &Stream, position: i64) -> bool;
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
-        fn fade(
-            output: &mut [f32],
-            samples: &[f32],
-            level: &mut f64,
-            rate: &mut f64,
-            volume: f32,
-            suppress: bool,
-        ) -> bool;
-        fn add(output: &mut [f32], samples: &[f32], volume: f32);
         fn synth(output: &mut [f32], notes: &[Guide], position: f64, phase: &mut f64, rate: f64);
     }
 }
@@ -92,9 +108,14 @@ struct Buffer {
     quit: bool,
 }
 
-pub struct Stream {
+struct Shared {
     state: Mutex<Buffer>,
     changed: Condvar,
+}
+
+#[derive(Clone)]
+pub struct Stream {
+    shared: Arc<Shared>,
     samples_per_second: f64,
     duration: f64,
     gain: f32,
@@ -102,15 +123,17 @@ pub struct Stream {
 
 pub fn stream(capacity: usize, rate: u32) -> Box<Stream> {
     Box::new(Stream {
-        state: Mutex::new(Buffer {
-            data: vec![0; capacity].into_boxed_slice(),
-            write: 0,
-            read: 0,
-            eof: None,
-            seek: false,
-            quit: false,
+        shared: Arc::new(Shared {
+            state: Mutex::new(Buffer {
+                data: vec![0; capacity].into_boxed_slice(),
+                write: 0,
+                read: 0,
+                eof: None,
+                seek: false,
+                quit: false,
+            }),
+            changed: Condvar::new(),
         }),
-        changed: Condvar::new(),
         samples_per_second: f64::from(rate) * 2.0,
         duration: f64::INFINITY,
         gain: 1.0,
@@ -128,12 +151,12 @@ impl Stream {
     }
 
     fn lock(&self) -> MutexGuard<'_, Buffer> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.shared.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn stop(&self) {
         self.lock().quit = true;
-        self.changed.notify_all();
+        self.shared.changed.notify_all();
     }
 
     /// The decoder sleeps at EOF until playback requests a seek or shutdown.
@@ -142,6 +165,7 @@ impl Stream {
         if eof {
             b.eof = Some(b.write);
             b = self
+                .shared
                 .changed
                 .wait_while(b, |b| !b.quit && !b.seek)
                 .unwrap_or_else(|e| e.into_inner());
@@ -170,6 +194,7 @@ impl Stream {
             return position;
         }
         let mut b = self
+            .shared
             .changed
             .wait_while(b, |b| {
                 !b.quit && !b.seek && b.write >= b.read.saturating_add((size / 2) as i64)
@@ -188,7 +213,7 @@ impl Stream {
             offset = (offset + chunk.len()) % size;
         }
         b.write = position.saturating_add(samples.len() as i64);
-        self.changed.notify_all();
+        self.shared.changed.notify_all();
         expected
     }
 
@@ -247,7 +272,7 @@ impl Stream {
             }
         }
         b.read = pos + count as i64;
-        self.changed.notify_all();
+        self.shared.changed.notify_all();
         true
     }
 
