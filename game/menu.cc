@@ -33,7 +33,7 @@ bool MenuOption::isActive() const {
 }
 
 
-Menu::Menu(): dimensions(), m_open(true) { clear(); }
+Menu::Menu(): m_state(menus::state()) {}
 
 MenuOption &Menu::add(MenuOption opt) {
 	root_options.emplace_back(std::move(opt));
@@ -42,24 +42,25 @@ MenuOption &Menu::add(MenuOption opt) {
 }
 
 void Menu::move(int dir) {
-	if (menu_stack.empty()) return;
-	// "+ 1 < size" rather than "< size - 1": the latter wraps around for an empty menu
-	if (dir > 0 && selection_stack.back() + 1u < menu_stack.back()->size()) ++selection_stack.back();
-	else if (dir < 0 && selection_stack.back() > 0) --selection_stack.back();
+	m_state.step(dir, getOptions().size());
 }
 
 void Menu::select(unsigned sel) {
-	if (sel < menu_stack.back()->size()) selection_stack.back() = sel;
+	m_state.select(sel, getOptions().size());
+}
+
+menus::Layout Menu::layout(menus::Style style, double depth, double selection) const {
+	auto const& items = getOptions();
+	bool showValue = !items.empty() && items.at(curIndex()).type == MenuOption::Type::CHANGE_VALUE;
+	return m_state.layout(style, items.size(), showValue, depth, selection);
 }
 
 void Menu::action(Game& game, int dir) {
-	if (menu_stack.empty() || menu_stack.back()->empty()) return;  // Nothing selected (current() would throw)
+	if (empty()) return;  // Nothing selected (current() would throw)
 	switch (current().type) {
 		case MenuOption::Type::OPEN_SUBMENU: {
 			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
-			if (current().options.empty()) break;
-			menu_stack.push_back(&current().options);
-			selection_stack.push_back(0);
+			m_state.enter(current().options.size());
 			break;
 		}
 		case MenuOption::Type::CHANGE_VALUE: {
@@ -108,7 +109,8 @@ void Menu::action(Game& game, int dir) {
 		}
 		case MenuOption::Type::CALLBACK_FUNCTION: {
 			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
-			if (current().callback) current().callback();
+			// A callback may rebuild its own menu while running.
+			if (auto callback = current().callback) callback();
 			break;
 		}
 	}
@@ -116,15 +118,9 @@ void Menu::action(Game& game, int dir) {
 
 void Menu::clear(bool save_root) {
 	if (!save_root) root_options.clear();
-	menu_stack.clear();
-	selection_stack.clear();
-	menu_stack.push_back(&root_options);
-	selection_stack.push_back(0);
+	m_state.reset();
 }
 
 void Menu::closeSubmenu() {
-	if (menu_stack.size() > 1) {
-		menu_stack.pop_back();
-		selection_stack.pop_back();
-	} else close();
+	m_state.back();
 }

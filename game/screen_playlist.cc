@@ -242,39 +242,25 @@ void ScreenPlaylist::drawMenu() {
 
 void ScreenPlaylist::draw_menu_options() {
 	auto& window = getGame().getWindow();
-	// Variables used for positioning and other stuff
+	auto const& opts = songlist_menu.getOptions();
+	auto depth = m_submenuAnim.get();
+	auto list = songlist_menu.layout(menus::Style::Playlist, depth, m_selAnim.get());
 	float wcounter = 0.0f;
-	const unsigned showopts = 7; // Show at most 8 options simultaneously
-	const float x = -0.35f; // x xcoordinate from screen center, the menu should be aligned left of the center therefore it´s negative.n
-	const float start_y = -0.15f;
-	const float sel_margin = 0.04f;
-	const MenuOptions &opts = songlist_menu.getOptions();
-	double submenuanim = 1.0 - std::min(1.0, std::abs(m_submenuAnim.get()-songlist_menu.getSubmenuLevel()));
-	// Determine from which item to start
-	int start_i = std::min(static_cast<int>(songlist_menu.curIndex() - 1), static_cast<int>(opts.size() - showopts + (songlist_menu.getSubmenuLevel() == 2 ? 1 : 0))); // Hack to counter side-effects from displaying the value inside the menu
-	if (start_i < 0 || opts.size() == showopts) start_i = 0;
-
-	// Loop the currently visible options
-	for (unsigned i = static_cast<unsigned>(start_i), ii = 0; ii < showopts && i < static_cast<unsigned>(opts.size()); ++i, ++ii) {
-		MenuOption const& opt = opts[i];
-		ColorTrans c(window, Color::alpha(static_cast<float>(submenuanim)));
-
-		// Selection
-		if (i == songlist_menu.curIndex()) {
-			// Animate selection higlight moving
-			double selanim = m_selAnim.get() - start_i;
-			if (selanim < 0.0) selanim = 0.0;
+	for (std::size_t i = 0; i < list.count; ++i) {
+		auto const& row = list.rows[i];
+		auto const& opt = opts.at(row.index);
+		ColorTrans fade(window, Color::alpha(list.alpha));
+		if (row.selected) {
 			// Draw the text, dim if option not available
 			{
 				ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-				theme->option_selected.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.049f);
+				theme->option_selected.dimensions.left(list.x).center(row.y);
 				theme->option_selected.draw(window, opt.getName());
 			}
-			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * sel_margin); // Calculate the widest entry
+			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * list.margin); // Calculate the widest entry
 			// If this is a config item, show the value below
 			if (opt.type == MenuOption::Type::CHANGE_VALUE) {
-				++ii; // Use a slot for the value
-				theme->option_selected.dimensions.left(x + sel_margin).center(static_cast<float>(-0.1 + (selanim+1.0)*0.08));
+				theme->option_selected.dimensions.left(list.x + list.margin).center(list.value_y);
 				theme->option_selected.draw(window, "<  " + opt.value->getValue() + "  >");
 			}
 
@@ -283,9 +269,9 @@ void ScreenPlaylist::draw_menu_options() {
 			std::string title = opt.getName();
 			SvgTxtTheme& txt = getTextObject(title);
 			ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-			txt.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.05f);
+			txt.dimensions.left(list.x).center(row.y);
 			txt.draw(window, title);
-			wcounter = std::max(wcounter, txt.w() + 2.0f * sel_margin); // Calculate the widest entry
+			wcounter = std::max(wcounter, txt.w() + 2.0f * list.margin); // Calculate the widest entry
 		}
 	}
 	songlist_menu.dimensions.stretch(wcounter, 1.0f);

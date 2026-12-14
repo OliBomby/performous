@@ -135,34 +135,18 @@ void ScreenPaths::draw() {
 	{
 		m_theme->back_h.dimensions.fixedHeight(0.065f);
 		m_theme->back_h.dimensions.stretch(m_menu.dimensions.w(), m_theme->back_h.dimensions.h());
-		const unsigned showopts = 13; // Show at most 8 options simultaneously
-		const float sel_margin = 0.04f;
-		const float x = -0.45f;
-		const float start_y = -0.15f;
-		float wcounter = 0.0f;
-		const MenuOptions &opts = m_menu.getOptions();
-		int start_i = std::min(static_cast<int>(m_menu.curIndex() - 1), static_cast<int>(opts.size() - showopts + (m_menu.getSubmenuLevel() == 2 ? 1 : 0))); // Hack to counter side-effects from displaying the value inside the menu
-		if (start_i < 0 || opts.size() == showopts) { start_i = 0; }
-		for (unsigned i = static_cast<unsigned>(start_i), ii = 0; ii < showopts && i < static_cast<unsigned>(opts.size()); ++i, ++ii) {
-			MenuOption const& opt = opts[i];
-			if (i == m_menu.curIndex()) {
-				double selanim = m_selAnim.get() - start_i;
-				if (selanim < 0.0) { selanim = 0.0; }
-				m_theme->back_h.dimensions.left(x - sel_margin).center(static_cast<float>(start_y + selanim*0.08f));
+		auto const& opts = m_menu.getOptions();
+		auto list = m_menu.layout(menus::Style::Paths, 0.0, m_selAnim.get());
+		for (std::size_t i = 0; i < list.count; ++i) {
+			auto const& row = list.rows[i];
+			auto const& opt = opts.at(row.index);
+			if (row.selected) {
+				m_theme->back_h.dimensions.left(list.x - list.margin).center(list.highlight);
 				m_theme->back_h.draw(window);
-				// Draw the text, dim if option not available
-				{
-					ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-					m_theme->device.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.03f);
-					m_theme->device.draw(window, opt.getName());
-				} // to make the colortrans object go out of scope
-				wcounter = std::max(wcounter, m_theme->device.w() + 2.0f * sel_margin); // Calculate the widest entry
-				// If this is a config item, show the value below
-			} else {
-				ColorTrans c(window, Color::alpha(opt.isActive() ? 0.8f : 0.5f));
-				m_theme->device.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.03f);
-				m_theme->device.draw(window, opt.getName());
 			}
+			ColorTrans c(window, Color::alpha(opt.isActive() ? (row.selected ? 1.0f : 0.8f) : 0.5f));
+			m_theme->device.dimensions.left(list.x).center(row.y);
+			m_theme->device.draw(window, opt.getName());
 		}
 	} //draw menu
 	m_theme->comment_bg.dimensions.center().screenBottom(-0.01f);

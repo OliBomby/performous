@@ -80,43 +80,29 @@ void ScreenIntro::manageEvent(SDL_Event event) {
 
 void ScreenIntro::draw_menu_options() {
 	auto& window = getGame().getWindow();
-	// Variables used for positioning and other stuff
+	auto const& opts = m_menu.getOptions();
+	auto depth = m_submenuAnim.get();
+	auto list = m_menu.layout(menus::Style::Intro, depth, m_selAnim.get());
 	float wcounter = 0.0f;
-	const unsigned showopts = 5; // Show at most 5 options simultaneously
-	const float x = -0.35f;
-	const float start_y = -0.1f;
-	const float sel_margin = 0.03f;
-	const MenuOptions &opts = m_menu.getOptions();
-	double submenuanim = 1.0 - std::min(1.0, std::abs(m_submenuAnim.get()-m_menu.getSubmenuLevel()));
 	theme->back_h.dimensions.fixedHeight(0.038f);
 	theme->back_h.dimensions.stretch(m_menu.dimensions.w(), theme->back_h.dimensions.h());
-	// Determine from which item to start
-	int start_i = std::min(static_cast<int>(m_menu.curIndex() - 1), static_cast<int>(opts.size() - showopts + (m_menu.getSubmenuLevel() == 2 ? 1 : 0))); // Hack to counter side-effects from displaying the value inside the menu
-	if (start_i < 0 || opts.size() == showopts) start_i = 0;
-
-	// Loop the currently visible options
-	for (unsigned i = static_cast<unsigned>(start_i), ii = 0; ii < showopts && i < static_cast<unsigned>(opts.size()); ++i, ++ii) {
-		MenuOption const& opt = opts[i];
-		ColorTrans c(window, Color::alpha(static_cast<float>(submenuanim)));
-
-		// Selection
-		if (i == m_menu.curIndex()) {
-			// Animate selection higlight moving
-			double selanim = m_selAnim.get() - start_i;
-			if (selanim < 0.0) selanim = 0.0;
-			theme->back_h.dimensions.left(x - sel_margin).center(static_cast<float>(start_y + selanim*0.065));
+	for (std::size_t i = 0; i < list.count; ++i) {
+		auto const& row = list.rows[i];
+		auto const& opt = opts.at(row.index);
+		ColorTrans fade(window, Color::alpha(list.alpha));
+		if (row.selected) {
+			theme->back_h.dimensions.left(list.x - list.margin).center(list.highlight);
 			theme->back_h.draw(window);
 			// Draw the text, dim if option not available
 			{
 				ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-				theme->option_selected.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.065f);
+				theme->option_selected.dimensions.left(list.x).center(row.y);
 				theme->option_selected.draw(window, _(opt.getName()));
 			}
-			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * sel_margin); // Calculate the widest entry
+			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * list.margin); // Calculate the widest entry
 			// If this is a config item, show the value below
 			if (opt.type == MenuOption::Type::CHANGE_VALUE) {
-				++ii; // Use a slot for the value
-				theme->option_selected.dimensions.left(x + sel_margin).center(static_cast<float>(-0.1 + (selanim+1.0)*0.065));
+				theme->option_selected.dimensions.left(list.x + list.margin).center(list.value_y);
 				theme->option_selected.draw(window, "<  " + _(opt.value->getValue()) + "  >");
 			}
 
@@ -125,9 +111,9 @@ void ScreenIntro::draw_menu_options() {
 			std::string title = _(opt.getName());
 			SvgTxtTheme& txt = getTextObject(title);
 			ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-			txt.dimensions.left(x).center(start_y + static_cast<float>(ii)*0.065f);
+			txt.dimensions.left(list.x).center(row.y);
 			txt.draw(window, title);
-			wcounter = std::max(wcounter, txt.w() + 2.0f * sel_margin); // Calculate the widest entry
+			wcounter = std::max(wcounter, txt.w() + 2.0f * list.margin); // Calculate the widest entry
 		}
 	}
 	m_menu.dimensions.stretch(wcounter, 1.0f);

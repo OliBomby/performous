@@ -2,6 +2,7 @@
 
 #include "opengl_text.hh"
 #include "configuration.hh"
+#include "performous-core/src/menu.rs.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,7 +14,6 @@ class MenuOption;
 class Menu;
 
 typedef std::vector<MenuOption> MenuOptions;
-typedef std::vector<MenuOptions*> SubmenuStack;
 typedef std::function<void ()> MenuOptionCallback;
 typedef std::shared_ptr<Texture> MenuImage;
 
@@ -93,27 +93,32 @@ public:
 	/// closes submenu or if in root menu, closes the whole menu
 	void closeSubmenu();
 
-	bool empty() const { return (menu_stack.empty() || (menu_stack.size() == 1 && menu_stack.back()->empty())); }
-	bool isOpen() const { return m_open; }
-	unsigned getSubmenuLevel() const { return static_cast<unsigned>(menu_stack.size() - 1); }
-	void open() { m_open = true; }
-	void close() { m_open = false; }
-	void toggle() { m_open = !m_open; }
-	void moveToLast() { selection_stack.back() = static_cast<unsigned>(menu_stack.back()->size() - 1); }
+	bool empty() const { return getOptions().empty(); }
+	bool isOpen() const { return m_state.open; }
+	unsigned getSubmenuLevel() const { return static_cast<unsigned>(m_state.parents.size()); }
+	void open() { m_state.open = true; }
+	void close() { m_state.open = false; }
+	void toggle() { m_state.open = !m_state.open; }
+	void moveToLast() { m_state.last(getOptions().size()); }
 
-	unsigned curIndex() { return selection_stack.back(); }
-	MenuOption& current() { return menu_stack.back()->at(static_cast<size_t>(selection_stack.back())); }
+	unsigned curIndex() const { return m_state.selected; }
+	MenuOption& current() { return options(root_options).at(curIndex()); }
 	MenuOption& back() { return root_options.back(); }
-	const MenuOptions::const_iterator begin() const { return menu_stack.back()->begin(); }
-	const MenuOptions::const_iterator end() const { return menu_stack.back()->end(); }
-	const MenuOptions &getOptions() const { return *menu_stack.back(); }
+	MenuOptions::const_iterator begin() const { return getOptions().begin(); }
+	MenuOptions::const_iterator end() const { return getOptions().end(); }
+	MenuOptions const& getOptions() const { return options(root_options); }
+	menus::Layout layout(menus::Style style, double depth, double selection) const;
 
 	Dimensions dimensions;
 
 private:
-	MenuOptions root_options;
-	SubmenuStack menu_stack;
-	std::vector<unsigned> selection_stack;
+	template<class List>
+	List& options(List& root) const {
+		auto* list = &root;
+		for (auto index: m_state.parents) list = &list->at(index).options;
+		return *list;
+	}
 
-	bool m_open;
+	MenuOptions root_options;
+	menus::State m_state;
 };
