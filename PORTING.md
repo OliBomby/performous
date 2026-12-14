@@ -1394,7 +1394,7 @@ as a unit and run `Performous.exe` from it. The installer provides both
 lowercase and original-case DLL names to CMake during discovery on Linux.
 Only the runtime files are installed.
 
-The release from `6ede8e57` ran under Wine with the Windows version set
+The releases from `6ede8e57` and `f208c53e` ran under Wine with the version set
 to 11, no development DLL search path and no data root override. With
 both existing log files held open by other processes, the game preserved
 their contents, loaded a song, entered singing and exited normally. A
@@ -1434,6 +1434,16 @@ All 282 Rust tests passed on Linux stable, release and 1.88. The Linux
 desktop passed 302 tests. All 76 search and browser frames matched.
 The 32-song export including a multilingual title, ampersand and cover
 matched the reference XML, database and cache byte for byte.
+
+The Windows 11 x64 build at `f208c53e` repeated both launch tests and
+loaded English, French and Japanese folder and chart names. The ZIP and
+extracted directory matched across all 725 files. All 278 Windows Rust
+tests and 301 GoogleTests passed under Wine. Both macOS Rust slices
+matched. The Linux sanitizer host passed the GoogleTests and repeated
+1,000 reloads. The 512-song check matched all 13,365 records, 10,240
+timestamp messages and the JSON cache. All eleven sort modes improved
+at both median and p95 in this run. File-time sorting fell from 11.06 to
+3.35 ms at the median and from 17.05 to 6.10 ms at p95.
 
 ### Remaining checks
 

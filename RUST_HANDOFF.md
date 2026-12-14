@@ -137,7 +137,7 @@ The most recent completed changes are as follows.
   `Logging.StartupWithUnavailableFiles`. Keep the Windows log sharing test
   in `tests/assets.rs` running on a Windows target.
 
-* `src/library/chart.rs` builds sort keys from the two converted fields
+* In `f208c53e` `src/library/chart.rs` builds sort keys from the two converted fields
   and the native filename. Preserve native bytes for sorting, including
   invalid UTF-8. Use `bash /tmp/withdisplay 107 bash /tmp/compareexport`
   to compare the exported XML, player database and cache.
@@ -152,6 +152,15 @@ verify packaging and native runs on all three platforms. Do not remove
 the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
+
+The project root holds the Windows 11 x64 ZIP and portable directory
+from `f208c53e`. All 725 files matched the staging copy. Linux release
+passed 302 desktop tests. Windows under Wine passed 301 GoogleTests and
+278 Rust tests. Both log files can be held open during launch without
+blocking song entry. See the Windows section of `PORTING.md`. The current
+cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
+`windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
+for incremental builds here. On a fresh checkout use `mise run windows:build`.
 
 The scene changes passed 274 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
