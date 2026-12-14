@@ -146,7 +146,7 @@ void Texture::draw(Window& window) const {
 	draw(window, dimensions, TexCoords(tex.x1, tex.y1, tex.x2, tex.y2));
 }
 
-void Texture::draw(Window& window, glmath::mat3 const& matrix) const {
+void Texture::draw(Window& window, std::array<float, 9> const& matrix) const {
 	if (empty()) return;
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)

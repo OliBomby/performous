@@ -68,7 +68,6 @@ jobs:
         libfmt11
         fontconfig
         freetype
-        glm
         gtest
         help2man
         icu

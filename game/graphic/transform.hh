@@ -1,13 +1,13 @@
 #pragma once
 
-#include "glmath.hh"
+#include "performous-core/src/display.rs.h"
 
 class Window;
 
 /// Apply a transform to current modelview stack
 class Transform {
   public:
-	Transform(Window&, glmath::mat4 const& m);
+	Transform(Window&, display::Matrix const& m);
 	~Transform();
 
   private:

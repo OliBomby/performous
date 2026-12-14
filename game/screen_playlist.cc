@@ -121,11 +121,7 @@ void ScreenPlaylist::draw() {
 	auto covers = playlist::covers(snapshot->size());
 	for (std::size_t i = covers.count; i > 0; --i) {
 		Texture& s = m_covers.get(*snapshot->at(i - 1));
-		using namespace glmath;
-		Transform trans(window,
-		  translate(vec3(covers.x[i - 1], 0.045f, 0.0f))
-		  * rotate(-0.0, vec3(0.0f, 1.0f, 0.0f))
-		);
+		Transform trans(window, display::cover_transform(covers.x[i - 1], 0.045f, 0.0f, -0.0f));
 		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
 		s.draw(window);
 	}

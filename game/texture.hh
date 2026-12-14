@@ -4,6 +4,7 @@
 #include "image.hh"
 #include "graphic/window.hh"
 
+#include <array>
 #include <cairo.h>
 
 #include <algorithm>
@@ -84,7 +85,7 @@ template <GLenum Type> class OpenGLTexture {
 	GLuint id() const { return m_id; };
 	/// draw in given dimensions, with given texture coordinates
 	void draw(Window&, Dimensions const& dim, TexCoords const& tex = TexCoords()) const;
-	void draw(Window&, Dimensions const& dim, TexCoords const& tex, glmath::mat3 const& matrix) const;
+	void draw(Window&, Dimensions const& dim, TexCoords const& tex, std::array<float, 9> const& matrix) const;
 	/// draw a subsection of the orig dimensions, cropping by tex
 	void drawCropped(Window&, Dimensions const& orig, TexCoords const& tex) const;
   private:
@@ -124,8 +125,8 @@ template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions
 	drawQuad(window, dim.layout().quad(virtH(), tex.uv(), false, {}));
 }
 
-template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex, glmath::mat3 const& matrix) const {
-	drawQuad(window, dim.layout().quad(virtH(), tex.uv(), false, {glm::value_ptr(matrix), 9}));
+template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex, std::array<float, 9> const& matrix) const {
+	drawQuad(window, dim.layout().quad(virtH(), tex.uv(), false, {matrix.data(), matrix.size()}));
 }
 
 template <GLenum Type> void OpenGLTexture<Type>::drawCropped(Window& window, Dimensions const& orig, TexCoords const& tex) const {
@@ -160,7 +161,7 @@ public:
 	bool empty() const { return m_width * m_height == 0.f; } ///< Test if the loading has failed
 	/// draws texture
 	void draw(Window&) const;
-	void draw(Window&, glmath::mat3 const&) const;
+	void draw(Window&, std::array<float, 9> const&) const;
 	using OpenGLTexture<GL_TEXTURE_2D>::draw;
 	/// loads texture into buffer
 	void load(Bitmap const& bitmap, bool isText = false);

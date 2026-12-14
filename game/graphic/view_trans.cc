@@ -10,9 +10,9 @@ ViewTrans::ViewTrans(Window& window, float offsetX, float offsetY, float frac)
 	window.updateTransforms();
 }
 
-ViewTrans::ViewTrans(Window& window, glmath::mat4 const& m)
+ViewTrans::ViewTrans(Window& window, display::Matrix const& m)
 : m_window(window) {
-	window.multiply(display::Layer::Projection, m);
+	window.m_transforms.push(display::Layer::Projection, m);
 	m_window.updateTransforms();
 }
 

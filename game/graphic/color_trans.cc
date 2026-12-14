@@ -3,9 +3,9 @@
 #include "../color.hh"
 #include "window.hh"
 
-ColorTrans::ColorTrans(Window& window, glmath::mat4 const& mat)
+ColorTrans::ColorTrans(Window& window, display::Matrix const& mat)
 : m_window(window) {
-	window.multiply(display::Layer::Color, mat);
+	window.m_transforms.push(display::Layer::Color, mat);
 	window.updateColor();
 }
 

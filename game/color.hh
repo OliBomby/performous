@@ -1,7 +1,5 @@
 #pragma once
 
-#include <glm/fwd.hpp>
-
 #include <istream>
 #include <string>
 
@@ -19,8 +17,6 @@ struct Color {
 	static Color alpha(float alp) { return Color(1.0f, 1.0f, 1.0f, alp); }
 	/// Parse CSS color string (sRGB)
 	explicit Color(std::string const& str);
-	/// Return premultiplied linear color suitable for use with OpenGL
-	glm::vec4 linear() const;  // glmath::vec4 (graphic/glmath.hh)
 
 	bool operator==(Color const&) const;
 	bool operator!=(Color const&) const;

@@ -1,9 +1,12 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
 mod transforms;
-pub use transforms::transforms;
+pub use transforms::{
+    cover_transform, diagonal, hue_rotation, neck_transform, positioned, scale, star_transform,
+    transforms, translation,
+};
 mod uniforms;
-pub use uniforms::{dance_note, diagnostic, stereo_params, uniforms};
+pub use uniforms::{dance_note, diagnostic, no_highlight, stereo_params, uniforms};
 
 use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
 
@@ -100,6 +103,16 @@ pub mod ffi {
         Leave,
     }
     extern "Rust" {
+        fn translation(x: f32, y: f32, z: f32) -> Matrix;
+        fn scale(x: f32, y: f32, z: f32) -> Matrix;
+        fn diagonal(r: f32, g: f32, b: f32, a: f32) -> Matrix;
+        fn positioned(x: f32, y: f32, z: f32, size: f32) -> Matrix;
+        fn cover_transform(x: f32, y: f32, z: f32, angle: f32) -> Matrix;
+        fn star_transform(x: f32, y: f32, angle: f32) -> Matrix;
+        fn hue_rotation(angle: f32) -> Matrix;
+        fn neck_transform(height: f32, angle: f32, width: f32, jump: f32) -> Matrix;
+        fn premultiply(self: &mut LyricColors);
+        fn no_highlight() -> LyricColors;
         fn transforms() -> Transforms;
         fn push(self: &mut Transforms, layer: Layer, transform: &Matrix);
         fn pop(self: &mut Transforms, layer: Layer);
@@ -314,5 +327,5 @@ pub fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix {
     m[11] = -1.0;
     m[14] = -(2.0 * FAR * NEAR) / (FAR - NEAR);
     // Keep zero terms in the eye-space product, including for centered views.
-    matrix.product(&Matrix::translation(x - px, y - py, -Z0))
+    matrix.product(&translation(x - px, y - py, -Z0))
 }

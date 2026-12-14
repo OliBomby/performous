@@ -67,7 +67,7 @@ sudo dnf install git cmake gcc-c++ gettext cairo-devel librsvg2-devel libsigc++2
 sudo dnf install git cmake gcc-c++ gettext cairo-devel librsvg2-devel libsigc++20-devel \
 glibmm24-devel boost-devel SDL2-devel libepoxy-devel ffmpeg-devel \
 portaudio-devel help2man lsb-release opencv-devel portmidi-devel libjpeg-turbo-devel \
-pango-devel jsoncpp-devel glm-devel openblas-devel fftw-devel \
+pango-devel jsoncpp-devel openblas-devel fftw-devel \
 libwebp-devel fmt-devel
 ```
 (You may need to include `--allowerasing` for this to complete successfully)
@@ -97,7 +97,7 @@ echo macosx_deployment_target 15.0 | sudo tee -a /opt/local/etc/macports/macport
 
 ```bash
 sudo port install boost cairo cmake dylibbundler ffmpeg8 \
-   fftw-3-single libfmt12 fontconfig freetype glm help2man icu libepoxy \
+   fftw-3-single libfmt12 fontconfig freetype help2man icu libepoxy \
    librsvg libsdl2 nlohmann-json opencv4 openssl pango \
    portaudio portmidi
 ```
@@ -184,7 +184,7 @@ MacPorts remains the recommended, CI-verified package manager. Homebrew is commu
 
 ```bash
 brew install boost cairo cmake dylibbundler ffmpeg fftw fmt fontconfig freetype \
-   glm googletest help2man icu4c libepoxy librsvg nlohmann-json \
+   googletest help2man icu4c libepoxy librsvg nlohmann-json \
    opencv pango portaudio portmidi sdl2
 ```
 

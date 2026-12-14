@@ -210,7 +210,7 @@ void ScreenSongs::drawMultimedia() {
 		if (m_songbg.get() && !m_video.get()) {
 			auto bg = m_picker->backdrop(m_songbg->width(), m_songbg->dimensions.ar());
 			if (bg.zoom) {
-				Transform sc(window, glmath::scale(glmath::vec3(bg.scale, bg.scale, bg.scale)));
+				Transform sc(window, display::scale(bg.scale, bg.scale, bg.scale));
 				m_songbg->draw(window);
 			} else {
 				m_songbg->draw(window, m_songbg->dimensions, TexCoords(bg.left, 0.0f, bg.right, 5.0f));
@@ -276,14 +276,13 @@ void ScreenSongs::drawCovers() {
 		auto const& cover = covers.entries[i];
 		Texture& s = m_covers.get(*m_songs[cover.index]);
 		float c = cover.brightness;
-		using namespace glmath;
-		Transform trans(window, translate(vec3(cover.x, cover.y, cover.z)) * rotate(cover.angle, vec3(0.0f, 1.0f, 0.0f)));
+		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
 		ColorTrans c1(window, Color(c, c, c));
 		s.dimensions.middle().screenCenter().bottom().fitInside(0.17f, 0.17f);
 		// Draw the cover normally
 		s.draw(window);
 		// Draw the reflection
-		Transform transMirror(window, scale(vec3(1.0f, -1.0f, 1.0f)));
+		Transform transMirror(window, display::scale(1.0f, -1.0f, 1.0f));
 		ColorTrans c2(window, Color::alpha(0.4f));
 		s.draw(window);
 	}
@@ -295,8 +294,7 @@ void ScreenSongs::drawCovers() {
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
 		Texture& s = m_covers.get(*playlist[i]);
 		auto cover = browser::queued_cover(i, playlist.size());
-		using namespace glmath;
-		Transform trans(window, translate(vec3(cover.x, cover.y, cover.z)) * rotate(cover.angle, vec3(0.0f, 1.0f, 0.0f)));
+		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
 		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
 		s.draw(window);
 	}

@@ -2,7 +2,6 @@
 
 #include "shader_manager.hh"
 
-#include "glmath.hh"
 #include "glshader.hh"
 #include "glutil.hh"
 
@@ -59,7 +58,7 @@ class Window {
 	void createShaders();
 	void resetShaders();
 	void updateColor();
-	void updateLyricHighlight(glmath::vec4 const& fill, glmath::vec4 const& stroke, glmath::vec4 const& newFill, glmath::vec4 const& newStroke);
+	void updateLyricHighlight(display::LyricColors const& colors);
 	/// Disable lyric recolouring: core.frag recolours texels matching origFill/origStroke, and no texel can match a negative colour (issue #723)
 	void clearLyricHighlight();
 	void updateTransforms();
@@ -68,7 +67,6 @@ class Window {
 	friend class Transform;
 	friend class ViewTrans;
 	friend struct ColorTrans;
-	void multiply(display::Layer layer, glmath::mat4 const& matrix);
 	void setWindowPosition(const Sint32& x, const Sint32& y);
 	void setFullscreen();
 	/// Setup everything for drawing a view.

@@ -1284,6 +1284,32 @@ each. The sanitizer build also completed 1,000 reloads. Wine passed 267
 Rust tests on a full rerun after a Wine connection reset, and the song
 run exited successfully. Both macOS archive slices matched.
 
+### Scene transforms and lyric colors
+
+The game now uses Rust transforms directly for album covers, reflected
+textures, stars, the rotating menu tint, the dance highway, drum jumps,
+the guitar neck, 3D objects and the camera mirror. Rust also prepares
+premultiplied lyric colors and the negative sentinel that disables
+recoloring. This removes GLM from the build and packaging requirements.
+The optional webcam code passed a syntax check against OpenCV 4.10
+headers on Linux. No physical camera was available.
+
+A standalone C++ probe in the reference checkout used a fixed sequence
+of 10,000 sets of six floats. Each set produced a translation, a scale,
+a diagonal tint, a positioned object, cover, star, hue rotation and neck.
+The sequences included zero offsets, negative zero angles and alternating
+drum jumps. Both debug and optimized Rust matched every bit of the
+5,120,000 bytes. The two-mic uniform and vertex captures matched again.
+The original and mixed game produced the same 59 stereo, four loading,
+132 vocal and results, 66 staff, 414 instrument, 76 browser and 177 menu,
+folder and playlist frames.
+
+Stable, release and Rust 1.88 passed 274 tests each and the core without
+default features passed 67. Clippy passed with warnings denied. All 301
+desktop tests passed on Linux release, ASan/UBSan and MinGW under Wine.
+The sanitizer run completed 1,000 reloads. Wine passed 269 Rust tests
+and a song run. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

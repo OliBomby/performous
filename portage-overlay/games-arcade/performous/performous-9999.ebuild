@@ -54,7 +54,6 @@ RDEPEND="media-libs/portaudio
 	tools? ( media-gfx/imagemagick )
 	virtual/jpeg
 	media-libs/libpng:0
-	media-libs/glm
 	media-libs/libsdl2[joystick,video]
 	virtual/ffmpeg
 	virtual/opengl

@@ -4,7 +4,10 @@
 
 LyricColorTrans::LyricColorTrans(Window& window, Color const& fill, Color const& stroke, Color const& newFill, Color const& newStroke)
  : m_window(window) {
-	window.updateLyricHighlight(fill.linear(), stroke.linear(), newFill.linear(), newStroke.linear());
+	auto rgba = [](Color const& c) { return std::array<float, 4>{c.r, c.g, c.b, c.a}; };
+	display::LyricColors colors{rgba(fill), rgba(stroke), rgba(newFill), rgba(newStroke)};
+	colors.premultiply();
+	window.updateLyricHighlight(colors);
 }
 
 LyricColorTrans::~LyricColorTrans() {

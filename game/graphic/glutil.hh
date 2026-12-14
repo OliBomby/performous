@@ -4,7 +4,6 @@
 #include "../color.hh"
 #include "performous-core/src/textures.rs.h"
 #include "performous-core/src/display.rs.h"
-#include "glmath.hh"
 #include <epoxy/gl.h>
 #include <string>
 #include <iostream>

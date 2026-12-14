@@ -1,7 +1,5 @@
 #pragma once
 
-#include "glmath.hh"
-
 struct Color;
 class Window;
 

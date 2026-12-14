@@ -173,7 +173,7 @@ void InstrumentGraph::drawMenu() {
 	float w = m_menuDimensions.w();
 	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_menu.lefty, w, m_width.get(),
 		th.option_selected.h(), m_menu.rows.size());
-	Transform trans(window, glmath::scale(layout.scale));
+	Transform trans(window, display::scale(layout.scale, layout.scale, layout.scale));
 	th.bg.dimensions.middle().center().stretch(w, layout.height);
 	th.bg.draw(window);
 	auto arrow = [&](Texture& texture, float x, float y) {

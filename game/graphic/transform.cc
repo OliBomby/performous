@@ -2,9 +2,9 @@
 
 #include "window.hh"
 
-Transform::Transform(Window& window, glmath::mat4 const& m)
+Transform::Transform(Window& window, display::Matrix const& m)
  : m_window(window) {
-	window.multiply(display::Layer::Model, m);
+	window.m_transforms.push(display::Layer::Model, m);
 	window.updateTransforms();
 }
 

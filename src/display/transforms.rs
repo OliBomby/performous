@@ -11,12 +11,6 @@ impl Matrix {
         matrix
     }
 
-    pub(super) fn translation(x: f32, y: f32, z: f32) -> Self {
-        let mut matrix = Self::diagonal([1.; 4]);
-        matrix.values[12..15].copy_from_slice(&[x, y, z]);
-        matrix
-    }
-
     pub(super) fn product(&self, rhs: &Self) -> Self {
         let mut result = Self::default();
         let a = &self.values;
@@ -30,6 +24,82 @@ impl Matrix {
             }
         }
         result
+    }
+}
+
+pub fn translation(x: f32, y: f32, z: f32) -> Matrix {
+    let mut matrix = Matrix::diagonal([1.; 4]);
+    // Adding the identity column in the original translation clears negative zero.
+    matrix.values[12..15].copy_from_slice(&[x + 0., y + 0., z + 0.]);
+    matrix
+}
+
+pub fn scale(x: f32, y: f32, z: f32) -> Matrix {
+    let mut matrix = Matrix::diagonal([1.; 4]);
+    let (columns, _) = matrix.values.as_chunks_mut::<4>();
+    for (column, factor) in columns.iter_mut().zip([x, y, z]) {
+        for value in column {
+            *value *= factor;
+        }
+    }
+    matrix
+}
+
+pub fn diagonal(r: f32, g: f32, b: f32, a: f32) -> Matrix {
+    Matrix::diagonal([r, g, b, a])
+}
+
+pub fn positioned(x: f32, y: f32, z: f32, size: f32) -> Matrix {
+    translation(x, y, z).product(&scale(size, size, size))
+}
+
+fn rotation(angle: f32, [x, y, z]: [f32; 3]) -> Matrix {
+    let (sin, cos) = angle.sin_cos();
+    let [u, v, w] = [x, y, z].map(|v| (1. - cos) * v);
+    let columns = [
+        [cos + u * x, u * y + sin * z, u * z - sin * y],
+        [v * x - sin * z, cos + v * y, v * z + sin * x],
+        [w * x + sin * y, w * y - sin * x, cos + w * z],
+    ];
+    // Rotate the identity in the same order as the original three-column product.
+    let identity = Matrix::diagonal([1.; 4]);
+    let mut matrix = identity;
+    let (result, _) = matrix.values.as_chunks_mut::<4>();
+    let m = identity.values;
+    for (column, [a, b, c]) in result.iter_mut().zip(columns) {
+        for row in 0..4 {
+            column[row] = m[row] * a + m[row + 4] * b + m[row + 8] * c;
+        }
+    }
+    matrix
+}
+
+pub fn cover_transform(x: f32, y: f32, z: f32, angle: f32) -> Matrix {
+    translation(x, y, z).product(&rotation(angle, [0., 1., 0.]))
+}
+
+pub fn star_transform(x: f32, y: f32, angle: f32) -> Matrix {
+    translation(x, y, 0.).product(&rotation(angle, [0., 0., 1.]))
+}
+
+pub fn hue_rotation(angle: f32) -> Matrix {
+    // The menu normalized the RGB diagonal before passing it to GLM, which
+    // normalized it again. The second rounding is visible in the shader.
+    let component = 1. / 3_f32.sqrt();
+    let square = component * component;
+    let unit = component * (1. / (square + square + square).sqrt());
+    rotation(angle, [unit; 3])
+}
+
+pub fn neck_transform(height: f32, angle: f32, width: f32, jump: f32) -> Matrix {
+    let s = width / 5.;
+    let neck = translation(0., 0.5 * height, 0.)
+        .product(&rotation(angle, [1., 0., 0.]))
+        .product(&scale(s, s, s));
+    if jump != 0. {
+        translation(0., jump, 0.).product(&neck)
+    } else {
+        neck
     }
 }
 
@@ -103,6 +173,27 @@ impl Transforms {
 mod tests {
     use super::*;
     use crate::display::projection;
+
+    #[test]
+    fn scene_transforms_keep_scaling_local_and_apply_drum_jump_last() {
+        let placed = positioned(1., -2., 3., 0.25);
+        assert_eq!(&placed.values[12..], &[1., -2., 3., 1.]);
+        assert_eq!(placed.values[0], 0.25);
+        let neck = neck_transform(0.75, 0., 0.5, 0.125);
+        assert_eq!(neck.values[5], 0.1);
+        assert_eq!(neck.values[13], 0.5);
+        let star = star_transform(0.25, 0.5, std::f32::consts::FRAC_PI_2);
+        let cover = cover_transform(0.25, 0.5, 0., std::f32::consts::FRAC_PI_2);
+        assert_eq!(star.values[1], 1.);
+        assert_eq!(cover.values[2], -1.);
+        for matrix in [star, cover] {
+            assert_eq!(&matrix.values[12..], &[0.25, 0.5, 0., 1.]);
+        }
+        let hue = hue_rotation(1.);
+        assert_eq!(hue.values[0], hue.values[5]);
+        assert_eq!(hue.values[1], hue.values[6]);
+        assert_eq!(hue.values[2], hue.values[4]);
+    }
 
     #[test]
     fn centered_frustum_matches_the_signed_zero_in_the_shader_buffer() {

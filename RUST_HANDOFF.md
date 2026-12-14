@@ -108,9 +108,13 @@ The most recent completed changes are as follows.
   offsets and per-thread OpenGL diagnostic context. Keep the GL error
   read at each original scope boundary and checkpoint.
 
-* Each window owns its projection, model and color stacks in
+* In `0a68b5c3` each window owns its projection, model and color stacks in
   `src/display/transforms.rs`. Preserve the full eye-space product.
   Skipping zero terms changes the sign bit in centered shader uploads.
+
+* Scene transforms and lyric color conversion now live in `src/display`.
+  The desktop and its packages no longer require GLM. Keep the two
+  normalizations of the RGB diagonal for the main menu's color rotation.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -123,11 +127,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The transform changes passed 272 Rust tests on stable, release and 1.88.
+The scene changes passed 274 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 267 tests under Wine. A full desktop run of the
+Windows Rust suite passed 269 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms

@@ -126,10 +126,9 @@ void DanceGraph::draw(double time) {
 	dimensions.screenTop().middle(static_cast<float>(m_cx.get())).stretch(static_cast<float>(m_width.get()), 1.0f);
 	ViewTrans view(window, 0.5f * (dimensions.x1() + dimensions.x2()), 0.0f, 0.75f);  // Apply a per-player local perspective
 	{
-		using namespace glmath;
 		// Some matrix magic to get the viewport right
 		float temp_s = dimensions.w() / 8.0f; // Allow for 8 pads to fit on a track
-		Transform trans(window, translate(vec3(0.0f, dimensions.y1(), 0.0f)) * scale(temp_s));
+		Transform trans(window, display::positioned(0.0f, dimensions.y1(), 0.0f, temp_s));
 
 		// Draw the "neck" graph (beat lines)
 		drawBeats(time);
@@ -177,7 +176,7 @@ void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, do
 		}
 	}
 	if (!feedback.label.empty()) {
-		Transform trans(window, glmath::translate(glmath::vec3(0.0f, 0.0f, feedback.depth)));
+		Transform trans(window, display::translation(0.0f, 0.0f, feedback.depth));
 		ColorTrans color(window, Color::alpha(feedback.alpha));
 		auto text = std::string(feedback.label);
 		if (note.score && !arrow.holding) text = _(text);

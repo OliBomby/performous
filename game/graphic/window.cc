@@ -238,28 +238,17 @@ void Window::updateStereo(float sepFactor) {
 	} catch(...) {}  // Not fatal if 3d shader is missing
 }
 
-void Window::multiply(display::Layer layer, glmath::mat4 const& matrix) {
-	display::Matrix transform;
-	std::copy_n(glm::value_ptr(matrix), transform.values.size(), transform.values.begin());
-	m_transforms.push(layer, transform);
-}
-
 void Window::updateColor() {
 	auto const& color = m_transforms.current.color;
 	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().color, sizeof(color), &color);
 }
 
-void Window::updateLyricHighlight(glmath::vec4 const& fill, glmath::vec4 const& stroke, glmath::vec4 const& newFill, glmath::vec4 const& newStroke) {
-	auto rgba = [](glmath::vec4 const& color) {
-		return std::array<float, 4>{color.r, color.g, color.b, color.a};
-	};
-	display::LyricColors colors{rgba(fill), rgba(stroke), rgba(newFill), rgba(newStroke)};
+void Window::updateLyricHighlight(display::LyricColors const& colors) {
 	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().lyrics, sizeof(colors), &colors);
 }
 
 void Window::clearLyricHighlight() {
-	glmath::vec4 const noRecolour(-1.0f);
-	updateLyricHighlight(noRecolour, noRecolour, noRecolour, noRecolour);
+	updateLyricHighlight(display::no_highlight());
 }
 
 void Window::updateTransforms() {
@@ -309,7 +298,7 @@ void Window::render(Game &game, std::function<void (void)> drawFunc) {
 	glerror.check("FBO->FB setup");
 	for (int num = 0; num < 2; ++num) {
 		auto matrix = display::channels(type, num == 1);
-		ColorTrans c(window, glm::make_mat4(matrix.values.data()));
+		ColorTrans c(window, matrix);
 		Dimensions dim = Dimensions(getFBO().width() / getFBO().height()).fixedWidth(1.0f);
 		dim.center((num == 0 ? 0.25f : -0.25f) * dim.h());
 		if (num == 1) {

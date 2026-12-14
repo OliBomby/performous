@@ -1,7 +1,6 @@
 ﻿#include "screen_intro.hh"
 
 #include "fs.hh"
-#include "graphic/glmath.hh"
 #include "audio.hh"
 #include "i18n.hh"
 #include "controllers.hh"
@@ -123,7 +122,7 @@ void ScreenIntro::draw() {
 	auto& window = getGame().getWindow();
 	glutil::GLErrorChecker glerror("ScreenIntro::draw()");
 	{
-		ColorTrans c(window, glmath::rotate(menus::rotation(SDL_GetTicks()), glmath::vec3(1.0f, 1.0f, 1.0f)));
+		ColorTrans c(window, display::hue_rotation(menus::rotation(SDL_GetTicks())));
 		theme->bg.draw(window);
 	}
 	auto const& item = current();

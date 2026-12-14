@@ -1,13 +1,13 @@
 #pragma once
 
-#include "glmath.hh"
+#include "performous-core/src/display.rs.h"
 
 struct Color;
 class Window;
 
 struct ColorTrans {
 	ColorTrans(Window&, Color const& c);
-	ColorTrans(Window&, glmath::mat4 const& mat);
+	ColorTrans(Window&, display::Matrix const& mat);
 	~ColorTrans();
 
   private:

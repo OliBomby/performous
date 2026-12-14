@@ -106,8 +106,7 @@ void Webcam::render() {
 		m_texture.load(bitmap);
 		m_frames->recycle(std::move(bitmap.buf));
 	}
-	using namespace glmath;
-	Transform trans(m_window, scale(vec3(-1.0f, 1.0f, 1.0f)));
+	Transform trans(m_window, display::scale(-1.0f, 1.0f, 1.0f));
 	m_texture.draw(m_window); // Draw
 	#endif
 }

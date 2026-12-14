@@ -19,6 +19,30 @@ pub fn uniforms(alignment: u32) -> Uniforms {
     }
 }
 
+impl LyricColors {
+    pub fn premultiply(&mut self) {
+        for color in [
+            &mut self.fill,
+            &mut self.stroke,
+            &mut self.new_fill,
+            &mut self.new_stroke,
+        ] {
+            let [r, g, b, a] = *color;
+            *color = [a * r, a * g, a * b, a];
+        }
+    }
+}
+
+/// No texel can match the negative sentinel used by core.frag.
+pub fn no_highlight() -> LyricColors {
+    LyricColors {
+        fill: [-1.; 4],
+        stroke: [-1.; 4],
+        new_fill: [-1.; 4],
+        new_stroke: [-1.; 4],
+    }
+}
+
 pub fn stereo_params(separation: f32) -> StereoParams {
     StereoParams {
         separation,
@@ -110,6 +134,25 @@ pub fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String {
 mod tests {
     use super::*;
     use Diagnostic as D;
+
+    #[test]
+    fn lyrics_premultiply_each_color_and_clear_with_the_negative_sentinel() {
+        let mut colors = LyricColors {
+            fill: [1., 1., 1., 0.5],
+            stroke: [1., 0., 0., 0.25],
+            new_fill: [1., 0.25, 0.5, 0.5],
+            new_stroke: [1., 1., 1., 0.],
+        };
+        colors.premultiply();
+        assert_eq!(colors.fill, [0.5; 4]);
+        assert_eq!(colors.stroke, [0.25, 0., 0., 0.25]);
+        assert_eq!(colors.new_fill, [0.5, 0.125, 0.25, 0.5]);
+        assert_eq!(colors.new_stroke, [0.; 4]);
+        let off = no_highlight();
+        for channel in [off.fill, off.stroke, off.new_fill, off.new_stroke] {
+            assert_eq!(channel, [-1.; 4]);
+        }
+    }
 
     #[test]
     fn block_layout_includes_driver_gaps_and_internal_padding() {

@@ -1,5 +1,4 @@
 #include "color.hh"
-#include "graphic/glmath.hh"
 #include "log.hh"
 
 #include "performous-core/src/graph.rs.h"
@@ -17,10 +16,6 @@ Color::Color(std::string const& str) {
 	if (!parsed.known) SpdLogger::warn(LogSystem::IMAGE, "Unknown color: {}; using magenta to highlight.", str);
 	auto const& c = parsed.channels;
 	*this = Color(c[0], c[1], c[2], c[3]);
-}
-
-glmath::vec4 Color::linear() const {
-	return a * glmath::vec4(r, g, b, 1.0f);
 }
 
 bool Color::operator==(Color const& other) const {

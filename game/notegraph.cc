@@ -33,8 +33,7 @@ void NoteGraph::draw(Window& window, double time, Database const& database, note
 		auto const& star = award.star;
 		auto const& color = award.color;
 		float zoom = star.zoom;
-		using namespace glmath;
-		Transform trans(window, translate(vec3(star.x, star.y, 0.0f)) * rotate(star.rotation, vec3(0.0f, 0.0f, 1.0f)));
+		Transform trans(window, display::star_transform(star.x, star.y, star.rotation));
 		{
 			ColorTrans glow(window, Color(color.r, color.g, color.b, color.a));
 			m_star_hl.draw(window, Dimensions().stretch(zoom*1.2f, zoom*1.2f).center().middle(), TexCoords());

@@ -41,8 +41,7 @@ class Popup {
 		ColorTrans color(window, m_color);
 		m_popupText->render(m_msg);
 		{
-			using namespace glmath;
-			Transform trans(window, translate(vec3(0.0f, 0.0f, frame.depth)));
+			Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
 			m_popupText->dimensions().center(frame.y).middle().stretch(0.2f, 0.2f);
 			m_popupText->draw(window);
 		}
