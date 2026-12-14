@@ -72,3 +72,62 @@ fn stepmania_continuations_repeated_tempos_stops_and_beats() {
         [0.125, 0.625, 1.125, 1.625, 2.125, 2.625, 3.125, 3.625]
     );
 }
+
+#[test]
+fn singstar_namespace_comment_priority_entities_and_singer_names() {
+    use performous_core::charts::{ffi::Tempo, xml_encoding, xml_header, xml_notes};
+    let text = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MELODY [<!ENTITY lyric "Ah!">]>
+<!--Artist: Outside--><!--Title: Outside-->
+<MELODY xmlns="urn:singstar" Resolution="Demisemiquaver" Tempo="75,5">
+<!--Artist: A &amp; B--><!--Title: Inside-->
+<TRACK Name="p1" Artist="A"><SENTENCE Singer="Solo 1"><NOTE MidiNote="55" Duration="6" Lyric="&lyric;"/></SENTENCE></TRACK>
+<TRACK Name="p2" Artist="B"><SENTENCE Singer="Solo 2"><NOTE MidiNote="56" Duration="3" Lyric="hey-"/></SENTENCE></TRACK>
+<TRACK xmlns="" Name="wrong"/>
+</MELODY>"#;
+    assert!(xml_encoding(text.as_bytes()).is_empty());
+    assert_eq!(
+        xml_encoding(b"<?xml encoding = 'ISO-8859-1'?>\xe9"),
+        "ISO-8859-1"
+    );
+    let info = xml_header(text, "Together").unwrap();
+    assert_eq!(info.title, "Inside");
+    assert_eq!(info.artist, "A & B");
+    assert_eq!(info.bpm, 151.0);
+    assert_eq!(info.singers.len(), 3);
+    assert_eq!(info.singers[2].name, "A & B");
+    let tempos = [Tempo {
+        begin: 0.0,
+        tick: 0.0,
+        step: 15.0 / 151.0,
+    }];
+    let voices = xml_notes(text, &tempos, 3).unwrap();
+    assert_eq!(voices[0].voice.notes[0].text, "Ah! ");
+    assert_eq!(voices[1].voice.notes[0].text, "hey~");
+    assert_eq!(voices[1].voice.notes[0].end, 3.0 * tempos[0].step);
+}
+
+#[test]
+fn singstar_missing_attributes_and_invalid_durations_report_an_error() {
+    use performous_core::charts::{ffi::Tempo, xml_header, xml_notes};
+    assert!(
+        xml_header(
+            "<MELODY><!--Artist: Test--><!--Title: Hello--></MELODY>",
+            "Together"
+        )
+        .is_err()
+    );
+    let tempos = [Tempo {
+        begin: 0.0,
+        tick: 0.0,
+        step: 0.125,
+    }];
+    for attrs in [
+        r#"Duration="1" MidiNote="2""#,
+        r#"Duration="-1" Lyric="Bad" MidiNote="2""#,
+        r#"Duration="99999999999" Lyric="Bad" MidiNote="1""#,
+    ] {
+        let text = format!("<MELODY><SENTENCE><NOTE {attrs}/></SENTENCE></MELODY>");
+        assert!(xml_notes(&text, &tempos, 1).is_err());
+    }
+}

@@ -42,3 +42,19 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 	EXPECT_EQ(b.front().begin, 0.5);
 	EXPECT_EQ(b.front().end, 1.0);
 }
+
+TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
+	std::string const xml =
+		"<?xml version='1.0' encoding='ISO-8859-1'?>"
+		"<!--Artist: Caf\xe9--><!--Title: Test-->"
+		"<MELODY Tempo='100' Resolution='Semiquaver'>"
+		"<SENTENCE><NOTE MidiNote='61' Duration='1' Lyric='ol\xe9'/></SENTENCE></MELODY>";
+	Song song;
+	song.path = fs::temp_directory_path();
+	XmlSongParser(xml).parse(song);
+	EXPECT_EQ(song.artist, "Caf\xc3\xa9");
+	XmlSongParser(xml).parse(song);
+	auto const& notes = song.vocalTracks.at("Player1").notes;
+	ASSERT_EQ(notes.size(), 1u);
+	EXPECT_EQ(notes.front().syllable, "ol\xc3\xa9 ");
+}

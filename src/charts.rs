@@ -1,7 +1,9 @@
 //! Text song charts. The host supplies UTF-8 after charset detection.
 mod metadata;
 mod singstar;
+mod xml;
 pub use metadata::{ini_header, stepmania, txt_header};
+pub use xml::{xml_encoding, xml_header, xml_notes};
 mod source;
 pub use source::{format, read_chart};
 mod ultrastar;
@@ -117,6 +119,19 @@ pub mod ffi {
         overlaps: u32,
     }
 
+    struct Singer {
+        id: String,
+        name: String,
+    }
+
+    #[derive(Default)]
+    struct XmlHeader {
+        title: String,
+        artist: String,
+        bpm: f32,
+        singers: Vec<Singer>,
+    }
+
     struct XmlNote {
         lyric: String,
         pitch: i32,
@@ -154,6 +169,9 @@ pub mod ffi {
             cached: &[Tempo],
             full: bool,
         ) -> Result<DanceChart>;
+        fn xml_encoding(bytes: &[u8]) -> String;
+        fn xml_header(text: &str, together: &str) -> Result<XmlHeader>;
+        fn xml_notes(text: &str, tempos: &[Tempo], voices: usize) -> Result<Vec<Melody>>;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],
