@@ -9,6 +9,7 @@ fn command(action: Action, amount: i32) -> Command {
 
 impl Screen {
     pub fn handle(&mut self, button: NavButton, axis: NavMenu, context: Context) -> Command {
+        self.timers.idle.value.set(0.0);
         let idle = command(Action::Idle, 0);
         if button == NavButton::PAUSE {
             return command(Action::Pause, 0);

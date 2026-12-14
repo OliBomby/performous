@@ -290,21 +290,6 @@ fn covers_and_overlapping_instrument_sprites() {
 }
 
 #[test]
-fn preview_waits_for_navigation_and_distinguishes_timeout_from_eof() {
-    use performous_core::browser::{ffi::Preview, poll_library, screen};
-    let mut picker = screen();
-    assert!(!poll_library(0.299));
-    assert!(poll_library(0.3));
-    assert_eq!(picker.preview(1.0, false, true), Preview::Keep);
-    assert_eq!(picker.preview(35.0, false, false), Preview::Keep);
-    assert_eq!(picker.preview(35.1, false, false), Preview::Advance);
-    assert_eq!(picker.preview(36.0, true, true), Preview::Keep);
-    picker.jukebox = true;
-    assert_eq!(picker.preview(45.0, false, false), Preview::Keep);
-    assert_eq!(picker.preview(1.01, false, true), Preview::Restart);
-}
-
-#[test]
 fn jukebox_keeps_backspace_and_blocks_filter_shortcuts() {
     use performous_core::browser::{ffi::Shortcut, screen};
     let mut picker = screen();

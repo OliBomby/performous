@@ -16,12 +16,7 @@
 #include <cstring>
 
 ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
-  Screen(game, name), m_audio(audio), m_songs(songs), m_database(database)
-{
-	// Using AnimValues as a simple timers counting seconds
-	m_clock.setTarget(getInf());
-	m_idleTimer.setTarget(getInf());
-}
+  Screen(game, name), m_audio(audio), m_songs(songs), m_database(database) {}
 
 void ScreenSongs::enter() {
 	m_menu.close();
@@ -67,7 +62,6 @@ void ScreenSongs::exit() {
 
 void ScreenSongs::manageEvent(input::NavEvent const& event) {
 	using browser::Action;
-	m_idleTimer.setValue(0.0);
 	auto command = m_picker->handle(event.button, event.menu,
 		{m_menu.isOpen(), m_songs.empty(), m_songs.typeNum() != 0,
 		 getGame().getCurrentPlayList().isEmpty()});
@@ -118,13 +112,11 @@ void ScreenSongs::update() {
 		auto beats = m_previewBeats->take();
 		m_previewSong->beats.insert(m_previewSong->beats.end(), beats.begin(), beats.end());
 	}
-	if (!browser::poll_library(m_idleTimer.get())) return;
+	if (!m_picker->ready()) return;
 	m_songs.update();
-	auto action = m_picker->preview(m_idleTimer.get(), m_audio.isPaused(), m_audio.output().ended());
-	if (action != browser::Preview::Keep) {
-		m_songs.advance(1);
-		m_idleTimer.setValue(0.0);
-	}
+	auto action = m_picker->preview_due(m_audio.isPaused())
+		? m_picker->step_preview(m_audio.output().ended()) : browser::Preview::Keep;
+	if (action != browser::Preview::Keep) m_songs.advance(1);
 	auto song = m_songs.currentPtr();
 	// A finished preview must restart even when the next entry uses the same files.
 	if (action != browser::Preview::Restart && (song ? m_playing == song->music : m_playing.empty())) return;
@@ -202,7 +194,7 @@ void ScreenSongs::drawMultimedia() {
 		double time = clamp(m_audio.getPosition() - config["audio/video_delay"].f(), 0.0, length);
 		m_songbg_default->draw(window);   // Default bg
 		if (m_songbg.get() && !m_video.get()) {
-			auto bg = browser::background(m_songbg->width(), m_songbg->dimensions.ar(), m_clock.get());
+			auto bg = m_picker->backdrop(m_songbg->width(), m_songbg->dimensions.ar());
 			if (bg.zoom) {
 				Transform sc(window, glmath::scale(glmath::vec3(bg.scale, bg.scale, bg.scale)));
 				m_songbg->draw(window);
@@ -249,24 +241,19 @@ void ScreenSongs::draw() {
 
 void ScreenSongs::drawCovers() {
 	auto& window = getGame().getWindow();
-	double position = m_songs.currentPosition();
-	double idle = m_idleTimer.get();
-	double time = 0.0, quarter = 0.0;
-	bool controllers = false;
+	browser::Carousel layout{static_cast<std::size_t>(m_songs.currentId()),
+		m_songs.size(), virtH(), 0.0, false, 0.0};
 	rust::Slice<double const> beats;
 	if (auto song = m_songs.currentPtr(); song && song->music == m_playing) {
-		controllers = song->hasControllers();
-		if (controllers || !song->beats.empty()) {
-			time = m_audio.getPosition() - config["audio/video_delay"].f();
+		layout.controllers = song->hasControllers();
+		if (layout.controllers || !song->beats.empty()) {
+			layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
 			beats = {song->beats.data(), song->beats.size()};
 		} else if (!song->m_bpms.empty()) {
-			quarter = song->m_bpms.front().step;
-			idle = m_idleTimer.get();
+			layout.quarter = song->m_bpms.front().step;
 		}
 	}
-	float beat = browser::pulse(idle, time, beats, controllers, quarter);
-	auto selected = m_picker->menu() == 1 ? static_cast<std::size_t>(m_songs.currentId()) : m_songs.size();
-	auto covers = browser::covers(position, selected, m_songs.size(), virtH(), beat);
+	auto covers = m_picker->carousel(layout, beats);
 	for (std::size_t i = 0; i < covers.count; ++i) {
 		auto const& cover = covers.entries[i];
 		Texture& s = m_covers.get(*m_songs[cover.index]);
@@ -285,7 +272,7 @@ void ScreenSongs::drawCovers() {
 	// Draw the playlist
 	auto snapshot = getGame().getCurrentPlayList().snapshot();
 	auto const& playlist = *snapshot;
-	float c = static_cast<float>(m_picker->menu() == 0 /* Playlist */ ? beat : 1.0);
+	float c = covers.queue_brightness;
 	ColorTrans c1(window, Color(c, c, c));
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
 		Texture& s = m_covers.get(*playlist[i]);

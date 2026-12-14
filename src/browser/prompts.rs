@@ -1,9 +1,10 @@
 //! Text entry survives leaving the song screen. The library's active filter
 //! can change independently when the playlist or a remote client uses it.
-use super::ffi::Labels;
+use super::{ffi::Labels, preview::Timers};
 
 #[derive(Default)]
 pub struct Screen {
+    pub(super) timers: Timers,
     pub menu: u32,
     pub info: i32,
     pub jukebox: bool,

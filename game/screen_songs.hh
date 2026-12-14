@@ -1,6 +1,5 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "controllers.hh"
 #include "screen.hh"
 #include "theme.hh"
@@ -53,8 +52,6 @@ private:
 	Song::MusicFiles m_playing;
 	SongPtr m_previewSong;
 	std::shared_ptr<PreviewBeats> m_previewBeats;
-	AnimValue m_clock;
-	AnimValue m_idleTimer;
 	std::unique_ptr<Texture> m_instrumentList;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;

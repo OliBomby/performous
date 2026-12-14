@@ -59,9 +59,19 @@ pub mod ffi {
         brightness: f32,
     }
     #[derive(Default)]
+    struct Carousel {
+        current: usize,
+        total: usize,
+        height: f32,
+        seconds: f64,
+        controllers: bool,
+        quarter: f64,
+    }
+    #[derive(Default)]
     struct Covers {
         entries: [Cover; 8],
         count: usize,
+        queue_brightness: f32,
     }
     #[derive(Copy, Clone, Default, Debug)]
     struct Icon {
@@ -184,9 +194,10 @@ pub mod ffi {
         fn handle(self: &mut Screen, button: NavButton, axis: NavMenu, context: Context)
         -> Command;
         fn shortcut(self: &mut Screen, scancode: u32, modifier: bool) -> Shortcut;
-        fn poll_library(idle: f64) -> bool;
-        fn preview(self: &Screen, idle: f64, paused: bool, ended: bool) -> Preview;
-        fn background(width: f32, aspect: f32, clock: f64) -> Background;
+        fn ready(self: &Screen) -> bool;
+        fn preview_due(self: &Screen, paused: bool) -> bool;
+        fn step_preview(self: &Screen, ended: bool) -> Preview;
+        fn backdrop(self: &Screen, width: f32, aspect: f32) -> Background;
         fn cover_art(
             cover: bool,
             background: bool,
@@ -194,14 +205,7 @@ pub mod ffi {
             drums: bool,
             instruments: bool,
         ) -> CoverArt;
-        fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32;
-        fn covers(
-            position: f64,
-            selected: usize,
-            total: usize,
-            height: f32,
-            brightness: f32,
-        ) -> Covers;
+        fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
         fn queued_cover(index: usize, count: usize) -> Cover;
         fn icons(tracks: Instruments, x: f32, width: f32) -> Icons;
         fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
@@ -254,10 +258,8 @@ pub struct Browser {
 }
 
 pub fn new_browser(order: u16) -> Box<Browser> {
-    let mut refresh = Animation::new(0.0, 1.0);
-    refresh.target = f64::INFINITY;
     Box::new(Browser {
-        refresh,
+        refresh: Animation::timer(),
         first: true,
         filter: String::new(),
         order: ORDERS.get(order as usize).copied().unwrap_or(Order::Random),

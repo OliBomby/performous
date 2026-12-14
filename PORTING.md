@@ -696,6 +696,34 @@ build. Cargo and CMake now share the bridge list in src/bridges.txt.
 CMake declares the generated headers as byproducts so Ninja rechecks the
 affected objects in the same build. The next invocation did no work.
 
+Four more pairs with alternating launch order, both processes pinned to
+CPUs 4 and 5 and no builds running, matched all 1,269,760 samples. The
+pooled medians across 2,480 blocks per version were 15.85 microseconds
+for the original and 8.06 for the port. The corresponding p95s were 43.02
+and 38.87. Individual run medians ranged from 6.63 to 21.59 for C++ and
+2.56 to 20.49 for the port.
+
+### Browser clocks and preview navigation
+
+Rust advances the background and idle timers separately. Navigation resets
+the cover pulse, and the audio transport is only queried for EOF after a
+one-second grace period while unpaused. Rust selects which cover or playlist
+to brighten. The timer test now drives the screen clock through navigation,
+the 300 ms refresh delay, the 35-second timeout, jukebox playback and EOF.
+
+Linux stable and Rust 1.88 passed 231 tests, Clippy passed, and 227 Rust
+tests passed under Wine. Linux release, ASan/UBSan and Windows x64 under
+Wine passed all 294 desktop tests. The Linux video and browser stress runs
+completed. With the preview starting at zero, all 76 sampled browser frames
+and selection states matched the C++ driver, including Unicode input.
+Automatic tempo detection depends on how much of the ring buffer has been
+decoded when playback starts. With live audio all selections matched, but
+cover brightness differed in 21 frames of the first paired run.
+A separate driver waited for the queues to fill before advancing the read
+position and before detector input. Both 8,640,512-byte mono analysis
+buffers and all 38 navigation frames matched with detection enabled.
+These waits are confined to the comparison driver.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

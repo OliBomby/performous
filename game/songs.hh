@@ -43,9 +43,6 @@ class Songs {
 	void setToTarget(int target);
 	/// get current id
 	std::ptrdiff_t currentId() const { return static_cast<std::ptrdiff_t>(m_browser->target()); }
-	// The original cover selector always returns its target. Its song
-	// count stays zero, so the easing branch is never entered.
-	double currentPosition() const { return static_cast<double>(currentId()); }
 	/// @return current song
 	std::shared_ptr<Song> currentPtr() const;
 	/// @return current song

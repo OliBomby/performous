@@ -112,6 +112,13 @@ impl Animation {
         }
     }
 
+    /// Counts elapsed seconds with the same one-second cap per read as AnimValue.
+    pub fn timer() -> Self {
+        let mut clock = Self::new(0.0, 1.0);
+        clock.target = f64::INFINITY;
+        clock
+    }
+
     pub fn set_rate(&mut self, rate: f64) {
         self.rate = rate;
     }

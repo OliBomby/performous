@@ -1,6 +1,9 @@
 //! Geometry for the song carousel and its instrument sprites. All offsets
 //! after the animated position are in the renderer's single precision.
-use super::ffi::{Cover, Covers, Icon, Icons, Instruments};
+use super::{
+    Screen,
+    ffi::{Carousel, Cover, Covers, Icon, Icons, Instruments},
+};
 use std::f64::consts::PI;
 
 pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32 {
@@ -25,6 +28,37 @@ pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter:
         }
     }
     (1.0 + (PI * phase).cos().abs().powf(10.0)) as f32
+}
+
+impl Screen {
+    pub fn carousel(&self, layout: Carousel, beats: &[f64]) -> Covers {
+        // The BPM fallback reads the clock again after computing the default pulse.
+        let mut idle = self.timers.idle.get();
+        if !layout.controllers && beats.is_empty() && layout.quarter > 0.0 {
+            idle = self.timers.idle.get();
+        }
+        let beat = pulse(
+            idle,
+            layout.seconds,
+            beats,
+            layout.controllers,
+            layout.quarter,
+        );
+        let selected = if self.menu == 1 {
+            layout.current
+        } else {
+            layout.total
+        };
+        let mut out = covers(
+            layout.current as f64,
+            selected,
+            layout.total,
+            layout.height,
+            beat,
+        );
+        out.queue_brightness = if self.menu == 0 { beat } else { 1.0 };
+        out
+    }
 }
 
 pub fn covers(
