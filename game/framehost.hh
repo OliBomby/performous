@@ -1,0 +1,23 @@
+#pragma once
+
+#include "chrono.hh"
+#include "rust/cxx.h"
+
+namespace desktop {
+	enum class FrameOp: std::uint8_t;
+
+	inline std::int64_t steady_ticks() noexcept {
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+	}
+
+	// All calls stay on the SDL thread. A recoverable failure skips the
+	// remaining operations for this frame, including input processing.
+	struct FrameHost {
+		virtual ~FrameHost() = default;
+		virtual bool finished() const noexcept = 0;
+		virtual bool begin_frame() noexcept = 0;
+		virtual bool perform(FrameOp op, std::int64_t value) noexcept = 0;
+		virtual void end_frame() noexcept = 0;
+		virtual void log_profile(rust::Str report) const noexcept = 0;
+	};
+}

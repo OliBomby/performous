@@ -9,7 +9,6 @@
 #include "i18n.hh"
 #include "log.hh"
 #include "platform.hh"
-#include "profiler.hh"
 #include "screen.hh"
 #include "songs.hh"
 #include "graphic/window.hh"
@@ -43,10 +42,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-static std::int64_t frameTime() {
-	return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
-}
 
 static void checkEvents(Game& gm, Time eventTime) {
 	Window& window = gm.window();
@@ -88,6 +83,89 @@ static void checkEvents(Game& gm, Time eventTime) {
 	window.resize();
 }
 
+class DesktopHost final: public desktop::FrameHost {
+	Game& gm;
+	Window& window;
+	Songs& songs;
+	std::unique_lock<std::mutex> browserLock;
+
+public:
+	DesktopHost(Game& game, Songs& library): gm(game), window(game.window()), songs(library) {}
+	bool finished() const noexcept override { return gm.isFinished(); }
+
+	bool begin_frame() noexcept override {
+		// Web requests also navigate the browser. The draw sees a single
+		// selection, while swapping buffers and waiting leave it unlocked.
+		browserLock = songs.lockBrowser();
+		bool benchmarking = config["graphic/fps"].b();
+		if (songs.takeLoadNotice()) {
+			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
+		}
+		if (gm.runtime().take_screenshot()) {
+			try {
+				window.screenshot();
+				gm.flashMessage(_("Screenshot taken!"));
+			} catch (std::exception& e) {
+				SpdLogger::error(LogSystem::IMAGE, "Screenshot failed, exception={}", e.what());
+				gm.flashMessage(_("Screenshot failed!"));
+			}
+		}
+		gm.updateScreen();  // Failed screen transitions are fatal.
+		return benchmarking;
+	}
+
+	bool perform(desktop::FrameOp op, std::int64_t value) noexcept override {
+		using desktop::FrameOp;
+		try {
+			switch (op) {
+				case FrameOp::Draw:
+					window.blank();
+					window.render(gm, [this]{ gm.drawScreen(); });
+					break;
+				case FrameOp::Sync:
+					glFinish();
+					break;
+				case FrameOp::Swap:
+					browserLock.unlock();
+					window.swap();
+					break;
+				case FrameOp::Prepare:
+					updateTextures();
+					browserLock.lock();
+					gm.prepareScreen();
+					browserLock.unlock();
+					break;
+				case FrameOp::ShowFps:
+					gm.flashMessage(fmt::format("{} FPS", value));
+					break;
+				case FrameOp::WaitUntil:
+					std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(value))));
+					break;
+				case FrameOp::Events: {
+					browserLock.lock();
+					auto eventTime = Clock::now();
+					gm.controllers.process(eventTime);
+					checkEvents(gm, eventTime);
+					break;
+				}
+			}
+			return true;
+		} catch (std::runtime_error const& e) {
+			SpdLogger::error(LogSystem::LOGGER, "Caught error, exception={}", e.what());
+			gm.flashMessage(std::string("ERROR: ") + e.what());
+			return false;
+		}
+	}
+
+	void end_frame() noexcept override {
+		if (browserLock.owns_lock()) browserLock.unlock();
+	}
+
+	void log_profile(rust::Str report) const noexcept override {
+		SpdLogger::debug(LogSystem::PROFILER, std::string(report));
+	}
+};
+
 void mainLoop(std::string const& songlist) {
 	Window window{};
 	SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
@@ -122,62 +200,10 @@ void mainLoop(std::string const& songlist) {
 	gm.updateScreen();  // exit/enter, any exception is fatal error
 	gm.loading(_("Loading complete!"), 1.0f);
 	WebServer server(gm, songs);
-	// Main loop
-	gm.runtime().start_clock(frameTime());
+	DesktopHost host(gm, songs);
+	auto start = desktop::steady_ticks();
 	SpdLogger::info(LogSystem::LOGGER, "Assets loaded, entering main loop.");
-	while (!gm.isFinished()) {
-		Profiler prof("mainloop");
-		// Web requests also navigate the browser. Keep each frame consistent
-		// but release it before waiting on the display and the frame limiter.
-		auto browserLock = songs.lockBrowser();
-		bool benchmarking = config["graphic/fps"].b();
-		if (songs.takeLoadNotice()) {
-			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
-		}
-		if (gm.runtime().take_screenshot()) {
-			try {
-				window.screenshot();
-				gm.flashMessage(_("Screenshot taken!"));
-			} catch (std::exception& e) {
-				SpdLogger::error(LogSystem::IMAGE, "Screenshot failed, exception={}", e.what());
-				gm.flashMessage(_("Screenshot failed!"));
-			}
-		}
-		gm.updateScreen();  // exit/enter, any exception is fatal error
-		if (benchmarking) prof("misc");
-		try {
-			window.blank();
-			// Draw
-			window.render(gm, [&gm]{ gm.drawScreen(); });
-			if (benchmarking) { glFinish(); prof("draw"); }
-			// Display (and wait until next frame)
-			browserLock.unlock();
-			window.swap();
-			if (benchmarking) { glFinish(); prof("swap"); }
-			updateTextures();
-			browserLock.lock();
-			gm.prepareScreen();
-			browserLock.unlock();
-			if (benchmarking) { glFinish(); prof("textures"); }
-			auto frame = gm.runtime().frame(benchmarking, benchmarking ? frameTime() : 0);
-			if (frame.fps) gm.flashMessage(fmt::format("{} FPS", frame.fps));
-			if (!benchmarking) {
-				auto deadline = std::chrono::nanoseconds(frame.wait_until);
-				std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(deadline)));
-				gm.runtime().start_clock(frameTime());
-			}
-			if (benchmarking) prof("fpsctrl");
-			// Process events for the next frame
-			browserLock.lock();
-			auto eventTime = Clock::now();
-			gm.controllers.process(eventTime);
-			checkEvents(gm, eventTime);
-			if (benchmarking) prof("events");
-			} catch (std::runtime_error& e) {
-				SpdLogger::error(LogSystem::LOGGER, "Caught error, exception={}", e.what());
-				gm.flashMessage(std::string("ERROR: ") + e.what());
-		}
-	}
+	desktop::run_frames(host, start);
 
 	auto browserLock = songs.lockBrowser();
 	writeConfig(gm);

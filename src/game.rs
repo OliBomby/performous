@@ -1,6 +1,8 @@
 //! Global screen transitions, shortcuts, loading progress and notifications.
 use crate::{animation::Animation, input::ffi::NavButton};
 use cxx::UniquePtr;
+mod frames;
+use frames::run_frames;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "desktop")]
@@ -51,10 +53,29 @@ pub mod ffi {
         text_right: f32,
         text_top: f32,
     }
-    #[derive(Debug, Default)]
-    struct Frame {
-        wait_until: i64,
-        fps: u32,
+    #[repr(u8)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum FrameOp {
+        Draw,
+        Sync,
+        Swap,
+        Prepare,
+        ShowFps,
+        WaitUntil,
+        Events,
+    }
+    // SAFETY: the desktop host lives on the calling thread for the entire
+    // loop. No host method retains a Rust borrow. The host may call back into
+    // Desktop, which is not borrowed by run_frames.
+    unsafe extern "C++" {
+        include!("framehost.hh");
+        type FrameHost;
+        fn steady_ticks() -> i64;
+        fn finished(self: &FrameHost) -> bool;
+        fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
+        fn perform(self: Pin<&mut FrameHost>, op: FrameOp, value: i64) -> bool;
+        fn end_frame(self: Pin<&mut FrameHost>);
+        fn log_profile(self: &FrameHost, report: &str);
     }
     struct Sample {
         name: String,
@@ -88,8 +109,7 @@ pub mod ffi {
         fn message(self: &mut Desktop) -> Flash;
         fn dialog(self: &mut Desktop);
         fn dialog_expired(self: &Desktop) -> bool;
-        fn start_clock(self: &mut Desktop, now: i64);
-        fn frame(self: &mut Desktop, benchmark: bool, now: i64) -> Frame;
+        fn run_frames(host: Pin<&mut FrameHost>, start: i64);
         fn samples() -> Vec<Sample>;
         fn practice_sample(device: DevType, button: u32, value: f64) -> &'static str;
     }
@@ -167,8 +187,6 @@ pub struct Desktop {
     fade_out: f64,
     logo: Animation,
     dialog: Animation,
-    frame_start: i64,
-    frames: u32,
 }
 
 pub fn desktop() -> Box<Desktop> {
@@ -185,8 +203,6 @@ pub fn desktop() -> Box<Desktop> {
         fade_out: 0.0,
         logo: Animation::new(0.0, 0.5),
         dialog: Animation::new(0.0, 1.0),
-        frame_start: 0,
-        frames: 0,
     })
 }
 
@@ -363,26 +379,6 @@ impl Desktop {
     pub fn dialog_expired(&self) -> bool {
         self.dialog.get() == 0.0
     }
-
-    pub fn start_clock(&mut self, now: i64) {
-        self.frame_start = now;
-        self.frames = 0;
-    }
-    pub fn frame(&mut self, benchmark: bool, now: i64) -> Frame {
-        if !benchmark {
-            return Frame {
-                wait_until: self.frame_start.saturating_add(10_000_000),
-                fps: 0,
-            };
-        }
-        self.frames = self.frames.saturating_add(1);
-        let mut frame = Frame::default();
-        if now.saturating_sub(self.frame_start) > 1_000_000_000 {
-            self.frame_start = self.frame_start.saturating_add(1_000_000_000);
-            frame.fps = std::mem::take(&mut self.frames);
-        }
-        frame
-    }
 }
 
 const DRUMS: [&str; 5] = [
@@ -553,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_includes_both_endpoints_and_limiter_uses_prior_deadline() {
+    fn progress_includes_both_endpoints_and_samples_are_registered() {
         let mut game = desktop();
         assert_eq!(game.loading("Loading", 0.125), "Loading 13%");
         assert_eq!(game.loading_bar().count, 3);
@@ -562,11 +558,6 @@ mod tests {
         assert_eq!(bar.count, 21);
         assert_eq!(bar.centers[0], -0.3);
         assert_eq!(bar.alpha, 1.0);
-        game.start_clock(15);
-        assert_eq!(game.frame(false, 0).wait_until, 10_000_015);
-        assert_eq!(game.frame(true, 1_000_000_015).fps, 0);
-        assert_eq!(game.frame(true, 1_000_000_016).fps, 2);
-        assert_eq!(game.frame(true, 2_000_000_016).fps, 1);
         assert_eq!(samples().len(), 12);
     }
 }
