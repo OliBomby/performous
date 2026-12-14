@@ -1,5 +1,7 @@
 #include "menu.hh"
 
+#include "audio.hh"
+#include "platform.hh"
 #include "fs.hh"
 #include "game.hh"
 #include "log.hh"
@@ -53,6 +55,35 @@ menus::Layout Menu::layout(menus::Style style, double depth, double selection) c
 	auto const& items = getOptions();
 	bool showValue = !items.empty() && items.at(curIndex()).type == MenuOption::Type::CHANGE_VALUE;
 	return m_state.layout(style, items.size(), showValue, depth, selection);
+}
+
+void Menu::navigate(Game& game, Audio& audio, menus::Style style, input::NavButton button) {
+	switch (m_state.navigate(style, button, getOptions().size())) {
+		case menus::Action::Idle: break;
+		case menus::Action::Pause: audio.togglePause(); break;
+		case menus::Action::ReturnHome: game.activateScreen("Intro"); break;
+		case menus::Action::Activate: action(game); break;
+		case menus::Action::Decrease: action(game, -1); break;
+	}
+}
+
+void Menu::settingsKey(Game& game, menus::Style style, SDL_Event const& event) {
+	if (event.type != SDL_KEYDOWN) return;
+	auto const& key = event.key.keysym;
+	auto cmd = menus::settings_key(style, getSubmenuLevel(), key.scancode, key.mod, Platform::shortcutModifier());
+	switch (cmd.action) {
+		case menus::Shortcut::Ignore: break;
+		case menus::Shortcut::Reset:
+			if (style == menus::Style::Paths) {
+				config["paths/songs"].reset(cmd.system);
+				config["paths/system"].reset(cmd.system);
+			} else if (!empty() && current().value) current().value->reset(cmd.system);
+			break;
+		case menus::Shortcut::Save:
+			writeConfig(game, cmd.system);
+			game.flashMessage(cmd.system ? _("Settings saved as system defaults.") : _("Settings saved."));
+			break;
+	}
 }
 
 void Menu::action(Game& game, int dir) {

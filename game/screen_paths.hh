@@ -31,6 +31,5 @@ class ScreenPaths: public Screen {
 	Songs& m_songs;
 	std::unique_ptr<ThemeAudioDevices> m_theme;
 	Menu m_menu;
-	AnimValue m_selAnim;
 };
 

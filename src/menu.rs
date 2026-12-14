@@ -4,6 +4,31 @@
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "menus")]
 pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Action {
+        Idle,
+        Activate,
+        Decrease,
+        Pause,
+        ReturnHome,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Shortcut {
+        Ignore,
+        Save,
+        Reset,
+    }
+    #[derive(Debug)]
+    struct SettingsKey {
+        action: Shortcut,
+        system: bool,
+    }
     #[derive(Debug)]
     struct State {
         open: bool,
@@ -34,6 +59,24 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        type Intro;
+        fn intro() -> Box<Intro>;
+        fn start(self: &mut Intro, playback: bool) -> bool;
+        fn target(self: &mut Intro, selection: u32, depth: u32);
+        fn selection(self: &Intro) -> f64;
+        fn depth(self: &Intro) -> f64;
+        fn notice(self: &mut Intro, access: u32) -> bool;
+        fn rotation(ticks: u32) -> f32;
+        fn practice_action(button: NavButton) -> Action;
+        fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
+        fn settings_key(
+            style: Style,
+            depth: u32,
+            code: u32,
+            modifiers: u16,
+            shortcut: u16,
+        ) -> SettingsKey;
+
         fn state() -> State;
         fn reset(self: &mut State);
         fn step(self: &mut State, direction: i32, count: usize);
@@ -52,7 +95,88 @@ pub mod ffi {
     }
 }
 
-use ffi::{Layout, Row, State, Style};
+use crate::{animation::Animation, input::ffi::NavButton};
+use ffi::{Action, Layout, Row, SettingsKey, Shortcut, State, Style};
+
+pub struct Intro {
+    first: bool,
+    selection: Animation,
+    depth: Animation,
+    timeout: Animation,
+    showing: bool,
+}
+
+pub fn intro() -> Box<Intro> {
+    Box::new(Intro {
+        first: true,
+        selection: Animation::new(0.0, 10.0),
+        depth: Animation::new(0.0, 3.0),
+        timeout: Animation::new(0.0, 1.0),
+        showing: false,
+    })
+}
+
+impl Intro {
+    pub fn start(&mut self, playback: bool) -> bool {
+        self.selection = Animation::new(0.0, 10.0);
+        self.depth = Animation::new(0.0, 3.0);
+        std::mem::take(&mut self.first) && !playback
+    }
+
+    pub fn target(&mut self, selection: u32, depth: u32) {
+        self.selection.target = f64::from(selection);
+        self.depth.target = f64::from(depth);
+    }
+
+    pub fn selection(&self) -> f64 {
+        self.selection.get()
+    }
+    pub fn depth(&self) -> f64 {
+        self.depth.get()
+    }
+
+    pub fn notice(&mut self, access: u32) -> bool {
+        // This timeout survives leaving the intro, including while disabled.
+        if self.timeout.get() == 0.0 {
+            self.showing = !self.showing;
+            self.timeout.value.set(5.0);
+        }
+        matches!(access, 1 | 2) && self.showing
+    }
+}
+
+pub fn rotation(ticks: u32) -> f32 {
+    let fraction = (f64::from(ticks % 20000) / 20000.0) as f32;
+    (std::f64::consts::TAU * f64::from(fraction)) as f32
+}
+
+pub fn practice_action(button: NavButton) -> Action {
+    match button {
+        NavButton::CANCEL | NavButton::START => Action::ReturnHome,
+        NavButton::PAUSE => Action::Pause,
+        _ => Action::Idle,
+    }
+}
+
+pub fn settings_key(
+    style: Style,
+    depth: u32,
+    code: u32,
+    modifiers: u16,
+    shortcut: u16,
+) -> SettingsKey {
+    let enabled = style == Style::Paths || (style == Style::Intro && depth > 0);
+    let action = match code {
+        _ if !enabled || modifiers & shortcut == 0 => Shortcut::Ignore,
+        21 => Shortcut::Reset, // SDL_SCANCODE_R
+        22 => Shortcut::Save,  // SDL_SCANCODE_S
+        _ => Shortcut::Ignore,
+    };
+    SettingsKey {
+        action,
+        system: modifiers & 0x300 != 0,
+    }
+}
 
 pub fn state() -> State {
     State {
@@ -63,6 +187,31 @@ pub fn state() -> State {
 }
 
 impl State {
+    pub fn navigate(&mut self, style: Style, button: NavButton, count: usize) -> Action {
+        use NavButton as B;
+        if style != Style::Intro && style != Style::Paths {
+            return Action::Idle;
+        }
+        let intro = style == Style::Intro;
+        let editing = intro && self.parents.len() >= 2;
+        match button {
+            B::CANCEL if !intro => return Action::ReturnHome,
+            B::CANCEL if self.parents.is_empty() => self.last(count),
+            B::CANCEL => self.back(),
+            B::PAUSE => return Action::Pause,
+            B::START => return Action::Activate,
+            B::LEFT if editing => return Action::Decrease,
+            B::RIGHT if editing => return Action::Activate,
+            B::LEFT if intro => self.step(-1, count),
+            B::RIGHT if intro => self.step(1, count),
+            // Menu::move only used the sign, even for the folder picker's +/-5.
+            B::UP | B::MOREUP => self.step(-1, count),
+            B::DOWN | B::MOREDOWN => self.step(1, count),
+            _ => {}
+        }
+        Action::Idle
+    }
+
     pub fn reset(&mut self) {
         self.parents.clear();
         self.selected = 0;
@@ -161,5 +310,89 @@ impl State {
             slot += 1 + usize::from(selected && show_value && style != Style::Paths);
         }
         layout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+    use NavButton as B;
+
+    #[test]
+    fn configuration_arrows_change_only_values_at_depth_two() {
+        let mut menu = state();
+        let style = Style::Intro;
+        menu.navigate(style, B::CANCEL, 4);
+        assert_eq!(menu.selected, 3);
+        menu.navigate(style, B::LEFT, 4);
+        assert_eq!(menu.selected, 2);
+        menu.enter(8);
+        menu.navigate(style, B::RIGHT, 8);
+        menu.enter(6);
+        assert_eq!(menu.navigate(style, B::LEFT, 6), Action::Decrease);
+        assert_eq!(menu.navigate(style, B::RIGHT, 6), Action::Activate);
+        assert_eq!(menu.selected, 0);
+        menu.navigate(style, B::CANCEL, 6);
+        assert_eq!(menu.selected, 1);
+        menu.navigate(style, B::CANCEL, 8);
+        assert_eq!(menu.selected, 2);
+        assert!(menu.open);
+    }
+
+    #[test]
+    fn path_and_practice_actions() {
+        let mut menu = state();
+        let style = Style::Paths;
+        menu.navigate(style, B::MOREDOWN, 10);
+        menu.navigate(style, B::RIGHT, 10);
+        assert_eq!(menu.selected, 1);
+        assert_eq!(menu.navigate(style, B::START, 10), Action::Activate);
+        assert_eq!(menu.navigate(style, B::CANCEL, 10), Action::ReturnHome);
+        assert_eq!(practice_action(B::START), Action::ReturnHome);
+        assert_eq!(practice_action(B::CANCEL), Action::ReturnHome);
+        assert_eq!(practice_action(B::PAUSE), Action::Pause);
+        assert_eq!(practice_action(B::UP), Action::Idle);
+    }
+
+    #[test]
+    fn reset_and_save_require_a_platform_shortcut_in_settings() {
+        let ctrl = 0xc0;
+        let gui = 0xc00;
+        assert_eq!(
+            settings_key(Style::Intro, 0, 21, 64, ctrl).action,
+            Shortcut::Ignore
+        );
+        assert_eq!(
+            settings_key(Style::Intro, 1, 21, 64, ctrl).action,
+            Shortcut::Reset
+        );
+        assert_eq!(
+            settings_key(Style::Paths, 0, 22, 64, gui).action,
+            Shortcut::Ignore
+        );
+        let cmd = settings_key(Style::Paths, 0, 22, 0x900, gui);
+        assert_eq!(cmd.action, Shortcut::Save);
+        assert!(cmd.system);
+    }
+
+    #[test]
+    fn intro_warning_runs_once_and_server_notice_keeps_its_phase() {
+        WALL.set(0);
+        let mut screen = intro();
+        assert!(screen.start(false));
+        assert!(!screen.notice(0));
+        screen.target(3, 1);
+        WALL.set(100_000_000);
+        assert_eq!(screen.selection(), 1.0);
+        assert!((screen.depth() - 0.3).abs() < 1e-14);
+        assert!(!screen.start(false));
+        assert_eq!(screen.depth(), 0.0);
+        for second in 1..=10 {
+            WALL.set(second * 1_000_000_000);
+            assert_eq!(screen.notice(2), second < 5 || second == 10);
+        }
+        assert_eq!(rotation(10_000), std::f32::consts::PI);
+        assert_eq!(rotation(20_000), 0.0);
     }
 }

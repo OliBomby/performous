@@ -5,7 +5,6 @@
 
 #include "configuration.hh"
 #include "controllers.hh"
-#include "platform.hh"
 #include "theme.hh"
 #include "audio.hh"
 #include "i18n.hh"
@@ -27,33 +26,11 @@ void ScreenPaths::exit() {
 }
 
 void ScreenPaths::manageEvent(SDL_Event event) {
-	if (event.type == SDL_KEYDOWN) {
-		SDL_Keycode key = event.key.keysym.scancode;
-		std::uint16_t modifier = event.key.keysym.mod;
-		// Reset to defaults
-		if (key == SDL_SCANCODE_R && modifier & Platform::shortcutModifier()) {
-			config["paths/songs"].reset(modifier & KMOD_ALT);
-			config["paths/system"].reset(modifier & KMOD_ALT);
-			// TODO: Save
-		}
-		else if (key == SDL_SCANCODE_S && modifier & Platform::shortcutModifier()) {
-			writeConfig(getGame(), modifier & KMOD_ALT);
-			getGame().flashMessage((modifier & KMOD_ALT)
-				? _("Settings saved as system defaults.") : _("Settings saved."));
-		}
-	}
+	m_menu.settingsKey(getGame(), menus::Style::Paths, event);
 }
 
 void ScreenPaths::manageEvent(input::NavEvent const& ev) {
-	if (ev.button == input::NavButton::CANCEL) {
-		getGame().activateScreen("Intro");
-	}
-	else if (ev.button == input::NavButton::PAUSE) m_audio.togglePause();
-	else if (ev.button == input::NavButton::DOWN) m_menu.move(1); //one down
-	else if (ev.button == input::NavButton::MOREDOWN) m_menu.move(5); //five down (page-dwon-key)
-	else if (ev.button == input::NavButton::UP) m_menu.move(-1); //one up
-	else if (ev.button == input::NavButton::MOREUP) m_menu.move(-5); //five up (page up key)
-	else if (ev.button == input::NavButton::START) m_menu.action(getGame()); //enter: execute currently selected option.
+	m_menu.navigate(getGame(), m_audio, menus::Style::Paths, ev.button);
 }
 
 void ScreenPaths::generateMenuFromPath(fs::path path) {
@@ -115,7 +92,7 @@ void ScreenPaths::draw() {
 		m_theme->back_h.dimensions.fixedHeight(0.065f);
 		m_theme->back_h.dimensions.stretch(m_menu.dimensions.w(), m_theme->back_h.dimensions.h());
 		auto const& opts = m_menu.getOptions();
-		auto list = m_menu.layout(menus::Style::Paths, 0.0, m_selAnim.get());
+		auto list = m_menu.layout(menus::Style::Paths, 0.0, 0.0);
 		for (std::size_t i = 0; i < list.count; ++i) {
 			auto const& row = list.rows[i];
 			auto const& opt = opts.at(row.index);

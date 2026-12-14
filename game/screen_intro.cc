@@ -5,7 +5,6 @@
 #include "audio.hh"
 #include "i18n.hh"
 #include "controllers.hh"
-#include "platform.hh"
 #include "theme.hh"
 #include "menu.hh"
 #include "game.hh"
@@ -13,22 +12,16 @@
 
 #include <SDL_timer.h>
 
-ScreenIntro::ScreenIntro(Game &game, std::string const& name, Audio& audio): Screen(game, name), m_audio(audio), m_first(true) {
+ScreenIntro::ScreenIntro(Game &game, std::string const& name, Audio& audio): Screen(game, name), m_audio(audio) {
 }
 
 void ScreenIntro::enter() {
 	getGame().showLogo();
 
 	m_audio.playMusic(getGame(), findFile("menu.ogg"), true);
-	m_selAnim = AnimValue(0.0, 10.0);
-	m_submenuAnim = AnimValue(0.0, 3.0);
+	bool warn = m_intro->start(m_audio.hasPlayback());
 	populateMenu();
-	if( m_first ) {
-		std::string msg;
-		if (!m_audio.hasPlayback()) msg = _("No playback devices could be used.\n");
-		if (!msg.empty()) getGame().dialog(msg + _("\nPlease configure some before playing."));
-		m_first = false;
-	}
+	if (warn) getGame().dialog(std::string(_("No playback devices could be used.\n")) + _("\nPlease configure some before playing."));
 	reloadGL();
 	webserversetting = config["game/webserver_access"].ui();
 	m_audio.playSample("notice.ogg");
@@ -44,45 +37,19 @@ void ScreenIntro::exit() {
 }
 
 void ScreenIntro::manageEvent(input::NavEvent const& event) {
-	input::NavButton nav = event.button;
-	if (nav == input::NavButton::CANCEL) {
-		if (m_menu.getSubmenuLevel() == 0) m_menu.moveToLast();  // Move cursor to quit in main menu
-		else m_menu.closeSubmenu(); // One menu level up
-	}
-	else if (nav == input::NavButton::DOWN || nav == input::NavButton::MOREDOWN) m_menu.move(1);
-	else if (nav == input::NavButton::UP || nav == input::NavButton::MOREUP) m_menu.move(-1);
-	else if (nav == input::NavButton::RIGHT && m_menu.getSubmenuLevel() >= 2) m_menu.action(getGame(), 1); // Config menu
-	else if (nav == input::NavButton::LEFT && m_menu.getSubmenuLevel() >= 2) m_menu.action(getGame(), -1); // Config menu
-	else if (nav == input::NavButton::RIGHT && m_menu.getSubmenuLevel() < 2) m_menu.move(1); // Instrument nav hack
-	else if (nav == input::NavButton::LEFT && m_menu.getSubmenuLevel() < 2) m_menu.move(-1); // Instrument nav hack
-	else if (nav == input::NavButton::START) m_menu.action(getGame());
-	else if (nav == input::NavButton::PAUSE) m_audio.togglePause();
-	// Animation targets
-	m_selAnim.setTarget(m_menu.curIndex());
-	m_submenuAnim.setTarget(m_menu.getSubmenuLevel());
+	m_menu.navigate(getGame(), m_audio, menus::Style::Intro, event.button);
+	m_intro->target(m_menu.curIndex(), m_menu.getSubmenuLevel());
 }
 
 void ScreenIntro::manageEvent(SDL_Event event) {
-	if (event.type == SDL_KEYDOWN && m_menu.getSubmenuLevel() > 0) {
-		// These are only available in config menu
-		int key = event.key.keysym.scancode;
-		std::uint16_t modifier = event.key.keysym.mod;
-		if (key == SDL_SCANCODE_R && modifier & Platform::shortcutModifier() && m_menu.current().value) {
-			m_menu.current().value->reset(modifier & KMOD_ALT);
-		}
-		else if (key == SDL_SCANCODE_S && modifier & Platform::shortcutModifier()) {
-			writeConfig(getGame(), modifier & KMOD_ALT);
-			getGame().flashMessage((modifier & KMOD_ALT)
-				? _("Settings saved as system defaults.") : _("Settings saved."));
-		}
-	}
+	m_menu.settingsKey(getGame(), menus::Style::Intro, event);
 }
 
 void ScreenIntro::draw_menu_options() {
 	auto& window = getGame().getWindow();
 	auto const& opts = m_menu.getOptions();
-	auto depth = m_submenuAnim.get();
-	auto list = m_menu.layout(menus::Style::Intro, depth, m_selAnim.get());
+	auto depth = m_intro->depth();
+	auto list = m_menu.layout(menus::Style::Intro, depth, m_intro->selection());
 	float wcounter = 0.0f;
 	theme->back_h.dimensions.fixedHeight(0.038f);
 	theme->back_h.dimensions.stretch(m_menu.dimensions.w(), theme->back_h.dimensions.h());
@@ -123,8 +90,7 @@ void ScreenIntro::draw() {
 	auto& window = getGame().getWindow();
 	glutil::GLErrorChecker glerror("ScreenIntro::draw()");
 	{
-		float anim = static_cast<float>(SDL_GetTicks() % 20000 / 20000.0);
-		ColorTrans c(window, glmath::rotate(static_cast<float>(TAU * anim), glmath::vec3(1.0f, 1.0f, 1.0f)));
+		ColorTrans c(window, glmath::rotate(menus::rotation(SDL_GetTicks()), glmath::vec3(1.0f, 1.0f, 1.0f)));
 		theme->bg.draw(window);
 	}
 	if (m_menu.current().image) m_menu.current().image->draw(window);
@@ -193,12 +159,8 @@ void ScreenIntro::populateMenu() {
 
 void ScreenIntro::draw_webserverNotice() {
 	auto& window = getGame().getWindow();
-	if(m_webserverNoticeTimeout.get() == 0) {
-		m_drawNotice = !m_drawNotice;
-		m_webserverNoticeTimeout.setValue(5);
-	}
-	std::stringstream m_webserverStatusString;
-	if((webserversetting == 1 || webserversetting == 2) && m_drawNotice) {
+	if (m_intro->notice(webserversetting)) {
+		std::stringstream m_webserverStatusString;
 		std::string message = getGame().subscribeWebserverMessages();
 		m_webserverStatusString << _("Webserver active!\n connect to this computer\nusing: ") << message;
 		theme->WebserverNotice.draw(window, m_webserverStatusString.str());

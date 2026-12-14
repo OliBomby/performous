@@ -31,12 +31,6 @@ class ScreenIntro : public Screen {
 	Audio& m_audio;
 	std::unique_ptr<ThemeIntro> theme;
 	Menu m_menu;
-	bool m_first;
-	AnimValue m_selAnim;
-	AnimValue m_submenuAnim;
-	AnimValue m_webserverNoticeTimeout;
-	int webserversetting = 0;
-	#ifdef USE_WEBSERVER
-	bool m_drawNotice = false;
-	#endif
+	rust::Box<menus::Intro> m_intro = menus::intro();
+	unsigned webserversetting = 0;
 };

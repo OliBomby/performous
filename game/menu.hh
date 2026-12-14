@@ -74,6 +74,8 @@ private:
 };
 
 class Game;
+class Audio;
+union SDL_Event;
 
 /// Menu for selecting difficulty etc.
 class Menu {
@@ -88,6 +90,8 @@ public:
 	void select(unsigned sel);
 	/// adjust the selected value
 	void action(Game &game, int dir = 1);
+	void navigate(Game& game, Audio& audio, menus::Style style, input::NavButton button);
+	void settingsKey(Game& game, menus::Style style, SDL_Event const& event);
 	/// clear items
 	void clear(bool save_root = false);
 	/// closes submenu or if in root menu, closes the whole menu

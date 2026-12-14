@@ -2,6 +2,7 @@
 
 #include "audio.hh"
 #include "performous-core/src/game.rs.h"
+#include "performous-core/src/menu.rs.h"
 #include "fs.hh"
 #include "controllers.hh"
 #include "theme.hh"
@@ -35,9 +36,9 @@ void ScreenPractice::exit() {
 }
 
 void ScreenPractice::manageEvent(input::NavEvent const& event) {
-	input::NavButton nav = event.button;
-	if (nav == input::NavButton::CANCEL || nav == input::NavButton::START) getGame().activateScreen("Intro");
-	else if (nav == input::NavButton::PAUSE) m_audio.togglePause();
+	auto action = menus::practice_action(event.button);
+	if (action == menus::Action::ReturnHome) getGame().activateScreen("Intro");
+	else if (action == menus::Action::Pause) m_audio.togglePause();
 	if (auto dev = getGame().controllers.registerDevice(event.source)) {
 		for (input::Event ev; dev->getEvent(ev);) {
 			auto sample = desktop::practice_sample(dev->type, to_underlying(ev.button.id), ev.value);
