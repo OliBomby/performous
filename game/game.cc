@@ -24,8 +24,7 @@ Game::Game(Window& window):
 
 void Game::addScreen(std::unique_ptr<Screen> screen) {
 	auto name = screen->getName();
-	screens.push_back(std::move(screen));
-	if (!m_state->register_screen(rust::String(name))) screens.pop_back();
+	m_state->register_screen(rust::String(name), std::move(screen));
 }
 
 void Game::activateScreen(std::string const& name) {
@@ -38,17 +37,16 @@ void Game::updateScreen() {
 	if (!next.present) return;
 	if (auto screen = getCurrentScreen()) screen->exit();
 	m_state->entered({});  // A failed enter must leave no active screen.
-	screens.at(next.index)->enter();
+	m_state->screen(next.index)->enter();
 	m_state->entered(next);
 }
 
 Screen* Game::getCurrentScreen() {
-	auto current = m_state->current();
-	return current.present ? screens.at(current.index).get() : nullptr;
+	return m_state->current_screen().get();
 }
 
 Screen* Game::getScreen(std::string const& name) {
-	try { return screens.at(m_state->find(name)).get(); }
+	try { return m_state->screen(m_state->find(name)).get(); }
 	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
 }
 

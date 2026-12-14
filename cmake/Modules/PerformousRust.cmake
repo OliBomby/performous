@@ -79,7 +79,7 @@ add_custom_command(OUTPUT "${rust_lib}"
         build --lib --locked --release --target-dir "${rust_dir}" ${rust_args}
     ${rust_merge}
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/chrono.hh game/codec.hh game/song_fwd.hh ${rust_sources}
+    DEPENDS "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/chrono.hh game/codec.hh game/screen.hh game/song_fwd.hh ${rust_sources}
     COMMENT "Building Performous Rust core and C++ bindings"
     VERBATIM)
 add_custom_target(performous_cargo DEPENDS "${rust_lib}")

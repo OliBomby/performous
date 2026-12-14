@@ -955,6 +955,24 @@ compiled, but llvm-lipo 22 could not read the LLVM 23 bitcode. Use a
 compatible archive tool. The macOS desktop still needs linking, packaging
 and execution on a Mac.
 
+### Screen ownership
+
+Each registered name and its native view now occupy a single entry in
+the Rust desktop. Registration transfers unique ownership. A duplicate
+destroys the incoming view without disturbing the existing entry. The
+host borrows the active screen for events, drawing and transition callbacks.
+The views still use C++ for rendering and access to game services.
+
+A small ASan/UBSan C++ harness registered eight screens and one duplicate
+2,000 times against the Rust library. The original pointers survived
+registry growth and transitions. All 18,000 destructors ran exactly once.
+The Linux comparison matched 177 menu, folder and playlist frames, 52 duet
+frames, 114 instrument menu frames and 300 frames of guitar, drums and
+dance, along with the recorded states. All 250 Rust tests passed on Linux
+stable, release and 1.88. Clippy passed. All 297 desktop tests passed in
+Linux release, ASan/UBSan and Windows x64 under Wine. Playback and the
+concurrent library reload test also passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

@@ -1,10 +1,14 @@
 //! Global screen transitions, shortcuts, loading progress and notifications.
 use crate::{animation::Animation, input::ffi::NavButton};
+use cxx::UniquePtr;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "desktop")]
 pub mod ffi {
     extern "C++" {
+        include!("screen.hh");
+        #[namespace = ""]
+        type Screen;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -64,11 +68,12 @@ pub mod ffi {
 
         type Desktop;
         fn desktop() -> Box<Desktop>;
-        fn register_screen(self: &mut Desktop, name: String) -> bool;
+        fn register_screen(self: &mut Desktop, name: String, screen: UniquePtr<Screen>) -> bool;
+        fn screen(self: &Desktop, index: usize) -> &UniquePtr<Screen>;
         fn find(self: &Desktop, name: &str) -> Result<usize>;
         fn activate(self: &mut Desktop, name: &str) -> Result<()>;
         fn next_screen(self: &mut Desktop) -> Slot;
-        fn current(self: &Desktop) -> Slot;
+        fn current_screen(self: &Desktop) -> &UniquePtr<Screen>;
         fn entered(self: &mut Desktop, screen: Slot);
         fn finish(self: &mut Desktop);
         fn finished(self: &Desktop) -> bool;
@@ -144,8 +149,14 @@ impl Notification {
     }
 }
 
+struct RegisteredScreen {
+    name: String,
+    view: UniquePtr<Screen>,
+}
+
 pub struct Desktop {
-    screens: Vec<String>,
+    screens: Vec<RegisteredScreen>,
+    no_screen: UniquePtr<Screen>,
     pending: Option<usize>,
     active: Option<usize>,
     finished: bool,
@@ -163,6 +174,7 @@ pub struct Desktop {
 pub fn desktop() -> Box<Desktop> {
     Box::new(Desktop {
         screens: Vec::new(),
+        no_screen: UniquePtr::null(),
         pending: None,
         active: None,
         finished: false,
@@ -188,18 +200,31 @@ impl From<Option<usize>> for Slot {
 }
 
 impl Desktop {
-    pub fn register_screen(&mut self, name: String) -> bool {
-        if self.screens.contains(&name) {
+    pub fn register_screen(&mut self, name: String, view: UniquePtr<Screen>) -> bool {
+        if self.screens.iter().any(|entry| entry.name == name) {
             return false;
         }
-        self.screens.push(name);
+        self.screens.push(RegisteredScreen { name, view });
         true
+    }
+
+    // Look up the owner only long enough for the native caller to borrow
+    // the screen. Callbacks can then request transitions on this desktop.
+    pub fn screen(&self, index: usize) -> &UniquePtr<Screen> {
+        self.screens
+            .get(index)
+            .map_or(&self.no_screen, |entry| &entry.view)
+    }
+
+    pub fn current_screen(&self) -> &UniquePtr<Screen> {
+        self.active
+            .map_or(&self.no_screen, |index| self.screen(index))
     }
 
     pub fn find(&self, name: &str) -> Result<usize, String> {
         self.screens
             .iter()
-            .position(|s| s == name)
+            .position(|entry| entry.name == name)
             .ok_or_else(|| format!("Screen {name} does not exist"))
     }
 
@@ -260,7 +285,7 @@ impl Desktop {
         let screen = self
             .active
             .and_then(|i| self.screens.get(i))
-            .map(String::as_str);
+            .map(|entry| entry.name.as_str());
         Volume {
             direction,
             music: matches!(screen, Some("Sing" | "Practice")),
@@ -423,9 +448,9 @@ mod tests {
     #[test]
     fn screen_requests_survive_exit_and_enter_callbacks() {
         let mut game = desktop();
-        assert!(game.register_screen("Songs".into()));
-        assert!(game.register_screen("Sing".into()));
-        assert!(!game.register_screen("Sing".into()));
+        assert!(game.register_screen("Songs".into(), UniquePtr::null()));
+        assert!(game.register_screen("Sing".into(), UniquePtr::null()));
+        assert!(!game.register_screen("Sing".into(), UniquePtr::null()));
         game.activate("Sing").unwrap();
         assert!(game.activate("Unknown").is_err());
         let next = game.next_screen();
@@ -435,6 +460,7 @@ mod tests {
         game.activate("Songs").unwrap();
         game.entered(next);
         assert_eq!(game.current(), next);
+        assert!(std::ptr::eq(game.current_screen(), game.screen(next.index)));
         assert!(game.volume(NavButton::VOLUME_DOWN).music);
         let pending = game.next_screen();
         assert!(pending.present);
@@ -443,6 +469,21 @@ mod tests {
         game.entered(pending);
         assert!(!game.volume(NavButton::VOLUME_UP).music);
         assert!(!game.next_screen().present);
+    }
+
+    #[test]
+    fn duplicate_screen_keeps_the_first_owner_and_slot() {
+        let mut game = desktop();
+        assert!(game.register_screen("Songs".into(), UniquePtr::null()));
+        let first = std::ptr::from_ref(game.screen(0));
+        assert!(!game.register_screen("Songs".into(), UniquePtr::null()));
+        assert_eq!(
+            first,
+            std::ptr::from_ref(game.screen(game.find("Songs").unwrap()))
+        );
+        assert!(game.register_screen("Practice".into(), UniquePtr::null()));
+        assert_eq!(game.find("Practice").unwrap(), 1);
+        assert!(std::ptr::eq(game.screen(2), game.current_screen()));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 #include <memory>
 #include <string>
-#include <vector>
+#include "controllers.hh"
 #include "performous-core/src/game.rs.h"
 
 #include "animvalue.hh"
@@ -83,7 +83,6 @@ public:
 
 private:
 	rust::Box<desktop::Desktop> m_state = desktop::desktop();
-	std::vector<std::unique_ptr<Screen>> screens;
 	PlayList currentPlaylist;
 	std::string m_message;
 	SvgTxtTheme m_textMessage;

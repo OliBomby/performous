@@ -63,9 +63,13 @@ The most recent completed changes are as follows.
   a producer only when a read crosses below half capacity or requests
   a seek. Stop also wakes the decoder at EOF.
 
+* `89a74100` selects the macOS targets for Cargo and merges universal
+  archives. The Rust desktop now owns each native screen together with
+  its registered name. Lookup returns a borrowed view for callbacks.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
-ownership, drawing, the song objects and loading thread,
+drawing, the song objects and loading thread,
 live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server dispatcher also remains. Preserve the web frontend. Finish the Rust

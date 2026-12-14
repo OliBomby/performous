@@ -1,24 +1,21 @@
 #pragma once
 
-#include "controllers.hh"
-#include <SDL_events.h>
-#include <cstdint>
 #include <string>
-#include <memory>
 
-class Audio;
+union SDL_Event;
+namespace input { struct NavEvent; }
 class Game;
 
 /// Abstract Class for screens
 class Screen {
   public:
-	/// counstructor
+	/// constructor
 	Screen(Game &game, std::string const& name): m_game(game), m_name(name) {}
 	virtual ~Screen() {}
 	/// Event handler for navigation events
 	virtual void manageEvent(input::NavEvent const& event) = 0;
 	/// Event handler for SDL events
-	virtual void manageEvent(SDL_Event) {}
+	virtual void manageEvent(SDL_Event) = 0;
 	/// prepare screen for drawing
 	virtual void prepare() {}
 	/// draws screen
