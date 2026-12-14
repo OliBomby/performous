@@ -189,7 +189,7 @@ std::list<std::string> getThemes() {
 	return themes;
 }
 
-Paths PathCache::songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user) {
+rust::Vec<assets::Name> assets::songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user) {
 	auto names = [](std::vector<std::string> const& folders) {
 		rust::Vec<assets::Name> result;
 		result.reserve(folders.size());
@@ -198,5 +198,5 @@ Paths PathCache::songFolders(std::vector<std::string> const& system, std::vector
 	};
 	auto shared = names(system);
 	auto local = names(user);
-	return nativePaths(assets::searchPath()->song_folders({shared.data(), shared.size()}, {local.data(), local.size()}));
+	return searchPath()->song_folders({shared.data(), shared.size()}, {local.data(), local.size()});
 }

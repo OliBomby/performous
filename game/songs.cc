@@ -8,7 +8,6 @@
 #include "rust/cxx.h"
 #include "log.hh"
 #include "platform.hh"
-#include "profiler.hh"
 #include "song.hh"
 
 #include <fmt/format.h>
@@ -48,27 +47,34 @@ void Songs::reload() {
 	}
 }
 
-const std::string SONGS_CACHE_JSON_FILE = "songs.json";
-
 struct Songs::FolderVisitor final : library::Visitor {
 	Songs& songs;
-	fs::path const& parent;
-	FolderVisitor(Songs& owner, fs::path const& directory) : songs(owner), parent(directory) {}
+	explicit FolderVisitor(Songs& owner) : songs(owner) {}
 
-	void visit(library::Entry const& entry, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
+	rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const> path) const override {
+		auto name = formatPath(assets::path(path));
+		rust::Vec<std::uint8_t> bytes;
+		bytes.reserve(name.size());
+		for (auto c: name) bytes.push_back(static_cast<std::uint8_t>(c));
+		return bytes;
+	}
+
+	void export_list() override { songs.dumpSongs_internal(); }
+
+	bool visit(rust::Slice<std::uint8_t const> root, library::Entry const& entry, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
 		if (entry.event == library::Event::Error) {
-			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", parent, std::string(entry.message));
-			return;
+			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", assets::path(root), std::string(entry.message));
+			return false;
 		}
 		try {
 			auto p = assets::path({entry.path.data(), entry.path.size()});
 			if (entry.event == library::Event::DepthLimit) {
 				SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", p);
-				return;
+				return false;
 			}
 			if (entry.event == library::Event::Ignored) {
 				SpdLogger::debug(LogSystem::SONGS, "Ignoring metadata/backup file {}", p.filename().string());
-				return;
+				return false;
 			}
 			SongPtr song;
 			std::unique_lock<std::mutex> duplicateLock;
@@ -98,11 +104,13 @@ struct Songs::FolderVisitor final : library::Visitor {
 			songs.m_database.addSong(song);
 			std::unique_lock lock(songs.m_mutex);
 			songs.m_store->publish(std::move(song));
+			return true;
 		} catch (SongParserException const& e) {
 			SpdLogger::warn(LogSystem::SONGS, "{}", e);
 		} catch (std::exception const& e) {
-			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", parent, e.what());
+			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", assets::path(root), e.what());
 		}
+		return false;
 	}
 };
 
@@ -111,56 +119,10 @@ void Songs::reload_internal(std::vector<std::string> const& system, std::vector<
 		std::unique_lock<std::shared_mutex> l(m_mutex);
 		m_store->clear();
 	}
-	SpdLogger::notice(LogSystem::SONGCACHE, "Reading song cache file...");
-	Profiler prof("songloader");
-
-	auto cache = loadCache();
-
-	prof("load-cache");
-	SpdLogger::notice(LogSystem::SONGCACHE, "Finished reading the song cache. Will now check songs on disk to update it if necessary.");
-
-	auto paths = PathCache::songFolders(system, user);
-
-	for (auto it = paths.begin(); m_progress->running() && it != paths.end(); ++it) { //loop through stored directories from config
-		std::string msg{fmt::format("Scanning directory={}.", *it)};
-		try {
-			if (!fs::is_directory(*it)) {
-				SpdLogger::info(LogSystem::SONGS, "Not scanning directory={} (no such directory).", *it);
-				continue;
-			}
-			size_t count = loadedSongs();
-			FolderVisitor visitor(*this, *it);
-			cache->visit_folder(assets::bytes(it->u8string()), *m_progress, visitor);
-			size_t diff = loadedSongs() - count;
-			if (diff > 0 && m_progress->running()) {
-				fmt::format_to(std::back_inserter(msg), "\n{}Loaded {} songs.", SpdLogger::newLineDec, diff);
-				SpdLogger::info(LogSystem::SONGS, msg);
-			}
-		} catch (std::exception& e) {
-			fmt::format_to(std::back_inserter(msg), "\n{}Error scanning folder. Exception={}", SpdLogger::newLineDec, e.what());
-			SpdLogger::error(LogSystem::SONGS, msg);
-		}
-	}
-	prof("build-list");
-
-	// A cancelled scan must not replace the previous complete cache.
-	if (!m_progress->running()) return;
-	dumpSongs_internal();
-	SpdLogger::notice(LogSystem::SONGS, "Done. Loaded {} songs.", loadedSongs());
-	cache->save((PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE).u8string(), *m_progress);
-	SpdLogger::notice(LogSystem::SONGS, "Done updating cache.");
-}
-
-rust::Box<library::Refresh> Songs::loadCache() {
-	const fs::path file = PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE;
-	try {
-		auto data = library::read_cache(file.u8string());
-		if (data.skipped) SpdLogger::warn(LogSystem::SONGCACHE, "Ignoring {} invalid entries in {}", data.skipped, file);
-		return m_progress->begin_refresh(std::move(data));
-	} catch (rust::Error const& e) {
-		SpdLogger::warn(LogSystem::SONGCACHE, "Cannot read {}. Rebuilding cache: {}", file, e.what());
-		return library::refresh(0);
-	}
+	auto paths = assets::songFolders(system, user);
+	auto cache = (PathCache::getCacheDir() / "songs.json").u8string();
+	FolderVisitor visitor(*this);
+	m_progress->reload(assets::bytes(cache), {paths.data(), paths.size()}, visitor);
 }
 
 void Songs::update() {

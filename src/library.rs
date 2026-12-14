@@ -2,6 +2,7 @@
 mod cache;
 mod chart;
 mod import;
+mod loader;
 mod parser;
 pub use chart::empty_chart;
 mod directory;
@@ -60,12 +61,15 @@ pub mod ffi {
 
         type Visitor;
         fn song_random_index() -> i32;
+        fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
+        fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
         fn visit(
             self: Pin<&mut Visitor>,
+            root: &[u8],
             entry: &Entry,
             cached: &mut [Cached],
             headers: &mut Vec<Header>,
-        ) -> Result<()>;
+        ) -> Result<bool>;
     }
 
     #[derive(Clone)]
@@ -279,26 +283,20 @@ pub mod ffi {
         fn cache_header(self: &Chart) -> Result<Header>;
         fn export_row(self: &Chart) -> Result<ExportSong>;
         fn drop_notes(self: &mut Chart);
-        fn read_cache(path: &str) -> Result<Cache>;
         type Progress;
         fn progress() -> Box<Progress>;
         fn start(self: &Progress) -> bool;
-        fn running(self: &Progress) -> bool;
         fn finish(self: &Progress);
         fn cancel(self: &Progress);
         fn done(self: &Progress) -> bool;
         fn take_notice(self: &Progress) -> bool;
 
-        type Refresh;
-        fn refresh(capacity: usize) -> Box<Refresh>;
-        fn begin_refresh(self: &Progress, cache: Cache) -> Box<Refresh>;
-        fn visit_folder(
-            self: &mut Refresh,
-            root: &[u8],
-            progress: &Progress,
+        fn reload(
+            self: &Progress,
+            cache: &[u8],
+            folders: &[Name],
             visitor: Pin<&mut Visitor>,
         ) -> Result<()>;
-        fn save(self: &mut Refresh, path: &str, state: &Progress) -> Result<()>;
 
         type Store;
         fn store() -> Box<Store>;

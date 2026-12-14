@@ -54,7 +54,6 @@ struct PathCache {
 	static fs::path const& getShareDir();  ///< Get Performous system-level data folder.
 	static fs::path const& getLocaleDir();  ///< Get the system local folder.
 
-	static Paths songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user);
 };
 
 std::string formatPath(const fs::path& target);

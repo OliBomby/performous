@@ -70,7 +70,6 @@ class Songs {
 
   private:
 	using View = rust::Vec<library::Live>;
-	rust::Box<library::Refresh> loadCache();
 
 	void dumpSongs_internal();
 	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);

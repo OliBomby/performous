@@ -12,11 +12,13 @@ namespace library {
 	// Use the same stream as a freshly parsed song, including stale entries.
 	inline std::int32_t song_random_index() noexcept { return std::rand(); }
 
-	// The loading thread owns the visitor for one directory. The desktop
+	// The loading thread owns the visitor for the full scan. The desktop
 	// captures metadata while holding the browser lock for a repeated song.
 	struct Visitor {
 		virtual ~Visitor() = default;
-		virtual void visit(Entry const&, rust::Slice<Cached>, rust::Vec<Header>&) = 0;
+		virtual rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const>) const = 0;
+		virtual bool visit(rust::Slice<std::uint8_t const> root, Entry const&, rust::Slice<Cached>, rust::Vec<Header>&) = 0;
+		virtual void export_list() = 0;
 	};
 }
 

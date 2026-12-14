@@ -95,7 +95,7 @@ impl Refresh {
         self.headers.push(header);
     }
 
-    pub fn save(&mut self, path: &str, state: &Progress) -> io::Result<()> {
+    pub fn save(&mut self, path: impl AsRef<std::path::Path>, state: &Progress) -> io::Result<()> {
         if state.running() {
             save_cache(path, std::mem::take(&mut self.headers))?;
         }
@@ -150,10 +150,6 @@ impl Progress {
         }
         index
     }
-
-    pub(super) fn begin_refresh(&self, cache: Cache) -> Box<Refresh> {
-        self.index_cache(cache, super::ffi::song_random_index)
-    }
 }
 
 impl Refresh {
@@ -177,19 +173,5 @@ impl Refresh {
             visit(&entry, cached, &mut self.headers)?;
         }
         Ok(())
-    }
-
-    pub(super) fn visit_folder(
-        &mut self,
-        root: &[u8],
-        progress: &Progress,
-        mut visitor: std::pin::Pin<&mut super::ffi::Visitor>,
-    ) -> io::Result<()> {
-        self.walk(root, progress, |entry, cached, headers| {
-            visitor
-                .as_mut()
-                .visit(entry, cached.map_or(&mut [], std::slice::from_mut), headers)
-                .map_err(io::Error::other)
-        })
     }
 }

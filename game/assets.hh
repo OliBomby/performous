@@ -19,4 +19,5 @@ namespace assets {
 		return path({name.bytes.data(), name.bytes.size()});
 	}
 	std::shared_ptr<Roots const> searchPath();
+	rust::Vec<Name> songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user);
 }

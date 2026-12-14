@@ -148,7 +148,7 @@ fn encode(h: Header) -> Value {
     Value::Object(obj)
 }
 
-pub fn read_cache(path: &str) -> io::Result<Cache> {
+pub fn read_cache(path: impl AsRef<Path>) -> io::Result<Cache> {
     let bytes = match fs::read(path) {
         Ok(data) => data,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Cache::default()),
@@ -175,8 +175,8 @@ fn write_headers(out: impl Write, headers: Vec<Header>) -> io::Result<()> {
     Ok(())
 }
 
-pub fn save_cache(path: &str, headers: Vec<Header>) -> io::Result<()> {
-    let path = Path::new(path);
+pub fn save_cache(path: impl AsRef<Path>, headers: Vec<Header>) -> io::Result<()> {
+    let path = path.as_ref();
     let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
     let file = File::create_new(&temp)?;
     let result = (|| {
