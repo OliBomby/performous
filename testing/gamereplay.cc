@@ -1,7 +1,7 @@
 #include "gamereplay.hh"
 
 #include "game/animvalue.hh"
-#include "game/danceengine.hh"
+#include "game/dancesteps.hh"
 #include "game/guitarengine.hh"
 
 #include <fmt/format.h>
@@ -58,13 +58,12 @@ namespace {
 		return out;
 	}
 
-	/// Replay a dance player through DanceEngine: everything must be equal (no animated values or randomness)
+	/// Replay a dance player through the Rust dance engine: everything must be equal (no animated values or randomness)
 	ReplayResult replayDance(nlohmann::json const& report, nlohmann::json const& player) {
 		charts::DanceTracks tracks;
 		for (auto const& s: report.at("song").at("stops")) tracks.stops.push_back({s[0].get<double>(), s[1].get<double>()});
-		DanceEngine::Listener listener;
-		DanceEngine engine(listener, tracks);
-		engine.settings.missPenalty = player.at("settings").at("game/instrument_miss_penalty").get<bool>();
+		auto engine = dance::player(tracks);
+		bool const penalty = player.at("settings").at("game/instrument_miss_penalty").get<bool>();
 
 		ReplayResult result;
 		State expected;
@@ -72,20 +71,20 @@ namespace {
 		double frameTime = 0.0;
 		auto compare = [&](State const& want, char const* where, std::size_t index) {
 			++result.checks;
-			result.maxScoreDiff = std::max(result.maxScoreDiff, std::abs(engine.score() - want.score) / std::max(1.0, std::abs(want.score)));
+			result.maxScoreDiff = std::max(result.maxScoreDiff, std::abs(engine->score().points - want.score) / std::max(1.0, std::abs(want.score)));
 			// Scores are sums of whole points: equal, but compared as floating point values
-			bool const sameScore = std::abs(engine.score() - want.score) <= 1e-12 * std::max(1.0, std::abs(want.score));
-			if (sameScore && engine.streak() == want.streak && engine.longestStreak() == want.longestStreak) return;
+			bool const sameScore = std::abs(engine->score().points - want.score) <= 1e-12 * std::max(1.0, std::abs(want.score));
+			if (sameScore && engine->score().streak == want.streak && engine->score().longest == want.longestStreak) return;
 			if (result.mismatches++ < 5) {
 				result.firstMismatches.push_back(fmt::format(
 				  "entry {} ({}) at chart time {:.3f}: score {} vs recorded {}, streak {}/{} vs {}/{}",
-				  index, where, frameTime, engine.score(), want.score, engine.streak(), engine.longestStreak(),
+				  index, where, frameTime, engine->score().points, want.score, engine->score().streak, engine->score().longest,
 				  want.streak, want.longestStreak));
 			}
 		};
 		auto endFrame = [&](std::size_t index, bool stateFollows) {
 			if (!frameOpen) return;
-			engine.update(frameTime);
+			engine->update(frameTime, penalty);
 			frameOpen = false;
 			if (!stateFollows) compare(expected, "frame", index);
 		};
@@ -95,26 +94,26 @@ namespace {
 			std::string const type = e[0].get<std::string>();
 			if (type == "f") {
 				endFrame(i, false);
-				frameTime = engine.beginFrame(e[1].get<double>());
+				frameTime = engine->begin_frame(e[1].get<double>()).time;
 				frameOpen = true;
 				++result.frames;
 			} else if (type == "i") {
-				engine.input(frameTime, e[1].get<unsigned>(), e[2].get<double>() != 0.0);
+				engine->input(frameTime, e[1].get<unsigned>(), e[2].get<double>() != 0.0, penalty);
 			} else if (type == "s") {
 				endFrame(i, true);
 				expected = {e[1].get<double>(), 0.0, e[2].get<int>(), e[3].get<int>()};
 				compare(expected, "state", i);
 			} else if (type == "c") {
-				engine.setNotes(danceNotesOf(player.at("charts").at(e[1].get<std::size_t>())));
+				engine->set_steps(dance::ordered_steps(danceNotesOf(player.at("charts").at(e[1].get<std::size_t>()))));
 			} else if (type == "j") {
-				engine.resetScore();
+				engine->reset_score();
 			} else {
 				throw std::runtime_error("Unknown entry type " + type);
 			}
 		}
 		endFrame(entries.size(), false);
-		result.finalScore = engine.score();
-		result.longestStreak = engine.longestStreak();
+		result.finalScore = engine->score().points;
+		result.longestStreak = engine->score().longest;
 		return result;
 	}
 }

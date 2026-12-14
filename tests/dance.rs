@@ -171,3 +171,61 @@ fn parsed_modes_keep_first_duplicate_and_drop_arrows_without_losing_headers() {
     assert_eq!(charts.tracks[0].mode, "dance-double");
     assert_eq!(charts.tracks[1].mode, "dance-single");
 }
+
+#[test]
+fn live_session_applies_stops_before_input_and_resets_the_join_counter() {
+    use performous_core::{
+        charts::ffi::{DanceTracks, Stop},
+        dance::{ffi::Step, session},
+        instrument::participate,
+    };
+    let mut pad = session(&DanceTracks {
+        stops: vec![Stop {
+            begin: 1.,
+            duration: 2.,
+        }],
+        ..Default::default()
+    });
+    let mut participant = participate(-1.);
+    assert!(pad.notes_begin().is_infinite());
+    pad.select_steps(
+        "dance-single",
+        2,
+        vec![
+            Step {
+                begin: 1.,
+                end: 1.,
+                panel: 0,
+                ..Default::default()
+            },
+            Step {
+                begin: 3.,
+                end: 3.,
+                panel: 1,
+                ..Default::default()
+            },
+        ],
+    );
+    assert_eq!(pad.level(), 2);
+    assert_eq!(pad.notes_begin(), 1.);
+    assert_eq!(pad.report().charts()[0].track, "dance-single");
+    assert_eq!(pad.report().charts()[0].level, 2);
+    let frame = pad.start_frame(1.75, true, &mut participant);
+    assert!(frame.stopped);
+    assert_eq!(frame.time, 1.);
+    pad.press(0, 0, 1.);
+    pad.end_frame(false, &mut participant);
+    assert_eq!(pad.game().score().streak, 1);
+    assert_eq!(pad.displayed_score(), 0);
+    pad.start_frame(3.2, true, &mut participant);
+    pad.press(0, 0, 0.);
+    pad.end_frame(false, &mut participant);
+    assert_eq!(participant.passed, 1);
+    assert_eq!(pad.displayed_score(), 5000);
+    pad.start_frame(5.5, true, &mut participant);
+    pad.end_frame(true, &mut participant);
+    assert_eq!(participant.passed, 0);
+    pad.rejoin();
+    assert_eq!(pad.displayed_score(), 0);
+    assert_eq!(pad.game().score().longest, 0);
+}

@@ -40,7 +40,6 @@ set(GAME_SOURCES
 	"../game/analyzer.cc"
 	"../game/color.cc"
 	"../game/configitem.cc"
-	"../game/danceengine.cc"
 	"../game/database.cc"
 	"../game/ffmpeg.cc"
 	"../game/fs.cc"

@@ -54,11 +54,11 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +#include "log.hh"
  #include "dancegraph.hh"
  #include "configuration.hh"
- #include "song.hh"
-@@ -69,6 +71,18 @@
+ #include "dancesteps.hh"
+@@ -60,6 +62,18 @@
+ 	double time = m_audio.getPosition();
  	time -= config["audio/controller_delay"].f();
  	doUpdates();
- 	m_recorder->frame(time);
 +	// AUTOPLAY: feed the scripted events that are due (song time before the stops)
 +	while (m_autoPos < m_autoEvents.size() && std::get<0>(m_autoEvents[m_autoPos]) <= time) {
 +		input::InputEvent ev{};
@@ -71,13 +71,13 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +		++m_autoPos;
 +	}
 +	double const autoTime = time;
- 	m_engine.settings.missPenalty = config["game/instrument_miss_penalty"].b();
- 	time = m_engine.beginFrame(time);
- 	bool difficulty_changed = false;
-@@ -93,6 +107,21 @@
- 	m_engine.update(time);
- 	if (difficulty_changed) m_player.active(); // if difficulty is changed, m_dead would get incorrect
- 	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
+ 	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_player);
+ 	if (frame.stopped) onStop();
+ 	time = frame.time;
+@@ -78,6 +92,21 @@
+ 
+ 	handleCountdown(time, m_session->notes_begin());
+ 	if (int streak = m_session->end_frame(difficulty_changed, m_player)) onBigStreak(streak);
 +	if (m_autoEnd > 0.0 && autoTime > m_autoEnd) {
 +		m_autoEnd = -1.0;
 +		saveReport();
@@ -103,24 +103,23 @@ diff --git a/game/dancegraph.hh b/game/dancegraph.hh
  #pragma once
 +#include <nlohmann/json_fwd.hpp>
  
- #include "danceengine.hh"
+ #include "performous-core/src/dance.rs.h"
  #include "instrumentgraph.hh"
 @@ -15,6 +16,7 @@
  	 */
  	void draw(double time) override;
  	void engine() override;
 +	void autoplay(nlohmann::json const& player, double end);
- 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
+ 	unsigned getScore() const override { return m_session->displayed_score(); }
  	bool canSaveReport() const override { return true; }
  	void saveReport() override;
-@@ -54,5 +56,8 @@
+@@ -44,4 +46,7 @@
+ 	Texture m_arrows_cursor;
+ 	Texture m_arrows_hold;
  	Texture m_mine;
- 
- 	// Misc
 +	std::vector<std::tuple<double, unsigned, double>> m_autoEvents;
 +	std::size_t m_autoPos = 0;
 +	double m_autoEnd = -1.0;
- 	rust::Box<recording::Recorder> m_recorder = recording::recorder();
  };
 diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 --- a/game/guitargraph.cc

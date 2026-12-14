@@ -1,4 +1,6 @@
 //! Dance chart clock, panel state and scoring. Chart time freezes during stops.
+mod session;
+pub use session::{Session, session};
 mod view;
 pub use view::{View, beat_strip, icon, new_view, tail};
 
@@ -75,6 +77,12 @@ pub mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type DanceNote = crate::display::ffi::DanceNote;
+        include!("performous-core/src/instrument.rs.h");
+        #[namespace = "instrument"]
+        type Participation = crate::instrument::ffi::Participation;
+        include!("performous-core/src/recording.rs.h");
+        #[namespace = "recording"]
+        type Recorder = crate::recording::Recorder;
     }
     struct Icon {
         vertices: [Vertex; 4],
@@ -112,18 +120,31 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        type View;
-        fn new_view() -> Box<View>;
-        fn reset_hits(self: &mut View, count: usize);
-        fn light(self: &mut View, panel: u32, down: bool);
-        fn prepare(
-            self: &mut View,
-            game: &Dance,
+        type Session;
+        fn session(tracks: &DanceTracks) -> Box<Session>;
+        fn select_steps(self: &mut Session, track: &str, level: u32, steps: Vec<Step>);
+        fn level(self: &Session) -> u32;
+        fn notes_begin(self: &Session) -> f64;
+        fn game(self: &Session) -> &Dance;
+        fn report(self: &Session) -> &Recorder;
+        fn start_frame(
+            self: &mut Session,
+            song_time: f64,
+            penalty: bool,
+            participant: &mut Participation,
+        ) -> Frame;
+        fn press(self: &mut Session, button: u32, panel: u32, value: f64);
+        fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
+        fn rejoin(self: &mut Session);
+        fn displayed_score(self: &Session) -> u32;
+        fn draw(
+            self: &mut Session,
             song_time: f64,
             layout: &Layout,
             beats: &[f64],
             scene: &mut Scene,
         );
+
         fn layout(mode: &str) -> Layout;
         fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
         type Dance;

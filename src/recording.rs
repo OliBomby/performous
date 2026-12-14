@@ -46,6 +46,7 @@ pub mod ffi {
         level: u32,
     }
     extern "Rust" {
+        #[derive(ExternType)]
         type Recorder;
         fn recorder() -> Box<Recorder>;
         fn frame(self: &mut Recorder, time: f64);

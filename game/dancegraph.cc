@@ -1,5 +1,6 @@
 #include "dancegraph.hh"
 #include "configuration.hh"
+#include "dancesteps.hh"
 #include "song.hh"
 #include "i18n.hh"
 #include "graphic/view_trans.hh"
@@ -23,8 +24,7 @@ namespace {
 /// Constructor
 DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Claim dev):
   InstrumentGraph(game, audio, song, std::move(dev)),
-  m_level(DanceDifficulty::BEGINNER),
-  m_engine(*this, song.chart.dance),
+  m_session(dance::session(song.chart.dance)),
   m_beat(findFile("dancebeat.svg")),
   m_arrows(findFile("arrows.svg")),
   m_arrows_cursor(findFile("arrows_cursor.svg")),
@@ -50,10 +50,7 @@ bool DanceGraph::selectLevel(int level) {
 	auto const& dance = m_song.chart.dance;
 	auto index = dance.find_steps(m_tracks->current(), static_cast<unsigned>(level));
 	if (index == dance.tracks.size()) return false;
-	m_engine.setNotes(dance.tracks[index]);
-	m_view->reset_hits(m_engine.notes().size());
-	m_level = DanceDifficulty(level);
-	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
+	m_session->select_steps(m_tracks->current(), static_cast<unsigned>(level), dance::ordered_steps(dance.tracks[index]));
 	updateJoinMenu();
 	return true;
 }
@@ -63,9 +60,9 @@ void DanceGraph::engine() {
 	double time = m_audio.getPosition();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	m_recorder->frame(time);
-	m_engine.settings.missPenalty = config["game/instrument_miss_penalty"].b();
-	time = m_engine.beginFrame(time);
+	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_player);
+	if (frame.stopped) onStop();
+	time = frame.time;
 	bool difficulty_changed = false;
 	// Handle all events
 	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
@@ -75,19 +72,12 @@ void DanceGraph::engine() {
 			difficulty_changed = true;
 			adjustSelection();
 		} else if (control.dispatch == instrument::Dispatch::Play) {
-			m_recorder->input(control.button, ev.value, 0.0);
-			m_engine.input(time, control.panel, ev.value != 0.0);
-			m_view->light(control.panel, ev.value != 0.0);
+			m_session->press(control.button, control.panel, ev.value);
 		}
 	}
 
-	// Countdown to start
-	double const notesBegin = m_engine.getNotesBeginTime();
-	handleCountdown(time, notesBegin);
-
-	m_engine.update(time);
-	if (difficulty_changed) m_player.active(); // if difficulty is changed, m_dead would get incorrect
-	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
+	handleCountdown(time, m_session->notes_begin());
+	if (int streak = m_session->end_frame(difficulty_changed, m_player)) onBigStreak(streak);
 }
 
 void DanceGraph::onStop() {
@@ -99,15 +89,11 @@ void DanceGraph::onBigStreak(int streak) {
 	  Color(1.0f, 0.0f, 0.0f), 1.0f, m_popupText.get()));
 }
 
-void DanceGraph::onNotePassed(double time) {
-	m_player.note_passed(time);
-}
-
 void DanceGraph::saveReport() {
 	recording::Options options{};
 	options.instrument = recording::Instrument::Dance;
 	options.settings.missPenalty = config["game/instrument_miss_penalty"].b();
-	writeReport(*m_recorder, m_song.filename, options);
+	writeReport(m_session->report(), m_song.filename, options);
 }
 
 void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
@@ -119,7 +105,7 @@ void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
 
 void DanceGraph::draw(double time) {
 	auto const& beats = m_song.chart.timeline.beats;
-	m_view->prepare(m_engine.core(), time, m_layout, {beats.data(), beats.size()}, m_scene);
+	m_session->draw(time, m_layout, {beats.data(), beats.size()}, m_scene);
 	auto& window = m_game.getWindow();
 	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
 	dimensions.screenTop().middle(static_cast<float>(m_cx.get())).stretch(static_cast<float>(m_width.get()), 1.0f);
@@ -173,8 +159,8 @@ void DanceGraph::drawInfo(Dimensions dimensions) {
 		m_text.dimensions.screenBottom(-0.35f).middle(0.32f * dimensions.w());
 		m_text.draw(window, std::to_string(unsigned(getScore())));
 		m_text.dimensions.screenBottom(-0.32f).middle(0.32f * dimensions.w());
-		m_text.draw(window, std::to_string(unsigned(m_engine.streak())) + "/"
-		  + std::to_string(unsigned(m_engine.longestStreak())));
+		auto const& score = m_session->game().score();
+		m_text.draw(window, std::to_string(unsigned(score.streak)) + "/" + std::to_string(unsigned(score.longest)));
 	}
 	drawPopups();
 }
