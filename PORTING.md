@@ -800,6 +800,23 @@ tests passed on Linux, under ASan/UBSan and under Wine. The sanitizer build
 completed 100 rounds of the six reader tests and 360 library requests with
 reloads. The replay generation patch still applies.
 
+### Playlist popup and folder rows
+
+The browser owns the playlist popup cursor and dispatches Play, Shuffle,
+View, Clear and Back in Rust. Queue changes still run through the live
+desktop playlist. The folder picker and playlist viewer consume translated
+Rust captions directly without a second set of callback objects. The
+folder picker uses the Rust navigation state and the viewer draws the
+selection from the same list that handles controller input.
+
+In an offscreen Linux run, the original and Rust versions matched the
+selected rows and all 38 sampled frames while opening the popup, moving
+past its final row, going back, shuffling and clearing a queue. The intro,
+paths and playlist replays matched 59 frames and selected rows apiece.
+The three config files compared equal. All 240 Rust tests passed on
+stable, release and 1.88. Clippy passed with warnings denied, and all 294
+desktop tests passed on Linux release and under ASan/UBSan.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

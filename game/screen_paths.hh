@@ -30,6 +30,8 @@ class ScreenPaths: public Screen {
 	Audio& m_audio;
 	Songs& m_songs;
 	std::unique_ptr<ThemeAudioDevices> m_theme;
-	Menu m_menu;
+	menus::State m_menu = menus::state();
+	rust::Vec<menus::Caption> m_labels;
+	Dimensions m_menuDimensions;
 };
 

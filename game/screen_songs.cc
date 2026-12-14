@@ -4,6 +4,7 @@
 #include "configuration.hh"
 #include "database.hh"
 #include "i18n.hh"
+#include "log.hh"
 #include "platform.hh"
 #include "screen_sing.hh"
 #include "screen_playlist.hh"
@@ -19,7 +20,6 @@ ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Song
   Screen(game, name), m_audio(audio), m_songs(songs), m_database(database) {}
 
 void ScreenSongs::enter() {
-	m_menu.close();
 	m_songs.setFilter(m_picker->search());
 	m_audio.fadeout(getGame());
 	m_picker->enter({
@@ -31,7 +31,8 @@ void ScreenSongs::enter() {
 		 _("drums or keytar"), _("full band")},
 		{_("random order"), _("sorted by song"), _("sorted by artist"), _("sorted by edition"),
 		 _("sorted by genre"), _("sorted by path"), _("sorted by language"), _("sorted by score"),
-		 _("sort by most sung"), _("sort by file time"), _("sorted by creator")}
+		 _("sort by most sung"), _("sort by file time"), _("sorted by creator")},
+		{_("Play"), _("Shuffle"), _("View playlist"), _("Clear playlist"), _("Back")}
 	});
 	reloadGL();
 }
@@ -47,7 +48,6 @@ void ScreenSongs::reloadGL() {
 
 void ScreenSongs::exit() {
 	m_covers.clear();
-	m_menu.clear();
 	m_menuTheme.reset();
 	m_instrumentList.reset();
 	theme.reset();
@@ -63,13 +63,29 @@ void ScreenSongs::exit() {
 void ScreenSongs::manageEvent(input::NavEvent const& event) {
 	using browser::Action;
 	auto command = m_picker->handle(event.button, event.menu,
-		{m_menu.isOpen(), m_songs.empty(), m_songs.typeNum() != 0,
+		{m_songs.empty(), m_songs.typeNum() != 0,
 		 getGame().getCurrentPlayList().isEmpty()});
 	switch (command.action) {
 		case Action::Idle: break;
 		case Action::Pause: m_audio.togglePause(); break;
-		case Action::MenuMove: m_menu.move(command.amount); break;
-		case Action::MenuAction: m_menu.action(getGame()); break;
+		case Action::PlayQueue:
+		case Action::Shuffle:
+		case Action::ClearQueue:
+		case Action::Back: {
+			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}",
+				std::string(m_picker->playlist_titles().at(static_cast<std::size_t>(command.amount))));
+			auto& queue = getGame().getCurrentPlayList();
+			if (command.action == Action::PlayQueue) {
+				queue.addSong(m_songs.currentPtr());
+				sing();
+			} else if (command.action == Action::Shuffle) queue.shuffle();
+			else if (command.action == Action::ClearQueue) queue.clear();
+			break;
+		}
+		case Action::ViewQueue:
+			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
+			getGame().activateScreen("Playlist");
+			break;
 		case Action::Select: m_songs.setToTarget(command.amount); break;
 		case Action::Advance: m_songs.advance(command.amount); break;
 		case Action::Sort: m_songs.sortChange(getGame(), static_cast<Songs::SortChange>(command.amount)); break;
@@ -77,7 +93,6 @@ void ScreenSongs::manageEvent(input::NavEvent const& event) {
 		case Action::Seek: m_audio.seek(command.amount); break;
 		case Action::Play: if (addSong()) sing(); break;
 		case Action::Queue: addSong(); break;
-		case Action::Playlist: createPlaylistMenu(); m_menu.open(); break;
 		case Action::ClearSearch: m_songs.setFilter(m_picker->search()); break;
 		case Action::Intro: getGame().activateScreen("Intro"); break;
 	}
@@ -235,7 +250,11 @@ void ScreenSongs::draw() {
 		theme->hiscores.draw(window, hiscore);
 	}
 	// Menus on top of everything
-	if (m_menu.isOpen()) m_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
+	if (m_picker->popup_open()) {
+		auto titles = m_picker->playlist_titles();
+		drawMenuOverlay(getGame().getWindow(), *m_menuTheme, m_menuDimensions, titles.size(),
+			m_picker->popup_index(), {}, [&](std::size_t i) { return std::string(titles[i]); });
+	}
 }
 
 
@@ -312,29 +331,4 @@ void ScreenSongs::drawInstruments(Dimensions dim) const {
 		auto const& icon = layout.entries[i];
 		drawIcon(icon.sprite, dim.left(icon.x));
 	}
-}
-
-void ScreenSongs::createPlaylistMenu() {
-	m_menu.clear();
-	m_menu.add(MenuOption(_("Play"), "")).call([this]() {
-		getGame().getCurrentPlayList().addSong(m_songs.currentPtr());
-		m_picker->close_menu();
-		m_menu.close();
-		sing();
-	});
-	m_menu.add(MenuOption(_("Shuffle"), "")).call([this]() {
-		getGame().getCurrentPlayList().shuffle();
-		m_picker->close_menu();
-		m_menu.close();
-	});
-	m_menu.add(MenuOption(_("View playlist"), "")).screen("Playlist");
-	m_menu.add(MenuOption(_("Clear playlist"), "")).call([this]() {
-		getGame().getCurrentPlayList().clear();
-		m_picker->close_menu();
-		m_menu.close();
-	});
-	m_menu.add(MenuOption(_("Back"), "")).call([this]() {
-		m_picker->close_menu();
-		m_menu.close();
-	});
 }

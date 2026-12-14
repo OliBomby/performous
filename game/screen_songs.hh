@@ -41,7 +41,6 @@ private:
 	void update();
 	bool addSong(); ///< Add current song to playlist. Returns true if the playlist was empty.
 	void sing(); ///< Enter singing screen with current playlist.
-	void createPlaylistMenu();
 
 	Audio& m_audio;
 	Songs& m_songs;
@@ -56,5 +55,5 @@ private:
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;
 	rust::Box<browser::Screen> m_picker = browser::screen();
-	Menu m_menu;
+	Dimensions m_menuDimensions;
 };

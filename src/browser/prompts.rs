@@ -5,6 +5,7 @@ use super::{ffi::Labels, preview::Timers};
 #[derive(Default)]
 pub struct Screen {
     pub(super) timers: Timers,
+    pub(super) popup: Option<crate::menu::ffi::State>,
     pub menu: u32,
     pub info: i32,
     pub jukebox: bool,
@@ -51,7 +52,20 @@ impl Screen {
     pub fn jukebox(&self) -> bool {
         self.jukebox
     }
+    pub fn popup_open(&self) -> bool {
+        self.popup.is_some()
+    }
+
+    pub fn popup_index(&self) -> usize {
+        self.popup.as_ref().map_or(0, |nav| nav.selected as usize)
+    }
+
+    pub fn playlist_titles(&self) -> &[String] {
+        &self.labels.playlist
+    }
+
     pub fn close_menu(&mut self) {
+        self.popup = None;
         self.menu = 1;
     }
     pub fn leave_jukebox(&mut self) {

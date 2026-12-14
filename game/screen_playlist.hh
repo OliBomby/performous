@@ -35,7 +35,8 @@ public:
 	void exit();
 	void reloadGL();
 private:
-	Menu overlay_menu;
+	rust::Vec<menus::Caption> m_options;
+	Dimensions m_menuDimensions;
 	Audio& m_audio;
 	Songs& m_songs;
 	void createSongListMenu();

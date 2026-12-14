@@ -110,6 +110,7 @@ pub mod ffi {
         open: String,
         kinds: [String; 7],
         orders: [String; 11],
+        playlist: [String; 5],
     }
     extern "C++" {
         include!("performous-core/src/input.rs.h");
@@ -152,7 +153,6 @@ pub mod ffi {
     }
     #[derive(Copy, Clone, Debug, Default)]
     struct Context {
-        menu_open: bool,
         empty: bool,
         filtered: bool,
         playlist_empty: bool,
@@ -161,8 +161,11 @@ pub mod ffi {
     enum Action {
         Idle,
         Pause,
-        MenuMove,
-        MenuAction,
+        PlayQueue,
+        Shuffle,
+        ViewQueue,
+        ClearQueue,
+        Back,
         Select,
         Advance,
         Sort,
@@ -170,7 +173,6 @@ pub mod ffi {
         Seek,
         Play,
         Queue,
-        Playlist,
         ClearSearch,
         Intro,
     }
@@ -187,7 +189,9 @@ pub mod ffi {
         fn search(self: &Screen) -> &str;
         fn menu(self: &Screen) -> u32;
         fn jukebox(self: &Screen) -> bool;
-        fn close_menu(self: &mut Screen);
+        fn popup_open(self: &Screen) -> bool;
+        fn popup_index(self: &Screen) -> usize;
+        fn playlist_titles(self: &Screen) -> &[String];
         fn leave_jukebox(self: &mut Screen);
         fn empty_message(self: &Screen, kind: u16) -> &str;
         fn prompt(self: &Screen, empty: bool, kind: u16, order: u16, playlist_empty: bool) -> &str;

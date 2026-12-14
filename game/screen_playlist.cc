@@ -41,7 +41,7 @@ void ScreenPlaylist::reloadGL() {
 }
 
 void ScreenPlaylist::exit() {
-	overlay_menu.clear();
+	m_options.clear();
 	m_viewer->clear();
 	m_menuTheme.reset();
 	theme.reset();
@@ -112,8 +112,9 @@ void ScreenPlaylist::draw() {
 	draw_menu_options();
 	//menu on top of everything
 	if (!m_viewer->choices().empty()) {
-		overlay_menu.select(m_viewer->selected());
-		overlay_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
+		auto selected = m_viewer->selected();
+		drawMenuOverlay(window, *m_menuTheme, m_menuDimensions, m_options.size(), selected,
+			std::string(m_options.at(selected).comment), [&](std::size_t i) { return std::string(m_options[i].name); });
 	}
 	if (getGame().getCurrentPlayList().takeRemoteEdit()) createSongListMenu();
 	auto snapshot = getGame().getCurrentPlayList().snapshot();
@@ -132,19 +133,19 @@ void ScreenPlaylist::draw() {
 
 void ScreenPlaylist::showOptions() {
 	using playlist::Choice;
-	overlay_menu.clear();
+	m_options.clear();
 	for (auto choice: m_viewer->choices()) {
 		switch (choice) {
-			case Choice::Continue: overlay_menu.add(MenuOption(_("Continue"), _("Continue playing"))); break;
-			case Choice::Add: overlay_menu.add(MenuOption(_("Add songs"), _("Open the song browser to add more songs"))); break;
-			case Choice::Shuffle: overlay_menu.add(MenuOption(_("Shuffle"), _("Randomize the order of the playlist"))); break;
-			case Choice::Clear: overlay_menu.add(MenuOption(_("Clear and exit"), _("Remove all the songs from the list"))); break;
-			case Choice::Start: overlay_menu.add(MenuOption(_("Continue"), _("Start the song already!"))); break;
-			case Choice::PlayFirst: overlay_menu.add(MenuOption(_("Play first"), _("Ignore the playlist's order and play this song first"))); break;
-			case Choice::Remove: overlay_menu.add(MenuOption(_("Remove"), _("Remove this song from the list"))); break;
-			case Choice::MoveUp: overlay_menu.add(MenuOption(_("Move up"), _("Move this song up the list"))); break;
-			case Choice::MoveDown: overlay_menu.add(MenuOption(_("Move down"), _("Move this song down the list"))); break;
-			case Choice::Back: overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))); break;
+			case Choice::Continue: m_options.push_back({_("Continue"), _("Continue playing")}); break;
+			case Choice::Add: m_options.push_back({_("Add songs"), _("Open the song browser to add more songs")}); break;
+			case Choice::Shuffle: m_options.push_back({_("Shuffle"), _("Randomize the order of the playlist")}); break;
+			case Choice::Clear: m_options.push_back({_("Clear and exit"), _("Remove all the songs from the list")}); break;
+			case Choice::Start: m_options.push_back({_("Continue"), _("Start the song already!")}); break;
+			case Choice::PlayFirst: m_options.push_back({_("Play first"), _("Ignore the playlist's order and play this song first")}); break;
+			case Choice::Remove: m_options.push_back({_("Remove"), _("Remove this song from the list")}); break;
+			case Choice::MoveUp: m_options.push_back({_("Move up"), _("Move this song up the list")}); break;
+			case Choice::MoveDown: m_options.push_back({_("Move down"), _("Move this song down the list")}); break;
+			case Choice::Back: m_options.push_back({_("Back"), _("Back to playlist viewer")}); break;
 		}
 	}
 }

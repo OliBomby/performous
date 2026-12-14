@@ -222,22 +222,24 @@ fn playlist_and_controller_input_priority() {
     assert_eq!(picker.menu, 0);
     assert_eq!(
         picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
-        Action::Playlist
+        Action::Idle
     );
-    ctx.menu_open = true;
+    assert!(picker.popup_open());
     assert_eq!(
         picker.handle(NavButton::START, NavMenu::A_NEXT, ctx).action,
-        Action::MenuMove
+        Action::Idle
     );
+    assert_eq!(picker.popup_index(), 1);
     assert_eq!(
         picker.handle(NavButton::PAUSE, NavMenu::A_NEXT, ctx).action,
         Action::Pause
     );
     assert_eq!(
         picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
-        Action::MenuAction
+        Action::Shuffle
     );
-    ctx.menu_open = false;
+    assert!(!picker.popup_open());
+    picker.handle(NavButton::NONE, NavMenu::B_NEXT, ctx);
     ctx.playlist_empty = true;
     assert_eq!(
         picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
@@ -456,5 +458,49 @@ fn shared_artist_prefixes_follow_stable_full_key_order_in_both_directions() {
         browser.arrange(&mut keys, descending);
         assert_eq!(browser.visible(), expected);
         assert_eq!(browser.visible()[browser.target()], 155);
+    }
+}
+
+#[test]
+fn playlist_popup_clamps_both_axes_and_keeps_browser_shortcuts() {
+    use performous_core::browser::{
+        ffi::{Action, Context, Labels},
+        screen,
+    };
+    let mut picker = screen();
+    let ctx = Context::default();
+    for (index, action) in [
+        Action::PlayQueue,
+        Action::Shuffle,
+        Action::ViewQueue,
+        Action::ClearQueue,
+        Action::Back,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        picker.enter(Labels {
+            playlist: ["Play", "Shuffle", "View", "Clear", "Back"].map(String::from),
+            ..Default::default()
+        });
+        picker.handle(NavButton::NONE, NavMenu::B_NEXT, ctx);
+        picker.handle(NavButton::START, NavMenu::NONE, ctx);
+        for _ in 0..7 {
+            picker.handle(NavButton::NONE, NavMenu::A_NEXT, ctx);
+        }
+        assert_eq!(picker.playlist_titles()[picker.popup_index()], "Back");
+        for _ in index..4 {
+            picker.handle(NavButton::NONE, NavMenu::B_PREV, ctx);
+        }
+        assert_eq!(
+            picker.handle(NavButton::END, NavMenu::NONE, ctx).action,
+            Action::Select
+        );
+        assert!(picker.popup_open());
+        assert_eq!(picker.popup_index(), index);
+        let selected = picker.handle(NavButton::START, NavMenu::NONE, ctx);
+        assert_eq!((selected.action, selected.amount), (action, index as i32));
+        assert!(!picker.popup_open());
+        assert_eq!(picker.menu, u32::from(action != Action::ViewQueue));
     }
 }

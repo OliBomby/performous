@@ -20,6 +20,7 @@ pub mod ffi {
         name: String,
         comment: String,
     }
+    impl Vec<Caption> {}
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum ItemKind {
         Group,

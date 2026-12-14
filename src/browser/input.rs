@@ -7,6 +7,15 @@ fn command(action: Action, amount: i32) -> Command {
     Command { action, amount }
 }
 
+// The order matches the translated titles in Labels::playlist.
+const PLAYLIST: [Action; 5] = [
+    Action::PlayQueue,
+    Action::Shuffle,
+    Action::ViewQueue,
+    Action::ClearQueue,
+    Action::Back,
+];
+
 impl Screen {
     pub fn handle(&mut self, button: NavButton, axis: NavMenu, context: Context) -> Command {
         self.timers.idle.value.set(0.0);
@@ -16,8 +25,9 @@ impl Screen {
         }
         if matches!(axis, NavMenu::A_PREV | NavMenu::A_NEXT) {
             let dir = if axis == NavMenu::A_PREV { -1 } else { 1 };
-            if context.menu_open {
-                return command(Action::MenuMove, dir);
+            if let Some(popup) = &mut self.popup {
+                popup.step(dir, PLAYLIST.len());
+                return idle;
             }
             return match self.menu {
                 1 => command(Action::Advance, dir),
@@ -68,15 +78,23 @@ impl Screen {
             return idle;
         }
         if button == NavButton::START {
-            if context.menu_open {
-                return command(Action::MenuAction, 0);
+            if let Some(popup) = self.popup.take() {
+                let action = PLAYLIST[popup.selected as usize];
+                // View activates another screen. Its return resets the picker.
+                if action != Action::ViewQueue {
+                    self.menu = 1;
+                }
+                return command(action, popup.selected as i32);
             }
             return match self.menu {
                 0 if context.playlist_empty => {
                     self.menu = 1;
                     command(Action::Queue, 0)
                 }
-                0 => command(Action::Playlist, 0),
+                0 => {
+                    self.popup = Some(crate::menu::state());
+                    idle
+                }
                 1 => command(Action::Play, 0),
                 4 => {
                     self.menu = 1;
@@ -88,8 +106,9 @@ impl Screen {
         }
         if matches!(axis, NavMenu::B_PREV | NavMenu::B_NEXT) {
             let dir = if axis == NavMenu::B_PREV { -1 } else { 1 };
-            if context.menu_open {
-                return command(Action::MenuMove, dir);
+            if let Some(popup) = &mut self.popup {
+                popup.step(dir, PLAYLIST.len());
+                return idle;
             }
             self.menu = (self.menu as i32 - dir).clamp(0, 4) as u32;
         }
