@@ -22,50 +22,6 @@ int PaHostApiNameToHostApiTypeId (const std::string& name) {
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 
-void AudioClock::timeSync(Seconds audioPos, Seconds length) {
-	constexpr Seconds maxError = 100ms;  // Step the clock instead of skewing if over 100 ms off
-	// Full correction requires locking, but we can update max without lock too
-	std::unique_lock<std::mutex> l(m_mutex, std::defer_lock);
-	Seconds max = audioPos + length;
-	if (!l.try_lock()) {
-		if (max > m_max.load()) m_max = max; // Allow increasing m_max
-		return;
-	}
-	// Mutex locked - do a full update
-	auto now = Clock::now();
-	const Seconds sys = pos_internal(now);  // Current position (based on system clock + corrections)
-	const Seconds audio = audioPos;  // Audio time
-	const Seconds diff = audio - sys;
-	// Skew-based correction only if going forward and relatively well synced
-	if (max > m_max.load() && std::abs(diff.count()) < maxError.count()) {
-		constexpr double fudgeFactor = 0.001;  // Adjustment ratio
-		// Update base position (this should not affect the clock)
-		m_baseTime = now;
-		m_basePos = sys;
-		// Apply a VERY ARTIFICIAL correction for clock!
-		const Seconds valadj = length * 0.1 * rand() / RAND_MAX;  // Dither
-		m_skew += (diff < valadj ? -1.0 : 1.0) * fudgeFactor;
-		// Limits to keep things sane in abnormal situations
-		m_skew = clamp(m_skew, -0.01, 0.01);
-	} else {
-		// Off too much, step to correct time
-		m_baseTime = now;
-		m_basePos = audio;
-		m_skew = 0.0;
-	}
-	m_max = max;
-}
-
-Seconds AudioClock::pos_internal(Time now) const {
-	Seconds t = m_basePos + (1.0 + m_skew) * (now - m_baseTime);
-	return std::min<Seconds>(t, m_max);
-}
-
-Seconds AudioClock::pos() const {
-	std::lock_guard<std::mutex> l(m_mutex);
-	return pos_internal(Clock::now());
-}
-
 Music::Music(Audio::Files const& files, unsigned int sr, bool preview, std::shared_ptr<PreviewBeats> beats)
 : srate(sr), m_preview(preview), m_beats(std::move(beats)) {
 	for (auto const& tf /* trackname-filename pair */: files) {
@@ -104,7 +60,7 @@ void PreviewBeats::analyze(AudioBuffer& buffer) {
 bool Music::operator()(float* begin, float* end) {
 	auto samples = static_cast<std::size_t>(end - begin);
 	auto position = m_pos.fetch_add(static_cast<std::int64_t>(samples));
-	m_clock.timeSync(durationOf(position), durationOf(static_cast<std::int64_t>(samples)));
+	m_clock->sync(durationOf(position).count(), durationOf(static_cast<std::int64_t>(samples)).count());
 	bool eof = true;
 	mixbuf.assign(samples, 0.0f);
 	for (auto& kv: tracks) {

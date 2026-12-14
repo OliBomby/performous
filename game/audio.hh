@@ -21,31 +21,6 @@ int PaHostApiNameToHostApiTypeId (const std::string& name);
 
 struct Output;
 
-/**
-* Advanced audio sync code.
-* Produces precise monotonic clock synced to audio output callback (which may suffer of major jitter).
-* Uses system clock as timebase but the clock is skewed (made slower or faster) depending on whether
-* it is late or early. The clock is also stopped if audio output pauses.
-**/
-class AudioClock {
-	mutable std::mutex m_mutex;
-	Time m_baseTime; ///< A reference time (corresponds to m_basePos)
-	Seconds m_basePos = 0.0s; ///< A reference position in song
-	double m_skew = 0.0; ///< The skew ratio applied to system time (since baseTime)
-	std::atomic<Seconds> m_max{ 0.0s }; ///< Maximum output value for the clock (end of the current audio block)
-	/// Get the current position (current time via parameter, no locking)
-	Seconds pos_internal(Time now) const;
-  public:
-	/**
-	* Called from audio callback to keep the clock synced.
-	* @param audioPos the current position in the song
-	* @param length the duration of the current audio block
-	*/
-	void timeSync(Seconds audioPos, Seconds length);
-	/// Get the current position in seconds
-	Seconds pos() const;
-};
-
 class Analyzer;
 
 struct Device {
@@ -163,7 +138,7 @@ class Music {
 	double srate; ///< Sample rate
 	std::atomic<std::int64_t> m_pos{0}; ///< Current sample position
 	bool m_preview;
-	class AudioClock m_clock;
+	rust::Box<playback::AudioClock> m_clock = playback::audio_clock();
 	Seconds durationOf(std::int64_t samples) const { return 1.0s * samples / srate / 2.0; }
 	float* sampleStartPtr = nullptr;
 	float* sampleEndPtr = nullptr;
@@ -180,7 +155,7 @@ class Music {
 		if (std::isfinite(position) && std::abs(position) < 0x1p63) m_pos = static_cast<std::int64_t>(position);
 	}
 	/// Get the current position in seconds
-	double pos() const { return m_clock.pos().count(); }
+	double pos() const { return m_clock->position(); }
 	double duration() const;
 	/// Prepare (seek) all tracks to current position, return true when done (nonblocking)
 	bool prepare();

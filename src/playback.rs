@@ -1,7 +1,9 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
+mod clock;
 mod preview;
 mod video;
 use crate::vocals::note_to_frequency;
+pub use clock::{AudioClock, audio_clock};
 pub use preview::{Preview, preview_beats};
 use std::sync::{Condvar, Mutex, MutexGuard};
 pub use video::{Video, rgb_frame, video_queue};
@@ -32,7 +34,18 @@ pub mod ffi {
         height: u32,
         pixels: Vec<u8>,
     }
+    // SAFETY: noexcept, accepts and returns only a scalar. The legacy game
+    // shares its C random number sequence across audio and visual effects.
+    unsafe extern "C++" {
+        include!("chrono.hh");
+        fn dither(length: f64) -> f64;
+    }
     extern "Rust" {
+        type AudioClock;
+        fn audio_clock() -> Box<AudioClock>;
+        fn sync(self: &AudioClock, audio: f64, length: f64);
+        fn position(self: &AudioClock) -> f64;
+
         type Preview;
         fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;
         fn publish(self: &Preview, detected: &[f64], first_period: f64);
