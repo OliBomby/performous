@@ -77,9 +77,7 @@ void Players::filter_internal() {
 			indices = m_profiles->ordered();
 		}
 	}
-	auto pos = m_profiles->apply_filter({indices.data(), indices.size()});
-	math_cover.reset();
-	math_cover.setTarget(static_cast<std::ptrdiff_t>(pos), count());
+	m_profiles->apply_filter({indices.data(), indices.size()});
 }
 
 PlayerItem Players::operator[](ssize_t pos) const {
@@ -95,5 +93,5 @@ PlayerItem Players::operator[](ssize_t pos) const {
 }
 
 void Players::advance(std::ptrdiff_t diff) {
-	if (!isEmpty()) math_cover.setTarget(static_cast<std::ptrdiff_t>(m_profiles->advance(diff)), count());
+	m_profiles->advance(diff);
 }

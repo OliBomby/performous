@@ -172,8 +172,8 @@ fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
         screen,
     };
     let mut picker = screen();
+    picker.edit(b"query");
     let mut context = Context {
-        searching: true,
         filtered: true,
         ..Default::default()
     };
@@ -201,9 +201,8 @@ fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
                 .action,
             expected
         );
-        if context.searching {
-            context.searching = false;
-        } else {
+        assert!(picker.search().is_empty());
+        if expected == Action::Filter {
             context.filtered = false;
         }
     }
@@ -343,4 +342,74 @@ fn cover_priority_and_background_animation_match_the_texture_thresholds() {
     let wide = background(513.0, 1.1001, std::f64::consts::FRAC_PI_2);
     assert!(wide.zoom);
     assert_eq!(wide.scale, 1.3);
+}
+
+#[test]
+fn search_survives_reentry_and_edits_one_unicode_scalar_at_a_time() {
+    use performous_core::browser::{ffi::Shortcut, screen};
+    let mut picker = screen();
+    let mut browser = new_browser(0);
+    picker.edit("Å曲👩‍🎤".as_bytes());
+    picker.edit(&[0x80]);
+    assert!(browser.set_filter(picker.search()));
+    assert!(!browser.set_filter(picker.search()));
+    picker.menu = 4;
+    picker.jukebox = true;
+    picker.enter(Default::default());
+    assert_eq!(picker.menu(), 1);
+    assert!(!picker.jukebox());
+    assert_eq!(picker.shortcut(42, false), Shortcut::Backspace);
+    assert_eq!(picker.search(), "Å曲👩‍");
+    assert_eq!(browser.filter(), "Å曲👩‍🎤");
+    assert!(browser.set_filter(""));
+    assert_eq!(picker.search(), "Å曲👩‍");
+}
+
+#[test]
+fn translated_prompts_keep_spacing_and_search_filter_sort_precedence() {
+    use performous_core::browser::{ffi::Labels, screen};
+    let mut picker = screen();
+    let mut labels = Labels {
+        no_search: "search".into(),
+        no_filter: "filter".into(),
+        no_songs: "empty".into(),
+        website: "download".into(),
+        search: "zoek".into(),
+        songs: "liedjes".into(),
+        options: "opties".into(),
+        sort: "sort: ".into(),
+        filter: "type: ".into(),
+        scores: "scores".into(),
+        jukebox: "jukebox".into(),
+        start: "start".into(),
+        open: "open".into(),
+        ..Default::default()
+    };
+    labels.orders[2] = "artist".into();
+    labels.kinds[1] = "dance".into();
+    picker.enter(labels);
+    assert_eq!(
+        picker.prompt(false, 0, 0, true),
+        "zoek   ↔ liedjes    ↕ opties"
+    );
+    assert_eq!(picker.prompt(false, 0, 2, true), "artist");
+    assert_eq!(picker.prompt(false, 1, 2, true), "dance");
+    picker.menu = 0;
+    assert_eq!(picker.prompt(false, 1, 2, true), "↵ start");
+    assert_eq!(picker.prompt(false, 1, 2, false), "↵ open");
+    picker.menu = 2;
+    assert_eq!(picker.prompt(false, 1, 2, false), "↔ sort:  artist");
+    picker.menu = 3;
+    assert_eq!(picker.prompt(false, 1, 2, false), "↔ type:  dance");
+    picker.menu = 4;
+    assert_eq!(picker.prompt(false, 1, 2, false), "↔ scores   ↵ jukebox");
+    assert_eq!(picker.prompt(true, 0, 2, false), "download");
+    assert_eq!(picker.empty_message(0), "empty");
+    assert_eq!(picker.prompt(true, 1, 2, false), "dance");
+    assert_eq!(picker.empty_message(1), "filter");
+    picker.edit(b"title");
+    assert_eq!(picker.prompt(true, 1, 2, false), "title");
+    assert_eq!(picker.empty_message(1), "search");
+    picker.close_menu();
+    assert_eq!(picker.prompt(false, 1, 2, false), "title");
 }

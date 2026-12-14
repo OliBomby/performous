@@ -18,10 +18,7 @@
 #include <cstring>
 
 ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database):
-  Screen(game, name), m_audio(audio), m_database(database), m_players(database.m_players)
-{
-	m_players.setAnimMargins(5.0, 5.0);
-}
+  Screen(game, name), m_audio(audio), m_database(database), m_players(database.m_players) {}
 
 void ScreenPlayers::enter() {
 	const auto scaler = NoteGraphScalerFactory(config).create(m_song->getVocalTrack(0u));

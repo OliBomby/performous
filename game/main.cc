@@ -30,8 +30,7 @@
 #include <boost/predef/os/windows.h>
 #include <cstring>
 #include <fmt/format.h>
-#include <SDL_keyboard.h>
-#include <SDL_scancode.h>
+#include <SDL.h>
 #include <spdlog/spdlog.h>
 
 #include <cstdlib>

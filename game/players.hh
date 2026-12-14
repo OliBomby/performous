@@ -33,9 +33,7 @@ public:
 	bool isEmpty() const { return count() == 0; }
 	void advance(std::ptrdiff_t diff);
 	std::optional<PlayerId> currentId() const { return static_cast<PlayerId>(m_profiles->selection()); }
-	double currentPosition() { return math_cover.getValue(); }
-	double currentVelocity() const { return math_cover.getVelocity(); }
-	void setAnimMargins(double left, double right) { math_cover.setMargins(left, right); }
+	double currentPosition() const { return static_cast<double>(m_profiles->selection()); }
 	PlayerItem current() const { return (*this)[static_cast<ssize_t>(m_profiles->selection())]; }
 	void setFilter(std::string const& filter);
 
@@ -44,5 +42,4 @@ private:
 	rust::Box<profiles::Profiles> m_profiles = profiles::new_profiles();
 	std::map<PlayerId, fs::path> m_picturePaths;
 	std::string m_filter;
-	AnimAcceleration math_cover;
 };

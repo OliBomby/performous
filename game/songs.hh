@@ -43,32 +43,25 @@ class Songs {
 	void setToTarget(int target);
 	/// get current id
 	std::ptrdiff_t currentId() const { return static_cast<std::ptrdiff_t>(m_browser->target()); }
-	/// gets current position
-	double currentPosition() { return math_cover.getValue(); }
-	/// gets current velocity
-	double currentVelocity() const { return math_cover.getVelocity(); }
-	/// sets margins for animation
-	void setAnimMargins(double left, double right) { math_cover.setMargins(left, right); }
+	// The original cover selector always returns its target. Its song
+	// count stays zero, so the easing branch is never entered.
+	double currentPosition() const { return static_cast<double>(currentId()); }
 	/// @return current song
 	std::shared_ptr<Song> currentPtr() const;
 	/// @return current song
 	Song& current();
 	/// @return current Song
 	Song const& current() const;
-	/// filters songlist by regular expression
-	void setFilter(std::string const& regex);
+	/// Match the query with the active ICU collator.
+	void setFilter(rust::Str query);
 	/// Get the current song type filter number
 	unsigned short typeNum() const { return m_browser->kind(); }
-	/// Description of the current song type filter
-	std::string typeDesc() const;
 	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1};
 	/// Change song type filter (diff is normally -1 or 1; 0 has special meaning of reset)
 	void typeChange(SortChange diff);
 	/// Cycle song type filters by filter category (0 = none, 1..4 = different categories)
 	void typeCycle(unsigned short cat);
 	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
-	/// Description of the current sort mode
-	std::string getSortDescription() const;
 	/// Change sorting mode (diff is normally -1 or 1)
 	void sortChange(Game&, SortChange diff);
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
@@ -87,7 +80,6 @@ class Songs {
 	void reload_internal(fs::path const& p, library::Refresh& cache);
 	void filter_internal();
 	void arrange(View const& source, bool refresh, bool descending);
-	void syncTarget();
 
 	std::string m_songlist;
 	// The loading thread and browser exchange snapshots under m_mutex.
@@ -97,10 +89,6 @@ class Songs {
 	View m_view;
 	rust::Box<browser::Browser> m_browser;
 	std::mutex m_browserMutex;
-	bool m_firstUpdate = true;
-	AnimValue m_updateTimer;
-	AnimAcceleration math_cover;
-	std::string m_filter;
 	Database & m_database;
 	std::thread m_thread;
 	mutable std::shared_mutex m_mutex;

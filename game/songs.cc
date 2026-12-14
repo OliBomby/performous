@@ -3,7 +3,6 @@
 #include "database.hh"
 #include "unicode.hh"
 #include "fs.hh"
-#include "i18n.hh"
 #include "performous-core/src/library.rs.h"
 #include "rust/cxx.h"
 #include "log.hh"
@@ -17,13 +16,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
-#include <iostream>
-#include <fstream>
 #include <stdexcept>
 
 Songs::Songs(Database& database, std::string const& songlist)
  : m_songlist(songlist), m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database) {
-	m_updateTimer.setTarget(getInf());
 	reload();
 }
 
@@ -179,36 +175,31 @@ void Songs::update() {
 		std::shared_lock lock(m_mutex);
 		changed = m_store->changed();
 	}
-	if (changed && m_updateTimer.get() > 0.5) filter_internal();
-	if (m_firstUpdate) {
-		m_firstUpdate = false;
-		math_cover.reset();
-		setToTarget(0);
-	}
+	if (m_browser->refresh_due(changed)) filter_internal();
+	if (m_browser->first_update()) setToTarget(0);
 }
 
-void Songs::setFilter(std::string const& val) {
-	if (m_filter == val) return;
-	m_filter = val;
-	filter_internal();
+void Songs::setFilter(rust::Str query) {
+	if (m_browser->set_filter(query)) filter_internal();
 }
 
 void Songs::filter_internal() {
-	m_updateTimer.setValue(0.0);
+	m_browser->begin_filter();
+	auto query = m_browser->filter();
 	View filtered;
 	{
 		std::unique_lock lock(m_mutex);
 		filtered = m_store->read_changes();
 	}
-	if (!m_filter.empty() || typeNum() != 0) {
+	if (!query.empty() || typeNum() != 0) {
 		try {
-			auto filter = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(m_filter));
+			auto filter = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
 			icu::ErrorCode error;
 			auto end = std::remove_if(filtered.begin(), filtered.end(), [&](library::Live const& item) {
 				auto const& s = item.song;
 				if (typeNum() && !m_browser->accepts({s->hasDance(), s->hasVocals(), s->hasDuet(),
 					s->hasGuitars(), s->hasDrums(), s->hasKeyboard()})) return true;
-				if (m_filter.empty()) return false;
+				if (query.empty()) return false;
 				auto text = icu::UnicodeString::fromUTF8(s->strFull());
 				icu::StringSearch search(filter, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 				return search.first(error) == USEARCH_DONE;
@@ -223,19 +214,6 @@ void Songs::filter_internal() {
 	m_view = std::move(filtered);
 }
 
-std::string Songs::typeDesc() const {
-	switch (typeNum()) {
-		case 0: return _("show all songs");
-		case 1: return _("has dance");
-		case 2: return _("has vocals");
-		case 3: return _("has duet");
-		case 4: return _("has guitar");
-		case 5: return _("drums or keytar");
-		case 6: return _("full band");
-	}
-	throw std::logic_error("Internal error: unknown type filter in Songs::typeDesc");
-}
-
 void Songs::typeChange(SortChange diff) {
 	m_browser->change_kind(to_underlying(diff));
 	filter_internal();
@@ -244,24 +222,6 @@ void Songs::typeChange(SortChange diff) {
 void Songs::typeCycle(unsigned short cat) {
 	m_browser->cycle(cat);
 	filter_internal();
-}
-
-std::string Songs::getSortDescription() const {
-	using browser::Order;
-	switch (m_browser->order()) {
-		case Order::Random: return _("random order");
-		case Order::Title: return _("sorted by song");
-		case Order::Artist: return _("sorted by artist");
-		case Order::Edition: return _("sorted by edition");
-		case Order::Genre: return _("sorted by genre");
-		case Order::Path: return _("sorted by path");
-		case Order::Language: return _("sorted by language");
-		case Order::Score: return _("sorted by score");
-		case Order::MostSung: return _("sort by most sung");
-		case Order::FileTime: return _("sort by file time");
-		case Order::Creator: return _("sorted by creator");
-	}
-	throw std::logic_error("Internal error: unknown sort order in Songs::getSortDescription");
 }
 
 void Songs::sortChange(Game& game, SortChange diff) {
@@ -332,7 +292,6 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 		});
 	}
 	m_browser->arrange({keys.data(), keys.size()}, descending);
-	syncTarget();
 }
 
 SongPtr Songs::currentPtr() const {
@@ -391,16 +350,10 @@ void Songs::dumpSongs_internal() {
 	}
 }
 
-void Songs::syncTarget() {
-	math_cover.setTarget(currentId(), static_cast<std::ptrdiff_t>(size()));
-}
-
 void Songs::setToTarget(int target) {
 	m_browser->navigate(target, false);
-	syncTarget();
 }
 
 void Songs::advance(int diff) {
 	m_browser->navigate(diff, true);
-	syncTarget();
 }

@@ -587,6 +587,26 @@ does not invalidate the visible view, and that releasing the view frees
 its old song. The 38 browser frames, saved scores, cache and separate
 32-song XML export including the cover link matched the original.
 
+All 293 tests passed with ASan and UBSan on the C++ side. The video run
+completed seeks, restart, reload and exit. A separate local run rebuilt
+six malformed cache entries and completed 360 concurrent library requests,
+three scans and 113 playMusic calls including menu and preview changes.
+
+### Browser input and prompts
+
+The Rust picker retains typed text across visits, separately from a filter
+applied by the playlist or web client. It builds prompts once per entry
+from desktop translations. The refresh timer only advances when a change
+is pending. Both song covers and player portraits read the Rust selection
+directly. The original AnimAcceleration never updated its song count, so
+getValue always returned the target without interpolation.
+
+All 223 Rust tests passed on stable and 1.88, Clippy passed, and the 293
+Linux desktop tests passed. Two 38-frame runs matched all pixels and
+selection states, including high scores, Unicode input, backspace, filter
+changes and empty results. The 512-song sort and search driver matched
+all 13,365 reference lines. Some action timings still need improvement.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

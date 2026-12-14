@@ -13,10 +13,11 @@
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
 
+#include <cstring>
+
 ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
   Screen(game, name), m_audio(audio), m_songs(songs), m_database(database)
 {
-	m_songs.setAnimMargins(5.0, 5.0);
 	// Using AnimValues as a simple timers counting seconds
 	m_clock.setTarget(getInf());
 	m_idleTimer.setTarget(getInf());
@@ -24,9 +25,19 @@ ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Song
 
 void ScreenSongs::enter() {
 	m_menu.close();
-	m_songs.setFilter(m_search.text);
+	m_songs.setFilter(m_picker->search());
 	m_audio.fadeout(getGame());
-	m_picker = browser::screen();
+	m_picker->enter({
+		_("Sorry, no songs match the search!"), _("Sorry, no songs match the filter!"),
+		_("No songs found!"), _("Visit performous.org for free songs"),
+		_("<type in to search>"), _("songs"), _("options"), _("sort order: "), _("type filter: "),
+		_("hiscores"), _("jukebox mode"), _("start a playlist with this song!"), _("open the playlist menu"),
+		{_("show all songs"), _("has dance"), _("has vocals"), _("has duet"), _("has guitar"),
+		 _("drums or keytar"), _("full band")},
+		{_("random order"), _("sorted by song"), _("sorted by artist"), _("sorted by edition"),
+		 _("sorted by genre"), _("sorted by path"), _("sorted by language"), _("sorted by score"),
+		 _("sort by most sung"), _("sort by file time"), _("sorted by creator")}
+	});
 	reloadGL();
 }
 
@@ -57,8 +68,8 @@ void ScreenSongs::exit() {
 void ScreenSongs::manageEvent(input::NavEvent const& event) {
 	using browser::Action;
 	m_idleTimer.setValue(0.0);
-	auto command = m_picker.handle(event.button, event.menu,
-		{m_menu.isOpen(), m_songs.empty(), !m_search.text.empty(), m_songs.typeNum() != 0,
+	auto command = m_picker->handle(event.button, event.menu,
+		{m_menu.isOpen(), m_songs.empty(), m_songs.typeNum() != 0,
 		 getGame().getCurrentPlayList().isEmpty()});
 	switch (command.action) {
 		case Action::Idle: break;
@@ -73,7 +84,7 @@ void ScreenSongs::manageEvent(input::NavEvent const& event) {
 		case Action::Play: if (addSong()) sing(); break;
 		case Action::Queue: addSong(); break;
 		case Action::Playlist: createPlaylistMenu(); m_menu.open(); break;
-		case Action::ClearSearch: m_search.text.clear(); m_songs.setFilter(m_search.text); break;
+		case Action::ClearSearch: m_songs.setFilter(m_picker->search()); break;
 		case Action::Intro: getGame().activateScreen("Intro"); break;
 	}
 }
@@ -81,16 +92,16 @@ void ScreenSongs::manageEvent(input::NavEvent const& event) {
 void ScreenSongs::manageEvent(SDL_Event event) {
 	// Handle less common, keyboard only keys
 	if (event.type == SDL_TEXTINPUT) {
-		m_search += event.text.text;
-		m_songs.setFilter(m_search.text);
+		m_picker->edit({reinterpret_cast<std::uint8_t const*>(event.text.text), std::strlen(event.text.text)});
+		m_songs.setFilter(m_picker->search());
 	}
 	else if (event.type == SDL_KEYDOWN) {
 		auto const& key = event.key.keysym;
 		using browser::Shortcut;
-		switch (m_picker.shortcut(key.scancode, key.mod & Platform::shortcutModifier())) {
+		switch (m_picker->shortcut(key.scancode, key.mod & Platform::shortcutModifier())) {
 			case Shortcut::Ignore: break;
-			case Shortcut::Backspace: m_search.backspace(); m_songs.setFilter(m_search.text); break;
-			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_search.text); break;
+			case Shortcut::Backspace: m_songs.setFilter(m_picker->search()); break;
+			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_picker->search()); break;
 			case Shortcut::Sort: m_songs.sortChange(getGame(), Songs::SortChange::FORWARD); break;
 			case Shortcut::Vocals: m_songs.typeCycle(2); break;
 			case Shortcut::Band: m_songs.typeCycle(3); break;
@@ -98,18 +109,18 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 			case Shortcut::Dance: m_songs.typeCycle(1); break;
 		}
 	}
-	if (m_songs.empty()) m_picker.jukebox = false;
+	if (m_songs.empty()) m_picker->leave_jukebox();
 }
 
 void ScreenSongs::update() {
-	getGame().showLogo(!m_picker.jukebox);
+	getGame().showLogo(!m_picker->jukebox());
 	if (m_previewBeats) {
 		auto beats = m_previewBeats->take();
 		m_previewSong->beats.insert(m_previewSong->beats.end(), beats.begin(), beats.end());
 	}
 	if (!browser::poll_library(m_idleTimer.get())) return;
 	m_songs.update();
-	auto action = m_picker.preview(m_idleTimer.get(), m_audio.isPaused(), m_audio.output().ended());
+	auto action = m_picker->preview(m_idleTimer.get(), m_audio.isPaused(), m_audio.output().ended());
 	if (action != browser::Preview::Keep) {
 		m_songs.advance(1);
 		m_idleTimer.setValue(0.0);
@@ -123,7 +134,7 @@ void ScreenSongs::update() {
 	m_playing = std::move(music);
 	// Clear the old content and load new content if available
 	m_songbg.reset(); m_video.reset();
-	double pstart = (!m_picker.jukebox && song ? song->getPreviewStart() : 0.0);
+	double pstart = (!m_picker->jukebox() && song ? song->getPreviewStart() : 0.0);
 	m_previewSong = song;
 	m_previewBeats.reset();
 	if (song && pstart > 0.0 && !song->hasControllers()) {
@@ -201,7 +212,7 @@ void ScreenSongs::drawMultimedia() {
 		}
 		if (m_video.get()) m_video->render(window, time);
 	}
-	if (!m_picker.jukebox) {
+	if (!m_picker->jukebox()) {
 		m_songbg_ground->draw(window);
 		theme->bg.draw(window);
 		drawCovers();
@@ -212,53 +223,22 @@ void ScreenSongs::draw() {
 	update();
 	drawMultimedia();
 
-	auto hiscore = std::string{};
-	std::string songText, orderText;
-	// Test if there are no songs
+	std::string songText, hiscore;
 	if (m_songs.empty()) {
-		// Format the song information text
-		if (!m_search.text.empty()) {
-			songText = _("Sorry, no songs match the search!");
-			orderText = m_search.text;
-		} else if (m_songs.typeNum()) {
-			songText = _("Sorry, no songs match the filter!");
-			orderText = m_songs.typeDesc();
-		} else {
-			songText = _("No songs found!");
-			orderText = _("Visit performous.org for free songs");
-		}
+		songText = std::string(m_picker->empty_message(m_songs.typeNum()));
 	} else {
 		Song& song = m_songs.current();
-		// Format the song information text
 		songText = fmt::format("{}: {}", song.artist, song.title);
 		hiscore = m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so());
-		// Escaped bytes of UTF-8 must be used here for compatibility with Windows (MSVC, mingw)
-		char const* VERT_ARROW = "\xe2\x86\x95";  // ↕
-		char const* HORIZ_ARROW = "\xe2\x86\x94";  // ↔
-		char const* ENTER = "\xe2\x86\xb5";  // ↵
-		switch (m_picker.menu) {
-		case 1:
-			if (!m_search.text.empty()) orderText.append(m_search.text);
-			else if (m_songs.typeNum()) orderText.append(m_songs.typeDesc());
-			else if (m_songs.sortNum()) orderText.append(m_songs.getSortDescription());
-			else fmt::format_to(std::back_inserter(orderText), "{}   {} {}    {} {}", _("<type in to search>"), HORIZ_ARROW, _("songs"), VERT_ARROW, _("options"));
-			break;
-		case 2: fmt::format_to(std::back_inserter(orderText), "{} {} {}", HORIZ_ARROW, _("sort order: "), m_songs.getSortDescription()); break;
-		case 3: fmt::format_to(std::back_inserter(orderText), "{} {} {}", HORIZ_ARROW, _("type filter: "), m_songs.typeDesc()); break;
-		case 4: fmt::format_to(std::back_inserter(orderText), "{} {}   {} {}", HORIZ_ARROW, _("hiscores"), ENTER, _("jukebox mode")); break;
-		case 0:
-			bool empty = getGame().getCurrentPlayList().isEmpty(); 
-			orderText = fmt::format(fmt::runtime("{} {}"), ENTER, empty ? _("start a playlist with this song!") : _("open the playlist menu"));
-			break;
-		}
 	}
 
-	if (m_picker.jukebox) drawJukebox();
+	if (m_picker->jukebox()) drawJukebox();
 	else {
 		auto& window = getGame().getWindow();
 		// Draw song and order texts
 		theme->song.draw(window, songText);
-		theme->order.draw(window, orderText);
+		bool playlistEmpty = m_picker->menu() == 0 && getGame().getCurrentPlayList().isEmpty();
+		theme->order.draw(window, std::string(m_picker->prompt(m_songs.empty(), m_songs.typeNum(), m_songs.sortNum(), playlistEmpty)));
 		drawInstruments(Dimensions(1.0f).fixedHeight(0.09f).right(0.45f).screenTop(0.02f));
 		theme->hiscores.draw(window, hiscore);
 	}
@@ -285,7 +265,7 @@ void ScreenSongs::drawCovers() {
 		}
 	}
 	float beat = browser::pulse(idle, time, beats, controllers, quarter);
-	auto selected = m_picker.menu == 1 ? static_cast<std::size_t>(m_songs.currentId()) : m_songs.size();
+	auto selected = m_picker->menu() == 1 ? static_cast<std::size_t>(m_songs.currentId()) : m_songs.size();
 	auto covers = browser::covers(position, selected, m_songs.size(), virtH(), beat);
 	for (std::size_t i = 0; i < covers.count; ++i) {
 		auto const& cover = covers.entries[i];
@@ -305,7 +285,7 @@ void ScreenSongs::drawCovers() {
 	// Draw the playlist
 	auto snapshot = getGame().getCurrentPlayList().snapshot();
 	auto const& playlist = *snapshot;
-	float c = static_cast<float>(m_picker.menu == 0 /* Playlist */ ? beat : 1.0);
+	float c = static_cast<float>(m_picker->menu() == 0 /* Playlist */ ? beat : 1.0);
 	ColorTrans c1(window, Color(c, c, c));
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
 		Texture& s = m_covers.get(*playlist[i]);
@@ -351,23 +331,23 @@ void ScreenSongs::createPlaylistMenu() {
 	m_menu.clear();
 	m_menu.add(MenuOption(_("Play"), "")).call([this]() {
 		getGame().getCurrentPlayList().addSong(m_songs.currentPtr());
-		m_picker.menu = 1;
+		m_picker->close_menu();
 		m_menu.close();
 		sing();
 	});
 	m_menu.add(MenuOption(_("Shuffle"), "")).call([this]() {
 		getGame().getCurrentPlayList().shuffle();
-		m_picker.menu = 1;
+		m_picker->close_menu();
 		m_menu.close();
 	});
 	m_menu.add(MenuOption(_("View playlist"), "")).screen("Playlist");
 	m_menu.add(MenuOption(_("Clear playlist"), "")).call([this]() {
 		getGame().getCurrentPlayList().clear();
-		m_picker.menu = 1;
+		m_picker->close_menu();
 		m_menu.close();
 	});
 	m_menu.add(MenuOption(_("Back"), "")).call([this]() {
-		m_picker.menu = 1;
+		m_picker->close_menu();
 		m_menu.close();
 	});
 }

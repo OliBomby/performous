@@ -1,5 +1,6 @@
 //! Automatic browsing and the shared browser/playlist cover policy.
-use super::ffi::{Background, CoverArt, Preview, Screen};
+use super::Screen;
+use super::ffi::{Background, CoverArt, Preview};
 
 pub fn poll_library(idle: f64) -> bool {
     idle >= 0.3

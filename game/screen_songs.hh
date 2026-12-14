@@ -6,7 +6,6 @@
 #include "theme.hh"
 #include "song.hh" // for MusicFiles class
 #include "songs.hh"
-#include "textinput.hh"
 #include "video.hh"
 #include "playlist.hh"
 #include "menu.hh"
@@ -56,10 +55,9 @@ private:
 	std::shared_ptr<PreviewBeats> m_previewBeats;
 	AnimValue m_clock;
 	AnimValue m_idleTimer;
-	TextInput m_search;
 	std::unique_ptr<Texture> m_instrumentList;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;
-	browser::Screen m_picker = browser::screen();
+	rust::Box<browser::Screen> m_picker = browser::screen();
 	Menu m_menu;
 };

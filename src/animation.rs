@@ -6,15 +6,6 @@ use std::cell::Cell;
 mod ffi {
     extern "Rust" {
         fn advance(value: f64, target: f64, rate: f64, duration: f64) -> f64;
-        fn ease(
-            position: &mut f64,
-            velocity: &mut f64,
-            target: f64,
-            left: f64,
-            songs: u32,
-            right: f64,
-            duration: f64,
-        );
     }
 
     // SAFETY: the desktop clock is a noexcept scalar read. The replay driver

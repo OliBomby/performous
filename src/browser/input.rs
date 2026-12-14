@@ -1,14 +1,7 @@
 //! Controller priority and transitions for the song picker and jukebox.
-use super::ffi::{Action, Command, Context, Screen, Shortcut};
+use super::Screen;
+use super::ffi::{Action, Command, Context, Shortcut};
 use crate::input::ffi::{NavButton, NavMenu};
-
-pub fn screen() -> Screen {
-    Screen {
-        menu: 1,
-        info: 0,
-        jukebox: false,
-    }
-}
 
 fn command(action: Action, amount: i32) -> Command {
     Command { action, amount }
@@ -61,7 +54,8 @@ impl Screen {
                 self.menu = 1;
                 return idle;
             }
-            if context.searching {
+            if !self.search.is_empty() {
+                self.search.clear();
                 return command(Action::ClearSearch, 0);
             }
             if context.filtered {
@@ -109,7 +103,10 @@ impl Screen {
                 self.jukebox = !self.jukebox;
                 Shortcut::Ignore
             }
-            42 => Shortcut::Backspace,
+            42 => {
+                self.search.pop();
+                Shortcut::Backspace
+            }
             _ if self.jukebox => Shortcut::Ignore,
             21 if modifier => Shortcut::Reload,
             43 => Shortcut::Sort,

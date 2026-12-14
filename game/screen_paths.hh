@@ -4,7 +4,6 @@
 #include "menu.hh"
 #include "screen.hh"
 #include "songs.hh"
-#include "textinput.hh"
 #include "theme.hh"
 #include "fs.hh"
 #include <iostream>

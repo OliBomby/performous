@@ -3,10 +3,12 @@
 mod input;
 mod layout;
 mod preview;
+mod prompts;
+use crate::animation::Animation;
 use ffi::{Key, Order, Tracks};
-pub use input::screen;
 pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
 pub use preview::{background, cover_art, poll_library};
+pub use prompts::{Screen, screen};
 use std::cmp::Reverse;
 
 #[allow(unsafe_code)]
@@ -81,11 +83,23 @@ pub mod ffi {
         drums: bool,
         dance: bool,
     }
-    #[derive(Default, Copy, Clone, Debug)]
-    struct Screen {
-        menu: u32,
-        info: i32,
-        jukebox: bool,
+    #[derive(Default, Debug)]
+    struct Labels {
+        no_search: String,
+        no_filter: String,
+        no_songs: String,
+        website: String,
+        search: String,
+        songs: String,
+        options: String,
+        sort: String,
+        filter: String,
+        scores: String,
+        jukebox: String,
+        start: String,
+        open: String,
+        kinds: [String; 7],
+        orders: [String; 11],
     }
     extern "C++" {
         include!("performous-core/src/input.rs.h");
@@ -130,7 +144,6 @@ pub mod ffi {
     struct Context {
         menu_open: bool,
         empty: bool,
-        searching: bool,
         filtered: bool,
         playlist_empty: bool,
     }
@@ -157,7 +170,17 @@ pub mod ffi {
         amount: i32,
     }
     extern "Rust" {
-        fn screen() -> Screen;
+        type Screen;
+        fn screen() -> Box<Screen>;
+        fn enter(self: &mut Screen, labels: Labels);
+        fn edit(self: &mut Screen, text: &[u8]);
+        fn search(self: &Screen) -> &str;
+        fn menu(self: &Screen) -> u32;
+        fn jukebox(self: &Screen) -> bool;
+        fn close_menu(self: &mut Screen);
+        fn leave_jukebox(self: &mut Screen);
+        fn empty_message(self: &Screen, kind: u16) -> &str;
+        fn prompt(self: &Screen, empty: bool, kind: u16, order: u16, playlist_empty: bool) -> &str;
         fn handle(self: &mut Screen, button: NavButton, axis: NavMenu, context: Context)
         -> Command;
         fn shortcut(self: &mut Screen, scancode: u32, modifier: bool) -> Shortcut;
@@ -186,6 +209,11 @@ pub mod ffi {
         type Browser;
         fn web_order(query: &str) -> WebOrder;
         fn new_browser(order: u16) -> Box<Browser>;
+        fn refresh_due(self: &Browser, changed: bool) -> bool;
+        fn begin_filter(self: &Browser);
+        fn first_update(self: &mut Browser) -> bool;
+        fn set_filter(self: &mut Browser, filter: &str) -> bool;
+        fn filter(self: &Browser) -> &str;
         fn order(self: &Browser) -> Order;
         fn set_order(self: &mut Browser, order: u16);
         fn change_order(self: &mut Browser, direction: i32);
@@ -216,6 +244,9 @@ const ORDERS: [Order; 11] = [
 ];
 
 pub struct Browser {
+    refresh: Animation,
+    first: bool,
+    filter: String,
     order: Order,
     kind: u16,
     visible: Vec<usize>,
@@ -223,7 +254,12 @@ pub struct Browser {
 }
 
 pub fn new_browser(order: u16) -> Box<Browser> {
+    let mut refresh = Animation::new(0.0, 1.0);
+    refresh.target = f64::INFINITY;
     Box::new(Browser {
+        refresh,
+        first: true,
+        filter: String::new(),
         order: ORDERS.get(order as usize).copied().unwrap_or(Order::Random),
         kind: 0,
         visible: Vec::new(),
@@ -240,6 +276,31 @@ fn cycle_index(index: u16, direction: i32, size: usize) -> usize {
 }
 
 impl Browser {
+    pub fn refresh_due(&self, changed: bool) -> bool {
+        changed && self.refresh.get() > 0.5
+    }
+
+    pub fn begin_filter(&self) {
+        // Reset the value only. The original timer measures from its last read.
+        self.refresh.value.set(0.0);
+    }
+
+    pub fn first_update(&mut self) -> bool {
+        std::mem::take(&mut self.first)
+    }
+
+    pub fn set_filter(&mut self, filter: &str) -> bool {
+        if self.filter == filter {
+            return false;
+        }
+        filter.clone_into(&mut self.filter);
+        true
+    }
+
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
     pub fn order(&self) -> Order {
         self.order
     }
@@ -376,5 +437,29 @@ pub fn web_order(query: &str) -> ffi::WebOrder {
         valid: matches!(direction, "ascending" | "descending"),
         order,
         descending: direction == "descending",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+
+    #[test]
+    fn refresh_clock_advances_only_when_changes_are_pending() {
+        WALL.set(0);
+        let mut browser = new_browser(0);
+        assert!(browser.first_update());
+        assert!(!browser.first_update());
+        WALL.set(500_000_000);
+        assert!(!browser.refresh_due(true));
+        WALL.set(500_000_001);
+        assert!(browser.refresh_due(true));
+        browser.begin_filter();
+        WALL.set(900_000_000);
+        assert!(!browser.refresh_due(false));
+        browser.begin_filter();
+        WALL.set(1_100_000_000);
+        assert!(browser.refresh_due(true));
     }
 }
