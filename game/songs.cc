@@ -266,6 +266,11 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 		if (field) {
 			auto const& text = (*song).*field;
 			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
+#ifndef _WIN32
+		} else if (order == Order::Path) {
+			auto const& path = song->path.native();
+			key.text = {reinterpret_cast<std::uint8_t const*>(path.data()), path.size()};
+#endif
 		} else if (order == Order::FileTime) {
 			std::error_code ec;
 			auto time = fs::last_write_time(song->path, ec);
@@ -286,11 +291,13 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", source[key.index].song->path, key.number);
 		}
 	}
+#ifdef _WIN32
 	if (order == Order::Path) {
 		std::stable_sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
 			return source[a.index].song->path < source[b.index].song->path;
 		});
 	}
+#endif
 	m_browser->arrange({keys.data(), keys.size()}, descending);
 }
 

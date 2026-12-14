@@ -607,6 +607,17 @@ selection states, including high scores, Unicode input, backspace, filter
 changes and empty results. The 512-song sort and search driver matched
 all 13,365 reference lines. Some action timings still need improvement.
 
+The Unix path sorter now packs filesystem components once per sort. The
+Windows adapter retains native path comparisons. Short creator names can
+use the compact prefix alone when no byte ordering information is lost.
+In five more paired runs of the 512-song driver, alternating launch order
+on CPUs 4 and 5, all output matched. Path sort median time dropped from
+175.89 to 51.32 microseconds and creator from 33.26 to 18.07. Nine of
+eleven orders improved at both median and p95. Artist median increased
+from 20.66 to 21.24 microseconds and file time from 6.87 to 7.80 ms.
+Their p95 times increased from 30.20 to 31.19 microseconds and 8.16 to
+8.96 ms respectively. These measurements exclude drawing and input polling.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

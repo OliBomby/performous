@@ -347,28 +347,51 @@ impl Browser {
 
     pub fn arrange(&mut self, keys: &mut [Key<'_>], descending: bool) {
         // The text comparators use std::string byte order. ICU is used for
-        // search and XML export. Native path ordering is supplied by the host.
+        // search and XML export.
         match self.order {
-            Order::Title | Order::Artist => {
+            Order::Title | Order::Artist | Order::Creator => {
                 // Compare compact prefixes before following pointers into the
                 // song library. Resolve prefix ties with the full byte string,
                 // including short keys with embedded or trailing zeroes.
+                let mut short = self.order == Order::Creator;
                 let mut ranks: Vec<_> = keys
                     .iter()
                     .enumerate()
                     .map(|(i, key)| {
+                        short = short && key.text.len() <= 8 && key.text.last() != Some(&0);
                         let mut bytes = [0; 8];
                         let n = key.text.len().min(bytes.len());
                         bytes[..n].copy_from_slice(&key.text[..n]);
                         (u64::from_be_bytes(bytes), i)
                     })
                     .collect();
-                ranks.sort_by(|&(a, i), &(b, j)| {
-                    a.cmp(&b).then_with(|| keys[i].text.cmp(keys[j].text))
-                });
+                if short {
+                    ranks.sort_by_key(|&(prefix, _)| prefix);
+                } else {
+                    ranks.sort_by(|&(a, i), &(b, j)| {
+                        a.cmp(&b).then_with(|| keys[i].text.cmp(keys[j].text))
+                    });
+                }
                 self.store(ranks.iter().map(|&(_, i)| &keys[i]), descending);
                 return;
             }
+            #[cfg(unix)]
+            Order::Path => {
+                // Pack the component keys once so comparisons never rescan
+                // path separators or cross into the native filesystem API.
+                let mut paths = Vec::with_capacity(keys.iter().map(|k| k.text.len() + 1).sum());
+                let mut ranks = Vec::with_capacity(keys.len());
+                for (i, key) in keys.iter().enumerate() {
+                    let start = paths.len();
+                    path_key(key.text, &mut paths);
+                    ranks.push((start..paths.len(), i));
+                }
+                ranks.sort_by_key(|(range, _)| &paths[range.clone()]);
+                self.store(ranks.iter().map(|&(_, i)| &keys[i]), descending);
+                return;
+            }
+            // Windows retains its native root-name and wide string comparator.
+            #[cfg(not(unix))]
             Order::Path => (),
             Order::Random => keys.sort_by_key(|key| key.number),
             Order::Score | Order::MostSung | Order::FileTime => {
@@ -412,6 +435,26 @@ impl Browser {
         if !self.visible.is_empty() {
             let from = if relative { self.target as i64 } else { 0 };
             self.target = (from + i64::from(amount)).rem_euclid(self.visible.len() as i64) as usize;
+        }
+    }
+}
+
+/// POSIX filesystem paths compare by root, then lexicographically by
+/// component, with an empty final component for a trailing separator.
+/// NUL sorts below every filename byte and cannot occur in a POSIX path.
+#[cfg(unix)]
+fn path_key(text: &[u8], output: &mut Vec<u8>) {
+    output.push(u8::from(text.first() == Some(&b'/')));
+    let mut separator = true;
+    for &byte in text {
+        if byte == b'/' {
+            if !separator {
+                output.push(0);
+            }
+            separator = true;
+        } else {
+            output.push(byte);
+            separator = false;
         }
     }
 }

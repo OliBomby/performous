@@ -25,7 +25,9 @@ fn orders_preserve_ties_until_the_final_reversal() {
         browser.arrange(&mut keys, false);
         let mut expected = match browser.order() {
             Order::Random => [3, 1, 2, 0],
-            Order::Path | Order::Score | Order::MostSung | Order::FileTime => [0, 1, 2, 3],
+            #[cfg(not(unix))]
+            Order::Path => [0, 1, 2, 3],
+            Order::Score | Order::MostSung | Order::FileTime => [0, 1, 2, 3],
             _ => [1, 0, 2, 3],
         };
         assert_eq!(browser.visible(), expected);
@@ -51,7 +53,7 @@ fn text_prefix_ties_and_repeated_selections_keep_byte_order() {
         b"\xff",
         b"\x80",
     ];
-    for mode in [1, 2] {
+    for mode in [1, 2, 10] {
         let mut browser = new_browser(mode);
         for descending in [false, true] {
             let mut keys: Vec<_> = titles
@@ -412,4 +414,34 @@ fn translated_prompts_keep_spacing_and_search_filter_sort_precedence() {
     assert_eq!(picker.empty_message(1), "search");
     picker.close_menu();
     assert_eq!(picker.prompt(false, 1, 2, false), "title");
+}
+
+#[test]
+#[cfg(unix)]
+fn path_order_compares_roots_components_and_trailing_separators() {
+    // Includes non-UTF-8 bytes and aliases for the same path. A dot
+    // component compares literally, as in std::filesystem::path::compare.
+    let paths: [&[u8]; 17] = [
+        b"/a", b"b", b"a.", b"a/x", b"a///", b"a", b"//", b"/", b"a/", b"./a", b"a/.", b"//a",
+        b"a/\xff", b"", b"/aa", b"a//x", b"a!",
+    ];
+    let mut keys: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, text)| Key {
+            index,
+            selected: index == 15,
+            number: 0,
+            text,
+        })
+        .collect();
+    let mut browser = new_browser(Order::Path.repr);
+    browser.arrange(&mut keys, false);
+    let mut expected = [13, 9, 5, 4, 8, 10, 3, 15, 12, 16, 2, 1, 6, 7, 0, 11, 14];
+    assert_eq!(browser.visible(), expected);
+    assert_eq!(browser.target(), 7);
+    browser.arrange(&mut keys, true);
+    expected.reverse();
+    assert_eq!(browser.visible(), expected);
+    assert_eq!(browser.target(), 9);
 }
