@@ -28,7 +28,6 @@ float Note::powerFactor(double n) const {
 	return scoringNote(*this).power(n, type == Type::FREESTYLE ? 0 : difficulty());
 }
 
-Duration::Duration(): begin(getNaN()), end(getNaN()) {}
 
 DanceTrack::DanceTrack(std::string& description, Notes& notes) : description(description), notes(notes) {}
 

@@ -1,8 +1,10 @@
 //! Guitar, bass and drums. Chords own their timing data. Holds reference hit
 //! events by index, so neither event growth nor a chart change can dangle them.
+mod band;
 mod effects;
 mod neck;
 use crate::animation::Animation;
+pub use band::cached_band;
 pub use effects::{Effects, bar, fret_color, fret_x, new_effects, tail_strip};
 pub use neck::{fill_strip, fret_alpha, fret_y, head, neck_beats, tail};
 
@@ -21,6 +23,16 @@ pub mod ffi {
         #[cxx_name = "missVolumePercent"]
         miss_volume_percent: [u32; 5],
     }
+    #[derive(Clone, Default)]
+    struct Band {
+        parts: Vec<Part>,
+    }
+    #[derive(Clone, Default)]
+    struct Part {
+        name: String,
+        frets: Vec<Lane>,
+    }
+    #[derive(Clone)]
     struct Lane {
         pitch: u32,
         notes: Vec<Span>,
@@ -149,8 +161,16 @@ pub mod ffi {
         fn fill_strip(begin: f64, end: f64, out: &mut Vec<TailRow>);
         fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
         fn base_pitch(level: u32) -> u32;
+        fn cached_band(keyboard: bool, drums: bool, guitars: bool) -> Band;
+        fn add_header(self: &mut Band, name: &str);
+        fn has(self: &Band, name: &str) -> bool;
+        fn part_index(self: &Band, name: &str) -> Result<usize>;
+        fn drop_notes(self: &mut Band);
+        fn has_guitars(self: &Band) -> bool;
+        fn lane_mut(self: &mut Part, pitch: u32) -> &mut Lane;
+        fn supports(self: &Part, level: u32) -> bool;
         fn lane(pitch: u32, length: usize) -> Lane;
-        fn select(self: &mut Guitar, lanes: Vec<Lane>, level: u32) -> bool;
+        fn select(self: &mut Guitar, lanes: &[Lane], level: u32) -> bool;
         fn reset_score(self: &mut Guitar);
         fn state(self: &Guitar) -> &State;
         fn chords(self: &Guitar) -> &[Chord];
@@ -373,17 +393,17 @@ pub fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar> {
 }
 
 impl Guitar {
-    pub fn select(&mut self, lanes: Vec<Lane>, level: u32) -> bool {
+    pub fn select(&mut self, lanes: &[Lane], level: u32) -> bool {
         let base = base_pitch(level);
         if base == 0 || !lanes.iter().any(|l| (base..base + 5).contains(&l.pitch)) {
             return false;
         }
-        let mut chart = Chart::build(&lanes, level, self.drums, self.bre);
+        let mut chart = Chart::build(lanes, level, self.drums, self.bre);
         let usable = chart.chords.len() > 1;
         if usable {
             self.state.level = level;
         } else {
-            chart = Chart::build(&lanes, self.state.level, self.drums, self.bre);
+            chart = Chart::build(lanes, self.state.level, self.drums, self.bre);
         }
         self.state.factor = 10000.0 / chart.maximum;
         self.chart = chart;

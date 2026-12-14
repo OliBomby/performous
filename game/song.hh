@@ -4,6 +4,7 @@
 #include "i18n.hh"
 #include "log.hh"
 #include "notes.hh"
+#include "performous-core/src/guitar.rs.h"
 #include "util.hh"
 
 namespace library { struct Header; }
@@ -62,7 +63,7 @@ public:
 	enum class Type { NONE, TXT, XML, INI, SM } type = Type::NONE;  ///< Set by SongParserFactory once the file format is known.
 	VocalTracks vocalTracks; ///< notes for the sing part
 	VocalTrack dummyVocal; ///< notes for the sing part
-	InstrumentTracks instrumentTracks; ///< guitar etc. notes for this song
+	instrument::Band instrumentTracks; ///< guitar etc. notes for this song
 	DanceTracks danceTracks; ///< dance tracks
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
@@ -136,12 +137,12 @@ public:
 	std::vector<std::string> getVocalTrackNames() const;
 	double getDurationSeconds();
 	bool hasDance() const { return !danceTracks.empty(); }
-	bool hasDrums() const { return instrumentTracks.find(TrackName::DRUMS) != instrumentTracks.end(); }
-	bool hasKeyboard() const { return instrumentTracks.find(TrackName::KEYBOARD) != instrumentTracks.end(); }
-	bool hasGuitars() const { return instrumentTracks.size() - hasDrums() - hasKeyboard(); }
+	bool hasDrums() const { return instrumentTracks.has(TrackName::DRUMS); }
+	bool hasKeyboard() const { return instrumentTracks.has(TrackName::KEYBOARD); }
+	bool hasGuitars() const { return instrumentTracks.has_guitars(); }
 	bool hasVocals() const { return !vocalTracks.empty(); }
 	bool hasDuet() const { return vocalTracks.size() > 1; }
-	bool hasControllers() const { return !danceTracks.empty() || !instrumentTracks.empty(); }
+	bool hasControllers() const { return !danceTracks.empty() || !instrumentTracks.parts.empty(); }
 	bool getNextSection(double pos, SongSection &section);
 	bool getPrevSection(double pos, SongSection &section);
 	double getPreviewStart();

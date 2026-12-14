@@ -22,6 +22,8 @@ pub mod ffi {
         type Settings = crate::guitar::ffi::Settings;
         #[namespace = "instrument"]
         type Lane = crate::guitar::ffi::Lane;
+        #[namespace = "instrument"]
+        type Band = crate::guitar::ffi::Band;
     }
     #[derive(PartialEq, Eq)]
     enum Instrument {
@@ -69,6 +71,14 @@ pub mod ffi {
         fn rejoin(self: &mut Recorder);
         fn charts(self: &Recorder) -> &[Selection];
         fn includes(self: &Selection, pitch: u32) -> bool;
+        fn save_band(
+            self: &Recorder,
+            root: &[u8],
+            notes: &[u8],
+            version: &str,
+            options: Options,
+            band: &Band,
+        ) -> Result<Vec<u8>>;
         fn save(
             self: &Recorder,
             root: &[u8],
@@ -261,26 +271,30 @@ impl Serialize for ffi::Arrow {
 }
 
 impl Selection {
-    fn export<'a>(&'a self, chart: &'a ffi::Chart, dance: bool) -> io::Result<Chart<'a>> {
-        let names = if dance {
-            ["Beginner", "Easy", "Medium", "Hard", "Challenge"]
+    fn export<'a>(
+        &'a self,
+        lanes: &'a [guitar::ffi::Lane],
+        steps: Option<&'a [ffi::Arrow]>,
+    ) -> io::Result<Chart<'a>> {
+        use crate::input::ffi::DevType;
+        let device = if steps.is_some() {
+            DevType::DANCEPAD
         } else {
-            ["Kids", "Easy", "Medium", "Hard", "Expert"]
+            DevType::GUITAR
         };
-        let difficulty = names
-            .get(self.level as usize)
-            .ok_or_else(|| io::Error::other("Invalid chart difficulty"))?;
-        let notes = if dance {
-            Notes::Dance(&chart.steps)
-        } else {
-            Notes::Band(
-                chart
-                    .lanes
+        let difficulty = crate::instrument::level_name(device, self.level as i32);
+        if difficulty.is_empty() {
+            return Err(io::Error::other("Invalid chart difficulty"));
+        }
+        let notes = match steps {
+            Some(steps) => Notes::Dance(steps),
+            None => Notes::Band(
+                lanes
                     .iter()
                     .filter(|l| self.includes(l.pitch))
                     .map(|l| (l.pitch.to_string(), l.notes.as_slice()))
                     .collect(),
-            )
+            ),
         };
         Ok(Chart {
             difficulty,
@@ -292,6 +306,27 @@ impl Selection {
 }
 
 impl Recorder {
+    pub fn save_band(
+        &self,
+        root: &[u8],
+        notes: &[u8],
+        version: &str,
+        options: Options,
+        band: &guitar::ffi::Band,
+    ) -> io::Result<Vec<u8>> {
+        let charts = self
+            .charts
+            .iter()
+            .map(|selection| {
+                let index = band
+                    .part_index(&selection.track)
+                    .map_err(io::Error::other)?;
+                selection.export(&band.parts[index].frets, None)
+            })
+            .collect::<io::Result<_>>()?;
+        self.write_report(root, notes, version, options, charts, &[])
+    }
+
     pub fn save(
         &self,
         root: &[u8],
@@ -304,6 +339,27 @@ impl Recorder {
         if self.charts.len() != charts.len() {
             return Err(io::Error::other("Missing recorded chart"));
         }
+        let dance = options.instrument == Instrument::Dance;
+        let charts = self
+            .charts
+            .iter()
+            .zip(charts)
+            .map(|(selection, chart)| {
+                selection.export(&chart.lanes, dance.then_some(chart.steps.as_slice()))
+            })
+            .collect::<io::Result<_>>()?;
+        self.write_report(root, notes, version, options, charts, stops)
+    }
+
+    fn write_report(
+        &self,
+        root: &[u8],
+        notes: &[u8],
+        version: &str,
+        options: Options,
+        charts: Vec<Chart<'_>>,
+        stops: &[ffi::Stop],
+    ) -> io::Result<Vec<u8>> {
         let notes = path(notes)?;
         let extension = notes
             .extension()
@@ -328,12 +384,7 @@ impl Recorder {
             }
         }
         let player = Player {
-            charts: self
-                .charts
-                .iter()
-                .zip(charts)
-                .map(|(selection, chart)| selection.export(chart, dance))
-                .collect::<io::Result<_>>()?,
+            charts,
             device: match options.source {
                 SourceType::KEYBOARD => "keyboard",
                 SourceType::JOYSTICK => "joystick",

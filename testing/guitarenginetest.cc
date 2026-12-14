@@ -17,9 +17,9 @@ namespace {
 
 	struct Note { unsigned fret; double begin, end; };
 
-	InstrumentTrack makeTrack(std::initializer_list<Note> notes) {
-		InstrumentTrack track("guitar");
-		for (auto const& n: notes) track.nm[expert + n.fret].push_back(Duration(n.begin, n.end));
+	instrument::Part makeTrack(std::initializer_list<Note> notes) {
+		instrument::Part track{rust::String("guitar"), {}};
+		for (auto const& n: notes) track.lane_mut(expert + n.fret).notes.push_back({n.begin, n.end});
 		return track;
 	}
 
@@ -41,7 +41,7 @@ namespace {
 	class Player {
 		FakeClock m_clock;  // Before the engine, whose AnimValues read the clock when constructed
 	  public:
-		Player(InstrumentTrack const& track, bool drums = false, Difficulty level = Difficulty::AMAZING): engine(listener, drums, false, false), m_drums(drums) {
+		Player(instrument::Part const& track, bool drums = false, Difficulty level = Difficulty::AMAZING): engine(listener, drums, false, false), m_drums(drums) {
 			engine.settings.missPenalty = true;
 			EXPECT_TRUE(engine.setDifficulty(track, level));
 		}
@@ -242,10 +242,10 @@ TEST(GuitarEngine, WrongDrumPadIsPenalisedOnce) {
 }
 
 TEST(GuitarEngine, KidsModeAcceptsAnyDrumPad) {
-	InstrumentTrack track("drums");
+	instrument::Part track{rust::String("drums"), {}};
 	unsigned const kids = 0x3C;
-	track.nm[kids + 1].push_back(Duration(1.0, 1.0));
-	track.nm[kids + 1].push_back(Duration(2.0, 2.0));
+	track.lane_mut(kids + 1).notes.push_back({1.0, 1.0});
+	track.lane_mut(kids + 1).notes.push_back({2.0, 2.0});
 	Player p(track, true, Difficulty::KIDS);
 	p.hit(1.0, B::DRUMS_GREEN);
 	EXPECT_EQ(p.engine.streak(), 1);

@@ -5,27 +5,17 @@ unsigned GuitarEngine::basePitch(Difficulty level) {
 	return instrument::base_pitch(static_cast<unsigned>(level));
 }
 
-bool GuitarEngine::hasDifficulty(InstrumentTrack const& track, Difficulty level) {
-	auto base = basePitch(level);
-	auto it = track.nm.lower_bound(base);
-	return base && it != track.nm.end() && it->first < base + 5;
+bool GuitarEngine::hasDifficulty(instrument::Part const& track, Difficulty level) {
+	return track.supports(static_cast<unsigned>(level));
 }
 
 GuitarEngine::GuitarEngine(Listener& listener, bool drums, bool proMode, bool songHasBRE):
   m_listener(listener), m_drums(drums), m_proMode(proMode),
   m_core(instrument::new_guitar(drums, proMode, songHasBRE)) {}
 
-bool GuitarEngine::setDifficulty(InstrumentTrack const& track, Difficulty level) {
+bool GuitarEngine::setDifficulty(instrument::Part const& track, Difficulty level) {
 	if (!hasDifficulty(track, level)) return false;
-	rust::Vec<instrument::Lane> lanes;
-	lanes.reserve(track.nm.size());
-	for (auto const& [pitch, notes]: track.nm) {
-		auto lane = instrument::lane(pitch, notes.size());
-		auto* span = lane.notes.data();
-		for (auto const& n: notes) *span++ = {n.begin, n.end};
-		lanes.push_back(std::move(lane));
-	}
-	bool ok = m_core->select(std::move(lanes), static_cast<unsigned>(level));
+	bool ok = m_core->select({track.frets.data(), track.frets.size()}, static_cast<unsigned>(level));
 	m_animation.clear();
 	std::array<AnimValue, 5> row;
 	row.fill(AnimValue(0.0, 1.5));

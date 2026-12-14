@@ -2,6 +2,7 @@
 #include "i18n.hh"
 #include "graphic/glutil.hh"
 #include "theme.hh"
+#include "song.hh"
 #include "graphic/view_trans.hh"
 #include "config.hh"
 #include "assets.hh"
@@ -259,8 +260,11 @@ void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path 
 	try {
 		options.source = m_dev->source.type;
 		options.delay = config["audio/controller_delay"].f();
-		auto name = recorder.save(assets::bytes(PathCache::getDataDir().u8string()),
-			assets::bytes(notesFile.u8string()), VERSION, options, {charts.data(), charts.size()}, {stops.data(), stops.size()});
+		auto root = PathCache::getDataDir().u8string();
+		auto notes = notesFile.u8string();
+		auto name = options.instrument == recording::Instrument::Dance
+			? recorder.save(assets::bytes(root), assets::bytes(notes), VERSION, options, {charts.data(), charts.size()}, {stops.data(), stops.size()})
+			: recorder.save_band(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.instrumentTracks);
 		auto file = assets::path({name.data(), name.size()});
 		SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);
 		m_game.flashMessage(_("Saved for a bug report:") + std::string("\n") + file.filename().string());

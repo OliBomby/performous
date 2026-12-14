@@ -10,6 +10,8 @@ pub use tracks::{Tracks, level_name, tracks};
 #[cxx::bridge(namespace = "instrument")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/guitar.rs.h");
+        type Band = crate::guitar::ffi::Band;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
@@ -116,7 +118,8 @@ pub mod ffi {
     extern "Rust" {
         type Tracks;
         fn tracks(device: DevType) -> Box<Tracks>;
-        fn add_track(self: &mut Tracks, name: &str, keys: &[u32]);
+        fn add_band(self: &mut Tracks, band: &Band);
+        fn add_dance(self: &mut Tracks, name: &str, keys: &[u32]);
         fn start(self: &mut Tracks, number: usize) -> bool;
         fn cycle(self: &mut Tracks, delta: i32);
         fn choose(self: &mut Tracks, name: &str) -> bool;

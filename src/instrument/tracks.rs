@@ -1,6 +1,6 @@
 //! Playable tracks in song order and the list of levels offered by the join menu.
 use super::ffi::{Change, Choice, Search, Track};
-use crate::{guitar::base_pitch, input::ffi::DevType};
+use crate::input::ffi::DevType;
 
 pub struct Tracks {
     device: DevType,
@@ -26,27 +26,31 @@ pub fn level_name(device: DevType, level: i32) -> &'static str {
 }
 
 impl Tracks {
-    /// Dance charts are keyed by difficulty. Band charts are keyed by MIDI pitch.
-    pub fn add_track(&mut self, name: &str, keys: &[u32]) {
-        let dance = self.device == DevType::DANCEPAD;
-        if !dance {
-            let drum = matches!(
-                name,
-                "Drums" | "Drums snare" | "Drums cymbals" | "Drums toms"
-            );
-            if name == "Keyboard" || drum != (self.device == DevType::DRUMS) {
-                return;
+    pub fn add_band(&mut self, band: &crate::guitar::ffi::Band) {
+        for part in &band.parts {
+            if !self.accepts(&part.name) {
+                continue;
             }
+            self.entries.push(Track {
+                name: part.name.clone(),
+                levels: (0..5)
+                    .filter(|&level| part.supports(level as u32))
+                    .collect(),
+            });
         }
+    }
+
+    fn accepts(&self, name: &str) -> bool {
+        let drum = matches!(
+            name,
+            "Drums" | "Drums snare" | "Drums cymbals" | "Drums toms"
+        );
+        name != "Keyboard" && drum == (self.device == DevType::DRUMS)
+    }
+
+    pub fn add_dance(&mut self, name: &str, keys: &[u32]) {
         let levels = (0..5)
-            .filter(|&level| {
-                if dance {
-                    keys.contains(&(level as u32))
-                } else {
-                    let base = base_pitch(level as u32);
-                    keys.iter().any(|pitch| (base..base + 5).contains(pitch))
-                }
-            })
+            .filter(|&level| keys.contains(&(level as u32)))
             .collect();
         self.entries.push(Track {
             name: name.into(),

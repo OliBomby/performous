@@ -35,11 +35,11 @@ namespace {
 		return out;
 	}
 
-	InstrumentTrack trackOf(nlohmann::json const& chart) {
-		InstrumentTrack track(chart.at("track").get<std::string>());
+	instrument::Part trackOf(nlohmann::json const& chart) {
+		instrument::Part track{rust::String(chart.at("track").get<std::string>()), {}};
 		for (auto const& [pitch, notes]: chart.at("notes").items()) {
-			Durations& d = track.nm[static_cast<unsigned>(std::stoul(pitch))];
-			for (auto const& n: notes) d.push_back(Duration(n[0].get<double>(), n[1].get<double>()));
+			auto& d = track.lane_mut(static_cast<unsigned>(std::stoul(pitch))).notes;
+			for (auto const& n: notes) d.push_back({n[0].get<double>(), n[1].get<double>()});
 		}
 		return track;
 	}
@@ -130,7 +130,7 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 	bool const drums = player.at("instrument").get<std::string>() == "drums";
 	GuitarEngine engine(listener, drums, player.at("proMode").get<bool>(), report.at("song").at("hasBRE").get<bool>());
 	engine.settings = settingsOf(player.at("settings"));
-	std::deque<InstrumentTrack> tracks;  // Stable addresses: the engine points into them
+	std::vector<instrument::Part> tracks;
 	for (auto const& c: player.at("charts")) tracks.push_back(trackOf(c));
 	double nextNoise = 0.0;
 	engine.whammyNoise = [&nextNoise] { return nextNoise; };

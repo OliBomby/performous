@@ -57,7 +57,8 @@ or packaging procedure for the desktop executable, dependencies and data.
   popup animation, score display and instrument menu layout. It routes
   dance and band events, filters instrument tracks, selects difficulties
   and chooses neck textures, miss sounds and scoreboard labels. The host
-  still binds the menu items to settings and passes song lanes to Rust.
+  still binds the menu items to settings. Rust keeps MIDI lanes in the
+  same storage from parsing through difficulty changes and report export.
 * Rust computes practice notation, captions and meter positions. It selects
   drum samples, parses device strings, matches and assigns audio devices,
   builds the device grid and verifies opened channels. The host enumerates
@@ -392,6 +393,16 @@ native host and leak detection disabled for GUI runs.
   returns to the intro. Malformed input counts are rejected before
   allocating channels. Large counts in device strings no longer allocate
   a correspondingly large list of empty microphone names.
+
+### Band difficulty changes
+
+A local Linux driver alternated through four levels of a synthetic guitar
+chart with 9,200 notes. Each call to the native engine entry point built
+2,300 chords. Over three runs of 120 switches per build on the same CPUs,
+median selection time fell from 368.4 µs to 35.5 µs. The 95th percentiles
+were 467.9 and 83.4 µs. This excludes menu rendering and device latency.
+The 26,245-line chart comparison and all 300 sampled instrument frames,
+scores and report events still matched after removing the C++ note maps.
 
 ### Output callback comparison
 

@@ -47,12 +47,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_drums(dev->type == input::DevType::DRUMS),
   m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
 {
-	std::vector<unsigned> pitches;
-	for (auto const& [name, track]: song.instrumentTracks) {
-		pitches.clear();
-		for (auto const& lane: track.nm) pitches.push_back(lane.first);
-		m_tracks->add_track(name, {pitches.data(), pitches.size()});
-	}
+	m_tracks->add_band(song.instrumentTracks);
 	if (!m_tracks->start(static_cast<std::size_t>(number)))
 		throw std::logic_error(m_drums ? "No drum tracks found" : "No guitar tracks found");
 	// Load 3D fret objects
@@ -88,7 +83,8 @@ void GuitarGraph::finalizeTrackChange() {
 }
 
 bool GuitarGraph::selectLevel(int level) {
-	auto const& track = m_song.instrumentTracks.at(std::string(m_tracks->current()));
+	auto const& band = m_song.instrumentTracks;
+	auto const& track = band.parts.at(band.part_index(m_tracks->current()));
 	if (!m_engine.setDifficulty(track, Difficulty(level))) return false;
 	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
 	return true;
@@ -135,27 +131,13 @@ void GuitarGraph::engine() {
 }
 
 void GuitarGraph::saveReport() {
-	std::vector<recording::Chart> charts;
-	for (auto const& c: m_recorder->charts()) {
-		auto it = m_song.instrumentTracks.find(std::string(c.track));
-		if (it == m_song.instrumentTracks.end()) continue;
-		recording::Chart chart;
-		for (auto const& [pitch, notes]: it->second.nm) {
-			if (!c.includes(pitch)) continue;
-			auto lane = instrument::lane(pitch, notes.size());
-			auto* span = lane.notes.data();
-			for (auto const& n: notes) *span++ = {n.begin, n.end};
-			chart.lanes.push_back(std::move(lane));
-		}
-		charts.push_back(std::move(chart));
-	}
 	recording::Options options{};
 	options.instrument = m_drums ? recording::Instrument::Drums : recording::Instrument::Guitar;
 	options.settings = readSettings();
 	options.lefty = m_leftymode.b();
 	options.pro = m_engine.proMode();
 	options.bre = m_song.hasBRE;
-	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options, charts);
+	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options, {});
 }
 
 void GuitarGraph::onStarpowerActivated() {

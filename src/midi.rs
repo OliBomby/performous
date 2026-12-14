@@ -36,25 +36,10 @@ pub mod ffi {
         lyrics: Vec<Lyric>,
     }
 
-    struct TimeRange {
-        begin: f64,
-        end: f64,
-    }
-
-    struct Fret {
-        pitch: u8,
-        notes: Vec<TimeRange>,
-    }
-
-    struct Instrument {
-        name: String,
-        frets: Vec<Fret>,
-    }
-
     #[derive(Default)]
     struct Arrangement {
         beats: Vec<f64>,
-        instruments: Vec<Instrument>,
+        instruments: Vec<Part>,
         reversed: u32,
     }
 
@@ -76,6 +61,9 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/guitar.rs.h");
+        #[namespace = "instrument"]
+        type Part = crate::guitar::ffi::Part;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type Voice = crate::charts::ffi::Voice;
@@ -286,7 +274,7 @@ impl File {
         result.beats = (0..=beats)
             .map(|t| self.seconds(t * stride) + start)
             .collect();
-        let mut instruments = BTreeMap::<&str, BTreeMap<u8, Vec<ffi::TimeRange>>>::new();
+        let mut instruments = BTreeMap::<&str, BTreeMap<u8, Vec<crate::guitar::ffi::Span>>>::new();
         for track in &self.tracks {
             if track.vocal || track.name.is_empty() {
                 continue;
@@ -311,7 +299,7 @@ impl File {
                         }
                         end = begin;
                     }
-                    notes.push(ffi::TimeRange { begin, end });
+                    notes.push(crate::guitar::ffi::Span { begin, end });
                     last = last.max(end);
                 }
             }
@@ -321,11 +309,15 @@ impl File {
         }
         result.instruments = instruments
             .into_iter()
-            .map(|(name, lanes)| ffi::Instrument {
+            .rev()
+            .map(|(name, lanes)| crate::guitar::ffi::Part {
                 name: name.into(),
                 frets: lanes
                     .into_iter()
-                    .map(|(pitch, notes)| ffi::Fret { pitch, notes })
+                    .map(|(pitch, notes)| crate::guitar::ffi::Lane {
+                        pitch: u32::from(pitch),
+                        notes,
+                    })
                     .collect(),
             })
             .collect();

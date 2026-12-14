@@ -115,7 +115,7 @@ fn replay(report: &Value) -> (usize, u64) {
                     let name = ["kids", "easy", "medium", "hard", "expert"][level];
                     settings.miss_volume_percent[level] =
                         index(&config[format!("audio/miss_volume_{name}")]) as u32;
-                    let lanes = chart["notes"]
+                    let lanes: Vec<_> = chart["notes"]
                         .as_object()
                         .unwrap()
                         .iter()
@@ -132,7 +132,7 @@ fn replay(report: &Value) -> (usize, u64) {
                                 .collect(),
                         })
                         .collect();
-                    assert!(guitar.select(lanes, level as u32));
+                    assert!(guitar.select(&lanes, level as u32));
                 }
             }
             "f" if dancing => frame = Some(dance.begin_frame(number(&event[1])).time),

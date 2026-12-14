@@ -7,46 +7,6 @@
 
 #include "color.hh"
 
-/// stores duration of a note
-struct Duration {
-	double begin; ///< beginning timestamp in seconds
-	double end;   ///< ending timestamp in seconds
-	Duration();
-	/// create a new Duration object and initialize begin and end
-	Duration(double b, double e): begin(b), end(e) {}
-	/// compares begin timestamps of two Duration structs
-	static bool ltBegin(Duration const& a, Duration const& b) { return a.begin < b.begin; }
-	/// compares end timestamps of two Duration structs
-	static bool ltEnd(Duration const& a, Duration const& b) { return a.end < b.end; }
-};
-
-typedef std::vector<Duration> Durations;
-typedef std::map<unsigned, Durations> NoteMap;
-
-/// Sort by instrument track name
-struct CompInstrumentTrack {
-	bool operator()(std::string const& l, std::string const& r) const {
-		// TODO: Sort other guitar tracks (coop / rhythm) properly
-		return l > r;
-	}
-};
-
-struct InstrumentTrack {
-	// TODO: name should not be needed here (contained into the map)
-	InstrumentTrack(std::string n): name(n) {}
-	std::string name;
-	NoteMap nm;
-};
-
-// keep these ones
-typedef std::map<std::string, InstrumentTrack, CompInstrumentTrack> InstrumentTracks;
-
-static inline bool isTrackInside(InstrumentTracks const& track_map, std::string const& name) {
-	return track_map.find(name) != track_map.end();
-}
-
-// TODO: Make Note use Duration
-
 /// note read from songfile
 struct Note {
 	Note();

@@ -451,7 +451,7 @@ Texture& ScreenSongs::getCover(Song const& song) {
 		} else if(song.hasDrums()) {
 			cover = m_bandCover.get();
 		} else {
-			size_t tracks = song.instrumentTracks.size();
+			size_t tracks = song.instrumentTracks.parts.size();
 			if (tracks == 0) cover = m_singCover.get();
 			else cover = m_instrumentCover.get();
 		}
@@ -479,8 +479,8 @@ void ScreenSongs::drawInstruments(Dimensions dim) const {
 	if (!song) return;
 	auto const& tracks = song->instrumentTracks;
 	auto layout = browser::icons({song->vocalTracks.size(),
-		isTrackInside(tracks, TrackName::GUITAR), isTrackInside(tracks, TrackName::GUITAR_COOP),
-		isTrackInside(tracks, TrackName::GUITAR_RHYTHM), isTrackInside(tracks, TrackName::BASS),
+		tracks.has(TrackName::GUITAR), tracks.has(TrackName::GUITAR_COOP),
+		tracks.has(TrackName::GUITAR_RHYTHM), tracks.has(TrackName::BASS),
 		song->hasDrums(), song->hasDance()}, dim.x1(), dim.w());
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
 	for (std::size_t i = 0; i < layout.count; ++i) {

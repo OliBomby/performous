@@ -30,14 +30,14 @@ namespace {
 
 void MidiParser::parseHeader(Song& song) {
 	song.vocalTracks.clear();
-	song.instrumentTracks.clear();
+	song.instrumentTracks.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	for (auto const& track: midi.tracks) {
 		std::string name(track.name);
 		if (name.empty() || !track.playable()) continue;
 		if (track.vocal) song.insertVocalTrack(name, VocalTrack(name));
 		else
-			song.instrumentTracks.try_emplace(name, name);
+			song.instrumentTracks.add_header(name);
 	}
 	auto bpm = 6e7 / midi.tempochanges.front().value;
 	SongParserUtil::initialBPM(song, static_cast<float>(bpm), 0.0);
@@ -46,7 +46,7 @@ void MidiParser::parseHeader(Song& song) {
 
 void MidiParser::parseNotes(Song& song) {
 	song.vocalTracks.clear();
-	song.instrumentTracks.clear();
+	song.instrumentTracks.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	auto const& file = midi.file;
 	auto arrangement = file.arrangement(song.start);
@@ -54,15 +54,7 @@ void MidiParser::parseNotes(Song& song) {
 	for (auto const& track: midi.tracks) {
 		if (track.vocal && !track.name.empty()) addVocals(song, file, track, std::string(track.name));
 	}
-	for (auto const& track: arrangement.instruments) {
-		std::string name(track.name);
-		auto& instrument = song.instrumentTracks.try_emplace(name, name).first->second;
-		for (auto const& lane: track.frets) {
-			auto& notes = instrument.nm[lane.pitch];
-			notes.reserve(lane.notes.size());
-			for (auto const& note: lane.notes) notes.emplace_back(note.begin, note.end);
-		}
-	}
+	song.instrumentTracks.parts = std::move(arrangement.instruments);
 	if (file.has_bre) song.hasBRE = true;
 	if (arrangement.reversed > 0)
 		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", arrangement.reversed, song.midifilename.string());

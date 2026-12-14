@@ -33,7 +33,7 @@ class GuitarEngine {
 	static constexpr float future = 1.5f; // Relative time from cursor that is considered future (out of screen)
 	static unsigned basePitch(Difficulty level);
 	/// Does the track have notes for this difficulty level?
-	static bool hasDifficulty(InstrumentTrack const& track, Difficulty level);
+	static bool hasDifficulty(instrument::Part const& track, Difficulty level);
 
 	/// Notifications of what happened, mostly for sound and visual effects
 	struct Listener {
@@ -53,7 +53,7 @@ class GuitarEngine {
 	GuitarEngine(Listener& listener, bool drums, bool proMode, bool songHasBRE);
 
 	/// Select the chords of a track and difficulty. Returns false (and keeps the current level) if unusable.
-	bool setDifficulty(InstrumentTrack const& track, Difficulty level);
+	bool setDifficulty(instrument::Part const& track, Difficulty level);
 	/// Reset what InstrumentGraph::unjoin() resets
 	void resetScore();
 

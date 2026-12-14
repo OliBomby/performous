@@ -106,3 +106,67 @@ fn dance_report_keeps_raw_clock_stops_and_switches_without_disclosing_paths() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn band_reports_borrow_only_the_selected_difficulty_and_special_lanes() {
+    use performous_core::guitar::{cached_band, ffi::Span};
+    let mut band = cached_band(true, true, true);
+    band.add_header("Bass");
+    band.add_header("Guitar");
+    assert_eq!(band.parts.len(), 7);
+    assert!(band.parts.windows(2).all(|p| p[0].name > p[1].name));
+    assert!(band.part_index("invalid").is_err());
+    let mut rec = recorder();
+    let mut copies = Vec::new();
+    for (name, level) in [("Guitar", 4), ("Bass", 2)] {
+        let index = band.part_index(name).unwrap();
+        let track = &mut band.parts[index];
+        for pitch in [103, 72, 96, 110, 75, 96, 124] {
+            track
+                .lane_mut(pitch)
+                .notes
+                .push(Span { begin: 1., end: 2. });
+        }
+        assert!(track.frets.windows(2).all(|p| p[0].pitch < p[1].pitch));
+        rec.chart(name, level);
+        copies.push(Chart {
+            lanes: track.frets.clone(),
+            ..Default::default()
+        });
+    }
+
+    let dir = std::env::temp_dir().join(format!("performous-band-report-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.as_os_str().as_encoded_bytes();
+    let options = || Options {
+        instrument: Instrument::Guitar,
+        source: SourceType::JOYSTICK,
+        delay: 0.,
+        settings: Settings::default(),
+        lefty: false,
+        pro: false,
+        bre: true,
+    };
+    rec.save_band(root, b"song.mid", "test", options(), &band)
+        .unwrap();
+    rec.save(root, b"song.mid", "test", options(), &copies, &[])
+        .unwrap();
+    let read = |n| fs::read(dir.join(format!("reports/performous-report-{n}.json"))).unwrap();
+    let output = read(1);
+    assert_eq!(output, read(2));
+    let value: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        value["players"][0]["charts"][0]["notes"],
+        json!({
+            "96":[[1.,2.],[1.,2.]],"103":[[1.,2.]],"110":[[1.,2.]],"124":[[1.,2.]]
+        })
+    );
+    band.drop_notes();
+    assert!(band.has("Guitar") && band.parts.iter().all(|p| p.frets.is_empty()));
+    rec.chart("missing", 3);
+    assert!(
+        rec.save_band(root, b"song.mid", "test", options(), &band)
+            .is_err()
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

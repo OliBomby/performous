@@ -7,7 +7,7 @@ use performous_core::guitar::{
 fn visibility_clips_sustains_and_hides_fills() {
     let mut game = guitar::new_guitar(false, false, true);
     assert!(game.select(
-        vec![
+        &[
             Lane {
                 pitch: 96,
                 notes: vec![

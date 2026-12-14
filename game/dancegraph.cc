@@ -35,7 +35,7 @@ DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device
 	for (auto const& [name, track]: song.danceTracks) {
 		levels.clear();
 		for (auto const& level: track) levels.push_back(static_cast<unsigned>(level.first));
-		m_tracks->add_track(name, {levels.data(), levels.size()});
+		m_tracks->add_dance(name, {levels.data(), levels.size()});
 	}
 	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();

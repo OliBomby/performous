@@ -160,7 +160,7 @@ Texture& ScreenPlaylist::getCover(Song const& song) {
 		} else if(song.hasDrums()) {
 			cover = m_bandCover.get();
 		} else {
-			size_t tracks = song.instrumentTracks.size();
+			size_t tracks = song.instrumentTracks.parts.size();
 			if (tracks == 0) cover = m_singCover.get();
 			else cover = m_instrumentCover.get();
 		}
