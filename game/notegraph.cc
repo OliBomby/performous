@@ -185,7 +185,7 @@ void NoteGraph::drawWaves(Window& window, Database const& database) {
 			continue;
 		auto const& notes = m_scaler->notes;
 		auto const& pitch = player.m_pitch;
-		m_view.wave({notes.data(), notes.size()}, {pitch.data(), pitch.size()}, m_vocal.scale.tuning(), waveThickness(), m_waveVertices);
+		m_view.wave({notes.data(), notes.size()}, {pitch.data(), pitch.size()}, m_vocal.tuning, waveThickness(), m_waveVertices);
 		glutil::VertexArray va;
 		glmath::vec4 color(player.m_color.r, player.m_color.g, player.m_color.b, 1.0f);
 		for (auto const& p: m_waveVertices) {

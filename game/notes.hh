@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "color.hh"
-#include "musicalscale.hh"
 
 /// stores duration of a note
 struct Duration {
@@ -115,7 +114,7 @@ public:
 	float noteMin, noteMax; ///< lowest and highest note
 	double beginTime, endTime; ///< the period where there are notes
 	double m_scoreFactor; ///< normalization factor for the scoring system
-	MusicalScale scale; ///< scale in which song is sung
+	double tuning = 440.0; ///< A4 frequency in Hz
 };
 
 typedef std::map<std::string, VocalTrack> VocalTracks;

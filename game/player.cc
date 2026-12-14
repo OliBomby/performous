@@ -16,10 +16,7 @@ Player::Player(VocalTrack& vocal, Analyzer& analyzer, vocals::Session& session):
 }
 
 vocals::Reading Player::reading() const {
-	auto tone = m_analyzer.findTone();
-	if (!tone) return {false, getNaN(), getNaN(), -getInf()};
-	auto pitch = MusicalScale(m_vocal.scale).setFreq(tone->freq).getNote();
-	return {true, pitch, tone->freq, tone->stabledb};
+	return m_analyzer.reading(m_vocal.tuning);
 }
 
 void Player::apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights) {

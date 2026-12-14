@@ -1,7 +1,11 @@
 #include "common.hh"
-#include "printer.hh"
 
 #include "game/analyzer.hh"
+
+namespace microphone {
+	bool operator==(Tone const& tone, double hz) { return std::abs(tone.freq / hz - 1.0) < 0.05; }
+	void PrintTo(Tone const& tone, std::ostream* stream) { *stream << tone.freq << " Hz"; }
+}
 
 struct UnitTest_Analyzer : public testing::Test {
 	float makeWave(float n, float frequency) {
@@ -149,9 +153,9 @@ TEST_F(UnitTest_Analyzer, findTone_silence) {
 
 	analyzer.process();
 
-	auto const result = analyzer.findTone();
+	auto const result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, IsNull());
+	EXPECT_FALSE(result.detected);
 }
 
 TEST_F(UnitTest_Analyzer, findTone_32_7_C) {
@@ -159,9 +163,9 @@ TEST_F(UnitTest_Analyzer, findTone_32_7_C) {
 
 	analyzer.process();
 
-	auto const result = analyzer.findTone();
+	auto const result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, IsNull()); // 32.7 is outside used ranged
+	EXPECT_FALSE(result.detected); // 32.7 is outside used ranged
 }
 
 TEST_F(UnitTest_Analyzer, findTone_65_4_C) {
@@ -169,9 +173,10 @@ TEST_F(UnitTest_Analyzer, findTone_65_4_C) {
 
 	analyzer.process();
 
-	auto const result = analyzer.findTone();
+	auto const result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, AllOf(NotNull(), Pointee(65.4)));
+	ASSERT_TRUE(result.detected);
+	EXPECT_LT(std::abs(result.frequency / 65.4 - 1.0), 0.05);
 }
 
 TEST_F(UnitTest_Analyzer, findTone_73_4_D) {
@@ -179,9 +184,10 @@ TEST_F(UnitTest_Analyzer, findTone_73_4_D) {
 
 	analyzer.process();
 
-	auto const& result = analyzer.findTone();
+	auto const& result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, AllOf(NotNull(), Pointee(73.4)));
+	ASSERT_TRUE(result.detected);
+	EXPECT_LT(std::abs(result.frequency / 73.4 - 1.0), 0.05);
 }
 
 TEST_F(UnitTest_Analyzer, findTone_82_4_E) {
@@ -189,9 +195,10 @@ TEST_F(UnitTest_Analyzer, findTone_82_4_E) {
 
 	analyzer.process();
 
-	auto const& result = analyzer.findTone();
+	auto const& result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, AllOf(NotNull(), Pointee(82.4)));
+	ASSERT_TRUE(result.detected);
+	EXPECT_LT(std::abs(result.frequency / 82.4 - 1.0), 0.05);
 }
 
 TEST_F(UnitTest_Analyzer, findTone_1760_A) {
@@ -199,7 +206,7 @@ TEST_F(UnitTest_Analyzer, findTone_1760_A) {
 
 	analyzer.process();
 
-	auto const& result = analyzer.findTone();
+	auto const& result = analyzer.reading(440.0);
 
-	EXPECT_THAT(result, IsNull()); // 1760 is outside used ranged
+	EXPECT_FALSE(result.detected); // 1760 is outside used ranged
 }

@@ -29,7 +29,6 @@ set(SOURCE_FILES
 	"texturejobqueuetest.cc"
 
 	"main.cc"
-	"printer.cc"
 	"stubs.cc"
 )
 set(GAME_SOURCES
@@ -47,13 +46,11 @@ set(GAME_SOURCES
 	"../game/image.cc"
 	"../game/log.cc"
 	"../game/microphones.cc"
-	"../game/musicalscale.cc"
 	"../game/notes.cc"
 	"../game/notegraphscalerfactory.cc"
 	"../game/platform.cc"
 	"../game/playlist.cc"
 	"../game/players.cc"
-	"../game/tone.cc"
 	"../game/util.cc"
 
 	"../game/i18n.cc"

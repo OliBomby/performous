@@ -13,29 +13,10 @@ void Analyzer::output(float* begin, float* end, double rate) {
 	if (end > begin) m_monitor->mix(m_passthrough.samples(), {begin, static_cast<size_t>(end - begin)}, rate);
 }
 
-Analyzer::fft_t Analyzer::getFFT() const {
-	fft_t result;
-	result.reserve(m_analyzer->fft().size());
-	for (auto const& bin: m_analyzer->fft()) result.emplace_back(bin.real, bin.imag);
-	return result;
-}
-
 void Analyzer::process() {
 	m_analyzer->process(m_buf.samples());
-	auto tones = m_analyzer->tones();
-	m_tones.resize(tones.size());
-	for (size_t i = 0; i < tones.size(); ++i) {
-		auto& out = m_tones[i];
-		auto const& in = tones[i];
-		out.freq = in.freq;
-		out.db = in.db;
-		out.stabledb = in.stabledb;
-		out.age = in.age;
-		std::copy(in.harmonics.begin(), in.harmonics.end(), out.harmonics);
-	}
 }
 
-Tone const* Analyzer::findTone(double minfreq, double maxfreq) const {
-	auto i = m_analyzer->find(minfreq, maxfreq);
-	return i < m_tones.size() ? &m_tones[i] : nullptr;
+void Analyzer::practice(std::size_t index, microphone::Practice& frame) {
+	m_analyzer->practice(m_buf.samples(), index, frame);
 }

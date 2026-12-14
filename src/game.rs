@@ -8,6 +8,8 @@ pub mod ffi {
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
+        #[namespace = "input"]
+        type DevType = crate::input::ffi::DevType;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -72,6 +74,7 @@ pub mod ffi {
         fn start_clock(self: &mut Desktop, now: i64);
         fn frame(self: &mut Desktop, benchmark: bool, now: i64) -> Frame;
         fn samples() -> Vec<Sample>;
+        fn practice_sample(device: DevType, button: u32, value: f64) -> &'static str;
     }
 }
 use ffi::*;
@@ -292,12 +295,32 @@ impl Desktop {
     }
 }
 
+const DRUMS: [&str; 5] = [
+    "drum bass",
+    "drum snare",
+    "drum hi-hat",
+    "drum tom1",
+    "drum cymbal",
+];
+
+pub fn practice_sample(
+    device: crate::input::ffi::DevType,
+    button: u32,
+    value: f64,
+) -> &'static str {
+    if device == crate::input::ffi::DevType::DRUMS && value != 0.0 {
+        DRUMS[(button & 0xff) as usize % DRUMS.len()]
+    } else {
+        ""
+    }
+}
+
 pub fn samples() -> Vec<Sample> {
     let mut list = Vec::with_capacity(12);
-    for name in ["bass", "snare", "hi-hat", "tom1", "cymbal"] {
+    for name in DRUMS {
         list.push(Sample {
-            name: format!("drum {name}"),
-            filename: format!("sounds/drum_{name}.ogg"),
+            name: name.into(),
+            filename: format!("sounds/{}.ogg", name.replace(' ', "_")),
         });
     }
     for i in 1..=6 {

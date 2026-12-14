@@ -1,11 +1,11 @@
 #pragma once
 
 #include "controllers.hh"
+#include "performous-core/src/audio.rs.h"
 #include "screen.hh"
 #include "theme.hh"
 
 class Audio;
-class Sample;
 class ProgressBar;
 class ThemePractice;
 
@@ -25,7 +25,7 @@ class ScreenPractice : public Screen {
 
   private:
 	Audio& m_audio;
-	std::vector<std::string> m_samples;
+	microphone::Practice m_frame;
 	std::vector<std::unique_ptr<ProgressBar>> m_vumeters;
 	std::unique_ptr<ThemePractice> theme;
 };

@@ -19,7 +19,31 @@ pub mod ffi {
         age: usize,
     }
 
+    extern "C++" {
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type Reading = crate::vocals::ffi::Reading;
+    }
+
+    #[derive(Debug, Default)]
+    struct Practice {
+        text_db: f64,
+        frequency: f64,
+        meter_left: f32,
+        level: f32,
+        notes: Vec<PracticeNote>,
+    }
+    #[derive(Debug)]
+    struct PracticeNote {
+        x: f32,
+        y: f32,
+        sharp: bool,
+    }
+
     extern "Rust" {
+        fn reading(self: &mut Analyzer, tuning: f64) -> Reading;
+        fn practice(self: &mut Analyzer, input: &Samples, index: usize, frame: &mut Practice);
+        fn caption(self: &Practice) -> String;
         type Samples;
         fn new_samples(capacity: usize) -> Box<Samples>;
         fn available(self: &Samples) -> usize;
@@ -41,7 +65,25 @@ pub mod ffi {
     }
 }
 
-use ffi::{Bin, Tone};
+use crate::vocals::{ffi::Reading, frequency_to_note};
+use ffi::{Bin, Practice, PracticeNote, Tone};
+
+const MIN_AGE: usize = 2;
+const NOTE_NAMES: [&str; 12] = [
+    "C ", "C#", "D ", "D#", "E ", "F ", "F#", "G ", "G#", "A ", "A#", "B ",
+];
+const NOTE_LINES: [i32; 12] = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+
+impl Practice {
+    pub fn caption(&self) -> String {
+        let pitch = frequency_to_note(self.frequency, 440.0);
+        if pitch.is_nan() {
+            return String::new();
+        }
+        let name = NOTE_NAMES[pitch.round() as usize % 12];
+        format!("{name} {} Hz", self.frequency.round())
+    }
+}
 
 /// Single producer and single consumer. On overflow the producer advances
 /// the read cursor before overwriting old samples. Atomic samples keep this
@@ -443,6 +485,63 @@ impl Analyzer {
         std::mem::swap(&mut self.tones, tones);
     }
 
+    pub fn reading(&mut self, tuning: f64) -> Reading {
+        let index = self.find(65.0, 1000.0);
+        match self.tones.get(index) {
+            Some(tone) => Reading {
+                detected: true,
+                pitch: frequency_to_note(tone.freq, tuning),
+                frequency: tone.freq,
+                db: tone.stabledb,
+            },
+            None => Reading {
+                detected: false,
+                pitch: f64::NAN,
+                frequency: f64::NAN,
+                db: f64::NEG_INFINITY,
+            },
+        }
+    }
+
+    /// The meter and staff are drawn per microphone. Only the loudest
+    /// microphone supplies the shared caption, with ties going to the first.
+    pub fn practice(&mut self, input: &Samples, index: usize, frame: &mut Practice) {
+        self.process(input);
+        if index == 0 {
+            frame.text_db = f64::NEG_INFINITY;
+            frame.frequency = 0.0;
+        }
+        frame.meter_left = -0.4 + index as f32 * 0.08;
+        frame.level = (self.peak() / 43.0 + 1.0) as f32;
+        frame.notes.clear();
+        let best = self.find(65.0, 1000.0);
+        let Some(tone) = self.tones.get(best) else {
+            return;
+        };
+        if tone.db > frame.text_db {
+            frame.text_db = tone.db;
+            frame.frequency = tone.freq;
+        }
+
+        for t in &self.tones {
+            let pitch = frequency_to_note(t.freq, 440.0);
+            if t.age < MIN_AGE || pitch.is_nan() {
+                continue;
+            }
+            let note = pitch.round() as i32;
+            let key = (note % 12) as usize;
+            // Keep the original unsigned staff index, including its
+            // off-screen positions for notes below middle C.
+            let staff = ((note / 12 - 5) * 7 + NOTE_LINES[key]) as u32;
+            let line = f64::from(staff) + 0.4 * (pitch - pitch.round());
+            frame.notes.push(PracticeNote {
+                x: (-0.25 + 0.2 * index as f64 + 0.002 * t.stabledb) as f32,
+                y: (-0.03 - line * 0.015) as f32,
+                sharp: NOTE_NAMES[key].ends_with('#'),
+            });
+        }
+    }
+
     pub fn find(&mut self, min: f64, max: f64) -> usize {
         let db = self
             .tones
@@ -452,7 +551,7 @@ impl Analyzer {
         let mut best = self.tones.len();
         let mut best_score = 0.0;
         for (i, t) in self.tones.iter().enumerate() {
-            if t.db < db - 20.0 || t.freq < min || t.age < 2 {
+            if t.db < db - 20.0 || t.freq < min || t.age < MIN_AGE {
                 continue;
             }
             if t.freq > max {
@@ -478,4 +577,91 @@ fn similar(a: f64, b: f64) -> bool {
 }
 fn lower(a: &Tone, b: &Tone) -> bool {
     a.freq < b.freq && !similar(a.freq, b.freq)
+}
+
+#[cfg(test)]
+mod practice_tests {
+    use super::*;
+    use crate::vocals::note_to_frequency;
+
+    fn tone(pitch: f64, db: f64) -> Tone {
+        Tone {
+            freq: note_to_frequency(pitch, 440.0),
+            db,
+            stabledb: db - 5.0,
+            harmonics: [f64::NEG_INFINITY; 48],
+            age: MIN_AGE,
+        }
+    }
+
+    #[test]
+    fn staff_uses_all_mature_tones_but_requires_a_singing_tone() {
+        let input = new_samples(2048);
+        let mut analyzer = new_analyzer(48000.0, 200);
+        let mut frame = Practice::default();
+        analyzer.tones = vec![tone(93.0, -40.0)];
+        analyzer.practice(&input, 0, &mut frame);
+        assert!(frame.caption().is_empty());
+        assert!(frame.notes.is_empty());
+        analyzer.tones = vec![
+            tone(57.0, -40.0),
+            Tone {
+                age: 1,
+                ..tone(60.0, -35.0)
+            },
+            tone(69.0, -20.0),
+            tone(73.25, -25.0),
+            tone(93.0, -40.0),
+        ];
+        analyzer.peak = 1.0;
+        analyzer.practice(&input, 0, &mut frame);
+        assert_eq!(frame.caption(), "A  440 Hz");
+        assert_eq!(frame.level, 1.0);
+        assert_eq!(frame.meter_left, -0.4);
+        assert_eq!(frame.notes.len(), 4);
+        assert_eq!(
+            frame.notes[0].y,
+            (-0.03 - f64::from(u32::MAX - 1) * 0.015) as f32
+        );
+        assert_eq!(frame.notes[1].x, -0.30);
+        assert_eq!(frame.notes[1].y, -0.105);
+        assert!(!frame.notes[1].sharp);
+        assert!(frame.notes[2].sharp);
+        assert_eq!(frame.notes[2].y, -0.1365);
+        assert_eq!(frame.notes[3].y, -0.315);
+    }
+
+    #[test]
+    fn caption_uses_peak_db_and_resets_each_frame() {
+        let input = new_samples(2048);
+        let mut analyzer = new_analyzer(48000.0, 200);
+        let mut frame = Practice::default();
+        analyzer.tones = vec![tone(70.0, -10.0)];
+        analyzer.practice(&input, 0, &mut frame);
+        analyzer.tones = vec![tone(69.0, -10.0)];
+        analyzer.practice(&input, 1, &mut frame);
+        assert_eq!(frame.caption(), "A# 466 Hz");
+        assert_eq!(frame.meter_left, -0.32);
+        analyzer.tones[0].db = -9.0;
+        analyzer.practice(&input, 2, &mut frame);
+        assert_eq!(frame.caption(), "A  440 Hz");
+        let reading = analyzer.reading(442.0);
+        assert!(reading.detected);
+        assert_eq!(reading.db, -15.0);
+        assert_eq!(reading.pitch, frequency_to_note(440.0, 442.0));
+        analyzer.tones.clear();
+        analyzer.practice(&input, 0, &mut frame);
+        assert!(frame.caption().is_empty());
+        assert!(frame.notes.is_empty());
+        assert!(!analyzer.reading(440.0).detected);
+    }
+
+    #[test]
+    fn drum_button_number_wraps_and_releases_are_silent() {
+        use crate::{game::practice_sample, input::ffi::DevType};
+        assert_eq!(practice_sample(DevType::DRUMS, 0x103, 1.0), "drum tom1");
+        assert_eq!(practice_sample(DevType::DRUMS, 0x105, -0.1), "drum bass");
+        assert_eq!(practice_sample(DevType::DRUMS, 2, 0.0), "");
+        assert_eq!(practice_sample(DevType::GUITAR, 1, 1.0), "");
+    }
 }
