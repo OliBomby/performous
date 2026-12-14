@@ -9,6 +9,7 @@ pub mod charts;
 pub mod dance;
 pub mod graph;
 pub mod guitar;
+pub mod library;
 pub mod midi;
 pub mod playback;
 pub mod playlist;

@@ -1,6 +1,6 @@
 #include "song.hh"
 
-#include "json.hh"
+#include "performous-core/src/library.rs.h"
 #include "log.hh"
 #include "songparserfactory.hh"
 #include "unicode.hh"
@@ -10,80 +10,111 @@
 #include <limits>
 #include <optional>
 
-Song::Song(nlohmann::json const& song)
-: dummyVocal(TrackName::VOCAL_LEAD), randomIdx(rand()) {
-	path = getJsonEntry<std::string>(song, "txtFileFolder").value_or("");
-	filename = getJsonEntry<std::string>(song, "txtFile").value_or("");
-	mtime = getJsonEntry<std::int64_t>(song, "mtime").value_or(0);
-	artist = getJsonEntry<std::string>(song, "artist").value_or("");
-	title = getJsonEntry<std::string>(song, "title").value_or("");
-	language = getJsonEntry<std::string>(song, "language").value_or("");
-	tags = getJsonEntry<std::string>(song, "tags").value_or("");
-	version = getJsonEntry<std::string>(song, "version").value_or("");
-	edition = getJsonEntry<std::string>(song, "edition").value_or("");
-	creator = getJsonEntry<std::string>(song, "creator").value_or("");
-	providedBy = getJsonEntry<std::string>(song, "providedBy").value_or("");
-	comment = getJsonEntry<std::string>(song, "comment").value_or("");
-	genre = getJsonEntry<std::string>(song, "genre").value_or("");
-	cover = getJsonEntry<std::string>(song, "cover").value_or("");
-	background = getJsonEntry<std::string>(song, "background").value_or("");
-	video = getJsonEntry<std::string>(song, "videoFile").value_or("");
-	midifilename = getJsonEntry<std::string>(song, "midiFile").value_or("");
-	videoGap = getJsonEntry<double>(song, "videoGap").value_or(0.0);
-	start = getJsonEntry<double>(song, "start").value_or(0.0);
-	end = getJsonEntry<double>(song, "end").value_or(0.0);
-	year = getJsonEntry<int>(song, "year").value_or(0.0);
-	preview_start = getJsonEntry<double>(song, "previewStart").value_or(0.0);
-	m_duration = getJsonEntry<double>(song, "duration").value_or(0.0);
-	music[TrackName::BGMUSIC] = getJsonEntry<std::string>(song, "songFile").value_or("");
-	music[TrackName::INSTRUMENTAL] = getJsonEntry<std::string>(song, "instrumental").value_or("");
-	music[TrackName::VOCAL_LEAD] = getJsonEntry<std::string>(song, "vocals").value_or("");
-	music[TrackName::VOCAL_BACKING] = getJsonEntry<std::string>(song, "vocalsBacking").value_or("");
-	music[TrackName::PREVIEW] = getJsonEntry<std::string>(song, "preview").value_or("");
-	music[TrackName::GUITAR] = getJsonEntry<std::string>(song, "guitar").value_or("");
-	music[TrackName::BASS] = getJsonEntry<std::string>(song, "bass").value_or("");
-	music[TrackName::DRUMS] = getJsonEntry<std::string>(song, "drums").value_or("");
-	music[TrackName::DRUMS_SNARE] = getJsonEntry<std::string>(song, "drumsSnare").value_or("");
-	music[TrackName::DRUMS_CYMBALS] = getJsonEntry<std::string>(song, "drumsCymbals").value_or("");
-	music[TrackName::DRUMS_TOMS] = getJsonEntry<std::string>(song, "drumsToms").value_or("");
-	music[TrackName::KEYBOARD] = getJsonEntry<std::string>(song, "keyboard").value_or("");
-	music[TrackName::GUITAR_COOP] = getJsonEntry<std::string>(song, "guitarCoop").value_or("");
-	music[TrackName::GUITAR_RHYTHM] = getJsonEntry<std::string>(song, "guitarRhythm").value_or("");
+namespace {
+	// Keep in sync with MUSIC in src/library/cache.rs.
+	std::array<std::string const*, 14> const musicTracks = {
+		&TrackName::BGMUSIC, &TrackName::INSTRUMENTAL, &TrackName::VOCAL_LEAD, &TrackName::VOCAL_BACKING,
+		&TrackName::PREVIEW, &TrackName::GUITAR, &TrackName::BASS, &TrackName::DRUMS,
+		&TrackName::DRUMS_SNARE, &TrackName::DRUMS_CYMBALS, &TrackName::DRUMS_TOMS,
+		&TrackName::KEYBOARD, &TrackName::GUITAR_COOP, &TrackName::GUITAR_RHYTHM
+	};
+}
 
-	// never load loadStatus as FULL, as that is only true after it has been fully parsed
-	// a song loaded from cache only ever has the header information at best and should not be considered
-	// fully parsed
-	loadStatus = std::min(getJsonEntry<LoadStatus>(song, "loadStatus").value_or(LoadStatus::NONE), LoadStatus::HEADER);
+library::Header Song::cacheHeader() const {
+	library::Header h{};
+	h.folder = path.u8string();
+	h.filename = filename.u8string();
+	h.title = title;
+	h.artist = artist;
+	h.edition = edition;
+	h.tags = tags;
+	h.version = version;
+	h.year = year;
+	h.language = language;
+	h.creator = creator;
+	h.provider = providedBy;
+	h.comment = comment;
+	h.genre = genre;
+	h.cover = cover.u8string();
+	h.background = background.u8string();
+	h.midi = midifilename.u8string();
+	h.video = video.u8string();
+	h.start = start;
+	h.end = end;
+	h.video_gap = videoGap;
+	h.preview_start = preview_start;
+	for (std::size_t i = 0; i < musicTracks.size(); ++i) {
+		auto it = music.find(*musicTracks[i]);
+		if (it != music.end()) h.music[i] = it->second.u8string();
+	}
+	h.has_bpm = !m_bpms.empty();
+	if (h.has_bpm) h.bpm = 15.0 / m_bpms.front().step;
+	h.vocals = vocalTracks.size();
+	h.keyboard = hasKeyboard();
+	h.drums = hasDrums();
+	h.dance = hasDance();
+	h.guitars = hasGuitars();
+	h.status = static_cast<int>(loadStatus);
+	h.by_title = collateByTitle;
+	h.title_only = collateByTitleOnly;
+	h.by_artist = collateByArtist;
+	h.artist_only = collateByArtistOnly;
+	h.mtime = mtime;
+	return h;
+}
 
-	collateByTitle = getJsonEntry<std::string>(song, "collateByTitle").value_or("");
-	collateByTitleOnly = getJsonEntry<std::string>(song, "collateByTitleOnly").value_or("");
-	collateByArtist = getJsonEntry<std::string>(song, "collateByArtist").value_or("");
-	collateByArtistOnly = getJsonEntry<std::string>(song, "collateByArtistOnly").value_or("");
-
-	for (size_t i = 0; i < getJsonEntry<size_t>(song, "vocalTracks").value_or(0); i++) {
+Song::Song(library::Header const& h, int randomIndex):
+  dummyVocal(TrackName::VOCAL_LEAD), randomIdx(randomIndex) {
+	path = fs::u8path(std::string(h.folder));
+	filename = fs::u8path(std::string(h.filename));
+	mtime = h.mtime;
+	artist = std::string(h.artist);
+	title = std::string(h.title);
+	language = std::string(h.language);
+	tags = std::string(h.tags);
+	version = std::string(h.version);
+	edition = std::string(h.edition);
+	creator = std::string(h.creator);
+	providedBy = std::string(h.provider);
+	comment = std::string(h.comment);
+	genre = std::string(h.genre);
+	cover = fs::u8path(std::string(h.cover));
+	background = fs::u8path(std::string(h.background));
+	video = fs::u8path(std::string(h.video));
+	midifilename = fs::u8path(std::string(h.midi));
+	videoGap = h.video_gap;
+	start = h.start;
+	end = h.end;
+	year = h.year;
+	preview_start = h.preview_start;
+	m_duration = h.duration;
+	for (std::size_t i = 0; i < musicTracks.size(); ++i)
+		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
+	loadStatus = static_cast<LoadStatus>(h.status);
+	for (std::size_t i = 0; i < h.vocals; ++i) {
 		std::string track = "DummyTrack" + std::to_string(i);
 		insertVocalTrack(track, VocalTrack(track));
 	}
 
-	if (getJsonEntry<bool>(song, "keyboardTracks").value_or(false)) {
+	if (h.keyboard) {
 		instrumentTracks.insert(make_pair(TrackName::KEYBOARD, InstrumentTrack(TrackName::KEYBOARD)));
 	}
 
-	if (getJsonEntry<bool>(song, "drumTracks").value_or(false)) {
+	if (h.drums) {
 		instrumentTracks.insert(make_pair(TrackName::DRUMS, InstrumentTrack(TrackName::DRUMS)));
 		instrumentTracks.insert(make_pair(TrackName::DRUMS_SNARE, InstrumentTrack(TrackName::DRUMS_SNARE)));
 		instrumentTracks.insert(make_pair(TrackName::DRUMS_CYMBALS, InstrumentTrack(TrackName::DRUMS_CYMBALS)));
 		instrumentTracks.insert(make_pair(TrackName::DRUMS_TOMS, InstrumentTrack(TrackName::DRUMS_TOMS)));
 	}
-	if (getJsonEntry<bool>(song, "danceTracks").value_or(false)) {
+	if (h.dance) {
 		DanceDifficultyMap danceDifficultyMap;
 		danceTracks.insert(std::make_pair("dance-single", danceDifficultyMap));
 	}
-	if (getJsonEntry<bool>(song, "guitarTracks").value_or(false)) {
+	if (h.guitars) {
 		instrumentTracks.insert(std::make_pair(TrackName::GUITAR, InstrumentTrack(TrackName::GUITAR)));
 	}
-	if (song.contains("bpm")) {
-		m_bpms.push_back(BPM(0, 0, song.at("bpm").get<float>()));
+	if (h.has_bpm) {
+		m_bpms.push_back(BPM(0, 0, static_cast<float>(h.bpm)));
 	}
 	collateUpdate();
 }

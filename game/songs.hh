@@ -23,7 +23,6 @@ class Database;
 /// songs class for songs screen
 class Songs {
   public:
-	using Cache = std::unordered_map<std::string, std::shared_ptr<Song>>;
 	Songs(const Songs&) = delete;
 	const Songs& operator=(const Songs&) = delete;
 	/// constructor
@@ -81,12 +80,12 @@ class Songs {
 	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
 
   private:
+	struct Cache;
 	Cache loadCache();
-	void CacheSonglist();
 
 	void dumpSongs_internal() const;
 	void reload_internal();
-	void reload_internal(fs::path const& p, Cache const& cache);
+	void reload_internal(fs::path const& p, Cache& cache);
 	void filter_internal();
 	void arrange(SongCollection const& source, bool refresh, bool descending);
 	void syncTarget();

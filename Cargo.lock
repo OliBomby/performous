@@ -188,6 +188,7 @@ dependencies = [
  "cxx",
  "cxx-build",
  "regex",
+ "serde",
  "serde_json",
 ]
 

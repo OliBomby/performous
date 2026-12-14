@@ -6,7 +6,7 @@
 #include "notes.hh"
 #include "util.hh"
 
-#include <nlohmann/json_fwd.hpp>
+namespace library { struct Header; }
 
 #include <cstdint>
 #include <memory>
@@ -128,7 +128,8 @@ public:
 	std::int64_t mtime = 0; ///< modification time of song file (for cache invalidation)
 
 	// Functions only below this line
-	explicit Song(nlohmann::json const& song);  ///< Load header fields from a cached JSON entry (fast path; loadStatus ends up at most HEADER).
+	Song(library::Header const& cached, int randomIndex);
+	library::Header cacheHeader() const;
 	Song(fs::path const& path, fs::path const& filename);  ///< Parse a song file's header from disk via SongParserFactory.
 	Song();  ///< Empty, unparsed song; callers populate fields directly (used by tests).
 

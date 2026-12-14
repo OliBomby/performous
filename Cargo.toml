@@ -10,10 +10,9 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 cxx = "1"
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf"] }
 
 [build-dependencies]
 cxx-build = "1"
-
-[dev-dependencies]
-serde_json = { version = "1", features = ["float_roundtrip"] }

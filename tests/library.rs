@@ -1,0 +1,165 @@
+use performous_core::library::{
+    ffi::{Event, Header},
+    read_cache, save_cache, scan,
+};
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Temp {
+        static ID: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "performous-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Temp(path)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn legacy_cache_fields_and_precise_timestamps_round_trip() {
+    let dir = Temp::new();
+    let file = dir.0.join("songs.json");
+    let path = file.to_str().unwrap();
+    assert!(read_cache(path).unwrap().songs.is_empty());
+    let h = Header {
+        folder: "Café".into(),
+        filename: "Café/song.ini".into(),
+        title: "唱歌".into(),
+        status: 2,
+        year: 1975,
+        preview_start: f64::NAN,
+        video_gap: -0.00333333333333333,
+        mtime: -4_712_358_900_012_345_678,
+        vocals: 3,
+        drums: true,
+        guitars: true,
+        has_bpm: true,
+        bpm: 142.5,
+        music: std::array::from_fn(|i| format!("audio{i}.ogg")),
+        ..Default::default()
+    };
+    save_cache(path, vec![h]).unwrap();
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.starts_with("[\n    {\n        \"bass\": \"audio6.ogg\","));
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json[0]["bpm"], 142.5);
+    assert_eq!(json[0]["guitarRhythm"], "audio13.ogg");
+    assert_eq!(json[0]["vocalsBacking"], "audio3.ogg");
+    assert!(json[0].get("previewStart").is_none());
+    assert!(json[0].get("artist").is_none());
+    assert_eq!(json[0]["keyboardTracks"], false);
+    assert_eq!(json[0]["collateByTitleOnly"], "");
+    let cache = read_cache(path).unwrap();
+    assert_eq!(cache.skipped, 0);
+    let song = &cache.songs[0];
+    assert_eq!(song.title, "唱歌");
+    assert_eq!(song.mtime, -4_712_358_900_012_345_678);
+    assert_eq!(song.video_gap, -0.00333333333333333);
+    assert_eq!(song.music[9], "audio9.ogg");
+    assert_eq!(song.vocals, 3);
+    assert_eq!(song.preview_start, 0.0);
+    assert_eq!(song.status, 1);
+    save_cache(path, vec![]).unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), "[]");
+}
+
+#[test]
+fn malformed_entries_do_not_poison_neighbors_or_expand_absurd_track_counts() {
+    let dir = Temp::new();
+    let file = dir.0.join("songs.json");
+    let path = file.to_str().unwrap();
+    fs::write(
+        path,
+        r#"[
+      {"txtFile":"ok.txt","loadStatus":2,"duration":2.5},
+      {"txtFile":"neg.txt","vocalTracks":-1},
+      {"txtFile":"huge.txt","vocalTracks":18446744073709551615},
+      {"txtFile":"wrong.txt","music":null,"bpm":"not a number"},
+      null, {},
+      {"txtFile":"still.txt","loadStatus":-1}
+    ]"#,
+    )
+    .unwrap();
+    let cache = read_cache(path).unwrap();
+    assert_eq!(cache.skipped, 5);
+    assert_eq!(cache.songs.len(), 2);
+    assert_eq!(cache.songs[0].status, 1);
+    assert_eq!(cache.songs[0].duration, 2.5);
+    assert_eq!(cache.songs[1].status, -1);
+    fs::write(path, "[{").unwrap();
+    assert!(read_cache(path).is_err());
+}
+
+#[test]
+fn walk_recognizes_the_original_names_and_depth_limit() {
+    let dir = Temp::new();
+    for file in [
+        "song.INI",
+        "track.TxT",
+        "NOTES.XML",
+        "dance.SM",
+        "._meta.txt",
+        ".#copy.sm",
+        "not_song.ini",
+        "xnotes.xml",
+        "title.txt.bak",
+        "song.ogg",
+    ] {
+        fs::write(dir.0.join(file), "").unwrap();
+    }
+    let mut folder = dir.0.clone();
+    for i in 1..=11 {
+        folder.push("sub");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(format!("song{i}.txt")), "").unwrap();
+    }
+    let mut scanner = scan(dir.0.as_os_str().as_encoded_bytes()).unwrap();
+    let (mut charts, mut ignored, mut depth) = (0, 0, 0);
+    loop {
+        let entry = scanner.step();
+        match entry.event {
+            Event::File => charts += 1,
+            Event::Ignored => ignored += 1,
+            Event::DepthLimit => depth += 1,
+            Event::Continue => (),
+            Event::Done => break,
+            _ => panic!("unexpected scan error: {}", entry.message),
+        }
+    }
+    assert_eq!((charts, ignored, depth), (14, 2, 1));
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_symlinks_preserve_duplicates_and_stop_at_ten() {
+    let dir = Temp::new();
+    fs::write(dir.0.join("song.ini"), "").unwrap();
+    std::os::unix::fs::symlink(&dir.0, dir.0.join("same")).unwrap();
+    let mut scanner = scan(dir.0.as_os_str().as_encoded_bytes()).unwrap();
+    let mut count = 0;
+    for _ in 0..15 {
+        match scanner.step().event {
+            Event::File => count += 1,
+            Event::DepthLimit => (),
+            Event::Done => {
+                assert_eq!(count, 11);
+                return;
+            }
+            event => panic!("unexpected {event:?}"),
+        }
+    }
+    panic!("failed to stop following directory links");
+}

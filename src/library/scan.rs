@@ -1,0 +1,93 @@
+use super::ffi::{Entry, Event};
+use std::fs::{self, ReadDir};
+use std::io;
+use std::path::PathBuf;
+
+pub struct Scan {
+    stack: Vec<ReadDir>,
+}
+
+#[cfg(unix)]
+fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    Ok(std::ffi::OsStr::from_bytes(bytes).into())
+}
+
+#[cfg(not(unix))]
+fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+    std::str::from_utf8(bytes)
+        .map(PathBuf::from)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+}
+
+pub fn scan(root: &[u8]) -> io::Result<Box<Scan>> {
+    Ok(Box::new(Scan {
+        stack: vec![fs::read_dir(path(root)?)?],
+    }))
+}
+
+fn candidate(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"song.ini")
+        || name.eq_ignore_ascii_case(b"notes.xml")
+        || name
+            .get(name.len().saturating_sub(4)..)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b".txt"))
+        || name
+            .get(name.len().saturating_sub(3)..)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b".sm"))
+}
+
+fn event(kind: Event, file: PathBuf) -> Entry {
+    Entry {
+        event: kind,
+        path: file.into_os_string().into_encoded_bytes(),
+        message: String::new(),
+    }
+}
+
+impl Scan {
+    /// Yield to the caller periodically even in trees without any charts so
+    /// that shutdown can cancel the walk. Keep native directory iteration
+    /// order, including repeated paths through directory symlinks.
+    pub fn step(&mut self) -> Entry {
+        match self.walk() {
+            Ok(entry) => entry,
+            Err(e) => Entry {
+                event: Event::Error,
+                path: Vec::new(),
+                message: e.to_string(),
+            },
+        }
+    }
+
+    fn walk(&mut self) -> io::Result<Entry> {
+        for _ in 0..64 {
+            let Some(current) = self.stack.last_mut() else {
+                return Ok(event(Event::Done, PathBuf::new()));
+            };
+            let Some(item) = current.next() else {
+                self.stack.pop();
+                continue;
+            };
+            let item = item?;
+            let ty = item.file_type()?;
+            if ty.is_dir() || (ty.is_symlink() && item.path().is_dir()) {
+                if self.stack.len() > 10 {
+                    return Ok(event(Event::DepthLimit, item.path()));
+                }
+                self.stack.push(fs::read_dir(item.path())?);
+                continue;
+            }
+            let name = item.file_name();
+            let bytes = name.as_encoded_bytes();
+            if candidate(bytes) {
+                let ignored = bytes.starts_with(b"._") || bytes.starts_with(b".#");
+                return Ok(event(
+                    if ignored { Event::Ignored } else { Event::File },
+                    item.path(),
+                ));
+            }
+        }
+        Ok(event(Event::Continue, PathBuf::new()))
+    }
+}

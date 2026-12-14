@@ -4,7 +4,8 @@
 #include "unicode.hh"
 #include "fs.hh"
 #include "i18n.hh"
-#include "json.hh"
+#include "performous-core/src/library.rs.h"
+#include "rust/cxx.h"
 #include "libxml++.hh"
 #include "log.hh"
 #include "platform.hh"
@@ -19,18 +20,17 @@
 #include <cstdlib>
 #include <iostream>
 #include <fstream>
-#include <regex>
 #include <stdexcept>
 
-namespace {
-	/// File of a music track, or "" if the song has none. Unlike music[name], never inserts into the map:
-	/// this runs on the loader thread while the UI may be using the same Song.
-	std::string musicFile(Song const& song, std::string const& track) {
-		auto it = song.music.find(track);
-		return it == song.music.end() ? std::string() : it->second.string();
-	}
-
-}
+struct Songs::Cache {
+	struct CachedSong {
+		library::Header header;
+		int randomIndex;
+		SongPtr live;
+	};
+	std::unordered_map<std::string, CachedSong> previous;
+	rust::Vec<library::Header> headers;
+};
 
 Songs::Songs(Database& database, std::string const& songlist)
  : m_songlist(songlist), m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database) {
@@ -40,7 +40,7 @@ Songs::Songs(Database& database, std::string const& songlist)
 
 Songs::~Songs() {
 	m_loading = false; // Terminate song loading if currently in progress
-	m_thread->join();
+	if (m_thread && m_thread->joinable()) m_thread->join();
 }
 
 void Songs::reload() {
@@ -52,7 +52,15 @@ void Songs::reload() {
 	// Run loading thread
 	m_loading = true;
 	if (m_thread) m_thread->join();
-	m_thread = std::make_unique<std::thread>([this]{ reload_internal(); });
+	m_thread = std::make_unique<std::thread>([this] {
+		try {
+			reload_internal();
+		} catch (std::exception const& e) {
+			SpdLogger::error(LogSystem::SONGS, "Song loader error: {}", e.what());
+		}
+		doneLoading = true;
+		m_loading = false;
+	});
 }
 
 const std::string SONGS_CACHE_JSON_FILE = "songs.json";
@@ -68,7 +76,7 @@ void Songs::reload_internal() {
 
 	auto cache = loadCache();
 
-    prof("load-cache");
+	prof("load-cache");
 	SpdLogger::notice(LogSystem::SONGCACHE, "Finished reading the song cache. Will now check songs on disk to update it if necessary.");
 
 	Paths systemSongs = PathCache::getPathsConfig("paths/system-songs");
@@ -96,231 +104,91 @@ void Songs::reload_internal() {
 	}
 	prof("build-list");
 
-	if (m_loading) dumpSongs_internal(); // Dump the songlist to file (if requested)
-	m_loading = false;
+	// A cancelled scan must not replace the previous complete cache.
+	if (!m_loading) return;
+	dumpSongs_internal();
 	SpdLogger::notice(LogSystem::SONGS, "Done. Loaded {} songs.", loadedSongs());
-	CacheSonglist();
+	library::save_cache((PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE).u8string(), std::move(cache.headers));
 	SpdLogger::notice(LogSystem::SONGS, "Done updating cache.");
-	doneLoading = true;
 }
 
 Songs::Cache Songs::loadCache() {
-	const fs::path songsMetaFile = PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE;
-	auto jsonRoot = readJSON(songsMetaFile);
+	const fs::path file = PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE;
 	Cache cache;
-	for (auto const& songData : jsonRoot) {
-		auto song = std::make_shared<Song>(songData);
-		cache[song->filename.string()] = std::move(song);
+	try {
+		auto data = library::read_cache(file.u8string());
+		if (data.skipped) SpdLogger::warn(LogSystem::SONGCACHE, "Ignoring {} invalid entries in {}", data.skipped, file);
+		cache.previous.reserve(data.songs.size());
+		cache.headers.reserve(data.songs.size());
+		for (auto& header: data.songs) {
+			if (!m_loading) break;
+			// Preserve the original random order even for stale entries. Delay
+			// allocating tracks and running ICU until the timestamp matches.
+			auto filename = std::string(header.filename);
+			cache.previous.insert_or_assign(std::move(filename), Cache::CachedSong{std::move(header), std::rand(), {}});
+		}
+	} catch (rust::Error const& e) {
+		SpdLogger::warn(LogSystem::SONGCACHE, "Cannot read {}. Rebuilding cache: {}", file, e.what());
 	}
 	return cache;
 }
 
-void Songs::CacheSonglist() {
-	auto jsonRoot = nlohmann::json::array();
-	std::shared_lock<std::shared_mutex> l(m_mutex);
-	for (auto const& song : m_songs) {
-		auto songObject = nlohmann::json::object();
-		if(!song->path.string().empty()) {
-			songObject["txtFileFolder"] = song->path.string();
+void Songs::reload_internal(fs::path const& parent, Cache& cache) {
+	auto root = parent.u8string();
+	auto scan = library::scan({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()});
+	while (m_loading) {
+		auto entry = scan->step();
+		if (entry.event == library::Event::Done) return;
+		if (entry.event == library::Event::Continue) continue;
+		if (entry.event == library::Event::Error) {
+			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", parent, std::string(entry.message));
+			continue;
 		}
-		if(!song->filename.string().empty()) {
-			songObject["txtFile"] = song->filename.string();
-		}
-		if(!song->title.empty()) {
-			songObject["title"] = song->title;
-		}
-		if(!song->artist.empty()) {
-			songObject["artist"] = song->artist;
-		}
-		if(!song->edition.empty()) {
-			songObject["edition"] = song->edition;
-		}
-		if (!song->tags.empty()) {
-			songObject["tags"] = song->tags;
-		}
-		if (!song->version.empty()) {
-			songObject["version"] = song->version;
-		}
-		if (song->year != 0) {
-			songObject["year"] = song->year;
-		}
-		if(!song->language.empty()) {
-			songObject["language"] = song->language;
-		}
-		if(!song->creator.empty()) {
-			songObject["creator"] = song->creator;
-		}
-		if (!song->providedBy.empty()) {
-			songObject["providedBy"] = song->providedBy;
-		}
-		if (!song->comment.empty()) {
-			songObject["comment"] = song->comment;
-		}
-		if(!song->genre.empty()) {
-			songObject["genre"] = song->genre;
-		}
-		if(!song->cover.string().empty()) {
-			songObject["cover"] = song->cover.string();
-		}
-		if(!song->background.string().empty()) {
-			songObject["background"] = song->background.string();
-		}
-		if(!musicFile(*song, TrackName::BGMUSIC).empty()) {
-			songObject["songFile"] = musicFile(*song, TrackName::BGMUSIC);
-		}
-		if (!musicFile(*song, TrackName::INSTRUMENTAL).empty()) {
-			songObject["instrumental"] = musicFile(*song, TrackName::INSTRUMENTAL);
-		}
-		if(!song->midifilename.string().empty()) {
-			songObject["midiFile"] = song->midifilename.string();
-		}
-		if(!song->video.string().empty()) {
-			songObject["videoFile"] = song->video.string();
-		}
-		if(!std::isnan(song->start)) {
-			songObject["start"] = song->start;
-		}
-		if (!std::isnan(song->end)) {
-			songObject["end"] = song->end;
-		}
-		if(!std::isnan(song->videoGap)) {
-			songObject["videoGap"] = song->videoGap;
-		}
-		if(!std::isnan(song->preview_start)) {
-			songObject["previewStart"] = song->preview_start;
-		}
-		if(!musicFile(*song, TrackName::INSTRUMENTAL).empty()) {
-			songObject["instrumental"] = musicFile(*song, TrackName::INSTRUMENTAL);
-		}
-		if(!musicFile(*song, TrackName::VOCAL_LEAD).empty()) {
-			songObject["vocals"] = musicFile(*song, TrackName::VOCAL_LEAD);
-		}
-		if(!musicFile(*song, TrackName::VOCAL_BACKING).empty()) {
-			songObject["vocalsBacking"] = musicFile(*song, TrackName::VOCAL_BACKING);
-		}
-		if(!musicFile(*song, TrackName::PREVIEW).empty()) {
-			songObject["preview"] = musicFile(*song, TrackName::PREVIEW);
-		}
-		if(!musicFile(*song, TrackName::GUITAR).empty()) {
-			songObject["guitar"] = musicFile(*song, TrackName::GUITAR);
-		}
-		if(!musicFile(*song, TrackName::BASS).empty()) {
-			songObject["bass"] = musicFile(*song, TrackName::BASS);
-		}
-		if(!musicFile(*song, TrackName::DRUMS).empty()) {
-			songObject["drums"] = musicFile(*song, TrackName::DRUMS);
-		}
-		if(!musicFile(*song, TrackName::DRUMS_SNARE).empty()) {
-			songObject["drumsSnare"] = musicFile(*song, TrackName::DRUMS_SNARE);
-		}
-		if(!musicFile(*song, TrackName::DRUMS_CYMBALS).empty()) {
-			songObject["drumsCymbals"] = musicFile(*song, TrackName::DRUMS_CYMBALS);
-		}
-		if(!musicFile(*song, TrackName::DRUMS_TOMS).empty()) {
-			songObject["drumsToms"] = musicFile(*song, TrackName::DRUMS_TOMS);
-		}
-		if(!musicFile(*song, TrackName::KEYBOARD).empty()) {
-			songObject["keyboard"] = musicFile(*song, TrackName::KEYBOARD);
-		}
-		if(!musicFile(*song, TrackName::GUITAR_COOP).empty()) {
-			songObject["guitarCoop"] = musicFile(*song, TrackName::GUITAR_COOP);
-		}
-		if(!musicFile(*song, TrackName::GUITAR_RHYTHM).empty()) {
-			songObject["guitarRhythm"] = musicFile(*song, TrackName::GUITAR_RHYTHM);
-		}
-
-		if (!song->m_bpms.empty()) {
-			songObject["bpm"] = 15 / song->m_bpms.front().step;
-		}
-
-		// Cache songtype also.
-		if(song->hasVocals()) {
-			songObject["vocalTracks"] = song->vocalTracks.size();
-		}
-		songObject["keyboardTracks"] = song->hasKeyboard();
-		songObject["drumTracks"] = song->hasDrums();
-		songObject["danceTracks"] = song->hasDance();
-		songObject["guitarTracks"] = song->hasGuitars();
-
-		// do not store loadStatus as FULL, as that is only true after it has been fully parsed
-		// a song loaded from cache only ever has the header information at best and should not be considered
-		// fully parsed
-		songObject["loadStatus"] = std::min(song->loadStatus, Song::LoadStatus::HEADER);
-
-		// Collate info
-		songObject["collateByTitle"] = song->collateByTitle;
-		songObject["collateByTitleOnly"] = song->collateByTitleOnly;
-		songObject["collateByArtist"] = song->collateByArtist;
-		songObject["collateByArtistOnly"] = song->collateByArtistOnly;
-
-		songObject["mtime"] = song->mtime;  // last modified time, for cache invalidation
-
-		if(songObject != nlohmann::json::object()) {
-			jsonRoot.emplace_back(std::move(songObject));
-		}
-	}
-
-	fs::path cacheDir = PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE;
-	writeJSON(jsonRoot, cacheDir);
-	}
-
-void Songs::reload_internal(fs::path const& parent, Cache const& cache) {
-	try {
-		std::regex expression(R"((\.txt|^song\.ini|^notes\.xml|\.sm)$)", std::regex_constants::icase);
-		if (fs::is_empty(parent)) {
-			SpdLogger::notice(LogSystem::SONGS, "Empty directory={}, skipping from song search.", parent);
-			return;
-		}
-		auto iterator = fs::recursive_directory_iterator(parent, fs::directory_options::follow_directory_symlink);
-		auto maxDepth = iterator.depth() + 10;
-		for (; iterator != fs::recursive_directory_iterator(); ++iterator) { //loop through files
-			auto const& dir = *iterator;
-			if (!m_loading) return; // early return in case scanning is long and user wants to exit quickly
-			if (dir.is_directory()) {
-				// Don't descend any deeper: skipping only the files would still walk cyclic symlinks forever
-				if (iterator.depth() >= maxDepth) {
-					SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", dir.path());
-					iterator.disable_recursion_pending();
-				}
+		try {
+			auto p = fs::u8path(std::string(reinterpret_cast<char const*>(entry.path.data()), entry.path.size()));
+			if (entry.event == library::Event::DepthLimit) {
+				SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", p);
 				continue;
 			}
-			fs::path p = dir.path();
-			if (!regex_search(p.filename().string(), expression)) {
-				continue; //if the folder does not contain any of the requested files, ignore it
-			}
-			std::regex ignoredFiles("^(\\._.*|\\.\\#.*)$");  // skip MacOS meta, common backup files
-			if ( regex_search(p.filename().string(), ignoredFiles)) {
+			if (entry.event == library::Event::Ignored) {
 				SpdLogger::debug(LogSystem::SONGS, "Ignoring metadata/backup file {}", p.filename().string());
-				continue; // skip trying to load these files (which causes an exception log)
+				continue;
 			}
-			try { //found song file, make a new song with it.
-				auto song = std::shared_ptr<Song>{};
-				auto match = cache.find(p.string());
-				if ( match != cache.end()) {
-					// Check if the file has been modified since it was cached
-					auto currentMtime = fs::last_write_time(p).time_since_epoch().count();
-					if (match->second->mtime != 0 && match->second->mtime == currentMtime) {
-						song = match->second;
-					}
-					else {
-						SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
-						song = std::make_shared<Song>(p.parent_path(), p);
-					}
+			SongPtr song;
+			std::unique_lock<std::mutex> duplicateLock;
+			auto match = cache.previous.find(p.u8string());
+			if (match != cache.previous.end()) {
+				auto& cached = match->second;
+				if (cached.header.mtime != 0 && cached.header.mtime == fs::last_write_time(p).time_since_epoch().count()) {
+					// A repeated search path can reference an already published
+					// song. Synchronize its metadata with the screen in that case.
+					if (cached.live) duplicateLock = lockBrowser();
+					else cached.live = std::make_shared<Song>(cached.header, cached.randomIndex);
+					song = cached.live;
+				} else {
+					SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
 				}
-				else {
-					SpdLogger::info(LogSystem::SONGS, "Found song={}, which was not present in the cache.", p);
-					song = std::make_shared<Song>(p.parent_path(), p);
-				}
-				std::unique_lock<std::shared_mutex> l(m_mutex);
-				m_songs.emplace_back(song); //put it in the database, if found twice will appear in double
-				m_database.addSong(song);
-				m_dirty = true;
-			} catch (SongParserException const& e) {
-				SpdLogger::warn(LogSystem::SONGS, "{}", e);
+			} else {
+				SpdLogger::info(LogSystem::SONGS, "Found song={}, which was not present in the cache.", p);
 			}
+			if (!song) song = std::make_shared<Song>(p.parent_path(), p);
+
+			// Capture the parsed header before the UI can start filling in notes,
+			// preview timestamps or audio metadata on the live Song.
+			try {
+				cache.headers.push_back(song->cacheHeader());
+			} catch (std::exception const& e) {
+				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
+			}
+			m_database.addSong(song);
+			std::unique_lock lock(m_mutex);
+			m_songs.emplace_back(std::move(song));
+			m_dirty = true;
+		} catch (SongParserException const& e) {
+			SpdLogger::warn(LogSystem::SONGS, "{}", e);
+		} catch (std::exception const& e) {
+			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", parent, e.what());
 		}
-	} catch (std::exception const& e) {
-		SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", parent, e.what());
 	}
 }
 

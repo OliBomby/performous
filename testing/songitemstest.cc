@@ -1,5 +1,6 @@
 #include "game/configuration.hh"
 #include "game/songitems.hh"
+#include "performous-core/src/library.rs.h"
 #include <gtest/gtest.h>
 
 namespace {
@@ -72,4 +73,39 @@ TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
 	EXPECT_TRUE(replacement->isBroken());
 	EXPECT_EQ(loaded.getSongId(replacement), 7u);
 	EXPECT_EQ(loaded.size(), 2u);
+}
+
+TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
+	library::Header header{};
+	header.folder = "Music";
+	header.filename = "Music/song.ini";
+	header.title = "Title";
+	header.artist = "The Band";
+	header.by_artist = "Old index";
+	header.status = 1;
+	header.music[0] = "song.ogg";
+	header.music[9] = "cymbal.ogg";
+	header.keyboard = true;
+	header.guitars = true;
+	header.drums = true;
+	header.dance = true;
+	header.vocals = 2;
+	header.has_bpm = true;
+	header.bpm = 120.0;
+	Song song(header, 35);
+	EXPECT_EQ(song.randomIdx, 35);
+	EXPECT_EQ(song.loadStatus, Song::LoadStatus::HEADER);
+	EXPECT_EQ(song.collateByArtistOnly, "Band,The");
+	EXPECT_EQ(song.music.at(TrackName::BGMUSIC), fs::path("song.ogg"));
+	EXPECT_EQ(song.music.at(TrackName::DRUMS_CYMBALS), fs::path("cymbal.ogg"));
+	EXPECT_TRUE(song.hasDuet());
+	EXPECT_TRUE(song.hasGuitars());
+	EXPECT_TRUE(song.hasDance());
+	EXPECT_TRUE(song.hasDrums());
+	EXPECT_TRUE(song.hasKeyboard());
+	auto copy = song.cacheHeader();
+	EXPECT_DOUBLE_EQ(copy.bpm, 120.0);
+	EXPECT_EQ(copy.vocals, 2u);
+	EXPECT_EQ(std::string(copy.music[9]), "cymbal.ogg");
+	EXPECT_EQ(std::string(copy.by_artist), song.collateByArtist);
 }

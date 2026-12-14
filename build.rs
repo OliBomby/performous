@@ -12,6 +12,7 @@ fn main() {
         "src/vocals.rs",
         "src/audio.rs",
         "src/browser.rs",
+        "src/library.rs",
         "src/catalog.rs",
         "src/charts.rs",
     ];
