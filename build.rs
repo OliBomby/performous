@@ -17,6 +17,7 @@ fn main() {
         "src/sing.rs",
         "src/vocals.rs",
         "src/audio.rs",
+        "src/devices.rs",
         "src/browser.rs",
         "src/library.rs",
         "src/menu.rs",

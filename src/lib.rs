@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod charts;
 pub mod dance;
 pub mod database;
+pub mod devices;
 pub mod game;
 pub mod graph;
 pub mod guitar;

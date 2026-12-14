@@ -365,15 +365,6 @@ void Device::stop() {
 	PORTAUDIO_CHECKED(Pa_AbortStream, (stream));
 }
 
-bool Device::isChannel(std::string const& name) const {
-	if (name == "OUT")
-		return isOutput();
-	for (auto const& m: mics)
-		if (m && m->getId() == name)
-			return true;
-	return false;
-}
-
 int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames) try {
 	for (std::size_t i = 0; i < mics.size(); ++i) {
 		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used

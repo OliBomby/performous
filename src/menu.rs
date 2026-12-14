@@ -40,6 +40,7 @@ pub mod ffi {
         Intro,
         Playlist,
         Paths,
+        Audio,
     }
     #[derive(Copy, Clone, Default, Debug)]
     struct Row {
@@ -165,11 +166,12 @@ pub fn settings_key(
     modifiers: u16,
     shortcut: u16,
 ) -> SettingsKey {
-    let enabled = style == Style::Paths || (style == Style::Intro && depth > 0);
+    let enabled =
+        matches!(style, Style::Paths | Style::Audio) || (style == Style::Intro && depth > 0);
     let action = match code {
         _ if !enabled || modifiers & shortcut == 0 => Shortcut::Ignore,
-        21 => Shortcut::Reset, // SDL_SCANCODE_R
-        22 => Shortcut::Save,  // SDL_SCANCODE_S
+        21 => Shortcut::Reset,                         // SDL_SCANCODE_R
+        22 if style != Style::Audio => Shortcut::Save, // SDL_SCANCODE_S
         _ => Shortcut::Ignore,
     };
     SettingsKey {

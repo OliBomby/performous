@@ -66,8 +66,7 @@ struct Device {
 	int operator()(float const* input, float* output, std::ptrdiff_t frames);
 	/// Returns true if this device is opened for output
 	bool isOutput() const { return outptr != nullptr; }
-	/// Returns true if this device is assigned to the named channel (mic color or "OUT")
-	bool isChannel(std::string const& name) const;
+
 };
 
 extern int getBackend();

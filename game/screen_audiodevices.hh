@@ -2,10 +2,9 @@
 
 #include "screen.hh"
 #include "graphic/glutil.hh"
-#include "libda/portaudio.hpp"
+#include "performous-core/src/devices.rs.h"
 #include "theme.hh"
 
-#include <optional>
 
 class Audio;
 class ThemeAudioDevices;
@@ -21,21 +20,12 @@ class ScreenAudioDevices: public Screen {
 	void draw();
 
   private:
-	struct Channel {
-		std::string name;
-		std::optional<int> pos;
-		Channel(std::string const& name): name(name), pos() {}
-	};
-	void load(); ///< Check what devices are open
-	bool save(bool skip_ui_config = false); ///< Save the config to disk xml and then reload
-	bool verify(); ///< Check that all were opened after audio reset
-	void assignChannels();
+	bool load();
+	bool save(bool skip_ui_config = false);
 
 	Audio& m_audio;
 	std::unique_ptr<ThemeAudioDevices> m_theme;
-	unsigned int m_selected_column = 0;
-	portaudio::DeviceInfos m_devs;
-	std::vector<Channel> m_channels;
+	rust::Box<devices::Assignment> m_assignment = devices::assignment({}, {});
 	std::unique_ptr<Texture> m_selector;
 	std::unique_ptr<Texture> m_mic_icon;
 	std::unique_ptr<Texture> m_pdev_icon;
