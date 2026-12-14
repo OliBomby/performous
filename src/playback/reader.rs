@@ -25,6 +25,7 @@ trait Sink: Send + Sync + 'static {
         time: &mut Timeline,
     ) -> Result<Status, cxx::Exception>;
     fn stop(&self);
+    fn end(&self) {}
 }
 
 impl Sink for Stream {
@@ -60,6 +61,9 @@ impl Sink for Video {
     }
     fn stop(&self) {
         self.stop();
+    }
+    fn end(&self) {
+        self.push(Default::default());
     }
 }
 
@@ -238,9 +242,13 @@ fn decode<Q: Sink>(
     while !quit.load(Ordering::Relaxed) {
         let packet = codec.as_mut().read_packet(time)?;
         match packet {
-            // Flush delayed pictures once, then sleep until a seek or stop.
-            Packet::End if Q::VIDEO => {}
-            Packet::End => return Ok(Status::End),
+            // Drain the pictures whose AVI timestamps are still pending.
+            // Other streams retain the desktop player's EOF marker and fade.
+            Packet::End if Q::VIDEO && time.pending_avi() => {}
+            Packet::End => {
+                out.end();
+                return Ok(Status::End);
+            }
             Packet::Keyframe => {
                 time.accept_packet(true);
             }

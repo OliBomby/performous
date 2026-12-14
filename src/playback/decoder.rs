@@ -89,6 +89,10 @@ impl Timeline {
         self.avi_ticks.push_back(dts);
     }
 
+    pub(super) fn pending_avi(&self) -> bool {
+        !self.avi_ticks.is_empty()
+    }
+
     pub fn timestamp(&mut self, pts: i64, start_time: i64, time_base: f64) {
         let slot = self.avi_ticks.pop_front();
         let pts = if pts == i64::MIN {
