@@ -1,0 +1,184 @@
+//! One decoder serves ordered texture requests. A cancelled request can never
+//! deliver its pixels to a later texture, including one with the same filename.
+mod camera;
+pub use camera::{Camera, camera};
+use ffi::{Format, Load, Raster};
+use std::collections::BTreeMap;
+use std::sync::{Condvar, Mutex, MutexGuard};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "textures")]
+pub mod ffi {
+    #[namespace = "pix"]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Format {
+        #[cxx_name = "INT_ARGB"]
+        Argb,
+        #[cxx_name = "CHAR_RGBA"]
+        Rgba,
+        #[cxx_name = "RGB"]
+        Rgb,
+        #[cxx_name = "BGR"]
+        Bgr,
+    }
+    #[derive(Debug, Default)]
+    struct Load {
+        ticket: u64,
+        path: Vec<u8>,
+    }
+    #[derive(Debug, Default)]
+    struct Raster {
+        ticket: u64,
+        pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+        aspect: f32,
+        timestamp: f64,
+        format: Format,
+    }
+    extern "Rust" {
+        type Camera;
+        fn camera() -> Box<Camera>;
+        fn pause(self: &Camera, paused: bool);
+        fn running(self: &Camera) -> bool;
+        fn submit(
+            self: &Camera,
+            width: u32,
+            height: u32,
+            stride: usize,
+            pixels: &[u8],
+        ) -> Result<()>;
+        fn take(self: &Camera) -> Raster;
+        fn recycle(self: &Camera, pixels: Vec<u8>);
+        fn sleep(self: &Camera) -> bool;
+        fn shutdown(self: &Camera);
+
+        type Jobs;
+        fn new_jobs() -> Box<Jobs>;
+        fn enqueue(self: &Jobs, path: &[u8]) -> Result<u64>;
+        fn cancel(self: &Jobs, ticket: u64);
+        fn wait(self: &Jobs) -> Load;
+        fn finish(self: &Jobs, raster: Raster);
+        fn take_ready(self: &Jobs) -> Vec<Raster>;
+        fn stop(self: &Jobs);
+        fn resize_pixels(pixels: &mut Vec<u8>, size: usize) -> Result<()>;
+    }
+}
+
+impl Default for Format {
+    fn default() -> Self {
+        Self::Rgba
+    }
+}
+
+// BTreeMap::pop_first keeps work in ticket order even after removals. A
+// single in-flight slot suffices because the host uses one decoder thread.
+#[derive(Default)]
+struct State {
+    last: u64,
+    pending: BTreeMap<u64, Vec<u8>>,
+    decoding: Option<u64>,
+    ready: BTreeMap<u64, Raster>,
+    stopped: bool,
+}
+
+#[derive(Default)]
+pub struct Jobs {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+pub fn new_jobs() -> Box<Jobs> {
+    Box::default()
+}
+
+impl Jobs {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn enqueue(&self, path: &[u8]) -> Result<u64, &'static str> {
+        let mut state = self.lock();
+        if state.stopped {
+            return Err("Texture loader has stopped");
+        }
+        let ticket = state
+            .last
+            .checked_add(1)
+            .ok_or("Texture tickets exhausted")?;
+        state.last = ticket;
+        if path.is_empty() {
+            // The host treats an empty path as an already completed bitmap.
+            state.ready.insert(
+                ticket,
+                Raster {
+                    ticket,
+                    ..Raster::default()
+                },
+            );
+        } else {
+            state.pending.insert(ticket, path.to_vec());
+            self.wake.notify_one();
+        }
+        Ok(ticket)
+    }
+
+    pub fn cancel(&self, ticket: u64) {
+        let mut state = self.lock();
+        if state.decoding == Some(ticket) {
+            state.decoding = None;
+        }
+        state.pending.remove(&ticket);
+        state.ready.remove(&ticket);
+    }
+
+    /// The zero ticket wakes the decoder at shutdown without loading any
+    /// further files. No lock is held during I/O or texture uploads.
+    pub fn wait(&self) -> Load {
+        let mut state = self
+            .wake
+            .wait_while(self.lock(), |state| {
+                !state.stopped && state.pending.is_empty()
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if !state.stopped
+            && let Some((ticket, path)) = state.pending.pop_first()
+        {
+            state.decoding = Some(ticket);
+            return Load { ticket, path };
+        }
+        Load::default()
+    }
+
+    pub fn finish(&self, raster: Raster) {
+        let mut state = self.lock();
+        if state.decoding == Some(raster.ticket) {
+            state.decoding = None;
+            state.ready.insert(raster.ticket, raster);
+        }
+    }
+
+    /// One display update applies exactly the set completed at frame start.
+    pub fn take_ready(&self) -> Vec<Raster> {
+        let ready = std::mem::take(&mut self.lock().ready);
+        ready.into_values().collect()
+    }
+
+    pub fn stop(&self) {
+        let mut state = self.lock();
+        state.stopped = true;
+        state.decoding = None;
+        state.pending.clear();
+        state.ready.clear();
+        self.wake.notify_all();
+    }
+}
+
+/// Grow with zero fill, preserving earlier pixels when reusing an allocation.
+pub fn resize_pixels(pixels: &mut Vec<u8>, size: usize) -> Result<(), &'static str> {
+    pixels
+        .try_reserve_exact(size.saturating_sub(pixels.len()))
+        .map_err(|_| "Cannot allocate pixel buffer")?;
+    pixels.resize(size, 0);
+    Ok(())
+}

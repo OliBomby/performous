@@ -20,6 +20,7 @@ fn main() {
         #[cfg(feature = "webserver")]
         "src/http.rs",
         "src/sing.rs",
+        "src/textures.rs",
         "src/vocals.rs",
         "src/audio.rs",
         "src/devices.rs",

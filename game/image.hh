@@ -2,6 +2,7 @@
 
 #include "fs.hh"
 #include "performous-core/src/image.rs.h"
+#include "performous-core/src/textures.rs.h"
 #include <cairo/cairo.h>
 
 #include <algorithm>
@@ -11,19 +12,10 @@
 #include <string>
 #include <vector>
 
-namespace pix { 
-	enum class Format {
-		INT_ARGB,  // Cairo's pixel format (SVG, text): premultiplied linear RGB (BGRA byte order)
-		CHAR_RGBA,  // libpng w/ alpha: non-premul sRGB (RGBA byte order)
-		RGB,  // libpng w/o alpha, libjpeg, ffmpeg: sRGB (RGB byte order, no padding)
-		BGR  // OpenCV/webcam: sRGB (BGR byte order, no padding)
-	}; 
-}
-
 struct Bitmap {
 	/// Largest accepted width or height. Keeps w * h * 4 well within 32 bits and rejects images from untrusted files that would exhaust memory.
 	static constexpr unsigned maxDimension = 16384;
-	std::vector<unsigned char> buf;  // Pixel data if owned by Bitmap
+	rust::Vec<std::uint8_t> buf;  // Pixel data if owned by Bitmap
 	unsigned char* ptr;  // Pixel data if owned by someone else
 	unsigned width, height;
 	float ar;  // Aspect ratio
@@ -34,22 +26,22 @@ struct Bitmap {
 	Bitmap(unsigned char* ptr = nullptr): ptr(ptr), width(), height(), ar(), timestamp(), fmt(pix::Format::CHAR_RGBA), linearPremul(), bottomFirst() {}
 	void resize(unsigned w, unsigned h) {
 		if (w > maxDimension || h > maxDimension) throw std::runtime_error("Image too large: " + std::to_string(w) + "x" + std::to_string(h));
-		if (!ptr) buf.resize(std::size_t{w} * h * 4); else buf.clear();
+		if (!ptr) textures::resize_pixels(buf, std::size_t{w} * h * 4); else buf.clear();
 		width = w;
 		height = h;
 		ar = float(w) / float(h);
 	}
-	void swap(Bitmap& b) {
-		if (ptr || b.ptr) throw std::logic_error("Cannot Bitmap::swap foreign pointers.");
-		buf.swap(b.buf);
-		std::swap(width, b.width);
-		std::swap(height, b.height);
-		std::swap(ar, b.ar);
-		std::swap(timestamp, b.timestamp);
-		std::swap(fmt, b.fmt);
+	// The texture loader exchanges the same fields as the original bitmap
+	// swap. Linear premultiplication and row order belong to the destination.
+	explicit Bitmap(textures::Raster frame):
+		buf(std::move(frame.pixels)), ptr(nullptr), width(frame.width), height(frame.height),
+		ar(frame.aspect), timestamp(frame.timestamp), fmt(frame.format), linearPremul(false), bottomFirst(false) {}
+	textures::Raster release(std::uint64_t ticket) && {
+		if (ptr) throw std::logic_error("Cannot transfer a borrowed bitmap.");
+		return {ticket, std::move(buf), width, height, ar, timestamp, fmt};
 	}
-	unsigned char const* data() const { return ptr ? ptr : buf.data(); }
-	unsigned char* data() { return ptr ? ptr : buf.data(); }
+	unsigned char const* data() const { return ptr || buf.empty() ? ptr : buf.data(); }
+	unsigned char* data() { return ptr || buf.empty() ? ptr : buf.data(); }
 	void copyFromCairo(cairo_surface_t* surface);
 	void crop(const unsigned width, const unsigned height, const unsigned x, const unsigned y);
 };

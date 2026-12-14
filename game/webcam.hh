@@ -2,22 +2,13 @@
 
 #include "texture.hh"
 #include <cstdint>
-#include <atomic>
-#include <mutex>
 #include <thread>
-#include <vector>
 
 namespace cv {
 	// Forward declarations
 	class VideoCapture;
 	class VideoWriter;
 }
-
-struct CamFrame {
-	int width = 0;
-	int height = 0;
-	std::vector<std::uint8_t> data;
-};
 
 class Webcam {
   public:
@@ -28,7 +19,7 @@ class Webcam {
 	void operator()();
 
 	/// Is good?
-	bool is_good() const { return m_capture != 0 && m_running; }
+	bool is_good() const { return m_capture && m_frames->running(); }
 	/// When paused, does not get or render frames
 	void pause(bool do_pause = true);
 	/// Display frame
@@ -43,14 +34,10 @@ class Webcam {
 #endif
 	Window& m_window;
 	std::unique_ptr<std::thread> m_thread;
-	mutable std::mutex m_mutex;
 	std::unique_ptr<cv::VideoCapture> m_capture;
 	std::unique_ptr<cv::VideoWriter> m_writer;
-	CamFrame m_frame;
+	rust::Box<textures::Camera> m_frames = textures::camera();
 	Texture m_texture;
-	bool m_frameAvailable = false;
-	std::atomic<bool> m_running{ false };
-	std::atomic<bool> m_quit{ false };
 	#ifdef USE_OPENCV
 	const int m_autoDetect = 0;
 	#endif

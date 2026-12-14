@@ -64,7 +64,7 @@ Webcam::Webcam(Window& window, int cam_id):
 }
 
 Webcam::~Webcam() {
-	m_quit = true;
+	m_frames->shutdown();
 	#ifdef USE_OPENCV
 	if (m_thread) m_thread->join();
 	#endif
@@ -72,54 +72,39 @@ Webcam::~Webcam() {
 
 void Webcam::operator()() {
 	#ifdef USE_OPENCV
-	m_running = true;
-	while (!m_quit) {
-		if (m_running) {
+	m_frames->pause(false);
+	do {
+		if (m_frames->running()) {
 			try {
 				// Get a new frame
 				cv::Mat frame;
 				*m_capture >> frame;
+				if (frame.empty() || frame.type() != CV_8UC3)
+					throw std::runtime_error("Invalid BGR webcam frame");
 				if (m_writer) *m_writer << frame;
-				std::lock_guard<std::mutex> l(m_mutex);
-				// Copy the frame to storage
-				m_frame.width = frame.cols;
-				m_frame.height = frame.rows;
-				m_frame.data.assign(frame.data, frame.data + (m_frame.width * m_frame.height * 3));
-				// Notify renderer
-				m_frameAvailable = true;
+				m_frames->submit(static_cast<unsigned>(frame.cols), static_cast<unsigned>(frame.rows),
+					frame.step[0], {frame.data, static_cast<std::size_t>(frame.dataend - frame.data)});
 			}
 			catch (std::exception const& e) { 
 				SpdLogger::warning(LogSystem::WEBCAM, "Error capturing frame. Exception={}", e.what());
 			}
 		}
-		// Sleep a little, much if the cam isn't active
-		std::this_thread::sleep_for(m_running ? 10ms : 500ms);
-	}
+	} while (m_frames->sleep());
 	#endif
 }
 
 void Webcam::pause(bool do_pause) {
-	#ifdef USE_OPENCV
-	std::lock_guard<std::mutex> l(m_mutex);
-	#endif
-	m_running = !do_pause;
-	m_frameAvailable = false;
+	m_frames->pause(do_pause);
 }
 
 void Webcam::render() {
 	#ifdef USE_OPENCV
-	if (!m_capture || !m_running) return;
-	// Do we have a new frame available?
-	if (m_frameAvailable && !m_frame.data.empty()) {
-		std::lock_guard<std::mutex> l(m_mutex);
-		// Load the image
-		Bitmap bitmap;
-		bitmap.fmt = pix::Format::BGR;
-		bitmap.buf.swap(m_frame.data);
-		bitmap.resize(static_cast<unsigned>(m_frame.width), static_cast<unsigned>(m_frame.height));
+	if (!m_capture || !m_frames->running()) return;
+	auto frame = m_frames->take();
+	if (frame.width) {
+		Bitmap bitmap(std::move(frame));
 		m_texture.load(bitmap);
-		bitmap.buf.swap(m_frame.data);  // Get back our buffer (FIXME: do we need to?)
-		m_frameAvailable = false;
+		m_frames->recycle(std::move(bitmap.buf));
 	}
 	using namespace glmath;
 	Transform trans(m_window, scale(vec3(-1.0f, 1.0f, 1.0f)));

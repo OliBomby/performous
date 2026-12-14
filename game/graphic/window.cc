@@ -578,7 +578,7 @@ void Window::screenshot() {
 	img.width = static_cast<unsigned>(nativeW);
 	img.height = static_cast<unsigned>(nativeH);
 	unsigned stride = (img.width * 3 + 3) & ~3u;  // Rows are aligned to 4 byte boundaries
-	img.buf.resize(stride * img.height);
+	textures::resize_pixels(img.buf, std::size_t{stride} * img.height);
 	img.fmt = pix::Format::RGB;
 	img.linearPremul = true; // Not really, but this will use correct gamma.
 	img.bottomFirst = true;

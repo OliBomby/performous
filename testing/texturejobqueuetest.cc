@@ -78,7 +78,8 @@ protected:
 		}
 		if (file.rfind("slow", 0) == 0) gate.pass();
 		if (file.rfind("missing", 0) == 0) return;
-		bitmap.buf.assign(file.begin(), file.end());
+		if (file == "broken.png") throw std::runtime_error("decoder failed");
+		for (auto c: file) bitmap.buf.push_back(static_cast<std::uint8_t>(c));
 		bitmap.width = static_cast<unsigned>(file.size());
 		bitmap.height = 1;
 	}
@@ -179,6 +180,22 @@ TEST_F(TextureJobQueueTest, aFailedLoadIsStillAppliedWithAnEmptyBitmap) {
 	queue->push("missing.png", [&](Bitmap& bitmap) { empty = bitmap.buf.empty() && bitmap.width == 0 && bitmap.height == 0; applied.push_back("missing"); });
 	ASSERT_TRUE(applyUntilCount(1));
 	EXPECT_TRUE(empty);
+}
+
+TEST_F(TextureJobQueueTest, aDecoderExceptionDoesNotStopTheWorker) {
+	queue->push("broken.png", record("first"));
+	queue->push("next.png", record("second"));
+	ASSERT_TRUE(applyUntilCount(2));
+	EXPECT_THAT(applied, ElementsAre("first: ", "second: next.png"));
+}
+
+TEST_F(TextureJobQueueTest, anUploadExceptionDoesNotLoseOtherCompletedTextures) {
+	queue->push("a.png", [](Bitmap&) { throw std::runtime_error("upload failed"); });
+	queue->push("b.png", record("next"));
+	queue->push("slow.png", record("slow"));
+	ASSERT_TRUE(gate.waitForArrivals(1));
+	EXPECT_THROW(queue->apply(), std::runtime_error);
+	EXPECT_THAT(applied, ElementsAre("next: b.png"));
 }
 
 TEST_F(TextureJobQueueTest, applyWithNoJobsDoesNothing) {
