@@ -7,17 +7,9 @@
 #include "unicode.hh"
 #include "game.hh"
 
-#include <string_view>
-
 namespace {
-	std::string_view view(rust::String const& value) {
-		return {value.data(), value.size()};
-	}
-
 	remote::Song snapshot(Song const& song, double duration = 0.0) {
-		return {rust::String(song.title), rust::String(song.artist), rust::String(song.edition),
-			rust::String(song.language), rust::String(song.creator), rust::String(song.providedBy),
-			rust::String(song.comment), song.loadStatus == Song::LoadStatus::PARSERERROR, duration};
+		return remote::snapshot(song.chart.info, song.loadStatus == Song::LoadStatus::PARSERERROR, duration);
 	}
 }
 
@@ -101,7 +93,7 @@ void WebServer::post(remote::Event& event) {
 				event.reply->text(404, command.song.unavailable(bool(song)));
 				return;
 			}
-			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->artist, song->title);
+			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->chart.info.artist, song->chart.info.title);
 			queue.addSong(song);
 			break;
 		}
@@ -131,11 +123,7 @@ rust::String WebServer::songs(std::unique_lock<std::mutex> lock, remote::List li
 std::shared_ptr<Song> WebServer::findSong(remote::Song const& wanted) {
 	m_songs.setFilter("");
 	for (std::size_t i = 0; i < m_songs.size(); ++i) {
-		auto const& song = *m_songs[i];
-		if (song.title == view(wanted.title) && song.artist == view(wanted.artist) &&
-			song.edition == view(wanted.edition) && song.language == view(wanted.language) &&
-			song.creator == view(wanted.creator) && song.providedBy == view(wanted.provided_by) &&
-			song.comment == view(wanted.comment)) return m_songs[i];
+		if (wanted.matches(m_songs[i]->chart.info)) return m_songs[i];
 	}
 	return {};
 }

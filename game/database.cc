@@ -68,7 +68,7 @@ void Database::addHiscore(std::shared_ptr<Song> s) {
 	std::string track = scores.front().track;
 	const auto songid = m_songs.lookup(s);
 	if(!songid.has_value()) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->artist, s->title);
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
 		return;
 	}
 	unsigned short level = config["game/difficulty"].ui();
@@ -82,7 +82,7 @@ bool Database::reachedHiscore(std::shared_ptr<Song> s) const {
 	const auto track = scores.front().track;
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->artist, s->title);
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
 		return false;
 	}
 	unsigned short level = config["game/difficulty"].ui();
@@ -118,7 +118,7 @@ unsigned Database::getHiscore(SongPtr const& s) const {
 
 		return m_hiscores.getHiscore(songid);
 	} catch (const std::exception& e) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->artist, s->title, e.what());
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->chart.info.artist, s->chart.info.title, e.what());
 		throw;
 	}
 }
@@ -130,7 +130,7 @@ std::vector<HiscoreItem> Database::getHiscores(SongPtr const& s) const {
 
 		return m_hiscores.getHiscores(songid);
 	} catch (const std::exception& e) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->artist, s->title, e.what());
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->chart.info.artist, s->chart.info.title, e.what());
 		throw;
 	}
 }

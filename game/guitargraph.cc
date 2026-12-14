@@ -47,7 +47,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_drums(m_dev.type == input::DevType::DRUMS),
   m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
 {
-	m_tracks->add_band(song.instrumentTracks);
+	m_tracks->add_band(song.chart.band);
 	if (!m_tracks->start(static_cast<std::size_t>(number)))
 		throw std::logic_error(m_drums ? "No drum tracks found" : "No guitar tracks found");
 	// Load 3D fret objects
@@ -83,7 +83,7 @@ void GuitarGraph::finalizeTrackChange() {
 }
 
 bool GuitarGraph::selectLevel(int level) {
-	auto const& band = m_song.instrumentTracks;
+	auto const& band = m_song.chart.band;
 	auto const& track = band.parts.at(band.part_index(m_tracks->current()));
 	if (!m_engine.setDifficulty(track, Difficulty(level))) return false;
 	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
@@ -218,7 +218,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 	// Draw the neck
 	{
 		UseTexture tex(m_game.getWindow(), *m_neck);
-		m_engine.core().neck_strip(time, {m_song.timeline.beats.data(), m_song.timeline.beats.size()}, m_vertices);
+		m_engine.core().neck_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_vertices);
 		drawStrip(m_vertices);
 	}
 

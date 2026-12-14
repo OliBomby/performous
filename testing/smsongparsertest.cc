@@ -96,15 +96,15 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
 
     SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
     ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
-    EXPECT_EQ("Charlie bit me - auto tuned", song.title);
-    EXPECT_EQ("Unknown artist", song.artist);
+    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
+    EXPECT_EQ("Unknown artist", std::string(song.chart.info.artist));
 
     SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
     ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
 
-    auto const index = song.danceTracks.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
-    ASSERT_LT(index, song.danceTracks.tracks.size());
-    auto const& notes = song.danceTracks.tracks[index].arrows;
+    auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.chart.dance.tracks.size());
+    auto const& notes = song.chart.dance.tracks[index].arrows;
 
     // Two measures of real step data with a handful of taps each; just confirm real notes came through.
     EXPECT_GE(notes.size(), 10u);
@@ -122,9 +122,9 @@ TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes
     SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
     ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
 
-    auto const index = song.danceTracks.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
-    ASSERT_LT(index, song.danceTracks.tracks.size());
-    auto const& notes = song.danceTracks.tracks[index].arrows;
+    auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.chart.dance.tracks.size());
+    auto const& notes = song.chart.dance.tracks[index].arrows;
     ASSERT_FALSE(notes.empty());
     EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](charts::Arrow const& a, charts::Arrow const& b) { return a.begin < b.begin; }));
 
@@ -144,5 +144,5 @@ TEST(UnitTest_SmSongParser, empty_value_continued_on_next_line) {
     Song song = makeSong();
 
     SmSongParser(content).parse(song);
-    EXPECT_EQ("Charlie bit me - auto tuned", song.title);
+    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
 }

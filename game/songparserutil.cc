@@ -8,21 +8,9 @@
 
 namespace SongParserUtil {
 
-	void importMetadata(Song& song, charts::Metadata const& meta) {
-		song.title = std::string(meta.title);
-		song.artist = std::string(meta.artist);
-		song.edition = std::string(meta.edition);
-		song.genre = std::string(meta.genre);
-		song.creator = std::string(meta.creator);
-		song.language = std::string(meta.language);
-		song.providedBy = std::string(meta.provider);
-		song.comment = std::string(meta.comment);
-		song.tags = std::string(meta.tags);
-		song.year = meta.year;
-		song.start = meta.start;
-		song.end = meta.end;
-		song.videoGap = meta.video_gap;
-		song.timeline.preview = meta.preview_start;
+	void importMetadata(Song& song, charts::Metadata& meta) {
+		song.chart.info.take_metadata(meta);
+		song.chart.timeline.preview = meta.preview_start;
 		auto file = [&](rust::String const& name) { return absolute(fs::u8path(std::string(name)), song.path); };
 		if (!meta.cover.empty()) song.cover = file(meta.cover);
 		if (!meta.video.empty()) song.video = file(meta.video);
@@ -33,9 +21,9 @@ namespace SongParserUtil {
 	}
 
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
-		auto result = track.import_voice(voice, {song.timeline.tempos.data(), song.timeline.tempos.size()});
+		auto result = track.import_voice(voice, {song.chart.timeline.tempos.data(), song.chart.timeline.tempos.size()});
 		if (result.corrections.empty() && result.shift == 0.0f) return;
-		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.artist, song.title, song.filename);
+		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.chart.info.artist, song.chart.info.title, song.filename);
 		for (auto const& c: result.corrections) {
 			fmt::format_to(std::back_inserter(msg), "Overlapping notes=({}, {}). After changing duration, end={}, length={}",
 				std::string(c.first), std::string(c.second), c.end, c.length);
@@ -82,18 +70,18 @@ namespace SongParserUtil {
 			return;
 		}
 		if (!logMissing.empty()) {
-			logMissing.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Missing files:", song.artist, song.title, song.filename, SpdLogger::newLineDec));
+			logMissing.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Missing files:", song.chart.info.artist, song.chart.info.title, song.filename, SpdLogger::newLineDec));
 			SpdLogger::notice(LogSystem::SONGPARSER, logMissing);
 		}
 		if (!logFound.empty()) {
-			logFound.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Autodetected files:", song.artist, song.title, song.filename, SpdLogger::newLineDec));
+			logFound.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Autodetected files:", song.chart.info.artist, song.chart.info.title, song.filename, SpdLogger::newLineDec));
 			SpdLogger::debug(LogSystem::SONGPARSER, logFound);
 		}
 	}
 
 	void prepareNotes(Song& song) {
 		guessFiles(song);
-		song.timeline.prepare_tempos();
+		song.chart.timeline.prepare_tempos();
 	}
 
 	void finishHeader(Song& song) {

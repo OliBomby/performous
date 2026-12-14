@@ -24,14 +24,14 @@ namespace {
 DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device dev):
   InstrumentGraph(game, audio, song, std::move(dev)),
   m_level(DanceDifficulty::BEGINNER),
-  m_engine(*this, song.danceTracks),
+  m_engine(*this, song.chart.dance),
   m_beat(findFile("dancebeat.svg")),
   m_arrows(findFile("arrows.svg")),
   m_arrows_cursor(findFile("arrows_cursor.svg")),
   m_arrows_hold(findFile("arrows_hold.svg")),
   m_mine(findFile("mine.svg"))
 {
-	m_tracks->add_dance(song.danceTracks);
+	m_tracks->add_dance(song.chart.dance);
 	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();
 	setupJoinMenu();
@@ -47,7 +47,7 @@ void DanceGraph::finalizeTrackChange() {
 }
 
 bool DanceGraph::selectLevel(int level) {
-	auto const& dance = m_song.danceTracks;
+	auto const& dance = m_song.chart.dance;
 	auto index = dance.find_steps(m_tracks->current(), static_cast<unsigned>(level));
 	if (index == dance.tracks.size()) return false;
 	m_engine.setNotes(dance.tracks[index]);
@@ -153,7 +153,7 @@ void DanceGraph::draw(double time) {
 void DanceGraph::drawBeats(double time) {
 	auto& window = m_game.getWindow();
 	UseTexture tex(window, m_beat);
-	dance::beat_strip(time, {m_song.timeline.beats.data(), m_song.timeline.beats.size()}, m_layout, m_beats);
+	dance::beat_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_layout, m_beats);
 	glutil::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
 }
 

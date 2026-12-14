@@ -18,8 +18,8 @@ namespace {
 
 		SongPtr example() {
 			auto song = std::make_shared<Song>();
-			song->artist = "The Band";
-			song->title = "Title";
+			song->chart.info.artist = "The Band";
+			song->chart.info.title = "Title";
 			song->collateByArtistOnly = "Band,The";
 			song->collateByTitleOnly = "Title";
 			return song;
@@ -79,8 +79,8 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	library::Header header{};
 	header.folder = "Music";
 	header.filename = "Music/song.ini";
-	header.title = "Title";
-	header.artist = "The Band";
+	header.info.title = "Title";
+	header.info.artist = "The Band";
 	header.by_artist = "Old index";
 	header.status = 1;
 	header.music[0] = "song.ogg";
@@ -125,13 +125,13 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 
 	store->clear();
 	auto replacement = example();
-	replacement->title = "New";
+	replacement->chart.info.title = "New";
 	store->publish(replacement);
 	auto exported = store->snapshot();
 	ASSERT_EQ(exported.size(), 1u);
 	EXPECT_EQ(exported.at(0).song, replacement);
 	EXPECT_TRUE(store->changed());
-	EXPECT_EQ(view.at(0).song->title, "Title");
+	EXPECT_EQ(view.at(0).song->chart.info.title, "Title");
 	EXPECT_FALSE(old.expired());
 	view.clear();
 	EXPECT_TRUE(old.expired());

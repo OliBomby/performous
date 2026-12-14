@@ -37,6 +37,25 @@ pub mod ffi {
         value: String,
     }
 
+    /// The fields kept by a live song and copied to the library cache.
+    #[derive(Debug, Default, Clone)]
+    struct SongInfo {
+        title: String,
+        artist: String,
+        edition: String,
+        tags: String,
+        version: String,
+        year: i32,
+        language: String,
+        creator: String,
+        provider: String,
+        comment: String,
+        genre: String,
+        start: f64,
+        end: f64,
+        video_gap: f64,
+    }
+
     struct Metadata {
         title: String,
         artist: String,
@@ -280,6 +299,9 @@ pub mod ffi {
 
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn format(raw: &[u8], text: &str) -> Result<Format>;
+        fn take_metadata(self: &mut SongInfo, source: &mut Metadata);
+        fn description(self: &SongInfo) -> String;
+        fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;
         fn ini_header(input: &str, line: &mut u32) -> Result<Metadata>;
         fn txt_header(input: &str, line: &mut u32, full: bool, turkic: bool) -> Result<Metadata>;
         fn stepmania(

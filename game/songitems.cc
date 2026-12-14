@@ -57,7 +57,7 @@ void SongItems::addSong(SongPtr song) {
 	if (!song) throw SongItemsException("Cannot link a null song");
 	std::unique_lock lock(m_mutex);
 	auto id = match(*m_catalog, *song);
-	if (!id) id = insert(*m_catalog, song->artist, song->title, false, {});
+	if (!id) id = insert(*m_catalog, std::string(song->chart.info.artist), std::string(song->chart.info.title), false, {});
 	bool broken = isBroken(m_catalog->find(*id).at(0));
 	song->setBroken(broken);
 	if (!m_catalog->attach(*id, std::move(song), broken)) throw SongItemsException("Failed to link song");
@@ -88,7 +88,7 @@ std::optional<std::string> SongItems::lookup(SongId const& id) const {
 	auto found = m_catalog->find(id);
 	if (found.empty()) return std::nullopt;
 	auto const& r = found.at(0);
-	if (r.song) return r.song->artist + " - " + r.song->title;
+	if (r.song) return fmt::format("{} - {}", r.song->chart.info.artist, r.song->chart.info.title);
 	return std::string(r.artist) + " - " + std::string(r.title);
 }
 

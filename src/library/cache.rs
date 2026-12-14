@@ -50,26 +50,28 @@ fn decode(value: Value) -> Option<Header> {
         *field = take(&mut row, name)?;
     }
     Some(Header {
+        info: crate::charts::ffi::SongInfo {
+            title: take(&mut row, "title")?,
+            artist: take(&mut row, "artist")?,
+            edition: take(&mut row, "edition")?,
+            tags: take(&mut row, "tags")?,
+            version: take(&mut row, "version")?,
+            year: take(&mut row, "year")?,
+            language: take(&mut row, "language")?,
+            creator: take(&mut row, "creator")?,
+            provider: take(&mut row, "providedBy")?,
+            comment: take(&mut row, "comment")?,
+            genre: take(&mut row, "genre")?,
+            start: take(&mut row, "start")?,
+            end: take(&mut row, "end")?,
+            video_gap: take(&mut row, "videoGap")?,
+        },
         folder: take(&mut row, "txtFileFolder")?,
         filename,
-        title: take(&mut row, "title")?,
-        artist: take(&mut row, "artist")?,
-        edition: take(&mut row, "edition")?,
-        tags: take(&mut row, "tags")?,
-        version: take(&mut row, "version")?,
-        year: take(&mut row, "year")?,
-        language: take(&mut row, "language")?,
-        creator: take(&mut row, "creator")?,
-        provider: take(&mut row, "providedBy")?,
-        comment: take(&mut row, "comment")?,
-        genre: take(&mut row, "genre")?,
         cover: take(&mut row, "cover")?,
         background: take(&mut row, "background")?,
         midi: take(&mut row, "midiFile")?,
         video: take(&mut row, "videoFile")?,
-        start: take(&mut row, "start")?,
-        end: take(&mut row, "end")?,
-        video_gap: take(&mut row, "videoGap")?,
         preview_start: take(&mut row, "previewStart")?,
         duration: take(&mut row, "duration")?,
         music,
@@ -93,16 +95,16 @@ fn encode(h: Header) -> Value {
     for (key, value) in [
         ("txtFileFolder", h.folder),
         ("txtFile", h.filename),
-        ("title", h.title),
-        ("artist", h.artist),
-        ("edition", h.edition),
-        ("tags", h.tags),
-        ("version", h.version),
-        ("language", h.language),
-        ("creator", h.creator),
-        ("providedBy", h.provider),
-        ("comment", h.comment),
-        ("genre", h.genre),
+        ("title", h.info.title),
+        ("artist", h.info.artist),
+        ("edition", h.info.edition),
+        ("tags", h.info.tags),
+        ("version", h.info.version),
+        ("language", h.info.language),
+        ("creator", h.info.creator),
+        ("providedBy", h.info.provider),
+        ("comment", h.info.comment),
+        ("genre", h.info.genre),
         ("cover", h.cover),
         ("background", h.background),
         ("midiFile", h.midi),
@@ -115,13 +117,13 @@ fn encode(h: Header) -> Value {
             obj.insert(key.into(), value.into());
         }
     }
-    if h.year != 0 {
-        obj.insert("year".into(), h.year.into());
+    if h.info.year != 0 {
+        obj.insert("year".into(), h.info.year.into());
     }
     for (key, value) in [
-        ("start", h.start),
-        ("end", h.end),
-        ("videoGap", h.video_gap),
+        ("start", h.info.start),
+        ("end", h.info.end),
+        ("videoGap", h.info.video_gap),
         ("previewStart", h.preview_start),
     ] {
         if !value.is_nan() {

@@ -7,7 +7,7 @@
 namespace charts { struct Voice; struct Metadata; }
 
 namespace SongParserUtil {
-	void importMetadata(Song& song, charts::Metadata const& meta);
+	void importMetadata(Song& song, charts::Metadata& meta);
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice);
 	const std::string DUET_P2 = "Duet singer";	// FIXME
 	const std::string DUET_BOTH = "Both singers";	// FIXME

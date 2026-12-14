@@ -36,10 +36,11 @@ void IniSongParser::parse(Song& song) {
 
 /// Parse header data for Songs screen
 void IniSongParser::iniParseHeader(Song& song) {
-	song.vocalTracks.tracks.clear();
-	song.instrumentTracks.parts.clear();
-	importMetadata(song, charts::ini_header(m_content, m_linenum));
-	if (song.title.empty() || song.artist.empty()) {
+	song.chart.vocals.tracks.clear();
+	song.chart.band.parts.clear();
+	auto meta = charts::ini_header(m_content, m_linenum);
+	importMetadata(song, meta);
+	if (song.chart.info.title.empty() || song.chart.info.artist.empty()) {
 		throw std::runtime_error("Required header fields missing");
 	}
 }

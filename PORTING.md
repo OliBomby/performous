@@ -1310,6 +1310,49 @@ desktop tests passed on Linux release, ASan/UBSan and MinGW under Wine.
 The sanitizer run completed 1,000 reloads. Wine passed 269 Rust tests
 and a song run. Both macOS archive slices matched.
 
+### Frame timing after the GLM removal
+
+Six rounds ran all launch orders of three Linux release builds. The
+desktop used SDL offscreen, software OpenGL, two rasterizer threads,
+640×360 and a simulated 48 kHz device. Each trial ran on four fixed
+logical CPUs. Times below are medians of the six runs' statistics in ms.
+
+| Workload and revision | Median | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Singing screen, original C++ | 4.180 | 4.933 | 5.231 |
+| Singing screen, 525cc1ee | 4.196 | 4.970 | 5.396 |
+| Singing screen, 8f4af9b4 | 4.254 | 5.054 | 5.481 |
+| Intro, original C++ | 6.175 | 6.590 | 7.035 |
+| Intro, e85699cf | 6.293 | 6.845 | 7.270 |
+| Intro, 8f4af9b4 | 6.285 | 6.610 | 6.980 |
+
+The singing probe timed 340 draws per run after 40 warmups, waiting for
+OpenGL before and after each draw. It cycled through five staff positions
+and repeatedly jumped in the song. The intro probe summed six rounded
+profiler checkpoints for each of 360 frames after 60 warmups. The mixed
+build still trails the reference at the median in both workloads.
+These timings do not establish hardware GPU performance or input latency.
+
+### Live song charts and web identity
+
+`library::Chart` owns the song metadata, timing, vocal parts, band and
+dance tracks. Header parsing and cache restoration populate the same
+state. Dropping notes clears live tracks while keeping the header and
+probed duration. The cache keeps its original floating point BPM and
+duration conventions. Rust builds search bytes and web snapshots and
+matches incoming requests against live song identities.
+
+On Linux, 26,449 chart records and 204 tempos matched the original.
+Five paired runs over 512 songs matched 13,365 browser records, 10,240
+timestamp messages and the JSON cache. All eleven sort medians improved.
+Two orders had higher p95 times (42.70 vs 35.82 and 52.10 vs 45.16 µs).
+Browser, voice, menu, duet and instrument comparisons matched all 674
+frames and 1,800 shader uploads. An audio run matched 317,440 samples.
+The sanitizer desktop completed 1,000 reloads and three passes over 32
+songs while serving 360 local queries with six damaged cache entries.
+The virtual device reported underruns during competing builds and none
+in the isolated run.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

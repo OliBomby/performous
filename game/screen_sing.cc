@@ -57,7 +57,7 @@ void ScreenSing::enter() {
 	// Load video
 	getGame().loading(_("Loading video..."), 0.2f);
 	if (!m_song->video.empty() && config["graphic/video"].b()) {
-		m_video = std::make_unique<Video>(m_song->video, m_song->videoGap);
+		m_video = std::make_unique<Video>(m_song->video, m_song->chart.info.video_gap);
 	}
 	reloadGL();
 	// Load song notes
@@ -83,7 +83,7 @@ void ScreenSing::enter() {
 
 void ScreenSing::prepareVoicesMenu() {
 	auto players = std::min<std::size_t>(m_audio.analyzers().size(), AUDIO_MAX_ANALYZERS);
-	if (m_stage->choose_parts(players, m_song->vocalTracks, {
+	if (m_stage->choose_parts(players, m_song->chart.vocals, {
 		{_("Start"), _("Start performing")}, {_("Quit"), _("Exit to song browser")},
 		_("Duet mode"), _("Normal mode"), _("Switch between duet and regular singing mode"), _("Change vocal track")
 	})) setupVocals();
@@ -105,7 +105,7 @@ void ScreenSing::setupVocals() {
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
 		if (!m_audio.analyzers().empty()) {
 			auto selected = rust::Slice<std::uint16_t const>(voices.selected.data(), voices.selected.size());
-			m_engine = std::make_unique<Engine>(m_audio, m_song->vocalTracks, selected, m_database);
+			m_engine = std::make_unique<Engine>(m_audio, m_song->chart.vocals, selected, m_database);
 		}
 	}
 	createPauseMenu();
@@ -398,10 +398,10 @@ void ScreenSing::manageEvent(SDL_Event event) {
 		case Key::Forward:
 		case Key::Backward: {
 			bool forward = cmd == Key::Forward;
-			auto target = m_song->timeline.seek(m_audio.getPosition(), forward);
+			auto target = m_song->chart.timeline.seek(m_audio.getPosition(), forward);
 			if (target.absolute) {
 				m_audio.seekPos(target.seconds);
-				SpdLogger::info(LogSystem::DANCING, "Section={}", std::string(m_song->timeline.sections.at(target.section).name));
+				SpdLogger::info(LogSystem::DANCING, "Section={}", std::string(m_song->chart.timeline.sections.at(target.section).name));
 			} else m_audio.seek(target.seconds);
 			if (forward) return;
 			break;
@@ -499,7 +499,7 @@ void ScreenSing::draw() {
 		theme->songinfo.dimensions.screenBottom(-0.01f);
 		m_progress->draw(window, timer.progress, timer.ready);
 
-		std::string statustxt(m_song->timeline.clock_text(timer.seconds));
+		std::string statustxt(m_song->chart.timeline.clock_text(timer.seconds));
 
 		if (!m_score_window.get() && m_instruments.empty() && !m_layout_singer.empty()) {
 			switch (m_stage->prompt(status, karaoke, state.autoplay, !m_audio.analyzers().empty())) {
@@ -535,7 +535,7 @@ void ScreenSing::draw() {
 	if (m_stage->menu_open())
 		drawMenu();
 	if (m_stage->start_default()) activateMenu();
-	std::string songinfo = m_song->artist + " - " + m_song->title;
+	auto songinfo = fmt::format("{} - {}", m_song->chart.info.artist, m_song->chart.info.title);
 	theme->songinfo.draw(window, songinfo);
 }
 

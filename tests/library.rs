@@ -37,11 +37,14 @@ fn legacy_cache_fields_and_precise_timestamps_round_trip() {
     let h = Header {
         folder: "Café".into(),
         filename: "Café/song.ini".into(),
-        title: "唱歌".into(),
+        info: performous_core::charts::ffi::SongInfo {
+            title: "唱歌".into(),
+            year: 1975,
+            video_gap: -0.00333333333333333,
+            ..Default::default()
+        },
         status: 2,
-        year: 1975,
         preview_start: f64::NAN,
-        video_gap: -0.00333333333333333,
         mtime: -4_712_358_900_012_345_678,
         vocals: 3,
         drums: true,
@@ -65,9 +68,9 @@ fn legacy_cache_fields_and_precise_timestamps_round_trip() {
     let cache = read_cache(path).unwrap();
     assert_eq!(cache.skipped, 0);
     let song = &cache.songs[0];
-    assert_eq!(song.title, "唱歌");
+    assert_eq!(song.info.title, "唱歌");
     assert_eq!(song.mtime, -4_712_358_900_012_345_678);
-    assert_eq!(song.video_gap, -0.00333333333333333);
+    assert_eq!(song.info.video_gap, -0.00333333333333333);
     assert_eq!(song.music[9], "audio9.ogg");
     assert_eq!(song.vocals, 3);
     assert_eq!(song.preview_start, 0.0);
@@ -419,4 +422,71 @@ fn folder_menu_keeps_parent_and_settings_when_the_directory_disappears() {
     assert_eq!(missing.rows[2].path, base);
     assert_eq!(directory(name, b"", false, false).rows.len(), 2);
     assert_eq!(directory(name, name, false, false).rows.len(), 2);
+}
+
+#[test]
+fn live_header_moves_chart_strings_and_preserves_cache_and_web_identity() {
+    use performous_core::{
+        charts::{ffi::SongInfo, ini_header},
+        web::snapshot,
+    };
+
+    let mut meta = ini_header("[song]\nname = Niño\nartist = L'été\ngenre = Folk\ndelay = -400\nvideo_start_time = 1500\ncover = sleeve.png\n", &mut 0).unwrap();
+    let mut info = SongInfo {
+        version: "v1".into(),
+        ..SongInfo::default()
+    };
+    let title = meta.title.as_ptr();
+    info.take_metadata(&mut meta);
+    assert_eq!(title, info.title.as_ptr());
+    assert_eq!(info.version, "v1");
+    assert_eq!(meta.cover, "sleeve.png");
+    assert_eq!(info.start, -0.4);
+    assert_eq!(info.video_gap, 1.5);
+    assert_eq!(info.description(), "Niño  by  L'été");
+    let mut expected = "Niño\nL'été\nFolk\n\n".as_bytes().to_vec();
+    expected.extend_from_slice(b"music/\xff");
+    assert_eq!(info.search_text(b"music/\xff"), expected);
+
+    let remote = snapshot(&info, true, 3.5);
+    assert!(remote.matches(&info));
+    assert!(remote.error);
+    assert_eq!(remote.duration, 3.5);
+    info.genre.clear();
+    assert!(remote.matches(&info));
+    info.provider.push('x');
+    assert!(!remote.matches(&info));
+    assert_eq!(remote.provided_by, "");
+}
+
+#[test]
+fn dropping_live_notes_keeps_the_header_and_tempo_for_the_next_take() {
+    let source = Header {
+        drums: true,
+        keyboard: true,
+        vocals: 2,
+        dance: true,
+        preview_start: 4.25,
+        duration: 123.5,
+        has_bpm: true,
+        bpm: 142.6251,
+        ..Default::default()
+    };
+    let mut chart = source.restore();
+    chart.info.title = "Folk".into();
+    chart.timeline.beats = vec![2., 4.];
+    chart.drop_notes();
+    assert_eq!(chart.timeline.duration, 123.5);
+    assert_eq!(chart.timeline.beats, [2., 4.]);
+    let header = chart.cache_header(1, -185);
+    assert_eq!(header.duration, 0.);
+    assert_eq!(header.info.title, "Folk");
+    assert_eq!(header.mtime, -185);
+    assert_eq!(header.status, 1);
+    assert_eq!(header.vocals, 2);
+    // The historical instrument count includes the separate drum stems.
+    assert!(header.keyboard && header.drums && header.guitars && header.dance);
+    assert!(header.has_bpm);
+    assert_eq!(header.bpm, 15. / (15. / f64::from(source.bpm as f32)));
+    assert_eq!(header.preview_start, source.preview_start);
 }

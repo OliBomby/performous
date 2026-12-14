@@ -1,8 +1,47 @@
 //! Header fields, decimal parsing, and StepMania tempo and stop maps.
-use super::ffi::{DanceChart, Metadata, Stop, Tempo};
+use super::ffi::{DanceChart, Metadata, SongInfo, Stop, Tempo};
 use super::{ini_fields, seconds, steps, tempo};
 
 use crate::number::{integer, number, numeric_prefix};
+
+impl SongInfo {
+    /// Move header strings once. Filename hints and parser state are still
+    /// needed for file discovery and the tempo map. Version is cache-only.
+    pub fn take_metadata(&mut self, source: &mut Metadata) {
+        use std::mem::take;
+        self.title = take(&mut source.title);
+        self.artist = take(&mut source.artist);
+        self.edition = take(&mut source.edition);
+        self.tags = take(&mut source.tags);
+        self.year = source.year;
+        self.language = take(&mut source.language);
+        self.creator = take(&mut source.creator);
+        self.provider = take(&mut source.provider);
+        self.comment = take(&mut source.comment);
+        self.genre = take(&mut source.genre);
+        self.start = source.start;
+        self.end = source.end;
+        self.video_gap = source.video_gap;
+    }
+
+    pub fn description(&self) -> String {
+        format!("{}  by  {}", self.title, self.artist)
+    }
+
+    /// The native path formatter may return bytes outside UTF-8. Leave
+    /// replacement of those sequences to the same ICU search as before.
+    pub fn search_text(&self, folder: &[u8]) -> Vec<u8> {
+        let fields = [&self.title, &self.artist, &self.genre, &self.edition];
+        let size = fields.iter().map(|text| text.len() + 1).sum::<usize>() + folder.len();
+        let mut bytes = Vec::with_capacity(size);
+        for text in fields {
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(folder);
+        bytes
+    }
+}
 
 pub fn ini_header(input: &str, line: &mut u32) -> Result<Metadata, String> {
     let mut info = Metadata::default();

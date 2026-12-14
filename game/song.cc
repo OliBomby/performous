@@ -1,6 +1,5 @@
 #include "song.hh"
 
-#include "performous-core/src/library.rs.h"
 #include "log.hh"
 #include "songparserfactory.hh"
 #include "unicode.hh"
@@ -21,79 +20,36 @@ namespace {
 }
 
 library::Header Song::cacheHeader() const {
-	library::Header h{};
+	auto h = chart.cache_header(static_cast<int>(loadStatus), mtime);
 	h.folder = path.u8string();
 	h.filename = filename.u8string();
-	h.title = title;
-	h.artist = artist;
-	h.edition = edition;
-	h.tags = tags;
-	h.version = version;
-	h.year = year;
-	h.language = language;
-	h.creator = creator;
-	h.provider = providedBy;
-	h.comment = comment;
-	h.genre = genre;
 	h.cover = cover.u8string();
 	h.background = background.u8string();
 	h.midi = midifilename.u8string();
 	h.video = video.u8string();
-	h.start = start;
-	h.end = end;
-	h.video_gap = videoGap;
-	h.preview_start = timeline.preview;
 	for (std::size_t i = 0; i < musicTracks.size(); ++i) {
 		auto it = music.find(*musicTracks[i]);
 		if (it != music.end()) h.music[i] = it->second.u8string();
 	}
-	h.has_bpm = !timeline.tempos.empty();
-	if (h.has_bpm) h.bpm = 15.0 / timeline.tempos.front().step;
-	h.vocals = vocalTracks.tracks.size();
-	h.keyboard = hasKeyboard();
-	h.drums = hasDrums();
-	h.dance = hasDance();
-	h.guitars = hasGuitars();
-	h.status = static_cast<int>(loadStatus);
 	h.by_title = collateByTitle;
 	h.title_only = collateByTitleOnly;
 	h.by_artist = collateByArtist;
 	h.artist_only = collateByArtistOnly;
-	h.mtime = mtime;
 	return h;
 }
 
 Song::Song(library::Header const& h, int randomIndex):
-  vocalTracks(charts::vocal_parts(h.vocals)), randomIdx(randomIndex) {
+  chart(h.restore()), randomIdx(randomIndex) {
 	path = fs::u8path(std::string(h.folder));
 	filename = fs::u8path(std::string(h.filename));
 	mtime = h.mtime;
-	artist = std::string(h.artist);
-	title = std::string(h.title);
-	language = std::string(h.language);
-	tags = std::string(h.tags);
-	version = std::string(h.version);
-	edition = std::string(h.edition);
-	creator = std::string(h.creator);
-	providedBy = std::string(h.provider);
-	comment = std::string(h.comment);
-	genre = std::string(h.genre);
 	cover = fs::u8path(std::string(h.cover));
 	background = fs::u8path(std::string(h.background));
 	video = fs::u8path(std::string(h.video));
 	midifilename = fs::u8path(std::string(h.midi));
-	videoGap = h.video_gap;
-	start = h.start;
-	end = h.end;
-	year = h.year;
-	timeline.preview = h.preview_start;
-	timeline.duration = h.duration;
 	for (std::size_t i = 0; i < musicTracks.size(); ++i)
 		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
 	loadStatus = static_cast<LoadStatus>(h.status);
-	instrumentTracks = instrument::cached_band(h.keyboard, h.drums, h.guitars);
-	if (h.dance) danceTracks = charts::cached_dance();
-	if (h.has_bpm) timeline.cached_bpm(h.bpm);
 	collateUpdate();
 }
 
@@ -139,15 +95,13 @@ void Song::loadNotes(bool errorIgnore) {
 }
 
 void Song::dropNotes() {
-	vocalTracks.drop_notes();
-	instrumentTracks.drop_notes();
-	danceTracks.drop_steps();
+	chart.drop_notes();
 	b0rked.clear();
 	loadStatus = LoadStatus::HEADER;
 }
 
 void Song::collateUpdate() {
-	songMetadata collateInfo{ {"artist", artist}, {"title", title} };
+	songMetadata collateInfo{ {"artist", std::string(chart.info.artist)}, {"title", std::string(chart.info.title)} };
 	UnicodeUtil::collate(collateInfo);
 
 	collateByTitle = collateInfo["title"] + "__" + collateInfo["artist"] + "__" + filename.string();
@@ -166,22 +120,11 @@ void Song::setBroken(bool broken) {
 }
 
 VocalTrack& Song::getVocalTrack(std::string vocalTrack) {
-	return vocalTracks.at_index(vocalTracks.resolve(vocalTrack));
+	return chart.vocals.at_index(chart.vocals.resolve(vocalTrack));
 }
 
 VocalTrack& Song::getVocalTrack(unsigned idx) {
-	return vocalTracks.at_index(idx);
+	return chart.vocals.at_index(idx);
 }
 
-std::string Song::str() const { return title + "  by  " + artist; }
-
-std::string Song::strFull() const {
-	return fmt::format(
-		"{}\n"
-		"{}\n"
-		"{}\n"
-		"{}\n"
-		"{}",
-		title, artist, genre, edition, path
-	);
-}
+std::string Song::str() const { return std::string(chart.info.description()); }

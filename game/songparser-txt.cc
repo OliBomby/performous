@@ -11,7 +11,7 @@ TxtSongParser::TxtSongParser(std::string content) : m_content(std::move(content)
 namespace {
 	void importVoice(Song& song, std::string const& name, charts::Voice& voice) {
 		if (voice.notes.empty()) {
-			song.vocalTracks.erase(name);
+			song.chart.vocals.erase(name);
 			return;
 		}
 		SongParserUtil::importNotes(song, song.getVocalTrack(name), voice);
@@ -25,16 +25,16 @@ void TxtSongParser::parse(Song& song) {
 	try {
 		auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
 		auto meta = charts::txt_header(m_content, line, full, language == "tr" || language == "az");
-		song.vocalTracks.txt_singers(meta, full);
+		song.chart.vocals.txt_singers(meta, full);
 
 		if (!full) {
 			importMetadata(song, meta);
-			if (song.title.empty() || song.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
+			if (song.chart.info.title.empty() || song.chart.info.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
 			if (!fs::exists(song.music[TrackName::BGMUSIC])) {
 				song.loadStatus = Song::LoadStatus::PARSERERROR;
 				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
 			}
-			if (meta.bpm != 0.0f) song.timeline.initial_bpm(meta.bpm, meta.gap);
+			if (meta.bpm != 0.0f) song.chart.timeline.initial_bpm(meta.bpm, meta.gap);
 			finishHeader(song);
 			return;
 		}
@@ -44,7 +44,7 @@ void TxtSongParser::parse(Song& song) {
 		readingNotes = true;
 		auto parsed = charts::ultrastar({body.data(), body.size()}, line, meta.bpm, meta.gap, meta.relative);
 		readingNotes = false;
-		song.timeline.tempos = std::move(parsed.tempos);
+		song.chart.timeline.tempos = std::move(parsed.tempos);
 		for (auto n: parsed.short_notes)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
 		for (auto const& warning: parsed.warnings) {
@@ -59,7 +59,7 @@ void TxtSongParser::parse(Song& song) {
 		importVoice(song, TrackName::VOCAL_LEAD, parsed.lead);
 		importVoice(song, DUET_P2, parsed.second);
 		if (song.hasDuet()) {
-			song.vocalTracks.duet();
+			song.chart.vocals.duet();
 			importVoice(song, DUET_BOTH, parsed.duet);
 		}
 		song.loadStatus = Song::LoadStatus::FULL;

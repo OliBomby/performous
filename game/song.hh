@@ -4,17 +4,25 @@
 #include "i18n.hh"
 #include "log.hh"
 #include "notes.hh"
-#include "performous-core/src/guitar.rs.h"
-#include "performous-core/src/charts.rs.h"
+#include "performous-core/src/library.rs.h"
 #include "util.hh"
-
-namespace library { struct Header; }
 
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+// Render borrowed UTF-8 directly. Rust strings need no temporary C string
+// or heap allocation for a frame label or a parser diagnostic.
+template <>
+struct fmt::formatter<rust::String>: formatter<std::string_view> {
+	template <typename FormatContext>
+	auto format(rust::String const& value, FormatContext& ctx) const {
+		return formatter<std::string_view>::format({value.data(), value.size()}, ctx);
+	}
+};
 
 namespace TrackName {
 	const std::string BGMUSIC = "background";
@@ -62,24 +70,10 @@ public:
 	enum class LoadStatus { NONE = 0, HEADER = 1, FULL = 2, PARSERERROR = -1 } loadStatus = LoadStatus::NONE;
 	/// status of song
 	enum class Type { NONE, TXT, XML, INI, SM } type = Type::NONE;  ///< Set by SongParserFactory once the file format is known.
-	charts::VocalParts vocalTracks = charts::vocal_parts(0); ///< notes for the sing part
-	instrument::Band instrumentTracks; ///< guitar etc. notes for this song
-	charts::DanceTracks danceTracks; ///< dance tracks
+	library::Chart chart = library::empty_chart();
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
 	fs::path midifilename; ///< name of midi file in FoF format
-	std::vector<std::string> category; ///< category of song
-	std::string genre; ///< genre
-	std::string tags; ///< tags
-	std::string edition; ///< license
-	std::string title; ///< songtitle
-	std::string artist; ///< artist
-	std::string text; ///< songtext
-	std::string creator; ///< creator
-	std::string language; ///< language
-	std::string providedBy; ///< source of the mapped file.
-	std::string comment; ///< comment of the mapped file.
-	std::string version; ///< version of the mapped file.
 	using MusicFiles = std::map<std::string, fs::path>;
 	MusicFiles music; ///< music files (background, guitar, rhythm/bass, drums, vocals)
 	fs::path cover; ///< cd cover
@@ -89,11 +83,6 @@ public:
 	std::string collateByTitleOnly;  ///< String for sorting by title only
 	std::string collateByArtist;  ///< String for sorting by artist, title
 	std::string collateByArtistOnly;  ///< String for sorting by artist only
-	double videoGap = 0.0; ///< gap between audio and video start
-	double start = 0.0; ///< start of song
-	double end = 0.0; ///< end of song
-	int year = 0; ///< year song was released
-	charts::Timeline timeline = charts::timeline();
 	bool hasBRE = false; ///< is there a Big Rock Ending? (used for drums only)
 	std::string b0rked; ///< Is something broken? (so that user can be notified)
 	int randomIdx = 0; ///< sorting index used for random order
@@ -109,18 +98,17 @@ public:
 	void loadNotes(bool errorIgnore = true);  ///< Load note data (called when entering singing screen, headers preloaded).
 	void dropNotes();  ///< Remove note data (when exiting singing screen), to conserve RAM
 	std::string str() const;  ///< Return "title by artist" string for UI
-	std::string strFull() const;  ///< Return multi-line full song info (used for searching)
 	// Get a selected track, or VOCAL_LEAD if not found or the first one if not found
 	VocalTrack& getVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	VocalTrack& getVocalTrack(unsigned idx = 0);
 	double getDurationSeconds();
-	bool hasDance() const { return !danceTracks.tracks.empty(); }
-	bool hasDrums() const { return instrumentTracks.has(TrackName::DRUMS); }
-	bool hasKeyboard() const { return instrumentTracks.has(TrackName::KEYBOARD); }
-	bool hasGuitars() const { return instrumentTracks.has_guitars(); }
-	bool hasVocals() const { return !vocalTracks.tracks.empty(); }
-	bool hasDuet() const { return vocalTracks.tracks.size() > 1; }
-	bool hasControllers() const { return !danceTracks.tracks.empty() || !instrumentTracks.parts.empty(); }
+	bool hasDance() const { return !chart.dance.tracks.empty(); }
+	bool hasDrums() const { return chart.band.has(TrackName::DRUMS); }
+	bool hasKeyboard() const { return chart.band.has(TrackName::KEYBOARD); }
+	bool hasGuitars() const { return chart.band.has_guitars(); }
+	bool hasVocals() const { return !chart.vocals.tracks.empty(); }
+	bool hasDuet() const { return chart.vocals.tracks.size() > 1; }
+	bool hasControllers() const { return !chart.dance.tracks.empty() || !chart.band.parts.empty(); }
 	double getPreviewStart();
 
 	bool isBroken() const;

@@ -124,7 +124,7 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker->jukebox());
 	if (m_previewBeats) {
-		m_previewSong->timeline.append_beats(m_previewBeats->take());
+		m_previewSong->chart.timeline.append_beats(m_previewBeats->take());
 	}
 	if (!m_picker->ready()) return;
 	m_songs.update();
@@ -144,13 +144,13 @@ void ScreenSongs::update() {
 	m_previewSong = song;
 	m_previewBeats.reset();
 	if (song && pstart > 0.0 && !song->hasControllers()) {
-		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->timeline.beats.empty());
+		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->chart.timeline.beats.empty());
 	}
 	m_audio.playMusic(getGame(), m_playing, true, 1.0, pstart, m_previewBeats);
 	if (song) {
 		fs::path const& background = song->background.empty() ? song->cover : song->background;
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(background); } catch (std::exception const&) {}
-		if (!song->video.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->video, song->videoGap);
+		if (!song->video.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->video, song->chart.info.video_gap);
 	}
 }
 
@@ -196,7 +196,7 @@ void ScreenSongs::drawJukebox() {
 			s.draw(window);
 		}
 		// Format && draw the song information text
-		theme->song.draw(window, fmt::format("{}\n{}", song.title, song.artist));
+		theme->song.draw(window, fmt::format("{}\n{}", song.chart.info.title, song.chart.info.artist));
 	}
 }
 
@@ -234,7 +234,7 @@ void ScreenSongs::draw() {
 		songText = std::string(m_picker->empty_message(m_songs.typeNum()));
 	} else {
 		Song& song = m_songs.current();
-		songText = fmt::format("{}: {}", song.artist, song.title);
+		songText = fmt::format("{}: {}", song.chart.info.artist, song.chart.info.title);
 		hiscore = m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so());
 	}
 
@@ -264,11 +264,11 @@ void ScreenSongs::drawCovers() {
 	rust::Slice<double const> beats;
 	if (auto song = m_songs.currentPtr(); song && song->music == m_playing) {
 		layout.controllers = song->hasControllers();
-		if (layout.controllers || !song->timeline.beats.empty()) {
+		if (layout.controllers || !song->chart.timeline.beats.empty()) {
 			layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
-			beats = {song->timeline.beats.data(), song->timeline.beats.size()};
-		} else if (!song->timeline.tempos.empty()) {
-			layout.quarter = song->timeline.tempos.front().step;
+			beats = {song->chart.timeline.beats.data(), song->chart.timeline.beats.size()};
+		} else if (!song->chart.timeline.tempos.empty()) {
+			layout.quarter = song->chart.timeline.tempos.front().step;
 		}
 	}
 	auto covers = m_picker->carousel(layout, beats);
@@ -303,8 +303,8 @@ void ScreenSongs::drawCovers() {
 void ScreenSongs::drawInstruments(Dimensions dim) const {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
-	auto const& tracks = song->instrumentTracks;
-	auto layout = browser::icons({song->vocalTracks.tracks.size(),
+	auto const& tracks = song->chart.band;
+	auto layout = browser::icons({song->chart.vocals.tracks.size(),
 		tracks.has(TrackName::GUITAR), tracks.has(TrackName::GUITAR_COOP),
 		tracks.has(TrackName::GUITAR_RHYTHM), tracks.has(TrackName::BASS),
 		song->hasDrums(), song->hasDance()}, dim.x1(), dim.w());

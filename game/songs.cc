@@ -201,7 +201,8 @@ void Songs::filter_internal() {
 				if (typeNum() && !m_browser->accepts({s->hasDance(), s->hasVocals(), s->hasDuet(),
 					s->hasGuitars(), s->hasDrums(), s->hasKeyboard()})) return true;
 				if (query.empty()) return false;
-				auto text = icu::UnicodeString::fromUTF8(s->strFull());
+				auto bytes = s->chart.info.search_text(assets::bytes(formatPath(s->path)));
+				auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
 				icu::StringSearch search(filter, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 				return search.first(error) == USEARCH_DONE;
 			});
@@ -243,16 +244,17 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 	auto order = m_browser->order();
 	auto selected = currentPtr();
 	std::string Song::* field = nullptr;
+	rust::String charts::SongInfo::* tag = nullptr;
 	switch (order) {
 		case Order::Title: field = &Song::collateByTitle; break;
 		case Order::Artist: field = &Song::collateByArtist; break;
-		case Order::Edition: field = &Song::edition; break;
-		case Order::Genre: field = &Song::genre; break;
-		case Order::Language: field = &Song::language; break;
-		case Order::Creator: field = &Song::creator; break;
+		case Order::Edition: tag = &charts::SongInfo::edition; break;
+		case Order::Genre: tag = &charts::SongInfo::genre; break;
+		case Order::Language: tag = &charts::SongInfo::language; break;
+		case Order::Creator: tag = &charts::SongInfo::creator; break;
 		default: break;
 	}
-	if (field) {
+	if (field || tag) {
 		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
 	// Borrow keys only for the sort. Re-sorting starts in the previous order,
@@ -266,6 +268,9 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 		browser::Key key{index, song == selected, song->randomIdx, {}};
 		if (field) {
 			auto const& text = (*song).*field;
+			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
+		} else if (tag) {
+			auto const& text = song->chart.info.*tag;
 			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
 #ifndef _WIN32
 		} else if (order == Order::Path) {
@@ -336,7 +341,7 @@ void Songs::dumpSongs_internal() {
 		auto const& song = item.song;
 		auto cover = song->cover.u8string();
 		library::ExportSong row{rust::String(song->collateByArtist), rust::String(song->collateByTitle),
-			rust::String(song->artist), rust::String(song->title), {}};
+			song->chart.info.artist, song->chart.info.title, {}};
 		row.cover.reserve(cover.size());
 		for (auto c: cover) row.cover.push_back(static_cast<std::uint8_t>(c));
 		keys.emplace_back(icu::UnicodeString::fromUTF8(song->collateByArtist), metadata.size());

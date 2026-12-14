@@ -1,5 +1,7 @@
 //! Discovery and header caching for the song library.
 mod cache;
+mod chart;
+pub use chart::empty_chart;
 mod directory;
 mod export;
 pub use directory::directory;
@@ -17,6 +19,18 @@ pub use store::{Progress, Refresh, Store, progress, refresh, store};
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type SongInfo = crate::charts::ffi::SongInfo;
+        #[namespace = "charts"]
+        type Timeline = crate::charts::ffi::Timeline;
+        #[namespace = "charts"]
+        type VocalParts = crate::charts::ffi::VocalParts;
+        #[namespace = "charts"]
+        type DanceTracks = crate::charts::ffi::DanceTracks;
+        include!("performous-core/src/guitar.rs.h");
+        #[namespace = "instrument"]
+        type Band = crate::guitar::ffi::Band;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song = crate::playlist::ffi::Song;
@@ -44,28 +58,23 @@ pub mod ffi {
         index: usize,
         message: String,
     }
+    struct Chart {
+        info: SongInfo,
+        timeline: Timeline,
+        vocals: VocalParts,
+        band: Band,
+        dance: DanceTracks,
+    }
+
     #[derive(Default, Debug)]
     struct Header {
+        info: SongInfo,
         folder: String,
         filename: String,
-        title: String,
-        artist: String,
-        edition: String,
-        tags: String,
-        version: String,
-        year: i32,
-        language: String,
-        creator: String,
-        provider: String,
-        comment: String,
-        genre: String,
         cover: String,
         background: String,
         midi: String,
         video: String,
-        start: f64,
-        end: f64,
-        video_gap: f64,
         preview_start: f64,
         duration: f64,
         music: [String; 14],
@@ -150,6 +159,10 @@ pub mod ffi {
         fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
         fn activation(self: &Directory, index: usize, configured: bool) -> FolderAction;
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
+        fn empty_chart() -> Chart;
+        fn restore(self: &Header) -> Chart;
+        fn cache_header(self: &Chart, status: i32, mtime: i64) -> Header;
+        fn drop_notes(self: &mut Chart);
         fn read_cache(path: &str) -> Result<Cache>;
         type Progress;
         fn progress() -> Box<Progress>;

@@ -1,10 +1,16 @@
 //! HTTP routes, playlist commands and the JSON format consumed by the web UI.
+use crate::charts::ffi::SongInfo;
 use serde_json::Value;
 use std::fmt::Write;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "remote")]
 pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type SongInfo = crate::charts::ffi::SongInfo;
+    }
     #[derive(Debug, PartialEq, Eq)]
     enum Get {
         Index,
@@ -59,6 +65,8 @@ pub mod ffi {
         fn get(path: &str) -> Get;
         fn mime(path: &str) -> &'static str;
         fn post(path: &str, body: &[u8], count: usize) -> Post;
+        fn snapshot(info: &SongInfo, error: bool, duration: f64) -> Song;
+        fn matches(self: &Song, info: &SongInfo) -> bool;
         fn unavailable(self: &Song, broken: bool) -> String;
         fn songs(list: List, rows: Vec<Song>) -> String;
         fn translations(items: Vec<Translation>) -> String;
@@ -90,7 +98,31 @@ pub fn mime(path: &str) -> &'static str {
     }
 }
 
+pub fn snapshot(info: &SongInfo, error: bool, duration: f64) -> Song {
+    Song {
+        title: info.title.clone(),
+        artist: info.artist.clone(),
+        edition: info.edition.clone(),
+        language: info.language.clone(),
+        creator: info.creator.clone(),
+        provided_by: info.provider.clone(),
+        comment: info.comment.clone(),
+        error,
+        duration,
+    }
+}
+
 impl Song {
+    pub fn matches(&self, info: &SongInfo) -> bool {
+        self.title == info.title
+            && self.artist == info.artist
+            && self.edition == info.edition
+            && self.language == info.language
+            && self.creator == info.creator
+            && self.provided_by == info.provider
+            && self.comment == info.comment
+    }
+
     fn parse(value: &Value) -> Option<Self> {
         let field = |key: &str| value.get(key)?.as_str().map(String::from);
         Some(Self {

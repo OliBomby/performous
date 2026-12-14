@@ -154,8 +154,8 @@ TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     auto parser = SongParserFactory().create(song);
     parser->parse(song);
 
-    EXPECT_EQ("Pinball Wizard", song.title);
-    EXPECT_EQ("The Who", song.artist);
-    EXPECT_EQ("Classic Rock", song.genre);
+    EXPECT_EQ("Pinball Wizard", std::string(song.chart.info.title));
+    EXPECT_EQ("The Who", std::string(song.chart.info.artist));
+    EXPECT_EQ("Classic Rock", std::string(song.chart.info.genre));
     EXPECT_EQ("video-example.webm", song.video.filename().string());
 }

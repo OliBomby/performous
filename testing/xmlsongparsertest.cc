@@ -31,8 +31,8 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 	song.path = fs::temp_directory_path();
 	XmlSongParser(xml).parse(song);
 	XmlSongParser(xml).parse(song);
-	auto const& a = song.vocalTracks.tracks.at(song.vocalTracks.find("Player1")).line;
-	auto const& b = song.vocalTracks.tracks.at(song.vocalTracks.find("Player2")).line;
+	auto const& a = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
+	auto const& b = song.chart.vocals.tracks.at(song.chart.vocals.find("Player2")).line;
 	ASSERT_GE(a.notes.size(), 1u);
 	ASSERT_EQ(b.notes.size(), 1u);
 	EXPECT_EQ(std::string(a.syllable(0)), "First~");
@@ -52,9 +52,9 @@ TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
 	Song song;
 	song.path = fs::temp_directory_path();
 	XmlSongParser(xml).parse(song);
-	EXPECT_EQ(song.artist, "Caf\xc3\xa9");
+	EXPECT_EQ(song.chart.info.artist, "Caf\xc3\xa9");
 	XmlSongParser(xml).parse(song);
-	auto const& line = song.vocalTracks.tracks.at(song.vocalTracks.find("Player1")).line;
+	auto const& line = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
 	ASSERT_EQ(line.notes.size(), 1u);
 	EXPECT_EQ(std::string(line.syllable(0)), "ol\xc3\xa9 ");
 }

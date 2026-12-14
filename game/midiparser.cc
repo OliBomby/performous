@@ -19,48 +19,48 @@ namespace {
 		for (auto const& lyric: track.lyrics)
 			text.emplace_back(UnicodeUtil::convertToUTF8(rawText(lyric.text)));
 		try {
-			auto voice = file.voice(track, std::move(text), song.start);
+			auto voice = file.voice(track, std::move(text), song.chart.info.start);
 			SongParserUtil::importNotes(song, vocal, voice);
 		} catch (rust::Error const& e) {
 			throw SongParserException(song, e.what());
 		}
-		song.vocalTracks.insert(std::move(vocal));
+		song.chart.vocals.insert(std::move(vocal));
 	}
 }
 
 void MidiParser::parseHeader(Song& song) {
-	song.vocalTracks.tracks.clear();
-	song.instrumentTracks.parts.clear();
+	song.chart.vocals.tracks.clear();
+	song.chart.band.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	for (auto const& track: midi.tracks) {
 		std::string name(track.name);
 		if (name.empty() || !track.playable()) continue;
-		if (track.vocal) song.vocalTracks.insert(charts::vocal_part(name, name));
+		if (track.vocal) song.chart.vocals.insert(charts::vocal_part(name, name));
 		else
-			song.instrumentTracks.add_header(name);
+			song.chart.band.add_header(name);
 	}
 	auto bpm = 6e7 / midi.tempochanges.front().value;
-	song.timeline.initial_bpm(static_cast<float>(bpm), 0.0);
+	song.chart.timeline.initial_bpm(static_cast<float>(bpm), 0.0);
 	SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", bpm);
 }
 
 void MidiParser::parseNotes(Song& song) {
-	song.vocalTracks.tracks.clear();
-	song.instrumentTracks.parts.clear();
+	song.chart.vocals.tracks.clear();
+	song.chart.band.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	auto const& file = midi.file;
-	auto arrangement = file.arrangement(song.start);
-	song.timeline.append_beats(std::move(arrangement.beats));
+	auto arrangement = file.arrangement(song.chart.info.start);
+	song.chart.timeline.append_beats(std::move(arrangement.beats));
 	for (auto const& track: midi.tracks) {
 		if (track.vocal && !track.name.empty()) addVocals(song, file, track, std::string(track.name));
 	}
-	song.instrumentTracks.parts = std::move(arrangement.instruments);
+	song.chart.band.parts = std::move(arrangement.instruments);
 	if (file.has_bre) song.hasBRE = true;
 	if (arrangement.reversed > 0)
 		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", arrangement.reversed, song.midifilename.string());
 	for (auto const& section: file.sections) {
 		auto name = UnicodeUtil::toTitle(rawText(section.name));
 		std::replace(name.begin(), name.end(), '_', ' ');
-		song.timeline.sections.push_back({section.begin, rust::String(name)});
+		song.chart.timeline.sections.push_back({section.begin, rust::String(name)});
 	}
 }

@@ -16,31 +16,31 @@ void XmlSongParser::parse(Song& song) {
 		auto const& xml = encoding.empty() ? m_content : converted;
 		if (song.loadStatus != Song::LoadStatus::HEADER) {
 			auto header = charts::xml_header(xml, _("Together"));
-			song.artist = std::string(header.artist);
-			song.title = std::string(header.title);
-			song.timeline.initial_bpm(header.bpm, 0.0);
-			song.vocalTracks.xml_singers(std::move(header.singers));
+			song.chart.info.artist = std::move(header.artist);
+			song.chart.info.title = std::move(header.title);
+			song.chart.timeline.initial_bpm(header.bpm, 0.0);
+			song.chart.vocals.xml_singers(std::move(header.singers));
 			finishHeader(song);
 			return;
 		}
 
 		prepareNotes(song);
-		auto const& tempos = song.timeline.tempos;
-		auto tracks = charts::xml_notes(xml, {tempos.data(), tempos.size()}, song.vocalTracks.tracks.size());
+		auto const& tempos = song.chart.timeline.tempos;
+		auto tracks = charts::xml_notes(xml, {tempos.data(), tempos.size()}, song.chart.vocals.tracks.size());
 		// Form the combined line before the individual singers are normalized.
-		auto index = song.vocalTracks.find("Together");
-		if (index < song.vocalTracks.tracks.size()) {
+		auto index = song.chart.vocals.find("Together");
+		if (index < song.chart.vocals.tracks.size()) {
 			if (index >= tracks.size() || tracks[index].voice.notes.empty()) {
 				auto combined = charts::together({tracks.data(), tracks.size()});
 				if (index < tracks.size()) tracks[index].voice = std::move(combined);
-				else importNotes(song, song.vocalTracks.tracks.at(index), combined);
+				else importNotes(song, song.chart.vocals.tracks.at(index), combined);
 			}
 		}
-		auto vocal = song.vocalTracks.tracks.begin();
+		auto vocal = song.chart.vocals.tracks.begin();
 		for (auto& melody: tracks) {
 			importNotes(song, *vocal, melody.voice);
 			for (auto& part: melody.sections)
-				song.timeline.sections.push_back(std::move(part));
+				song.chart.timeline.sections.push_back(std::move(part));
 			++vocal;
 		}
 		song.loadStatus = Song::LoadStatus::FULL;

@@ -65,8 +65,8 @@ TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) 
 
     TxtSongParser(TXT_CONTENT).parse(song);
     ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
-    EXPECT_EQ("Holiday", song.title);
-    EXPECT_EQ("Weezer", song.artist);
+    EXPECT_EQ("Holiday", std::string(song.chart.info.title));
+    EXPECT_EQ("Weezer", std::string(song.chart.info.artist));
 
     // Simulate the factory creating a brand new parser instance for the notes pass.
     TxtSongParser(TXT_CONTENT).parse(song);

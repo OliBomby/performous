@@ -251,8 +251,8 @@ void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path 
 		auto root = PathCache::getDataDir().u8string();
 		auto notes = notesFile.u8string();
 		auto name = options.instrument == recording::Instrument::Dance
-			? recorder.save_dance(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.danceTracks)
-			: recorder.save_band(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.instrumentTracks);
+			? recorder.save_dance(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.chart.dance)
+			: recorder.save_band(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.chart.band);
 		auto file = assets::path({name.data(), name.size()});
 		SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);
 		m_game.flashMessage(_("Saved for a bug report:") + std::string("\n") + file.filename().string());

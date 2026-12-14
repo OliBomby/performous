@@ -174,7 +174,7 @@ void ScreenPlaylist::createSongListMenu() {
 	titles.reserve(currentList->size() + 1);
 	unsigned count = 1;
 	for (auto const& song: *currentList) {
-		auto songinfo = schedule.caption(count++, song->artist, song->title, song->getDurationSeconds(), timeout);
+		auto songinfo = schedule.caption(count++, song->chart.info.artist, song->chart.info.title, song->getDurationSeconds(), timeout);
 		titles.push_back(_(songinfo.c_str()));
 	}
 	titles.push_back(_("View more options"));
