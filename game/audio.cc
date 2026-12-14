@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <unordered_map>
+#include <unordered_set>
 
 int PaHostApiNameToHostApiTypeId (const std::string& name) {
 	try { return devices::backend(name); }
@@ -73,7 +74,8 @@ struct Output {
 	rust::Box<playback::Queue> queue = playback::queue();
 	std::vector<Analyzer*> mics;
 	std::atomic<bool> monitorsReady{false};
-	std::unordered_map<std::string, rust::Box<playback::AudioReader>> samples;
+	// Only the iteration order of the native hash table is needed here.
+	std::unordered_set<std::string> sampleOrder;
 	rust::Box<playback::Output> bus = playback::output();
 
 	void enqueue(rust::Box<playback::Music> song, std::shared_ptr<PreviewBeats> beats) {
@@ -252,12 +254,12 @@ bool Audio::hasPlayback() const {
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
 	auto& output = self->output;
-	auto [it, added] = output.samples.emplace(streamId, openAudio(filename, static_cast<unsigned>(getSR())));
-	if (!added) return;
+	auto reader = openAudio(filename, static_cast<unsigned>(getSR()));
+	if (!output.sampleOrder.insert(streamId).second) return;
 	rust::Vec<rust::String> order;
-	order.reserve(output.samples.size());
-	for (auto const& sample: output.samples) order.push_back(rust::String(sample.first));
-	output.bus->add_sample(rust::String(streamId), it->second->samples(), std::move(order));
+	order.reserve(output.sampleOrder.size());
+	for (auto const& name: output.sampleOrder) order.push_back(rust::String(name));
+	output.bus->load_sample(rust::String(streamId), std::move(reader), std::move(order));
 }
 
 void Audio::playSample(std::string const& streamId) {
@@ -266,7 +268,7 @@ void Audio::playSample(std::string const& streamId) {
 
 void Audio::unloadSample(std::string const& streamId) {
 	self->output.bus->remove_sample(streamId);
-	self->output.samples.erase(streamId);
+	self->output.sampleOrder.erase(streamId);
 }
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, std::shared_ptr<PreviewBeats> beats) {

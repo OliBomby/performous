@@ -71,10 +71,11 @@ The most recent completed changes are as follows.
   song tempos and beat arrays move to `song.timeline` alongside section and
   preview data. Keep the tempo conversion through f32 for cache entries.
 
-* The music preload queue, decoder lifetimes and mono preview buffers
+* In `9a3e912b` the music preload queue, decoder lifetimes and mono preview buffers
   are in `src/playback/queue.rs`. Keep worker shutdown off the audio
   callback. The host still determines the native hash iteration order
-  and runs aubio on the resulting mono buffer.
+  and runs aubio on the resulting mono buffer. The effect bank owns
+  its readers and releases the bank lock before joining a removed reader.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
@@ -89,9 +90,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The music queue changes passed 255 Rust tests on stable, release and 1.88.
-Clippy passed with warnings denied. All 299 desktop tests passed on Linux,
+Clippy passed with warnings denied. All 300 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
-eight decoder tests passed 100 consecutive sanitizer repetitions. The
+nine decoder tests passed 100 consecutive sanitizer repetitions. The
 Windows Rust suite runs under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
@@ -120,7 +121,7 @@ before use and adapt them to changed interfaces.
   video with seeking and restarting. `bash /tmp/withdisplay 105 bash /tmp/wpl`
   builds and runs the Windows desktop tests and a song through Wine.
 * `bash /tmp/qformattest` exercises changing AAC channels and rates.
-  `bash /tmp/queuemix` compares audio blocks. `bash /tmp/timelinecompare`
+  `bash /tmp/effectmix` compares audio blocks. `bash /tmp/timelinecompare`
   compares 26,449 lines of chart data. `bash /tmp/cplay ''` checks guitar,
   drums and dance frames, scores and events. `bash /tmp/checkscreens`
   checks 215 menu and browser frames. `bash /tmp/rechecklyrics` regenerates

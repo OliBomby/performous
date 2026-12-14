@@ -232,3 +232,25 @@ TEST(DecoderReader, previewResumesAfterBeatAnalysis) {
 	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Started);
 	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Idle);
 }
+
+TEST(DecoderReader, unloadingOneEffectJoinsOnlyItsReader) {
+	auto output = playback::output();
+	auto load = [&](char const* name) {
+		auto trace = prepare(Scenario::OtherStream);
+		auto reader = playback::audio_reader({}, 256, 48000);
+		rust::Vec<rust::String> order;
+		order.push_back("kick");
+		order.push_back("snare");
+		output->load_sample(name, std::move(reader), std::move(order));
+		EXPECT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
+		return trace;
+	};
+	auto kick = load("kick");
+	auto snare = load("snare");
+	output->remove_sample("kick");
+	EXPECT_NE(kick->destroyed, std::thread::id{});
+	EXPECT_GT(snare.use_count(), 1L);
+	output->remove_sample("kick");
+	output->remove_sample("snare");
+	EXPECT_NE(snare->destroyed, std::thread::id{});
+}

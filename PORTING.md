@@ -1043,10 +1043,30 @@ mono 220 Hz and stereo 400/440 Hz sections. The reload stress check
 finished all 360 requests. All 299 MinGW desktop tests passed under
 Wine and the two macOS archive slices matched the separate builds.
 
+### Sound effect reader ownership
+
+The Rust effect bank owns its file readers and mixer state. Removal
+detaches one entry under the bank lock, then releases the lock before
+stopping its decoder. The desktop supplies the platform hash order for
+summing simultaneously playing effects.
+
+The original and Rust desktop produced the same order for all 12 shipped
+samples. A single simultaneous trigger and repeated triggers paced at
+5,333 µs per 256-frame block each matched 317,440 stereo samples byte for
+byte. Rapid repeats with no delay can outrun the decoder after a backward
+seek. That stress comparison differed, as did two runs of the original
+under those conditions. Allowing the readers to refill after each repeat
+restored exact equality. No physical device was involved.
+
+All 300 desktop tests passed on Linux release, ASan/UBSan and MinGW under
+Wine. The nine decoder tests passed 100 sanitizer repetitions. All 255
+Linux Rust tests passed on stable, release and 1.88. Clippy, Windows
+playback, 360 reload queries and the macOS slice comparisons passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 299 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 300 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

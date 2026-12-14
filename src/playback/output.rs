@@ -1,7 +1,7 @@
 //! Shared transport controls and the single output device's mix order.
 //! Only the callback touches the working mixers. The thread loading the
 //! next song drops retired buffers and reclaims their decoder handles.
-use super::{Effect, Guide, Mixer, Stream, Transport, ffi::Preparation, synth};
+use super::{AudioReader, Effect, Guide, Mixer, Stream, Transport, ffi::Preparation, synth};
 use crate::settings::{effect_volume, music_volume};
 use std::sync::{
     Arc, Mutex, MutexGuard,
@@ -26,9 +26,23 @@ impl Ticket {
     }
 }
 
+enum Source {
+    Buffered(Stream),
+    File(Box<AudioReader>),
+}
+
+impl Source {
+    fn stream(&self) -> &Stream {
+        match self {
+            Self::Buffered(stream) => stream,
+            Self::File(reader) => reader.samples(),
+        }
+    }
+}
+
 struct Sample {
     name: String,
-    stream: Stream,
+    source: Source,
     effect: Effect,
 }
 
@@ -153,23 +167,37 @@ impl Output {
     }
 
     pub fn add_sample(&self, name: String, stream: &Stream, order: Vec<String>) {
+        self.insert_sample(name, Source::Buffered(stream.clone()), &order);
+    }
+
+    pub(crate) fn load_sample(&self, name: String, reader: Box<AudioReader>, order: Vec<String>) {
+        self.insert_sample(name, Source::File(reader), &order);
+    }
+
+    fn insert_sample(&self, name: String, source: Source, order: &[String]) {
         let mut samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
         if samples.iter().any(|s| s.name == name) {
             return;
         }
         samples.push(Sample {
             name,
-            stream: stream.clone(),
+            source,
             effect: Effect::default(),
         });
         // Preserve the host's summation order, including a possible rehash.
         samples.sort_by_key(|s| order.iter().position(|name| name == &s.name));
     }
     pub fn remove_sample(&self, name: &str) {
-        self.samples
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|s| s.name != name);
+        let removed = {
+            let mut samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
+            samples
+                .iter()
+                .position(|s| s.name == name)
+                .map(|i| samples.remove(i))
+        };
+        // A file can have a decoder asleep at EOF. Join it only after
+        // releasing the bank so the device can keep mixing other effects.
+        drop(removed);
     }
 
     pub fn stop_synth(&self) {
@@ -261,7 +289,9 @@ impl Output {
         if let Ok(mut samples) = self.samples.try_lock() {
             let volume = effect_volume();
             for sample in samples.iter_mut() {
-                sample.effect.render_effect(&sample.stream, output, volume);
+                sample
+                    .effect
+                    .render_effect(sample.source.stream(), output, volume);
             }
         }
         if let Ok(guide) = self.guide.try_lock()

@@ -202,7 +202,7 @@ pub mod ffi {
         fn pitch_bend(self: &Output, track: String, pitch: f64);
         fn fade_out(self: &Output, rate: f64, duration: f64);
         fn trigger(self: &Output, name: String);
-        fn add_sample(self: &Output, name: String, stream: &Stream, order: Vec<String>);
+        fn load_sample(self: &Output, name: String, reader: Box<AudioReader>, order: Vec<String>);
         fn remove_sample(self: &Output, name: &str);
         fn stop_synth(self: &Output);
         fn toggle_synth(self: &Output, notes: Vec<Guide>, rate: f64);
