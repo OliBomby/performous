@@ -52,28 +52,21 @@ pub mod ffi {
         end: u32,
     }
 
-    struct Syllable {
-        text: String,
-        pitch: u8,
-        previous: u8,
-        kind: u8,
-        begin: f64,
-        end: f64,
+    extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type Voice = crate::charts::ffi::Voice;
     }
 
     extern "Rust" {
         fn parse(data: &[u8]) -> Result<File>;
         fn seconds(self: &File, tick: u32) -> f64;
-        fn syllables(
-            self: &File,
-            track: &Track,
-            text: Vec<String>,
-            start: f64,
-        ) -> Result<Vec<Syllable>>;
+        fn voice(self: &File, track: &Track, text: Vec<String>, start: f64) -> Result<Voice>;
     }
 }
 
-use ffi::{File, Lane, Lyric, Note, Section, Syllable, Tempo, Track};
+use crate::charts::ffi::{Syllable, Voice};
+use ffi::{File, Lane, Lyric, Note, Section, Tempo, Track};
 
 const DEFAULT_TEMPO: u32 = 500_000;
 type Parsed<T> = Result<T, &'static str>;
@@ -351,6 +344,20 @@ impl File {
         })
     }
 
+    pub fn voice(&self, track: &Track, text: Vec<String>, start: f64) -> Parsed<Voice> {
+        let mut voice = Voice {
+            notes: self.syllables(track, text, start)?,
+            ..Voice::default()
+        };
+        for note in &voice.notes {
+            if note.kind != b'-' {
+                voice.low = voice.low.min(note.pitch);
+                voice.high = voice.high.max(note.pitch);
+            }
+        }
+        Ok(voice)
+    }
+
     pub fn syllables(&self, track: &Track, text: Vec<String>, start: f64) -> Parsed<Vec<Syllable>> {
         let mut out: Vec<Syllable> = Vec::new();
         for (lyric, mut text) in track.lyrics.iter().zip(text) {
@@ -358,10 +365,11 @@ impl File {
             if matches!(pitch, 103 | 116 | 124) {
                 continue;
             }
+            let pitch = f32::from(pitch);
             let begin = self.seconds(lyric.begin) + start;
             let end = self.seconds(lyric.end) + start;
             let mut kind = b':';
-            if pitch > 100 {
+            if pitch > 100.0 {
                 let Some(prev) = out.last_mut().filter(|s| s.kind != b'-') else {
                     continue;
                 };

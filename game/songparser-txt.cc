@@ -9,12 +9,12 @@ using namespace SongParserUtil;
 TxtSongParser::TxtSongParser(std::string content) : m_content(std::move(content)) {}
 
 namespace {
-	void importVoice(Song& song, std::string const& name, charts::Voice const& voice) {
+	void importVoice(Song& song, std::string const& name, charts::Voice& voice) {
 		if (voice.notes.empty()) {
 			song.eraseVocalTrack(name);
 			return;
 		}
-		SongParserUtil::importNotes(song.getVocalTrack(name), voice);
+		SongParserUtil::importNotes(song, song.getVocalTrack(name), voice);
 	}
 }
 
@@ -37,7 +37,7 @@ void TxtSongParser::parse(Song& song) {
 				song.loadStatus = Song::LoadStatus::PARSERERROR;
 				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
 			}
-			if (meta.bpm != 0.0f) addBPM(song, 0, meta.bpm, meta.gap);
+			if (meta.bpm != 0.0f) initialBPM(song, meta.bpm, meta.gap);
 			finishHeader(song);
 			return;
 		}
@@ -68,7 +68,6 @@ void TxtSongParser::parse(Song& song) {
 			song.insertVocalTrack(DUET_BOTH, name);
 			importVoice(song, DUET_BOTH, parsed.duet);
 		}
-		finalize(song, 0, 0, meta.gap);
 		song.loadStatus = Song::LoadStatus::FULL;
 	} catch (SongParserException const&) {
 		throw;

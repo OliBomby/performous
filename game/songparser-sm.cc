@@ -42,7 +42,6 @@ void SmSongParser::parse(Song& song) {
 				static_cast<DanceDifficulty>(track.difficulty), description, notes);
 		}
 		if (full) {
-			finalize(song, 0, 0, 0.0);
 			song.beats.insert(song.beats.end(), chart.beats.begin(), chart.beats.end());
 			song.loadStatus = Song::LoadStatus::FULL;
 		} else {

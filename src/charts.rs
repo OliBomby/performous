@@ -1,4 +1,6 @@
 //! Text song charts. The host supplies UTF-8 after charset detection.
+mod finalize;
+pub use finalize::together;
 mod metadata;
 mod singstar;
 mod xml;
@@ -99,6 +101,7 @@ pub mod ffi {
         begin: f64,
         end: f64,
         pitch: f32,
+        previous: f32,
         text: String,
     }
 
@@ -106,6 +109,23 @@ pub mod ffi {
         notes: Vec<Syllable>,
         low: f32,
         high: f32,
+    }
+
+    struct Correction {
+        first: String,
+        second: String,
+        end: f64,
+        length: f64,
+        join: bool,
+    }
+
+    #[derive(Default)]
+    struct Summary {
+        begin: f64,
+        end: f64,
+        factor: f64,
+        shift: f32,
+        corrections: Vec<Correction>,
     }
 
     struct Lyrics {
@@ -159,6 +179,9 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        fn together(tracks: &[Melody]) -> Voice;
+        fn normalize(self: &mut Voice, tempos: &[Tempo]) -> Result<Summary>;
+        fn initial_tempo(bpm: f32, gap: f64) -> Result<Tempo>;
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn format(raw: &[u8], text: &str) -> Result<Format>;
         fn ini_header(input: &str, line: &mut u32) -> Result<Metadata>;
@@ -419,4 +442,15 @@ fn tempo(map: &mut Vec<Tempo>, tick: f64, bpm: f32, gap: f64) -> Result<(), &'st
         step: 15.0 / f64::from(bpm),
     });
     Ok(())
+}
+
+pub fn initial_tempo(bpm: f32, gap: f64) -> Result<Tempo, &'static str> {
+    if !(1.0..1e12).contains(&f64::from(bpm)) {
+        return Err("Invalid BPM value");
+    }
+    Ok(Tempo {
+        tick: 0.0,
+        begin: gap,
+        step: 15.0 / f64::from(bpm),
+    })
 }

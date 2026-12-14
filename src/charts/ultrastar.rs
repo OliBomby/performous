@@ -206,6 +206,7 @@ pub fn ultrastar(
             voice.low = voice.low.min(n.pitch);
             voice.high = voice.high.max(n.pitch);
         }
+        n.previous = n.pitch;
         if singer == b'3' {
             track.lead.notes.push(n.clone());
             track.second.notes.push(n);

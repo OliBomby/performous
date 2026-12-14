@@ -17,9 +17,14 @@ IniSongParser::IniSongParser(std::string content) : m_content(std::move(content)
 
 void IniSongParser::parse(Song& song) {
 	try {
-		SongParserUtil::parseSong(song,
-			[this](Song& s) { iniParseHeader(s); },
-			[](Song& s) { MidiParser::parseNotes(s); SongParserUtil::finalize(s, 0, 0, 0.0); });
+		if (song.loadStatus == Song::LoadStatus::HEADER) {
+			prepareNotes(song);
+			MidiParser::parseNotes(song);
+			song.loadStatus = Song::LoadStatus::FULL;
+		} else {
+			iniParseHeader(song);
+			finishHeader(song);
+		}
 	}
 	catch (SongParserException&) {
 		throw;

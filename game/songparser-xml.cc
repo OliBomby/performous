@@ -18,7 +18,7 @@ void XmlSongParser::parse(Song& song) {
 			auto header = charts::xml_header(xml, _("Together"));
 			song.artist = std::string(header.artist);
 			song.title = std::string(header.title);
-			addBPM(song, 0, header.bpm, 0.0);
+			initialBPM(song, header.bpm, 0.0);
 			song.vocalTracks.clear();
 			for (auto const& singer: header.singers)
 				song.insertVocalTrack(std::string(singer.id), VocalTrack(std::string(singer.name)));
@@ -30,14 +30,23 @@ void XmlSongParser::parse(Song& song) {
 		std::vector<charts::Tempo> tempos;
 		for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
 		auto tracks = charts::xml_notes(xml, {tempos.data(), tempos.size()}, song.vocalTracks.size());
+		// Form the combined line before the individual singers are normalized.
+		auto together = song.vocalTracks.find("Together");
+		if (together != song.vocalTracks.end()) {
+			auto index = static_cast<std::size_t>(std::distance(song.vocalTracks.begin(), together));
+			if (index >= tracks.size() || tracks[index].voice.notes.empty()) {
+				auto combined = charts::together({tracks.data(), tracks.size()});
+				if (index < tracks.size()) tracks[index].voice = std::move(combined);
+				else importNotes(song, together->second, combined);
+			}
+		}
 		auto vocal = song.vocalTracks.begin();
-		for (auto const& melody: tracks) {
-			importNotes(vocal->second, melody.voice);
+		for (auto& melody: tracks) {
+			importNotes(song, vocal->second, melody.voice);
 			for (auto const& part: melody.sections)
 				song.songsections.emplace_back(std::string(part.name), part.begin);
 			++vocal;
 		}
-		finalize(song, 0, 0, 0.0);
 		song.loadStatus = Song::LoadStatus::FULL;
 	} catch (SongParserException const&) {
 		throw;

@@ -69,6 +69,7 @@ pub fn singstar(
                 begin,
                 end: seconds(tempos, f64::from(tick))?,
                 pitch,
+                previous: pitch,
                 text,
             });
         }

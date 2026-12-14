@@ -212,7 +212,7 @@ void Song::setBroken(bool broken) {
 
 void Song::insertVocalTrack(std::string vocalTrack, VocalTrack track) {
 	eraseVocalTrack(vocalTrack);
-	vocalTracks.insert(std::make_pair(vocalTrack, track));
+	vocalTracks.emplace(std::move(vocalTrack), std::move(track));
 }
 
 void Song::eraseVocalTrack(std::string vocalTrack) {

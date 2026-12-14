@@ -19,24 +19,12 @@ namespace {
 		for (auto const& lyric: track.lyrics)
 			text.emplace_back(UnicodeUtil::convertToUTF8(rawText(lyric.text)));
 		try {
-			for (auto const& s: file.syllables(track, std::move(text), song.start)) {
-				Note n;
-				n.begin = s.begin;
-				n.end = s.end;
-				n.note = s.pitch;
-				n.notePrev = s.previous;
-				n.type = static_cast<Note::Type>(s.kind);
-				n.syllable = std::string(s.text);
-				if (n.type != Note::Type::SLEEP) {
-					vocal.noteMin = std::min(vocal.noteMin, n.note);
-					vocal.noteMax = std::max(vocal.noteMax, n.note);
-				}
-				vocal.notes.push_back(std::move(n));
-			}
+			auto voice = file.voice(track, std::move(text), song.start);
+			SongParserUtil::importNotes(song, vocal, voice);
 		} catch (rust::Error const& e) {
 			throw SongParserException(song, e.what());
 		}
-		song.insertVocalTrack(name, vocal);
+		song.insertVocalTrack(name, std::move(vocal));
 	}
 }
 
@@ -52,7 +40,7 @@ void MidiParser::parseHeader(Song& song) {
 			song.instrumentTracks.try_emplace(name, name);
 	}
 	auto bpm = 6e7 / midi.tempochanges.front().value;
-	SongParserUtil::addBPM(song, 0, static_cast<float>(bpm), 0.0);
+	SongParserUtil::initialBPM(song, static_cast<float>(bpm), 0.0);
 	SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", bpm);
 }
 
