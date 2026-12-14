@@ -450,7 +450,6 @@ void ScreenSing::draw() {
 	double length = m_audio.getLength();
 	double time = m_audio.getPosition();
 	time -= config["audio/video_delay"].f();
-	auto timer = sing::timer(time, length);
 
 	// Rendering starts
 	{
@@ -482,35 +481,29 @@ void ScreenSing::draw() {
 		m_layout_singer[i]->draw(window, time, position);
 	}
 
-	auto state = playback(time);
-	auto status = m_stage->phase(time, state.menu);
-	bool karaoke = config["game/karaoke_mode"].ui() != 0;
+	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
+		!m_instruments.empty(), !m_layout_singer.empty(), !m_audio.analyzers().empty()});
 
 	// Compute and draw the timer and the progressbar
 	{
 		m_progress->dimensions.fixedWidth(0.4f).left(-0.5f).screenTop();
 		theme->timer.dimensions.screenTop(0.5f * m_progress->dimensions.h());
 		theme->songinfo.dimensions.screenBottom(-0.01f);
-		m_progress->draw(window, timer.progress, timer.ready);
-
-		std::string statustxt(m_song->chart.timeline.clock_text(timer.seconds));
-
-		if (!m_score_window.get() && m_instruments.empty() && !m_layout_singer.empty()) {
-			switch (m_stage->prompt(status, karaoke, state.autoplay, !m_audio.analyzers().empty())) {
-				case sing::Prompt::None: break;
-				case sing::Prompt::Skip: statustxt += _("   ENTER to skip instrumental break"); break;
-				case sing::Prompt::Autoplay: statustxt += _("   Autoplay enabled"); break;
-				case sing::Prompt::Grading: statustxt += _("   Remember to wait for grading!"); break;
-				case sing::Prompt::Prepare: statustxt += _("   Prepare for the next song!"); break;
-				case sing::Prompt::Choose: statustxt += _("   Choose your next song!"); break;
-			}
+		m_progress->draw(window, hud.timer.progress, hud.timer.ready);
+		auto status = m_stage->status(m_song->chart, hud);
+		std::string statustxt(status.clock);
+		switch (status.prompt) {
+			case sing::Prompt::None: break;
+			case sing::Prompt::Skip: statustxt += _("   ENTER to skip instrumental break"); break;
+			case sing::Prompt::Autoplay: statustxt += _("   Autoplay enabled"); break;
+			case sing::Prompt::Grading: statustxt += _("   Remember to wait for grading!"); break;
+			case sing::Prompt::Prepare: statustxt += _("   Prepare for the next song!"); break;
+			case sing::Prompt::Choose: statustxt += _("   Choose your next song!"); break;
 		}
-		theme->timer.draw(window, statustxt);
+		theme->timer.draw(window, std::move(statustxt));
 	}
 
-	sing::Grading grading{karaoke, m_song->hasControllers(), m_song->hasControllers(),
-		length, m_score_window && m_score_window->empty(), m_score_window && m_stage->results_expired()};
-	switch (m_stage->outcome(state, grading, status)) {
+	switch (m_stage->finish_frame(hud, m_score_window && m_score_window->empty())) {
 		case sing::Outcome::Continue: break;
 		case sing::Outcome::Playlist: getGame().activateScreen("Playlist"); return;
 		case sing::Outcome::Advance: activateNextScreen(); return;

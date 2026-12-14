@@ -1,5 +1,6 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+mod frame;
 mod menu;
 mod presentation;
 use crate::input::{
@@ -17,6 +18,8 @@ pub mod ffi {
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Music = crate::library::ffi::Music;
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type SungNote = crate::charts::ffi::SungNote;
@@ -110,6 +113,28 @@ pub mod ffi {
         Prepare,
         Choose,
     }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Scene {
+        playback: Playback,
+        length: f64,
+        karaoke: bool,
+        instruments: bool,
+        singers: bool,
+        microphones: bool,
+    }
+
+    struct Hud {
+        scene: Scene,
+        controllers: bool,
+        phase: Phase,
+        timer: Timer,
+    }
+
+    struct Status {
+        clock: String,
+        prompt: Prompt,
+    }
+
     struct Caption {
         prompt: Prompt,
         restart_timer: bool,
@@ -227,14 +252,9 @@ pub mod ffi {
         fn interact(self: &mut Stage);
         fn start_default(self: &Stage) -> bool;
         fn arm_results(self: &mut Stage, seconds: u32);
-        fn results_expired(self: &Stage) -> bool;
-        fn prompt(
-            self: &mut Stage,
-            phase: Phase,
-            karaoke: bool,
-            autoplay: bool,
-            microphones: bool,
-        ) -> Prompt;
+        fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
+        fn status(self: &mut Stage, chart: &Chart, hud: &Hud) -> Status;
+        fn finish_frame(self: &mut Stage, hud: &Hud, empty: bool) -> Outcome;
         type Stage;
         fn stage() -> Box<Stage>;
         fn choose_parts(
@@ -259,21 +279,10 @@ pub mod ffi {
             nav: NavButton,
             participant: bool,
         ) -> Command;
-        fn outcome(self: &mut Stage, playback: Playback, grading: Grading, phase: Phase)
-        -> Outcome;
-        fn caption(
-            self: &mut Stage,
-            phase: Phase,
-            karaoke: bool,
-            autoplay: bool,
-            microphones: bool,
-            expired: bool,
-        ) -> Caption;
         fn participates(self: &Tracks, device: DevType) -> bool;
         fn join(device: DevType, button: u32, previous: Join) -> Join;
         fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut;
         fn skip(time: f64, next_lyrics: &[f64]) -> f64;
-        fn timer(time: f64, length: f64) -> Timer;
         fn lane(index: usize, count: usize) -> Lane;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);

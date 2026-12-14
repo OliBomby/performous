@@ -275,7 +275,6 @@ pub mod ffi {
         fn append_beats(self: &mut Timeline, beats: Vec<f64>);
         fn needs_duration(self: &Timeline) -> bool;
         fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
-        fn clock_text(self: &Timeline, seconds: u32) -> String;
         fn vocal_part(id: &str, name: &str) -> VocalPart;
         fn vocal_parts(count: usize) -> VocalParts;
         fn insert(self: &mut VocalParts, track: VocalPart);
