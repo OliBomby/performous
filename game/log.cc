@@ -3,7 +3,6 @@
 #include "configuration.hh"
 #include "fs.hh"
 #include "platform.hh"
-#include "profiler.hh"
 #include "util.hh"
 
 #include <boost/iostreams/device/file_descriptor.hpp>

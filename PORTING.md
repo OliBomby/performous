@@ -973,6 +973,38 @@ stable, release and 1.88. Clippy passed. All 297 desktop tests passed in
 Linux release, ASan/UBSan and Windows x64 under Wine. Playback and the
 concurrent library reload test also passed.
 
+### Frame and song loader profiler
+
+Rust now accumulates wall time between checkpoints, sorts the report by
+total time and writes averages and peaks. The host supplies steady-clock
+samples and flushes the report through the existing log sink on scope exit.
+Disabled frames keep an empty vector and allocate no checkpoint storage.
+
+The reference and Rust implementations produced identical output for
+5,003 reports with supplied nanosecond timestamps, including ties,
+repeated labels, peaks and consecutive dumps. The Linux desktop produced
+all six frame checkpoints and both loader checkpoints with profiling on.
+All 251 Rust tests passed on Linux stable, release and 1.88. Clippy passed
+with warnings denied. Wine ran 246 Rust tests and a song. All 297 desktop
+tests passed on Linux release, ASan/UBSan and MinGW under Wine. Both slices
+of the macOS universal archive matched the separate builds.
+
+Six rounds covered all orders of the original, the Rust screen registry
+build and the new profiler on the same four CPUs. Each run recorded 420
+intro frames at 640×360 with SDL offscreen and two software rasterizer
+threads. The first 60 were excluded. Summing the six rounded checkpoint
+durations gives the following medians across the runs in milliseconds.
+
+| Build | Median | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Original C++ | 6.495 | 6.97 | 7.37 |
+| Rust before profiler change | 6.700 | 7.25 | 7.675 |
+| Rust with profiler change | 6.620 | 7.14 | 7.33 |
+
+This improved the previous Rust measurements. Median and p95 were still
+0.125 and 0.17 ms above the original. The checkpoints exclude the final
+log write. GPU, display and input latency require separate measurements.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

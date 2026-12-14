@@ -27,6 +27,7 @@ mod number;
 mod output;
 pub mod playback;
 pub mod playlist;
+pub mod profiler;
 pub mod profiles;
 pub mod recording;
 pub mod scores;
