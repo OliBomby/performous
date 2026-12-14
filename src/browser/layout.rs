@@ -6,6 +6,11 @@ use super::{
 };
 use std::f64::consts::PI;
 
+fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
+    let x = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
 pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32 {
     let mut phase = 0.5 + idle / 2.0;
     if controllers || !beats.is_empty() {
@@ -79,10 +84,7 @@ pub fn covers(
             continue;
         }
         let pos = (i as f64 - shift) as f32;
-        let highlight = |offset: f32| {
-            let x = (((pos + offset).abs() - 3.5) / -3.5).clamp(0.0, 1.0);
-            x * x * (3.0 - 2.0 * x)
-        };
+        let highlight = |offset: f32| smoothstep(3.5, 0., (pos + offset).abs());
         let x = |offset| -0.2 + 0.20 * (pos + offset);
         let z = |offset| -0.5 + 0.3 * highlight(offset);
         out.entries[out.count] = Cover {
@@ -149,4 +151,16 @@ pub fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool {
         remaining
     };
     !has_background || distance < 3.0
+}
+
+#[test]
+fn cover_smoothstep_clamps_both_ascending_and_descending_edges() {
+    for (begin, end) in [(0., 1.), (-1., 1.), (3.5, 0.)] {
+        let span = end - begin;
+        assert_eq!(smoothstep(begin, end, begin - span), 0.);
+        assert_eq!(smoothstep(begin, end, begin), 0.);
+        assert_eq!(smoothstep(begin, end, begin + 0.5 * span), 0.5);
+        assert_eq!(smoothstep(begin, end, end), 1.);
+        assert_eq!(smoothstep(begin, end, end + span), 1.);
+    }
 }

@@ -385,3 +385,16 @@ impl Router {
         true
     }
 }
+
+#[test]
+fn axis_dead_zone_matches_the_original_tolerance_for_every_raw_value() {
+    for raw in i16::MIN..=i16::MAX {
+        let v = (f64::from(raw) + 0.5) / 32767.5;
+        let expected = if crate::number::nearly_equal(v, 0., 0.001) {
+            0.
+        } else {
+            v
+        };
+        assert_eq!(joystick_axis(raw).to_bits(), expected.to_bits());
+    }
+}

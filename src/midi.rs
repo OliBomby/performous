@@ -1,5 +1,6 @@
 //! Standard MIDI files used by Frets on Fire and Rock Band charts.
 //! Text stays in its original encoding until the desktop charset detector runs.
+use crate::number::{TOLERANCE, nearly_equal};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 
@@ -346,9 +347,7 @@ impl File {
                         continue;
                     }
                     if begin > end {
-                        let tolerance =
-                            0.001_f64.max(4.0 * f64::EPSILON * begin.abs().max(end.abs()));
-                        if begin - end > tolerance {
+                        if !nearly_equal(begin, end, 0.001) {
                             result.reversed = result.reversed.saturating_add(1);
                             continue;
                         }
@@ -639,10 +638,10 @@ impl File {
             .filter(|l| matches!(l.pitch, 103 | 116 | 124))
         {
             let time = self.seconds(marker.begin) + start;
-            if let Some(s) = out.iter_mut().find(|s| {
-                let tolerance = 4.0 * f64::EPSILON * time.abs().max(s.begin.abs()).max(1.0);
-                s.kind == b':' && (time - s.begin).abs() <= tolerance
-            }) {
+            if let Some(s) = out
+                .iter_mut()
+                .find(|s| s.kind == b':' && nearly_equal(s.begin, time, TOLERANCE))
+            {
                 s.kind = if marker.pitch == 124 { b'F' } else { b'*' };
             }
         }
