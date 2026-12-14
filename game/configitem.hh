@@ -41,7 +41,7 @@ class ConfigItem {
 	OptionList& ol(); ///< Access optionlist item
 	std::string& so(); ///< Access currently selected string option
 	void select(unsigned short index); ///< Set optionlist selected item index
-	void reset(bool factory = false) { m_value = factory ? m_factoryDefaultValue : m_defaultValue; } ///< Reset to default
+	void reset(bool factory = false) { setValue(factory ? m_factoryDefaultValue : m_defaultValue); } ///< Reset to default
 	void makeSystem() { m_defaultValue = m_value; } ///< Make current value the system default (used when saving system config)
 	std::string const& getName() const { return m_keyName; } ///< get the name for this ConfigItem in the schema.
 	void setName(std::string const& name) { m_keyName = name; } ///< get the name for this ConfigItem in the schema.
@@ -51,7 +51,7 @@ class ConfigItem {
 	Value& value() { return m_value; }
 	const Value& value() const { return m_value; }
 	void setLongDescription(std::string const& text) { m_longDesc = text; }
-	void setValue(Value const& value) { m_value = value; }
+	void setValue(Value const& value) { m_value = value; publish(); }
 	void setDefaultValue(Value const& value) { m_defaultValue = value; }
 	void setFactoryDefaultValue(Value const& value) { m_factoryDefaultValue = value; }
 	std::string const getValue() const; ///< Get a human-readable representation of the current value
@@ -66,6 +66,7 @@ class ConfigItem {
 	void setGetValueFunction(std::function<std::string(ConfigItem const&)> f) { m_getValue = f; }
 
   private:
+	void publish() const;
 	void verifyType(std::string const& t) const; ///< throws std::logic_error if t != type
 	ConfigItem& incdec(int dir); ///< Increment/decrement by dir steps (must be -1 or 1)
 	bool isDefaultImpl(Value const& defaultValue) const;

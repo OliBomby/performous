@@ -1,6 +1,10 @@
 //! Schema, system defaults and user overrides in order of precedence.
+mod live;
 use crate::number::{integer, number};
 use crate::xml::{escape, replace};
+pub use live::{
+    attenuate, difficulty, effect_volume, music_volume, playlist_timeout, publish, round_trip,
+};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -55,6 +59,14 @@ pub mod ffi {
         selection: usize,
     }
     extern "Rust" {
+        fn publish(name: &str, value: f64);
+        fn music_volume(preview: bool) -> u32;
+        fn effect_volume() -> u32;
+        fn attenuate(output: &mut [f32]) -> bool;
+        fn round_trip() -> f32;
+        fn difficulty() -> u32;
+        fn playlist_timeout() -> u32;
+
         type Settings;
         fn settings() -> Box<Settings>;
         fn apply(self: &mut Settings, xml: &str, layer: Layer) -> Result<Vec<String>>;

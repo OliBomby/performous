@@ -1,3 +1,4 @@
+#include "performous-core/src/settings.rs.h"
 #include "engine.hh"
 
 #include "audio.hh"
@@ -43,12 +44,12 @@ void Engine::operator()() try {
 	readings.reserve(m_players.size());
 	while (!m_quit) {
 		for (auto* player: m_players) player->m_analyzer.process();
-		double t = m_audio.getPosition() - config["audio/round-trip"].f();
+		double t = m_audio.getPosition() - settings::round_trip();
 		double delay = m_session->delay(t);
 		if (delay > 0.0) { std::this_thread::sleep_for(delay * 1s); continue; }
 		readings.clear();
 		for (auto* player: m_players) readings.push_back(player->reading());
-		m_session->record({readings.data(), readings.size()}, config["game/difficulty"].ui());
+		m_session->record({readings.data(), readings.size()}, settings::difficulty());
 	}
 } catch (std::exception const& e) {
 	// An exception escaping a thread function calls std::terminate: stop scoring instead of killing the game

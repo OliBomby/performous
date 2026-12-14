@@ -1,4 +1,5 @@
 #include "game/configitem.hh"
+#include "performous-core/src/settings.rs.h"
 
 #include "common.hh"
 
@@ -338,3 +339,23 @@ TEST(UnitTest_ConfigItem, decrease) {
     EXPECT_EQ(0, item.ui());
 }
 
+
+TEST(UnitTest_ConfigItem, publishesVolumeChangesAndResets) {
+    auto before = settings::music_volume(false);
+    ConfigItem volume(static_cast<unsigned short>(0));
+    volume.setName("audio/music_volume");
+    volume.m_step = static_cast<unsigned short>(5);
+    volume.m_min = static_cast<unsigned short>(0);
+    volume.m_max = static_cast<unsigned short>(100);
+    volume.setDefaultValue(static_cast<unsigned short>(80));
+    volume.setFactoryDefaultValue(static_cast<unsigned short>(90));
+    volume.setValue(static_cast<unsigned short>(50));
+    EXPECT_EQ(50u, settings::music_volume(false));
+    ++volume;
+    EXPECT_EQ(55u, settings::music_volume(false));
+    volume.reset();
+    EXPECT_EQ(80u, settings::music_volume(false));
+    volume.reset(true);
+    EXPECT_EQ(90u, settings::music_volume(false));
+    settings::publish("audio/music_volume", before);
+}

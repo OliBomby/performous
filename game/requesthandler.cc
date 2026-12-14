@@ -1,3 +1,4 @@
+#include "performous-core/src/settings.rs.h"
 #include "requesthandler.hh"
 #include "unicode.hh"
 #include "game.hh"
@@ -168,7 +169,7 @@ void RequestHandler::Get(web::http::http_request request)
 		return;
 	}
 	else if (path == "/api/getplaylistTimeout") {
-		replyBytes(request, web::http::status_codes::OK, std::to_string(config["game/playlist_screen_timeout"].ui()));
+		replyBytes(request, web::http::status_codes::OK, std::to_string(settings::playlist_timeout()));
 		return;
 	}
 	else {

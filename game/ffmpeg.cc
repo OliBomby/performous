@@ -1,3 +1,4 @@
+#include "performous-core/src/settings.rs.h"
 #include "ffmpeg.hh"
 
 #include "chrono.hh"
@@ -50,7 +51,7 @@ namespace {
 AudioBuffer::uFvec AudioBuffer::makePreviewBuffer() {
 	uFvec fvec(new_fvec(static_cast<uint_t>(m_size / 2)));
 	if (!fvec) throw std::bad_alloc();
-	m_stream->preview({fvec->data, fvec->length}, float(config["audio/preview_volume"].ui()) / 100.0f);
+	m_stream->preview({fvec->data, fvec->length}, float(settings::music_volume(true)) / 100.0f);
 	return fvec;
 }
 

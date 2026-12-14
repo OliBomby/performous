@@ -38,6 +38,15 @@ ConfigItem::ConfigItem(OptionList opts)
 : m_type("option_list"), m_value(opts) {
 }
 
+// Publish scalar changes on the UI thread, including initial import and
+// resets. Workers never borrow a value from the mutable configuration map.
+void ConfigItem::publish() const {
+	if (m_keyName.empty()) return;
+	if (auto value = std::get_if<unsigned short>(&m_value)) settings::publish(m_keyName, *value);
+	else if (auto value = std::get_if<float>(&m_value)) settings::publish(m_keyName, *value);
+	else if (auto value = std::get_if<bool>(&m_value)) settings::publish(m_keyName, *value);
+}
+
 ConfigItem& ConfigItem::incdec(int dir) {
 	if (m_type == "int") {
 		i() = settings::step_integer(i(), dir, std::get<int>(m_step), std::get<int>(m_min), std::get<int>(m_max));
@@ -51,6 +60,7 @@ ConfigItem& ConfigItem::incdec(int dir) {
 	} else if (m_type == "option_list") {
 		m_sel = settings::step_option(m_sel, dir, ol().size());
 	}
+	publish();
 	return *this;
 }
 

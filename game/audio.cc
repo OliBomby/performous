@@ -1,3 +1,4 @@
+#include "performous-core/src/settings.rs.h"
 #include "audio.hh"
 #include "rust/cxx.h"
 
@@ -42,7 +43,7 @@ struct Music {
 
 	bool prepare();
 	bool operator()(float* begin, float* end) {
-		auto volume = config[time->preview() ? "audio/preview_volume" : "audio/music_volume"].ui();
+		auto volume = settings::music_volume(time->preview());
 		return mixer->render(*time, {begin, static_cast<std::size_t>(end - begin)}, volume);
 	}
 };
@@ -183,13 +184,7 @@ struct Output {
 			else { ++i; }
 		}
 		// Mix in microphones (if pass-through is enabled)
-		if (monitorsReady.load(std::memory_order_acquire) && config["audio/pass-through"].b()) {
-			// Decrease music volume
-			float amp = 1.0f / config["audio/pass-through_ratio"].f();
-			if (amp != 1.0f) 
-				for (auto& s : make_iterator_range(begin, end)) 
-					s *= amp;
-			// Do the mixing
+		if (monitorsReady.load(std::memory_order_acquire) && settings::attenuate({begin, static_cast<std::size_t>(end - begin)})) {
 			for (auto& m: mics) if (m) m->output(begin, end, rate);
 		}
 		// Mix in the samples currently playing
@@ -197,7 +192,7 @@ struct Output {
 			// samples should not be created/destroyed on the fly
 			std::unique_lock<std::mutex> l(samples_mutex, std::defer_lock);
 			if(l.try_lock()) {
-				auto volume = config["audio/fail_volume"].ui();
+				auto volume = settings::effect_volume();
 				for (auto const& item: samples) {
 					auto& sample = *item.second;
 					sample.effect->render_effect(sample.source.stream(), {begin, static_cast<std::size_t>(end - begin)}, volume);
