@@ -629,6 +629,20 @@ The 59 sampled playlist frames and selected rows matched the original.
 All 227 Rust tests passed on stable and 1.88, Clippy passed, and all 293
 Linux desktop tests passed.
 
+The viewer build also passed all 293 tests under ASan/UBSan and under
+Wine. The sanitizer video run completed, and the Windows executable
+started the test song and exited normally under Wine.
+
+### Dialog animation
+
+Rust now handles the one-second entrance, six-second hold, one-second
+exit and text and image positions. These use the animation clock while
+the separate ten-second dismissal timer runs from the dialog request.
+The dedicated Linux driver sampled 59 frames (six distinct images)
+including replacement during entry and manual dismissal. Pixels and
+open states matched the reference. All 228 Rust tests passed on stable
+and 1.88, Clippy passed, and the 293 Linux desktop tests passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

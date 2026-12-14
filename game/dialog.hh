@@ -4,7 +4,7 @@
 #include "fs.hh"
 #include "opengl_text.hh"
 #include "texture.hh"
-#include "animvalue.hh"
+#include "performous-core/src/game.rs.h"
 
 /// class for printing dialogues
 class Dialog {
@@ -18,7 +18,5 @@ class Dialog {
 	std::string m_text;
 	Texture m_dialog;
 	SvgTxtTheme m_svgText;
-	AnimValue m_animationVal;
-	enum class State { SLIDEIN, IDLE, SLIDEOUT};
-	State m_state;
+	rust::Box<desktop::Notification> m_motion = desktop::notification();
 };

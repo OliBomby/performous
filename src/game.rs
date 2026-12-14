@@ -39,6 +39,14 @@ pub mod ffi {
         visible: bool,
         alpha: f32,
     }
+    #[derive(Debug)]
+    struct DialogLayout {
+        height: f32,
+        right: f32,
+        top: f32,
+        text_right: f32,
+        text_top: f32,
+    }
     #[derive(Debug, Default)]
     struct Frame {
         wait_until: i64,
@@ -50,6 +58,10 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        type Notification;
+        fn notification() -> Box<Notification>;
+        fn layout(self: &mut Notification) -> DialogLayout;
+
         type Desktop;
         fn desktop() -> Box<Desktop>;
         fn register_screen(self: &mut Desktop, name: String) -> bool;
@@ -78,6 +90,59 @@ pub mod ffi {
     }
 }
 use ffi::*;
+
+/// A replacement dialog starts its own slide once its assets have loaded.
+/// The separate desktop timeout still runs from the original dialog request.
+pub struct Notification {
+    slide: Animation,
+    phase: Phase,
+}
+
+enum Phase {
+    Enter,
+    Hold,
+    Leave,
+}
+
+pub fn notification() -> Box<Notification> {
+    let slide = Animation::new(0.0, 1.0);
+    slide.value.set(1.0);
+    Box::new(Notification {
+        slide,
+        phase: Phase::Enter,
+    })
+}
+
+impl Notification {
+    pub fn layout(&mut self) -> DialogLayout {
+        let offset = match self.phase {
+            Phase::Enter => {
+                let position = (1.0 - (1.0 - self.slide.get())) as f32;
+                // The original samples the clock again for the transition.
+                if self.slide.get() == 0.0 {
+                    self.phase = Phase::Hold;
+                    self.slide.value.set(6.0);
+                }
+                position
+            }
+            Phase::Hold => {
+                if self.slide.get() == 0.0 {
+                    self.phase = Phase::Leave;
+                    self.slide.value.set(1.0);
+                }
+                0.0
+            }
+            Phase::Leave => (1.0 - self.slide.get()) as f32,
+        };
+        DialogLayout {
+            height: 0.15,
+            right: 0.5,
+            top: -0.10 + 0.11 - offset,
+            text_right: 0.35,
+            text_top: 0.08 - 0.10 + 0.11 - offset,
+        }
+    }
+}
 
 pub struct Desktop {
     screens: Vec<String>,
@@ -396,6 +461,27 @@ mod tests {
         assert!(!game.finished());
         assert_eq!(game.key(61, 0x100, 0xc0), Key::Handled);
         assert!(game.finished());
+    }
+
+    #[test]
+    fn dialog_enters_holds_leaves_and_restarts_at_the_top() {
+        WALL.set(0);
+        let mut panel = notification();
+        let top = -0.10_f32 + 0.11;
+        assert_eq!(panel.layout().top, top - 1.0);
+        WALL.set(250_000_000);
+        let layout = panel.layout();
+        assert_eq!(layout.top, top - 0.75);
+        assert_eq!(layout.text_top, 0.08_f32 - 0.10 + 0.11 - 0.75);
+        for second in 1..=7 {
+            WALL.set(second * 1_000_000_000);
+            assert_eq!(panel.layout().top, top);
+        }
+        WALL.set(7_500_000_000);
+        assert_eq!(panel.layout().top, top - 0.5);
+        assert_eq!(notification().layout().top, top - 1.0);
+        WALL.set(10_000_000_000);
+        assert_eq!(panel.layout().top, top - 1.0);
     }
 
     #[test]
