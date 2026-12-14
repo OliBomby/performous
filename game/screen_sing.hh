@@ -61,8 +61,8 @@ class ScreenSing: public Screen {
 	sing::Playback playback(double time) const;
 	void createPauseMenu();
 	void drawMenu();
-	void prepareVoicesMenu(unsigned moveSelectionTo = 0);
-	size_t players() const; // Always have at least one player to display lyrics and prevent crashes.
+	void prepareVoicesMenu();
+	void activateMenu(bool decrease = false);
 
 	Audio& m_audio;
 	Database& m_database;
@@ -79,12 +79,10 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Engine> m_engine;
 	std::vector<std::unique_ptr<LayoutSinger>> m_layout_singer;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
-	Menu m_menu;
+	Dimensions m_menuDimensions;
 	Instruments m_instruments;
 	std::shared_ptr<ThemeSing> theme;
 	std::string m_selectedTrack;
-	ConfigItem m_vocalTracks[AUDIO_MAX_ANALYZERS];
-	ConfigItem m_duet;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 	bool m_ready = false;
 };

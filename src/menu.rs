@@ -15,7 +15,7 @@ pub mod ffi {
         type Menu = crate::settings::ffi::Menu;
     }
 
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     struct Caption {
         name: String,
         comment: String,

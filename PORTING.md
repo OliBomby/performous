@@ -777,6 +777,29 @@ All 236 tests passed on stable, in release mode and on Rust 1.88.
 Clippy passed. Linux release, ASan/UBSan and Windows x64 under Wine
 passed 294 desktop tests each.
 
+### Vocal setup and pause controls
+
+The Rust stage owns the selected players, localized track rows, duet mode,
+cursor and pause actions. Switching modes rebuilds the track defaults.
+The renderer uses the player index on each row to color the microphone.
+The native host still resolves track names, draws the overlay, starts the
+engine and applies screen and audio changes.
+
+An optimized desktop replay initially failed to move off Start when a
+navigation command crossed the bridge twice. Navigation now moves the
+cursor in the same Rust call that interprets the button. With a virtual
+two-microphone device, a Sun/Moon duet chart and a fixed animation clock,
+three consecutive runs matched the original selected rows and all 52
+sampled RGBA frames each. The sequence included both duet modes, track
+changes, Start, pause, scrolling through Quit and Resume. Another 28 voiced,
+28 silent and 48 forced-results frames matched the original.
+
+All 239 tests passed on stable, release and Rust 1.88. Clippy passed with
+warnings denied. Wine ran 234 Rust tests and a desktop song. All 294 desktop
+tests passed on Linux, under ASan/UBSan and under Wine. The sanitizer build
+completed 100 rounds of the six reader tests and 360 library requests with
+reloads. The replay generation patch still applies.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

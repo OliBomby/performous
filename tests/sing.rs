@@ -50,22 +50,43 @@ fn menu_and_gameplay_have_distinct_input_priority() {
         playing: true,
         ..Default::default()
     };
-    let mut cmd = |p, nav, inst, value| scene.navigation(p, nav, inst, value);
-    assert_eq!(cmd(p, NavButton::CANCEL, true, false), Command::Last);
-    assert_eq!(cmd(p, NavButton::LEFT, false, false), Command::Previous);
-    assert_eq!(cmd(p, NavButton::LEFT, false, true), Command::Decrease);
-    assert_eq!(cmd(p, NavButton::RIGHT, false, true), Command::Select);
+    scene.choose_parts(
+        2,
+        VocalNames {
+            tracks: vec!["Sun".into(), "Moon".into()],
+            ..Default::default()
+        },
+        VoiceLabels::default(),
+    );
+    assert_eq!(scene.navigation(p, NavButton::DOWN, false), Command::Next);
+    assert_eq!(scene.cursor(), 1);
+    assert_eq!(
+        scene.navigation(p, NavButton::LEFT, false),
+        Command::Decrease
+    );
+    assert_eq!(
+        scene.navigation(p, NavButton::RIGHT, false),
+        Command::Select
+    );
+    assert_eq!(scene.navigation(p, NavButton::CANCEL, true), Command::Last);
+    assert_eq!(scene.cursor(), 4);
+    assert_eq!(
+        scene.navigation(p, NavButton::LEFT, false),
+        Command::Previous
+    );
+    assert_eq!(scene.cursor(), 3);
+    let mut cmd = |p, nav, inst| scene.navigation(p, nav, inst);
     p.menu = false;
-    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Playlist);
+    assert_eq!(cmd(p, NavButton::CANCEL, false), Command::Playlist);
     p.autoplay = true;
-    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Songs);
+    assert_eq!(cmd(p, NavButton::CANCEL, false), Command::Songs);
     p.time = 1.0;
-    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Open);
-    assert_eq!(cmd(p, NavButton::CANCEL, true, false), Command::Ignore);
-    assert_eq!(cmd(p, NavButton::START, false, false), Command::Start);
+    assert_eq!(cmd(p, NavButton::CANCEL, false), Command::Open);
+    assert_eq!(cmd(p, NavButton::CANCEL, true), Command::Ignore);
+    assert_eq!(cmd(p, NavButton::START, false), Command::Start);
     p.results = true;
-    assert_eq!(cmd(p, NavButton::START, false, false), Command::Fade);
-    assert_eq!(cmd(p, NavButton::START, false, false), Command::Advance);
+    assert_eq!(cmd(p, NavButton::START, false), Command::Fade);
+    assert_eq!(cmd(p, NavButton::START, false), Command::Advance);
 }
 
 #[test]

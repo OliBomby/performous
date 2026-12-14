@@ -34,10 +34,9 @@ public:
 	MenuOption &operator=(MenuOption&&) = default;
 
 	/// Make the option change values of a ConfigItem.
-	void changer(ConfigItem& val, std::string virtOptName = {}) {
+	void changer(ConfigItem& val) {
 		type = Type::CHANGE_VALUE;
 		value = &val;
-		if (!virtOptName.empty()) { virtualName = virtOptName; }
 	}
 	/// Make the option set a given value for ConfigItem and close the menu.
 	void setter(ConfigItem& val, ConfigItem newval) { type = Type::SET_AND_CLOSE; value = &val; newValue = newval; }
@@ -51,8 +50,6 @@ public:
 	void setDynamicComment(std::string& comm) { commentPtr = &comm; }
 	/// Return name
 	std::string getName() const;
-	/// Return virtual name (for options living only inside the screen)
-	std::string getVirtName() const;
 	/// Return comment
 	const std::string& getComment() const;
 	/// Check if this option can be selected
@@ -61,7 +58,6 @@ public:
 	ConfigItem newValue;  ///< Value to be set or screen name
 	MenuOptionCallback callback;  ///< Callback function
 private:
-	std::string virtualName; ///< Non-localized name for referring to options that exist only on-screen.
 	std::string name;        ///< Option name (it will be displayed as this)
 	std::string comment;     ///< Extended information about the option displayed usually when selected
 	std::string* namePtr;    ///< Optional pointer to dynamically changing name
@@ -109,11 +105,15 @@ public:
 	MenuOptions const& getOptions() const { return root_options; }
 	menus::Layout layout(menus::Style style, double depth, double selection) const;
 
-	using DrawIcon = std::function<void(ConfigItem const*, float, float)>;
-	void drawOverlay(Window& window, ThemeInstrumentMenu& theme, DrawIcon const& icon = {});
+	void drawOverlay(Window& window, ThemeInstrumentMenu& theme);
 	Dimensions dimensions;
 
 private:
 	MenuOptions root_options;
 	menus::State m_state;
 };
+
+void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, Dimensions& dimensions,
+	std::size_t count, std::size_t selected, std::string const& comment,
+	std::function<std::string(std::size_t)> const& title,
+	std::function<void(std::size_t, float, float)> const& icon = {});

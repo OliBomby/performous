@@ -20,10 +20,6 @@ std::string MenuOption::getName() const {
 	return "";
 }
 
-std::string MenuOption::getVirtName() const {
-	return virtualName.empty() ? std::string() : virtualName;
-}
-
 const std::string& MenuOption::getComment() const { return commentPtr ? *commentPtr : comment; }
 
 bool MenuOption::isActive() const {
@@ -149,24 +145,31 @@ void Menu::closeSubmenu() {
 	m_state.back();
 }
 
-void Menu::drawOverlay(Window& window, ThemeInstrumentMenu& theme, DrawIcon const& icon) {
+void Menu::drawOverlay(Window& window, ThemeInstrumentMenu& theme) {
 	if (empty()) return;
-	auto const& selected = current();
 	auto const& items = getOptions();
-	auto panel = menus::overlay(dimensions.w(), theme.option_selected.h(), items.size());
+	drawMenuOverlay(window, theme, dimensions, items.size(), curIndex(), current().getComment(),
+		[&](std::size_t index) { return items[index].getName(); });
+}
+
+void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, Dimensions& dimensions,
+	std::size_t count, std::size_t selected, std::string const& comment,
+	std::function<std::string(std::size_t)> const& title,
+	std::function<void(std::size_t, float, float)> const& icon) {
+	auto panel = menus::overlay(dimensions.w(), theme.option_selected.h(), count);
 	theme.bg.dimensions.middle().center().stretch(dimensions.w(), panel.height);
 	theme.bg.draw(window);
-	for (auto const& item: items) {
-		auto name = item.getName();
-		auto& text = &item == &selected ? theme.option_selected : theme.getCachedOption(name);
+	for (std::size_t i = 0; i < count; ++i) {
+		auto name = title(i);
+		auto& text = i == selected ? theme.option_selected : theme.getCachedOption(name);
 		text.dimensions.middle(panel.x).center(panel.y);
 		text.draw(window, name);
-		if (icon) icon(item.value, panel.x, panel.y);
+		if (icon) icon(i, panel.x, panel.y);
 		panel.measure(text.w());
 	}
-	if (!selected.getComment().empty()) {
+	if (!comment.empty()) {
 		theme.comment.dimensions.middle().screenBottom(icon ? -0.08f : -0.12f);
-		theme.comment.draw(window, selected.getComment());
+		theme.comment.draw(window, comment);
 	}
 	dimensions.stretch(panel.next_width, panel.height);
 }

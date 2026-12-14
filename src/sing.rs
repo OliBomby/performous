@@ -1,5 +1,6 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+mod menu;
 mod presentation;
 use crate::input::{
     self,
@@ -13,6 +14,10 @@ use std::collections::HashMap;
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/menu.rs.h");
+        #[namespace = "menus"]
+        #[cxx_name = "Caption"]
+        type MenuCaption = crate::menu::ffi::Caption;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type SingerPosition = crate::graph::ffi::SingerPosition;
@@ -34,7 +39,7 @@ pub mod ffi {
         Break,
         Finished,
     }
-    #[derive(Debug, PartialEq, Eq)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum Command {
         Ignore,
         Fade,
@@ -163,6 +168,48 @@ pub mod ffi {
         visible: Vec<u16>,
         combined: bool,
     }
+    #[derive(Debug, Default)]
+    struct VoiceLabels {
+        start: MenuCaption,
+        quit: MenuCaption,
+        duet: String,
+        normal: String,
+        mode_help: String,
+        track_help: String,
+    }
+    #[derive(Debug, Default)]
+    struct PauseLabels {
+        resume: MenuCaption,
+        restart: MenuCaption,
+        skip: MenuCaption,
+        abort: MenuCaption,
+        quit: MenuCaption,
+    }
+    #[derive(Debug, Default)]
+    struct VocalNames {
+        tracks: Vec<String>,
+        lead: String,
+        second: String,
+        together: String,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum MenuAction {
+        Idle,
+        Begin,
+        Mode,
+        Track,
+        Leave,
+        Resume,
+        Restart,
+        Skip,
+        Abort,
+        Quit,
+    }
+    struct StageRow {
+        caption: MenuCaption,
+        action: MenuAction,
+        player: usize,
+    }
     struct Backdrop {
         aspect: f32,
         fill: bool,
@@ -171,8 +218,6 @@ pub mod ffi {
 
     extern "Rust" {
         fn setup_delay(controllers: bool) -> f64;
-        fn voice_menu(players: usize, tracks: usize, duet: bool) -> VoiceMenu;
-        fn voices(choices: &[u16], duet: bool, tracks: usize) -> Voices;
         fn singer_position(index: usize, count: usize, instruments: bool) -> SingerPosition;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
@@ -190,6 +235,19 @@ pub mod ffi {
         ) -> Prompt;
         type Stage;
         fn stage() -> Box<Stage>;
+        fn choose_parts(
+            self: &mut Stage,
+            players: usize,
+            names: VocalNames,
+            labels: VoiceLabels,
+        ) -> bool;
+        fn selected_parts(self: &Stage) -> Voices;
+        fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
+        fn rows(self: &Stage) -> &[StageRow];
+        fn cursor(self: &Stage) -> usize;
+        fn menu_open(self: &Stage) -> bool;
+        fn set_menu(self: &mut Stage, open: bool);
+        fn activate(self: &mut Stage, decrease: bool) -> MenuAction;
         fn reset(self: &mut Stage);
         fn set_notes(self: &mut Stage, notes: Vec<Span>);
         fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
@@ -198,7 +256,6 @@ pub mod ffi {
             playback: Playback,
             nav: NavButton,
             participant: bool,
-            change_value: bool,
         ) -> Command;
         fn outcome(self: &mut Stage, playback: Playback, grading: Grading, phase: Phase)
         -> Outcome;
@@ -227,6 +284,7 @@ use ffi::*;
 
 #[derive(Default)]
 pub struct Stage {
+    menu: menu::StageMenu,
     timers: Timers,
     interacted: bool,
     notes: Option<Vec<Span>>,
@@ -241,6 +299,7 @@ pub fn stage() -> Box<Stage> {
 
 impl Stage {
     pub fn reset(&mut self) {
+        self.menu = menu::StageMenu::default();
         self.fading = false;
         self.notes = None;
         self.levels.clear();
@@ -267,13 +326,7 @@ impl Stage {
         }
     }
 
-    pub fn navigation(
-        &mut self,
-        p: Playback,
-        nav: NavButton,
-        participant: bool,
-        change_value: bool,
-    ) -> Command {
+    pub fn navigation(&mut self, p: Playback, nav: NavButton, participant: bool) -> Command {
         use NavButton as B;
         if p.results {
             if !matches!(nav, B::START | B::CANCEL) {
@@ -287,6 +340,7 @@ impl Stage {
         }
         if nav == B::CANCEL && p.time < 1.0 {
             return if p.menu {
+                self.move_menu(Command::Last);
                 Command::Last
             } else if p.autoplay {
                 Command::Songs
@@ -298,14 +352,16 @@ impl Stage {
             return Command::Open;
         }
         if p.menu {
-            return match nav {
+            let command = match nav {
                 B::START => Command::Select,
-                B::LEFT if change_value => Command::Decrease,
-                B::RIGHT if change_value => Command::Select,
+                B::LEFT if self.adjustable() => Command::Decrease,
+                B::RIGHT if self.adjustable() => Command::Select,
                 B::LEFT | B::UP => Command::Previous,
                 B::RIGHT | B::DOWN => Command::Next,
                 _ => Command::Ignore,
             };
+            self.move_menu(command);
+            return command;
         }
         if nav == B::START && !p.paused {
             Command::Start

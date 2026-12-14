@@ -24,7 +24,6 @@
 
 #include <fmt/format.h>
 #include <algorithm>
-#include <array>
 #include <iostream>
 #include <stdexcept>
 #include <cmath>
@@ -77,52 +76,30 @@ void ScreenSing::enter() {
 	m_audio.pause();
 	m_audio.playMusic(getGame(), m_song->music, false, 0.0, setup_delay);
 	getGame().loading(_("Loading menu..."), 0.7f);
-	{
-		m_duet = ConfigItem(static_cast<unsigned short>(0));
-		for (size_t player = 0; player < players(); ++player) {
-			ConfigItem& vocalTrack = m_vocalTracks[player];
-			vocalTrack = ConfigItem(static_cast<unsigned short>(0));
-		}
-		prepareVoicesMenu();
-	}
+	prepareVoicesMenu();
 	getGame().showLogo(false);
 	m_ready = true;
 	getGame().loading(_("Loading complete"), 1.0f);
 }
 
-void ScreenSing::prepareVoicesMenu(unsigned moveSelectionTo) {
-	auto const& tracks = m_song->vocalTracks;
-	auto menu = sing::voice_menu(players(), tracks.size(), m_duet.ui() == 0);
-	m_menu.clear();
-	m_menu.add(MenuOption(_("Start"), _("Start performing"))).call([this]{ setupVocals(); });
-	if (menu.choose_mode) {
-		m_duet.addEnum(_("Duet mode"));
-		m_duet.addEnum(_("Normal mode"));
-		m_menu.add(MenuOption("", _("Switch between duet and regular singing mode"))).changer(m_duet, "song/duet");
-	}
-	for (std::size_t player = 0; player < menu.defaults.size(); ++player) {
-		auto& vocal = m_vocalTracks[player];
-		for (auto const& track: tracks) vocal.addEnum(track.second.name);
-		switch (menu.defaults[player]) {
-			case sing::Voice::Default: break;
-			case sing::Voice::Lead: vocal.selectEnum(m_song->getVocalTrack(TrackName::VOCAL_LEAD).name); break;
-			case sing::Voice::Second: vocal.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_P2).name); break;
-			case sing::Voice::Together: vocal.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_BOTH).name); break;
-		}
-		m_menu.add(MenuOption("", _("Change vocal track"))).changer(vocal);
-	}
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
-	m_menu.select(moveSelectionTo);
-	m_menu.open();
-	if (menu.start) setupVocals();
+void ScreenSing::prepareVoicesMenu() {
+	sing::VocalNames names;
+	names.tracks.reserve(m_song->vocalTracks.size());
+	for (auto const& track: m_song->vocalTracks) names.tracks.push_back(rust::String(track.second.name));
+	names.lead = m_song->getVocalTrack(TrackName::VOCAL_LEAD).name;
+	names.second = m_song->getVocalTrack(SongParserUtil::DUET_P2).name;
+	names.together = m_song->getVocalTrack(SongParserUtil::DUET_BOTH).name;
+	auto players = std::min<std::size_t>(m_audio.analyzers().size(), AUDIO_MAX_ANALYZERS);
+	if (m_stage->choose_parts(players, std::move(names), {
+		{_("Start"), _("Start performing")}, {_("Quit"), _("Exit to song browser")},
+		_("Duet mode"), _("Normal mode"), _("Switch between duet and regular singing mode"), _("Change vocal track")
+	})) setupVocals();
 }
 
 void ScreenSing::setupVocals() {
 	m_engine.reset();
 	m_database.cur.clear();
-	std::array<std::uint16_t, AUDIO_MAX_ANALYZERS> choices{};
-	for (std::size_t i = 0; i < players(); ++i) choices[i] = m_vocalTracks[i].ui();
-	auto voices = sing::voices({choices.data(), players()}, m_duet.ui() == 0, m_song->vocalTracks.size());
+	auto voices = m_stage->selected_parts();
 	if (!voices.visible.empty()) {
 		m_layout_singer.clear();
 		std::string names;
@@ -153,22 +130,55 @@ void ScreenSing::setupVocals() {
 }
 
 void ScreenSing::createPauseMenu() {
-	auto& game = getGame();
+	bool skip = !getGame().getCurrentPlayList().isEmpty() || config["game/autoplay"].b();
+	m_stage->pause_options(skip, {
+		{_("Resume"), _("Back to performing!")},
+		{_("Restart"), _("Start the song\nfrom the beginning")},
+		{_("Skip"), _("Skip current song")},
+		{_("Abort"), _("Exit to song browser and mark song broken")},
+		{_("Quit"), _("Exit to song browser")}
+	});
+}
 
-	m_menu.clear();
-	m_menu.add(MenuOption(_("Resume"), _("Back to performing!")));
-	m_menu.add(MenuOption(_("Restart"), _("Start the song\nfrom the beginning"))).screen("Sing");
-	if(!getGame().getCurrentPlayList().isEmpty() || config["game/autoplay"].b()){
-		m_menu.add(MenuOption(_("Skip"), _("Skip current song"))).screen("Playlist");
+void ScreenSing::activateMenu(bool decrease) {
+	using Action = sing::MenuAction;
+	auto index = m_stage->cursor();
+	auto rows = m_stage->rows();
+	if (index >= rows.size()) return;
+	auto const& item = rows[index];
+	switch (item.action) {
+		case Action::Mode:
+		case Action::Track:
+			SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", std::string(item.caption.name));
+			break;
+		case Action::Begin:
+		case Action::Abort:
+		case Action::Quit:
+			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(item.caption.name));
+			break;
+		default: break;
 	}
-	m_menu.add(MenuOption(_("Abort"), _("Exit to song browser and mark song broken"))).call([&]() {
-		m_song->setBroken();
-		game.activateScreen("Songs");
-	});
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).call([&game]() {
-		game.activateScreen("Songs");
-	});
-	m_menu.close();
+	// Activation can replace the rows. Only use the returned action below.
+	switch (m_stage->activate(decrease)) {
+		case Action::Begin: setupVocals(); break;
+		case Action::Restart:
+			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Sing...");
+			getGame().activateScreen("Sing");
+			break;
+		case Action::Skip:
+			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
+			getGame().activateScreen("Playlist");
+			break;
+		case Action::Leave:
+			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Songs...");
+			getGame().activateScreen("Songs");
+			break;
+		case Action::Abort:
+			m_song->setBroken();
+			[[fallthrough]];
+		case Action::Quit: getGame().activateScreen("Songs"); break;
+		default: break;
+	}
 }
 
 void ScreenSing::reloadGL() {
@@ -188,7 +198,6 @@ void ScreenSing::exit() {
 	m_engine.reset();
 	m_score_window.reset();
 	m_database.cur.clear();
-	m_menu.clear();
 	m_instruments.clear();
 	m_layout_singer.clear();
 	m_help.reset();
@@ -224,7 +233,7 @@ void ScreenSing::instrumentLayout(double time) {
 	m_instruments.erase(std::remove_if(m_instruments.begin(), m_instruments.end(),
 		[](auto const& i) { return i->dead(); }), m_instruments.end());
 	if (!m_instruments.empty()) {
-		bool pause = m_menu.isOpen() || std::any_of(m_instruments.begin(), m_instruments.end(),
+		bool pause = m_stage->menu_open() || std::any_of(m_instruments.begin(), m_instruments.end(),
 			[](auto const& i) { return i->menuOpen(); });
 		if (pause != m_audio.isPaused()) m_audio.togglePause();
 	} else if (time < -0.5) {
@@ -271,7 +280,7 @@ void ScreenSing::activateNextScreen()
 }
 
 sing::Playback ScreenSing::playback(double time) const {
-	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_menu.isOpen(), config["game/autoplay"].b()};
+	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_stage->menu_open(), config["game/autoplay"].b()};
 }
 
 void ScreenSing::grade() {
@@ -307,30 +316,24 @@ void ScreenSing::manageEvent(input::NavEvent const& event) {
 	auto state = playback(m_audio.getPosition());
 	sing::Tracks tracks{m_song->hasDance(), m_song->hasGuitars(), m_song->hasDrums()};
 	bool participant = tracks.participates(event.devType);
-	bool change = state.menu && !m_menu.empty() && m_menu.current().type == MenuOption::Type::CHANGE_VALUE;
-	auto command = m_stage->navigation(state, event.button, participant, change);
+	auto command = m_stage->navigation(state, event.button, participant);
 
 	using Cmd = sing::Command;
 	switch (command) {
 		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
 		case Cmd::Advance: activateNextScreen(); return;
-		case Cmd::Last: m_menu.moveToLast(); return;
+		case Cmd::Last: return;
 		case Cmd::Songs: getGame().activateScreen("Songs"); return;
 		case Cmd::Playlist: getGame().activateScreen("Playlist"); return;
 		default: break;
 	}
 	if (!state.results && event.repeat == 0 && participant) tryJoin(event.source);
 	switch (command) {
-		case Cmd::Open: m_menu.open(); m_audio.togglePause(); return;
-		case Cmd::Previous: m_menu.move(-1); return;
-		case Cmd::Next: m_menu.move(1); return;
+		case Cmd::Open: m_stage->set_menu(true); m_audio.togglePause(); return;
 		case Cmd::Select:
 		case Cmd::Decrease: {
-			if (m_menu.empty()) return;
-			auto option = m_menu.current().getVirtName();
-			m_menu.action(getGame(), command == Cmd::Decrease ? -1 : 1);
-			if (option == "song/duet") prepareVoicesMenu(m_menu.curIndex());
-			if (!m_menu.isOpen() && m_audio.isPaused()) m_audio.togglePause();
+			activateMenu(command == Cmd::Decrease);
+			if (!m_stage->menu_open() && m_audio.isPaused()) m_audio.togglePause();
 			return;
 		}
 		case Cmd::Start: break;
@@ -350,7 +353,7 @@ void ScreenSing::manageEvent(input::NavEvent const& event) {
 void ScreenSing::manageEvent(SDL_Event event) {
 	if (!m_ready) return;
 	m_stage->interact();
-	if (m_score_window || m_menu.isOpen() || event.type != SDL_KEYDOWN) return;
+	if (m_score_window || m_stage->menu_open() || event.type != SDL_KEYDOWN) return;
 	for (auto& i: m_instruments) if (!i->menuOpen()) return;
 	auto const& key = event.key.keysym;
 	if (!(key.mod & Platform::shortcutModifier())) return;
@@ -449,21 +452,17 @@ namespace {
 void ScreenSing::prepare() {
 	if (!m_ready) return;
 	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
-	getGame().controllers.enableEvents(m_song->hasControllers() && !m_menu.isOpen() && !m_score_window.get());
+	getGame().controllers.enableEvents(m_song->hasControllers() && !m_stage->menu_open() && !m_score_window.get());
 	double time = m_audio.getPosition();
 	if (m_video) m_video->prepare(time);
 	// Menu mangling
 	// We don't allow instrument menus during global menu
 	// except for joining, in which case global menu is closed
-	if (m_menu.isOpen()) {
+	if (m_stage->menu_open()) {
 		for (auto& i: m_instruments) {
-			if (i->joining(time)) m_menu.close(); else i->toggleMenu(0);
+			if (i->joining(time)) m_stage->set_menu(false); else i->toggleMenu(0);
 		}
 	}
-}
-
-size_t ScreenSing::players() const {
-	return std::clamp<std::size_t>(m_audio.analyzers().size(), 1, std::size(m_vocalTracks));
 }
 
 void ScreenSing::draw() {
@@ -549,23 +548,27 @@ void ScreenSing::draw() {
 	for (auto& i: m_instruments)
 		if (i->menuOpen())
 			i->drawMenu();
-	if (m_menu.isOpen())
+	if (m_stage->menu_open())
 		drawMenu();
-	if (m_stage->start_default()) {
-		m_menu.action(getGame());
-	}
+	if (m_stage->start_default()) activateMenu();
 	std::string songinfo = m_song->artist + " - " + m_song->title;
 	theme->songinfo.draw(window, songinfo);
 }
 
 void ScreenSing::drawMenu() {
+	auto rows = m_stage->rows();
+	auto selected = m_stage->cursor();
+	if (selected >= rows.size()) return;
 	auto& window = getGame().getWindow();
 	auto& analyzers = m_audio.analyzers();
-	std::size_t player = 0;
-	m_menu.drawOverlay(window, *m_menuTheme, [&](ConfigItem const* value, float x, float y) {
-		if (player >= analyzers.size() || player >= std::size(m_vocalTracks) || value != &m_vocalTracks[player]) return;
-		ColorTrans color(window, getMicrophoneColor(analyzers[player++].getId()));
-		m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
-		m_player_icon->draw(window);
-	});
+	drawMenuOverlay(window, *m_menuTheme, m_menuDimensions, rows.size(), selected,
+		std::string(rows[selected].caption.comment),
+		[&](std::size_t i) { return std::string(rows[i].caption.name); },
+		[&](std::size_t i, float x, float y) {
+			auto player = rows[i].player;
+			if (player >= analyzers.size()) return;
+			ColorTrans color(window, getMicrophoneColor(analyzers[player].getId()));
+			m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
+			m_player_icon->draw(window);
+		});
 }

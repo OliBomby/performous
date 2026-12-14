@@ -262,5 +262,5 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +		}
 +	}
  	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
- 	getGame().controllers.enableEvents(m_song->hasControllers() && !m_menu.isOpen() && !m_score_window.get());
+ 	getGame().controllers.enableEvents(m_song->hasControllers() && !m_stage->menu_open() && !m_score_window.get());
  	double time = m_audio.getPosition();

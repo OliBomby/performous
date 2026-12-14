@@ -1,0 +1,294 @@
+//! Vocal setup and the pause menu share a cursor. Changing the mode rebuilds
+//! the track selectors at their defaults while leaving the mode selected.
+use super::{Stage, ffi::*, voice_menu, voices};
+use crate::{menu, settings::step_integer};
+
+struct Parts {
+    labels: VoiceLabels,
+    names: Vec<String>,
+    track_count: usize,
+    defaults: [u16; 3],
+    choices: Vec<u16>,
+    duet: bool,
+}
+
+impl Parts {
+    fn new(players: usize, names: VocalNames, labels: VoiceLabels) -> Self {
+        let track_count = names.tracks.len();
+        // ConfigItem::addEnum retained the first instance of a display name.
+        let mut unique = Vec::new();
+        for name in names.tracks {
+            if !unique.contains(&name) {
+                unique.push(name);
+            }
+        }
+        let defaults = [names.lead, names.second, names.together]
+            .map(|name| unique.iter().position(|v| *v == name).unwrap_or_default() as u16);
+        Self {
+            labels,
+            names: unique,
+            track_count,
+            defaults,
+            choices: vec![0; players.max(1)],
+            duet: true,
+        }
+    }
+
+    fn rebuild(&mut self, rows: &mut Vec<StageRow>) {
+        rows.clear();
+        let options = voice_menu(self.choices.len(), self.track_count, self.duet);
+        rows.push(row(self.labels.start.clone(), MenuAction::Begin));
+        if options.choose_mode {
+            let mode = if self.duet {
+                &self.labels.duet
+            } else {
+                &self.labels.normal
+            };
+            rows.push(row(
+                MenuCaption {
+                    name: mode.clone(),
+                    comment: self.labels.mode_help.clone(),
+                },
+                MenuAction::Mode,
+            ));
+        }
+        for (player, default) in options.defaults.into_iter().enumerate() {
+            let index = match default {
+                Voice::Lead => self.defaults[0],
+                Voice::Second => self.defaults[1],
+                Voice::Together => self.defaults[2],
+                _ => 0,
+            };
+            self.choices[player] = index;
+            rows.push(StageRow {
+                action: MenuAction::Track,
+                player,
+                caption: MenuCaption {
+                    name: self
+                        .names
+                        .get(usize::from(index))
+                        .cloned()
+                        .unwrap_or_default(),
+                    comment: self.labels.track_help.clone(),
+                },
+            });
+        }
+        rows.push(row(self.labels.quit.clone(), MenuAction::Leave));
+    }
+
+    fn change(&mut self, item: &mut StageRow, direction: i32) {
+        let selection = &mut self.choices[item.player];
+        let last = self.names.len().saturating_sub(1) as u16;
+        *selection = step_integer(i32::from(*selection), direction, 1, 0, i32::from(last)) as u16;
+        if let Some(name) = self.names.get(usize::from(*selection)) {
+            item.caption.name.clone_from(name);
+        }
+    }
+}
+
+fn row(caption: MenuCaption, action: MenuAction) -> StageRow {
+    StageRow {
+        caption,
+        action,
+        player: usize::MAX,
+    }
+}
+
+pub(super) struct StageMenu {
+    nav: menu::ffi::State,
+    rows: Vec<StageRow>,
+    parts: Option<Parts>,
+}
+
+impl Default for StageMenu {
+    fn default() -> Self {
+        Self {
+            nav: menu::state(),
+            rows: Vec::new(),
+            parts: None,
+        }
+    }
+}
+
+impl Stage {
+    /// Returns true for songs which can bypass the selector.
+    pub fn choose_parts(&mut self, players: usize, names: VocalNames, labels: VoiceLabels) -> bool {
+        let mut parts = Parts::new(players, names, labels);
+        let start = parts.track_count <= 1;
+        self.menu.nav = menu::state();
+        parts.rebuild(&mut self.menu.rows);
+        self.menu.parts = Some(parts);
+        start
+    }
+
+    pub fn selected_parts(&self) -> Voices {
+        self.menu
+            .parts
+            .as_ref()
+            .map_or_else(Voices::default, |parts| {
+                voices(&parts.choices, parts.duet, parts.track_count)
+            })
+    }
+
+    pub fn pause_options(&mut self, skip: bool, labels: PauseLabels) {
+        let items = &mut self.menu.rows;
+        items.clear();
+        items.push(row(labels.resume, MenuAction::Resume));
+        items.push(row(labels.restart, MenuAction::Restart));
+        if skip {
+            items.push(row(labels.skip, MenuAction::Skip));
+        }
+        items.push(row(labels.abort, MenuAction::Abort));
+        items.push(row(labels.quit, MenuAction::Quit));
+        self.menu.nav.reset();
+        self.menu.nav.open = false;
+    }
+
+    pub fn rows(&self) -> &[StageRow] {
+        &self.menu.rows
+    }
+    pub fn cursor(&self) -> usize {
+        self.menu.nav.selected as usize
+    }
+    pub fn menu_open(&self) -> bool {
+        self.menu.nav.open
+    }
+    pub fn set_menu(&mut self, open: bool) {
+        self.menu.nav.open = open;
+    }
+
+    pub(super) fn move_menu(&mut self, command: Command) {
+        let count = self.menu.rows.len();
+        match command {
+            Command::Last => self.menu.nav.last(count),
+            Command::Next => self.menu.nav.step(1, count),
+            Command::Previous => self.menu.nav.step(-1, count),
+            _ => {}
+        }
+    }
+
+    pub(super) fn adjustable(&self) -> bool {
+        self.rows()
+            .get(self.cursor())
+            .is_some_and(|item| matches!(item.action, MenuAction::Mode | MenuAction::Track))
+    }
+
+    pub fn activate(&mut self, decrease: bool) -> MenuAction {
+        let cursor = self.cursor();
+        let Some(item) = self.menu.rows.get_mut(cursor) else {
+            return MenuAction::Idle;
+        };
+        let action = item.action;
+        match action {
+            MenuAction::Mode => {
+                if let Some(parts) = &mut self.menu.parts {
+                    parts.duet = decrease || parts.labels.duet == parts.labels.normal;
+                    parts.rebuild(&mut self.menu.rows);
+                }
+            }
+            MenuAction::Track => {
+                if let Some(parts) = &mut self.menu.parts {
+                    parts.change(item, if decrease { -1 } else { 1 });
+                }
+            }
+            MenuAction::Resume => self.menu.nav.back(),
+            MenuAction::Leave | MenuAction::Restart | MenuAction::Skip => {
+                self.menu.nav.reset();
+                self.menu.rows.clear();
+            }
+            _ => {}
+        }
+        action
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sing::stage;
+
+    #[test]
+    fn changing_mode_rebuilds_defaults_and_honors_track_limits() {
+        let mut stage = stage();
+        let names = VocalNames {
+            tracks: ["Both", "Moon", "Sun"].map(String::from).into(),
+            lead: "Sun".into(),
+            second: "Moon".into(),
+            together: "Both".into(),
+        };
+        let labels = VoiceLabels {
+            duet: "Duet".into(),
+            normal: "Normal".into(),
+            ..Default::default()
+        };
+        assert!(!stage.choose_parts(3, names, labels));
+        assert_eq!(stage.selected_parts().selected, [2, 1, 2]);
+        assert_eq!(stage.rows()[4].player, 2);
+        stage.move_menu(Command::Next);
+        assert!(stage.adjustable());
+        assert_eq!(stage.activate(false), MenuAction::Mode);
+        assert_eq!(stage.cursor(), 1);
+        assert_eq!(stage.rows().len(), 4);
+        assert_eq!(stage.rows()[1].caption.name, "Normal");
+        stage.move_menu(Command::Next);
+        stage.activate(true);
+        assert_eq!(stage.selected_parts().selected, [0, 0, 0]);
+        stage.activate(false);
+        assert_eq!(stage.selected_parts().selected, [1, 1, 1]);
+        stage.move_menu(Command::Previous);
+        stage.activate(true);
+        assert_eq!(stage.selected_parts().selected, [2, 1, 2]);
+        stage.move_menu(Command::Next);
+        stage.activate(false);
+        assert_eq!(stage.rows()[2].caption.name, "Sun");
+        stage.activate(true);
+        assert_eq!(stage.selected_parts().visible, [1, 2]);
+        stage.move_menu(Command::Last);
+        assert_eq!(stage.activate(false), MenuAction::Leave);
+        assert_eq!(stage.activate(false), MenuAction::Idle);
+    }
+
+    #[test]
+    fn no_mic_duets_and_duplicate_display_names_keep_the_original_indices() {
+        let mut stage = stage();
+        let names = VocalNames {
+            tracks: ["Both", "Moon", "Moon", "Sun"].map(String::from).into(),
+            lead: "Sun".into(),
+            ..Default::default()
+        };
+        assert!(!stage.choose_parts(0, names, VoiceLabels::default()));
+        assert_eq!(stage.rows().len(), 3);
+        assert_eq!(stage.selected_parts().selected, [2]);
+        stage.reset();
+        assert!(stage.choose_parts(1, VocalNames::default(), VoiceLabels::default()));
+        assert!(stage.selected_parts().selected.is_empty());
+    }
+
+    #[test]
+    fn pause_rows_clear_on_screen_commands_and_resume_closes_without_resetting() {
+        let mut stage = stage();
+        for skip in [false, true] {
+            stage.pause_options(skip, PauseLabels::default());
+            assert!(!stage.menu_open());
+            assert_eq!(stage.rows().len(), 4 + usize::from(skip));
+            stage.set_menu(true);
+            assert_eq!(stage.activate(false), MenuAction::Resume);
+            assert!(!stage.menu_open());
+            stage.set_menu(true);
+            stage.move_menu(Command::Last);
+            assert_eq!(stage.activate(false), MenuAction::Quit);
+            stage.move_menu(Command::Previous);
+            assert_eq!(stage.activate(false), MenuAction::Abort);
+            stage.move_menu(Command::Previous);
+            assert_eq!(
+                stage.activate(false),
+                if skip {
+                    MenuAction::Skip
+                } else {
+                    MenuAction::Restart
+                }
+            );
+            assert!(stage.rows().is_empty());
+        }
+    }
+}
