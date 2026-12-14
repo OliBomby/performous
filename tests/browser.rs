@@ -125,3 +125,124 @@ fn web_queries_only_change_the_order_for_recognized_pairs() {
         assert!(!web_order(query).valid);
     }
 }
+
+#[test]
+fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
+    use performous_core::browser::{
+        ffi::{Action, Axis, Button, Context},
+        screen,
+    };
+    let mut picker = screen();
+    let mut context = Context {
+        searching: true,
+        filtered: true,
+        ..Default::default()
+    };
+    for _ in 0..3 {
+        picker.handle(Button::Other, Axis::PrevB, context);
+    }
+    assert_eq!(picker.menu, 4);
+    picker.handle(Button::Start, Axis::Other, context);
+    assert!(picker.jukebox);
+    assert_eq!(picker.menu, 1);
+    let seek = picker.handle(Button::Other, Axis::NextB, context);
+    assert_eq!((seek.action, seek.amount), (Action::Seek, -5));
+    let page = picker.handle(Button::PageUp, Axis::Other, context);
+    assert_eq!((page.action, page.amount), (Action::Advance, -10));
+    picker.handle(Button::Cancel, Axis::Other, context);
+    assert!(!picker.jukebox);
+    picker.handle(Button::Other, Axis::PrevB, context);
+    assert_eq!(picker.menu, 2);
+    picker.handle(Button::Cancel, Axis::Other, context);
+    assert_eq!(picker.menu, 1);
+    for expected in [Action::ClearSearch, Action::Filter, Action::Intro] {
+        assert_eq!(
+            picker.handle(Button::Cancel, Axis::Other, context).action,
+            expected
+        );
+        if context.searching {
+            context.searching = false;
+        } else {
+            context.filtered = false;
+        }
+    }
+}
+
+#[test]
+fn playlist_and_controller_input_priority() {
+    use performous_core::browser::{
+        ffi::{Action, Axis, Button, Context},
+        screen,
+    };
+    let mut picker = screen();
+    let mut ctx = Context::default();
+    picker.handle(Button::Other, Axis::NextB, ctx);
+    assert_eq!(picker.menu, 0);
+    assert_eq!(
+        picker.handle(Button::Start, Axis::Other, ctx).action,
+        Action::Playlist
+    );
+    ctx.menu_open = true;
+    assert_eq!(
+        picker.handle(Button::Start, Axis::NextA, ctx).action,
+        Action::MenuMove
+    );
+    assert_eq!(
+        picker.handle(Button::Pause, Axis::NextA, ctx).action,
+        Action::Pause
+    );
+    assert_eq!(
+        picker.handle(Button::Start, Axis::Other, ctx).action,
+        Action::MenuAction
+    );
+    ctx.menu_open = false;
+    ctx.playlist_empty = true;
+    assert_eq!(
+        picker.handle(Button::Start, Axis::Other, ctx).action,
+        Action::Queue
+    );
+    assert_eq!(picker.menu, 1);
+    assert_eq!(
+        picker.handle(Button::Start, Axis::Other, ctx).action,
+        Action::Play
+    );
+    ctx.empty = true;
+    assert_eq!(
+        picker.handle(Button::Start, Axis::Other, ctx).action,
+        Action::Idle
+    );
+}
+
+#[test]
+fn covers_and_overlapping_instrument_sprites() {
+    use performous_core::browser::{covers, ffi::Instruments, icons, jukebox_title, pulse};
+    let frame = covers(3.0, 3, 10, 0.6, 1.8);
+    assert_eq!(frame.count, 8);
+    assert_eq!(frame.entries[2].index, 3);
+    assert_eq!(frame.entries[2].brightness, 1.8);
+    assert_eq!(frame.entries[2].y, 0.3);
+    assert_eq!(covers(0.0, 0, 1, 1.0, 1.0).count, 1);
+    assert_eq!(covers(0.0, 0, 0, 1.0, 1.0).count, 0);
+    let full = icons(
+        Instruments {
+            vocals: 3,
+            dance: true,
+            drums: true,
+            guitar: true,
+            coop: true,
+            rhythm: true,
+            bass: true,
+        },
+        0.4,
+        0.1,
+    );
+    assert_eq!(full.count, 8);
+    assert_eq!(full.entries.map(|i| i.sprite), [6, 4, 2, 2, 2, 3, 1, 1]);
+    assert_eq!(pulse(0.0, 0.5, &[0.0, 0.5], true, 0.0), 2.0);
+    assert_eq!(pulse(0.0, 0.25, &[0.0, 0.5], true, 0.0), 1.0);
+    assert!(pulse(1.0, 0.0, &[0.0, 0.0], false, 0.0).is_finite());
+    assert!(jukebox_title(2.99, 60.0, true));
+    assert!(!jukebox_title(3.0, 60.0, true));
+    assert!(jukebox_title(58.0, 60.0, true));
+    assert!(jukebox_title(10.0, 60.0, false));
+}

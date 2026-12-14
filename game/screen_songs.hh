@@ -30,7 +30,6 @@ public:
 	void enter();
 	void exit();
 	void reloadGL();
-	void menuBrowse(Songs::SortChange dir); ///< Left/Right on menu options
 	void manageEvent(SDL_Event event);
 	void manageEvent(input::NavEvent const& event);
 	Songs& getSongs() const { return m_songs; }
@@ -41,7 +40,6 @@ public:
 	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
 	static std::unique_ptr<fvec_t, void(*)(fvec_t*)> previewBeatsBuffer;
 private:
-	void manageSharedKey(input::NavEvent const& event); ///< same behaviour for jukebox and normal mode
 	void drawInstruments(Dimensions dim) const;
 	void drawMultimedia();
 	void update();
@@ -69,8 +67,6 @@ private:
 	std::unique_ptr<Texture> m_instrumentList;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;
-	unsigned m_menuPos;
-	int m_infoPos;
-	bool m_jukebox;
+	browser::Screen m_picker = browser::screen();
 	Menu m_menu;
 };

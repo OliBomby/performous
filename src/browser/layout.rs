@@ -1,0 +1,118 @@
+//! Geometry for the song carousel and its instrument sprites. All offsets
+//! after the animated position are in the renderer's single precision.
+use super::ffi::{Cover, Covers, Icon, Icons, Instruments};
+use std::f64::consts::PI;
+
+pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32 {
+    let mut phase = 0.5 + idle / 2.0;
+    if controllers || !beats.is_empty() {
+        let start = usize::from(!controllers);
+        let i = start + beats[start..].partition_point(|&beat| beat < seconds);
+        if i > 0 && i < beats.len() && beats[i] != beats[i - 1] {
+            phase = (seconds - beats[i - 1]) / (beats[i] - beats[i - 1]);
+        }
+    } else if quarter.is_finite() && quarter > 0.0 {
+        let mut tempo = (quarter * 4.0) as f32;
+        match tempo as u32 {
+            0..=100 => tempo *= 2.0,
+            401.. => tempo /= 4.0,
+            301.. => tempo /= 3.0,
+            191.. => tempo /= 2.0,
+            _ => (),
+        }
+        if tempo > 0.0 {
+            phase = 0.5 + idle / f64::from(tempo);
+        }
+    }
+    (1.0 + (PI * phase).cos().abs().powf(10.0)) as f32
+}
+
+pub fn covers(
+    position: f64,
+    selected: usize,
+    total: usize,
+    height: f32,
+    brightness: f32,
+) -> Covers {
+    let mut out = Covers::default();
+    let base = position + 1.5 - 1.0;
+    let shift = position - base;
+    for i in -2..6 {
+        let Some(index) = (base as isize).checked_add(i) else {
+            continue;
+        };
+        if index < 0 || index as usize >= total {
+            continue;
+        }
+        let pos = (i as f64 - shift) as f32;
+        let highlight = |offset: f32| {
+            let x = (((pos + offset).abs() - 3.5) / -3.5).clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let x = |offset| -0.2 + 0.20 * (pos + offset);
+        let z = |offset| -0.5 + 0.3 * highlight(offset);
+        out.entries[out.count] = Cover {
+            index: index as usize,
+            x: x(0.0),
+            y: 0.5 * height,
+            z: z(0.0),
+            angle: -(z(0.5) - z(-0.5)).atan2(x(0.5) - x(-0.5)),
+            brightness: if index as usize == selected {
+                brightness
+            } else {
+                0.4 + 0.6 * highlight(0.0)
+            },
+        };
+        out.count += 1;
+    }
+    out
+}
+
+pub fn queued_cover(index: usize, count: usize) -> Cover {
+    let pos = index as f32 / (count as f32).max(5.0);
+    Cover {
+        index,
+        x: -0.35 + 0.06 * pos,
+        y: 0.0,
+        z: 0.3 - 0.2 * pos,
+        angle: -0.0,
+        brightness: 1.0,
+    }
+}
+
+pub fn icons(tracks: Instruments, mut x: f32, width: f32) -> Icons {
+    let mut out = Icons::default();
+    let mut push = |sprite, overlap| {
+        out.entries[out.count] = Icon { sprite, x };
+        out.count += 1;
+        x -= if overlap { 0.3 * width } else { width };
+    };
+    if tracks.dance {
+        push(6, false);
+    }
+    if tracks.drums {
+        push(4, false);
+    }
+    let guitars = [tracks.guitar, tracks.coop, tracks.rhythm, tracks.bass]
+        .into_iter()
+        .filter(|&v| v)
+        .count();
+    for i in (0..guitars).rev() {
+        push(if i == 0 && tracks.bass { 3 } else { 2 }, i > 0);
+    }
+    // A generated combined duet track does not get a third microphone.
+    for i in (0..tracks.vocals.min(2)).rev() {
+        push(1, i > 0);
+    }
+    out
+}
+
+pub fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool {
+    let remaining = length - position;
+    let distance = if position < remaining {
+        position
+    } else {
+        remaining
+    };
+    !has_background || distance < 3.0
+}

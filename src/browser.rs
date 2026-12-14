@@ -1,6 +1,10 @@
 //! Song list navigation, filtering and ordering. The host retains the song
 //! objects and provides byte slices into their metadata for a single sort.
+mod input;
+mod layout;
 use ffi::{Key, Order, Tracks};
+pub use input::screen;
+pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
 use std::cmp::Reverse;
 
 #[allow(unsafe_code)]
@@ -41,7 +45,110 @@ pub mod ffi {
         number: i64,
         text: &'a [u8],
     }
+    #[derive(Copy, Clone, Default, Debug)]
+    struct Cover {
+        index: usize,
+        x: f32,
+        y: f32,
+        z: f32,
+        angle: f32,
+        brightness: f32,
+    }
+    #[derive(Default)]
+    struct Covers {
+        entries: [Cover; 8],
+        count: usize,
+    }
+    #[derive(Copy, Clone, Default, Debug)]
+    struct Icon {
+        sprite: u8,
+        x: f32,
+    }
+    #[derive(Default)]
+    struct Icons {
+        entries: [Icon; 8],
+        count: usize,
+    }
+    #[derive(Default)]
+    struct Instruments {
+        vocals: usize,
+        guitar: bool,
+        coop: bool,
+        rhythm: bool,
+        bass: bool,
+        drums: bool,
+        dance: bool,
+    }
+    #[derive(Default, Copy, Clone, Debug)]
+    struct Screen {
+        menu: u32,
+        info: i32,
+        jukebox: bool,
+    }
+    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+    enum Button {
+        Other,
+        Start,
+        Cancel,
+        Pause,
+        Home,
+        End,
+        PageUp,
+        PageDown,
+    }
+    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+    enum Axis {
+        Other,
+        PrevA,
+        NextA,
+        PrevB,
+        NextB,
+    }
+    #[derive(Copy, Clone, Debug, Default)]
+    struct Context {
+        menu_open: bool,
+        empty: bool,
+        searching: bool,
+        filtered: bool,
+        playlist_empty: bool,
+    }
+    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+    enum Action {
+        Idle,
+        Pause,
+        MenuMove,
+        MenuAction,
+        Select,
+        Advance,
+        Sort,
+        Filter,
+        Seek,
+        Play,
+        Queue,
+        Playlist,
+        ClearSearch,
+        Intro,
+    }
+    #[derive(Debug)]
+    struct Command {
+        action: Action,
+        amount: i32,
+    }
     extern "Rust" {
+        fn screen() -> Screen;
+        fn handle(self: &mut Screen, button: Button, axis: Axis, context: Context) -> Command;
+        fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32;
+        fn covers(
+            position: f64,
+            selected: usize,
+            total: usize,
+            height: f32,
+            brightness: f32,
+        ) -> Covers;
+        fn queued_cover(index: usize, count: usize) -> Cover;
+        fn icons(tracks: Instruments, x: f32, width: f32) -> Icons;
+        fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
+
         type Browser;
         fn web_order(query: &str) -> WebOrder;
         fn new_browser(order: u16) -> Box<Browser>;
