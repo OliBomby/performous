@@ -54,7 +54,7 @@ namespace {
 			m_trace->timestamp = timestamp;
 			return true;
 		}
-		Packet read_packet() override {
+		Packet read_packet(playback::Timeline&) override {
 			++m_packets;
 			switch (m_scenario) {
 				case Scenario::OpenError: throw std::logic_error("Read after failed open");
@@ -79,7 +79,8 @@ namespace {
 			m_trace->done.set_value();
 			return Packet::End;
 		}
-		Status send_packet(bool retry) override {
+		Status send_packet(bool retry, bool drain) override {
+			if (drain) return Status::End;
 			m_trace->calls += retry ? 'r' : 'p';
 			if (m_scenario == Scenario::Retry && !retry) return Status::Again;
 			return Status::Ready;
@@ -253,4 +254,24 @@ TEST(DecoderReader, unloadingOneEffectJoinsOnlyItsReader) {
 	output->remove_sample("kick");
 	output->remove_sample("snare");
 	EXPECT_NE(snare->destroyed, std::thread::id{});
+}
+
+TEST(DecoderReader, presentsEveryUntimedAviPictureIncludingDelayedFramesAfterRewind) {
+	auto path = (fs::path(REPLAY_DIR) / "reordered.avi").u8string();
+	auto reader = playback::video_reader(assets::bytes(path), 0.);
+	auto& frames = reader->frames();
+	for (int pass = 0; pass < 2; ++pass) {
+		ASSERT_TRUE(frames.take(-1.).pixels.empty());
+		auto deadline = std::chrono::steady_clock::now() + 5s;
+		for (int i = 0; i < 25; ++i) {
+			auto time = (i + 0.5) / 25.;
+			auto picture = frames.take(time);
+			while (picture.pixels.empty() && std::chrono::steady_clock::now() < deadline) {
+				std::this_thread::sleep_for(1ms);
+				picture = frames.take(time);
+			}
+			ASSERT_FALSE(picture.pixels.empty()) << "pass " << pass << " frame " << i;
+			ASSERT_NEAR(picture.timestamp, i / 25., 1e-9);
+		}
+	}
 }

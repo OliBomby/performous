@@ -131,12 +131,15 @@ impl Video {
             return Raster::default();
         }
         let mut s = self.lock();
-        s.seek |= position > s.position + 4.0 || position < s.position;
-        s.position = position;
-        if s.seek || !s.frames.is_empty() {
+        // The song countdown and negative video gaps precede the stream.
+        // Leave the first frame queued until the actual presentation time.
+        let cursor = position.max(0.0);
+        s.seek |= cursor > s.position + 4.0 || cursor < s.position;
+        s.position = cursor;
+        if s.seek {
             self.changed.notify_one();
         }
-        if s.seek {
+        if s.seek || position < 0.0 {
             return Raster::default();
         }
         // At an exact timestamp the previous frame is still eligible. Keep
@@ -149,9 +152,17 @@ impl Video {
             s.pop();
         }
         if s.frames.front().is_some_and(|f| f.timestamp <= position) {
+            self.changed.notify_one();
             return s.pop().unwrap_or_default();
         }
         Raster::default()
+    }
+
+    // A backward keyframe seek may land seconds before the preview. Decode
+    // dependencies, but avoid RGB conversion outside the visible interval.
+    pub fn needs_picture(&self, timestamp: f64) -> bool {
+        let state = self.lock();
+        !state.quit && !state.seek && timestamp >= state.position - 0.4
     }
 
     pub fn fade_target(&self, time: f64, texture_time: f64) -> f32 {

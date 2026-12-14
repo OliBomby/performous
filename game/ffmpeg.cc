@@ -105,7 +105,6 @@ void FFmpeg::open(AVMediaType mediaType) {
 		m_formatContext.reset(avfctx);
 	}
 	FFMPEG_CHECKED(avformat_find_stream_info, (m_formatContext.get(), nullptr), __PRETTY_FUNCTION__);
-	m_formatContext->flags |= AVFMT_FLAG_GENPTS;
 	// Find a track and open the codec
 #if (LIBAVFORMAT_VERSION_INT) >= (AV_VERSION_INT(59, 0, 100))
 	const
@@ -113,6 +112,11 @@ void FFmpeg::open(AVMediaType mediaType) {
 	AVCodec* codec = nullptr;
 	m_streamId = av_find_best_stream(m_formatContext.get(), mediaType, -1, -1, &codec, 0);
 	if (m_streamId < 0) throw Error(*this, m_streamId, __PRETTY_FUNCTION__);
+
+	// GENPTS attaches decode-order timestamps to reordered AVI pictures.
+	m_aviH264 = mediaType == AVMEDIA_TYPE_VIDEO && codec->id == AV_CODEC_ID_H264 &&
+		std::string_view(m_formatContext->iformat->name) == "avi";
+	if (!m_aviH264) m_formatContext->flags |= AVFMT_FLAG_GENPTS;
 
 	if (settings::normalize_songs()) readGain(*m_formatContext->streams[m_streamId]);
 
@@ -210,7 +214,7 @@ void FFmpeg::report(rust::Str message) const {
 	else SpdLogger::error(LogSystem::FFMPEG, "Error={}, reading file={}.", std::string(message), m_filename);
 }
 
-playback::Packet FFmpeg::read_packet() {
+playback::Packet FFmpeg::read_packet(playback::Timeline& time) {
 	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	if (!m_packet) m_packet.reset(av_packet_alloc());
 	if (!m_packet) throw std::bad_alloc();
@@ -219,12 +223,13 @@ playback::Packet FFmpeg::read_packet() {
 	if (ret == AVERROR_EOF) return playback::Packet::End;
 	check(ret, "av_read_frame");
 	if (m_packet->stream_index != m_streamId) return playback::Packet::Other;
+	if (m_aviH264) time.avi_packet(m_packet->dts);
 	return m_packet->flags & AV_PKT_FLAG_KEY ? playback::Packet::Keyframe : playback::Packet::Predictive;
 }
 
-playback::Status FFmpeg::send_packet(bool retry) {
-	if (!m_packet || m_packet->stream_index != m_streamId) throw std::logic_error("Missing packet");
-	auto ret = avcodec_send_packet(m_codecContext.get(), m_packet.get());
+playback::Status FFmpeg::send_packet(bool retry, bool drain) {
+	if (!m_packet || (!drain && m_packet->stream_index != m_streamId)) throw std::logic_error("Missing packet");
+	auto ret = avcodec_send_packet(m_codecContext.get(), drain ? nullptr : m_packet.get());
 	if (!retry && ret == AVERROR_EOF) return playback::Status::End;
 	if (!retry && ret == AVERROR(EAGAIN)) return playback::Status::Again;
 	check(ret, "avcodec_send_packet");
@@ -255,7 +260,8 @@ playback::Status FFmpeg::receive_video(playback::Timeline& time, playback::Video
 	auto status = receive(time, AVMEDIA_TYPE_VIDEO);
 	if (status != playback::Status::Ready) return status;
 	auto* frame = m_frame.get();
-	auto rgb = playback::rgb_frame(frame->width, frame->height, time.position);
+	if (!out.needs_picture(time.position())) return status;
+	auto rgb = playback::rgb_frame(frame->width, frame->height, time.position());
 	// A decoder can change format or dimensions mid-stream. The cached
 	// converter consumes the previous context, including on failure.
 	auto format = static_cast<AVPixelFormat>(frame->format);
@@ -326,7 +332,7 @@ playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Strea
 		converted->nb_samples = capacity;
 		int result = swr_convert_frame(context, converted, frame);
 		if (attempt == 0 && result == AVERROR_INPUT_CHANGED) {
-			if (time.frames >= 0) out.format_changed();
+			if (time.has_audio()) out.format_changed();
 			check(swr_config_frame(context, converted, frame), "swr_config_frame");
 			check(swr_init(context), "swr_init");
 			continue;

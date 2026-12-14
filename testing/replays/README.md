@@ -87,3 +87,12 @@ ffmpeg -f lavfi -i 'aevalsrc=0.35*sin(2*PI*440*t)|0.1*sin(2*PI*440*t):s=48000:d=
 ffmpeg -f lavfi -i 'sine=frequency=220:sample_rate=44100:duration=0.2' -c:a aac -b:a 40k -f adts mono.aac
 cat stereo.aac mono.aac stereo.aac > channel-change.aac
 ```
+
+The synthetic `reordered.avi` contains 25 H.264 frames at 25 fps. The AVI
+packets have decode timestamps only. The video reader must display every
+frame in order, including the last delayed pictures, on both passes.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 25 -c:v libx264 \
+  -bf 3 -x264-params b-adapt=0:threads=1 -f avi reordered.avi
+```

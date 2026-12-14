@@ -1,5 +1,15 @@
 //! FFmpeg time bases, seek decisions and per-stream loudness normalization.
-use super::ffi::{Gain, GainSource, Timeline};
+use super::ffi::{Gain, GainSource};
+use std::collections::VecDeque;
+
+#[derive(Debug)]
+pub struct Timeline {
+    pub position: f64,
+    pub frames: i64,
+    waiting: bool,
+    pub(super) errors: u8,
+    avi_ticks: VecDeque<i64>,
+}
 
 /// FFmpeg exposes ReplayGain as native-endian, signed four-byte track gain
 /// in units of 1/100000 dB. R128 metadata is a signed Q7.8 value.
@@ -37,6 +47,7 @@ pub fn timeline() -> Timeline {
         frames: -1,
         waiting: false,
         errors: 0,
+        avi_ticks: VecDeque::new(),
     }
 }
 
@@ -51,6 +62,7 @@ pub fn seek_timestamp(seconds: f64) -> Result<i64, &'static str> {
 impl Timeline {
     pub fn after_seek(&mut self, video: bool, format: &str) {
         self.frames = -1;
+        self.avi_ticks.clear();
         // Transport streams can land on predictive pictures after a backward seek.
         self.waiting = video && format == "mpegts";
     }
@@ -59,7 +71,31 @@ impl Timeline {
         !self.waiting
     }
 
+    pub fn position(&self) -> f64 {
+        self.position
+    }
+
+    pub fn has_audio(&self) -> bool {
+        self.frames >= 0
+    }
+
+    // AVI supplies frame slots in order, even when H.264 stores the pictures
+    // out of order. Match those slots to decoder output in presentation order.
+    pub fn avi_packet(&mut self, dts: i64) {
+        // Bound memory for damaged streams that never produce a picture.
+        if self.avi_ticks.len() == 256 {
+            self.avi_ticks.pop_front();
+        }
+        self.avi_ticks.push_back(dts);
+    }
+
     pub fn timestamp(&mut self, pts: i64, start_time: i64, time_base: f64) {
+        let slot = self.avi_ticks.pop_front();
+        let pts = if pts == i64::MIN {
+            slot.unwrap_or(pts)
+        } else {
+            pts
+        };
         if pts != i64::MIN {
             self.position = pts as f64 * time_base;
             // Keep the two rounded products separate, as in the original player.

@@ -59,8 +59,8 @@ class FFmpeg final: public playback::Codec {
 	}
 	void open_video() override { open(AVMEDIA_TYPE_VIDEO); }
 	bool seek(std::int64_t timestamp) override;
-	playback::Packet read_packet() override;
-	playback::Status send_packet(bool retry) override;
+	playback::Packet read_packet(playback::Timeline& time) override;
+	playback::Status send_packet(bool retry, bool drain) override;
 	playback::Status receive(playback::Timeline& time, AVMediaType type);
 	playback::Status receive_audio(playback::Timeline& time, playback::Stream const& out) override;
 	playback::Status receive_video(playback::Timeline& time, playback::Video const& out) override;
@@ -74,6 +74,7 @@ class FFmpeg final: public playback::Codec {
 	playback::Gain m_gain = playback::gain(0.0, {});
 	// libav-specific variables
 	int m_streamId = -1;
+	bool m_aviH264 = false;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};
 	std::unique_ptr<AVCodecContext, decltype(&avcodec_free_context)> m_codecContext{nullptr, avcodec_free_context};
 	std::unique_ptr<AVPacket, void(*)(AVPacket*)> m_packet{nullptr, [](auto p) { av_packet_free(&p); }};

@@ -1,8 +1,8 @@
 //! Own the decoder until it finishes. Queue shutdown must wake blocked
 //! producers before joining them, including readers waiting at EOF.
 use super::{
-    Stream, Video,
-    ffi::{Action, Codec, Packet, Request, Status, Timeline},
+    Stream, Timeline, Video,
+    ffi::{Action, Codec, Packet, Request, Status},
     seek_timestamp, stream, timeline,
     video::Picture,
     video_queue,
@@ -25,7 +25,6 @@ trait Sink: Send + Sync + 'static {
         time: &mut Timeline,
     ) -> Result<Status, cxx::Exception>;
     fn stop(&self);
-    fn end(&self) {}
 }
 
 impl Sink for Stream {
@@ -61,9 +60,6 @@ impl Sink for Video {
     }
     fn stop(&self) {
         self.stop();
-    }
-    fn end(&self) {
-        self.push(Default::default());
     }
 }
 
@@ -217,10 +213,7 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                 }
             }
             Action::Decode => match decode(codec.as_mut(), out, &mut time, quit) {
-                Ok(Status::End) => {
-                    out.end();
-                    eof = true;
-                }
+                Ok(Status::End) => eof = true,
                 Ok(_) => time.errors = 0,
                 Err(error) => {
                     let _ = codec.report(error.what());
@@ -243,7 +236,10 @@ fn decode<Q: Sink>(
     quit: &AtomicBool,
 ) -> Result<Status, cxx::Exception> {
     while !quit.load(Ordering::Relaxed) {
-        match codec.as_mut().read_packet()? {
+        let packet = codec.as_mut().read_packet(time)?;
+        match packet {
+            // Flush delayed pictures once, then sleep until a seek or stop.
+            Packet::End if Q::VIDEO => {}
             Packet::End => return Ok(Status::End),
             Packet::Keyframe => {
                 time.accept_packet(true);
@@ -253,7 +249,7 @@ fn decode<Q: Sink>(
         }
         let mut retry = false;
         loop {
-            let status = codec.as_mut().send_packet(retry)?;
+            let status = codec.as_mut().send_packet(retry, packet == Packet::End)?;
             if status == Status::End {
                 return Ok(Status::End);
             }
@@ -267,7 +263,11 @@ fn decode<Q: Sink>(
                 }
             }
             if status != Status::Again || retry || quit.load(Ordering::Relaxed) {
-                return Ok(Status::Ready);
+                return Ok(if packet == Packet::End {
+                    Status::End
+                } else {
+                    Status::Ready
+                });
             }
             retry = true;
         }

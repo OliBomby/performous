@@ -14,7 +14,7 @@ mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
 pub use clock::{AudioClock, audio_clock};
-pub use decoder::{gain, seek_timestamp, timeline};
+pub use decoder::{Timeline, gain, seek_timestamp, timeline};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use output::{Output, Ticket, output};
 pub use preview::{Preview, preview_beats};
@@ -54,8 +54,8 @@ pub mod ffi {
         fn open_audio(self: Pin<&mut Codec>, rate: u32) -> Result<AudioInfo>;
         fn open_video(self: Pin<&mut Codec>) -> Result<()>;
         fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<bool>;
-        fn read_packet(self: Pin<&mut Codec>) -> Result<Packet>;
-        fn send_packet(self: Pin<&mut Codec>, retry: bool) -> Result<Status>;
+        fn read_packet(self: Pin<&mut Codec>, time: &mut Timeline) -> Result<Packet>;
+        fn send_packet(self: Pin<&mut Codec>, retry: bool, drain: bool) -> Result<Status>;
         fn receive_audio(
             self: Pin<&mut Codec>,
             time: &mut Timeline,
@@ -95,13 +95,6 @@ pub mod ffi {
         source: GainSource,
         db: f64,
         factor: f64,
-    }
-    #[derive(Debug)]
-    struct Timeline {
-        position: f64,
-        frames: i64,
-        waiting: bool,
-        errors: u8,
     }
     struct Request {
         action: Action,
@@ -216,6 +209,10 @@ pub mod ffi {
         fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
         fn gain(r128: f64, replay: &[u8]) -> Gain;
+        type Timeline;
+        fn avi_packet(self: &mut Timeline, dts: i64);
+        fn position(self: &Timeline) -> f64;
+        fn has_audio(self: &Timeline) -> bool;
         fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);
         fn audio_block(
             self: &mut Timeline,
@@ -259,6 +256,7 @@ pub mod ffi {
         fn take_beats(self: &Preview) -> Vec<f64>;
 
         type Video;
+        fn needs_picture(self: &Video, timestamp: f64) -> bool;
         fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster>;
         fn push(self: &Video, frame: Raster);
         fn take(self: &Video, time: f64) -> Raster;

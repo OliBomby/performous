@@ -63,3 +63,19 @@ fn reject_invalid_audio_and_seek_timestamps_before_integer_conversion() {
     assert!(!time.failed(false));
     assert!(time.failed(true));
 }
+
+#[test]
+fn avi_slots_preserve_gaps_explicit_pts_and_seek_boundaries() {
+    let mut time = timeline();
+    for tick in [20, 22, 23, 24] {
+        time.avi_packet(tick);
+    }
+    for (pts, expected) in [(i64::MIN, 0.), (i64::MIN, 2.), (25, 5.)] {
+        time.timestamp(pts, 20, 1.);
+        assert_eq!(time.position, expected);
+    }
+    time.after_seek(true, "avi");
+    time.avi_packet(200);
+    time.timestamp(i64::MIN, 20, 1.);
+    assert_eq!(time.position, 180.);
+}

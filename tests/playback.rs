@@ -267,3 +267,21 @@ fn a_reader_releases_the_producer_only_below_half_capacity() {
         assert_eq!(below_half, Ok(12));
     });
 }
+
+#[test]
+fn video_countdown_preserves_first_picture_and_never_seeks_before_zero() {
+    let queue = playback::video_queue(-0.25);
+    queue.push(playback::rgb_frame(2, 1, 0.0).unwrap());
+    for time in [-5., -0.9, 0., 0.24] {
+        assert!(queue.take(time).pixels.is_empty());
+        assert_eq!(queue.request(false).action, Action::Decode);
+    }
+    assert!(!queue.take(0.25).pixels.is_empty());
+    queue.take(2.5);
+    queue.take(-1.);
+    let rewind = queue.request(false);
+    assert_eq!(rewind.action, Action::Seek);
+    assert_eq!(rewind.seconds, 0.);
+    queue.take(-0.5);
+    assert_eq!(queue.request(false).action, Action::Decode);
+}
