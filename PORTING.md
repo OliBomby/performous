@@ -1452,3 +1452,50 @@ and audio devices. The MinGW x64 cross-build, 301 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.
+
+### AVI gameplay and preview playback
+
+The audio countdown or a negative video gap can put the renderer before
+the beginning of a stream. The Rust frame queue holds the cursor at zero
+until the first picture is due. Rewinding into the countdown still seeks
+back to the start. The original unclamped cursor sent negative positions
+to FFmpeg, which ended both reported AVI readers during gameplay.
+
+Both sample videos use H.264 in AVI at 25 fps. The demuxer supplies decode
+timestamps without presentation timestamps. Enabling FFmpeg's generated
+timestamps made some decoded pictures appear to run backward. The Rust
+timeline now pairs AVI frame slots with pictures in display order, gives
+explicit presentation times priority and clears old slots on a seek. The
+decoder drains pending AVI pictures before sleeping. Keep the existing
+end marker on other streams. Draining every format changed 58 of the 164
+reference frames in the FFV1 Matroska test. The narrower change matched
+all 164 frames, including a rewind and fade.
+
+Rust owns the frame metadata, buffer selection, conversion request and
+queue handoff. The FFmpeg adapter checks the slice before writing RGB24.
+The renderer returns the allocation after upload and updates existing
+OpenGL storage when dimensions and internal format match. Keep the
+padded texture aspect and clear padding if a frame gets narrower. Decode
+keyframe dependencies without converting pictures that are already
+outside the fade window.
+
+The supplied files remain local. The reader delivered all 6,309 and
+3,903 pictures at the expected timestamps on Linux. For desktop checks,
+a 45-second test song opened the video at 30 seconds in the browser,
+then started gameplay with a negative countdown. The old Linux build
+uploaded 51 and 43 frames during seconds 31 through 34 of the preview
+and no frames in gameplay. The updated Linux and Windows x64 builds
+uploaded 75 consecutive frames per preview and 150 per game during
+seconds 1 through 7. Both resumed after forward and backward seeks.
+Windows ran under Wine with software rendering. A concurrent build
+reduced the early 1080p gameplay result to 88 frames. The isolated run
+delivered 150. Use the generated 25-frame fixture in testing/replays
+for a portable regression test.
+
+At `9b83c1a4` Linux passed 285 Rust tests on stable, release and 1.88,
+303 CTest cases and all 302 desktop tests with the native sanitizers.
+The changing-format desktop run also completed. Windows passed 281 Rust
+and 302 desktop tests under Wine. Both macOS Rust archive slices matched
+their individual builds. The portable Windows folder and ZIP matched
+across 725 files. The portable app opened and entered a song with both
+log files locked and in a separate run with Unicode song names.
