@@ -2,7 +2,7 @@
 //! clock, renders widgets and invokes the requested playback operations.
 mod controls;
 mod frame;
-pub use controls::join_attempt;
+pub use controls::{join_attempt, shortcut_edit};
 mod menu;
 mod presentation;
 use crate::input::{
@@ -17,6 +17,9 @@ use std::collections::HashMap;
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Edit = crate::settings::ffi::Edit;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Music = crate::library::ffi::Music;
@@ -292,6 +295,7 @@ pub mod ffi {
         ) -> Control;
         fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
         fn join_attempt(claim: &mut Claim) -> Join;
+        fn shortcut_edit(key: Shortcut) -> Edit;
         fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut;
         fn skip(time: f64, next_lyrics: &[f64]) -> f64;
         fn lane(index: usize, count: usize) -> Lane;

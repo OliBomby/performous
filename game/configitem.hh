@@ -40,6 +40,7 @@ class ConfigItem {
 	OptionList ol() const; ///< Access optionlist item
 	std::string so() const; ///< Access currently selected string option
 	void select(unsigned short index); ///< Set optionlist selected item index
+	void apply(settings::Edit const& edit);
 	void reset(bool factory = false); ///< Reset to default
 	void makeSystem(); ///< Make current value the system default (used when saving system config)
 	std::string const& getName() const { return m_keyName; } ///< get the name for this ConfigItem in the schema.

@@ -32,6 +32,12 @@ ConfigItem& ConfigItem::incdec(int dir) {
 	return *this;
 }
 
+void ConfigItem::apply(settings::Edit const& edit) {
+	verifyType(std::string(edit.kind()));
+	m_control.adjust(edit, {m_min, m_max, m_step});
+	publish();
+}
+
 void ConfigItem::reset(bool factory) {
 	m_control.reset(factory);
 	publish();

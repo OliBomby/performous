@@ -332,35 +332,9 @@ void ScreenSing::manageEvent(SDL_Event event) {
 	using Key = sing::Shortcut;
 	auto cmd = sing::shortcut(key.scancode, key.mod & KMOD_SHIFT, m_song->hasDance());
 	auto& game = getGame();
-	switch (cmd) {
-		case Key::Ignore: return;
-		case Key::Suppress:
-			m_audio.toggleCenterChannelSuppressor();
-			dispInFlash(game, ++config["audio/suppress_center_channel"]);
-			return;
-		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).line.notes); return;
-		case Key::Vocals: {
-			auto& mute = config["audio/mute_vocals_track"];
-			mute.b() = !mute.b();
-			m_audio.streamFade("Vocals", mute.b() ? 0.0 : 1.0);
-			dispInFlash(game, mute);
-			return;
-		}
-		case Key::Karaoke: {
-			auto& karaoke = config["game/karaoke_mode"];
-			if (karaoke.ui() >= 2) karaoke.ui() = 0;
-			else ++karaoke;
-			dispInFlash(game, karaoke);
-			return;
-		}
-		case Key::Text: {
-			auto& style = config["game/Textstyle"];
-			style.ui() = style.ui() ? 0 : 1;
-			dispInFlash(game, style);
-			return;
-		}
-		case Key::Pitch: dispInFlash(game, ++config["game/pitch"]); return;
-		case Key::Webcam:
+	auto edit = sing::shortcut_edit(cmd);
+	if (!edit.name.empty()) {
+		if (cmd == Key::Webcam) {
 			if (!Webcam::enabled()) return;
 			if (!m_cam) {
 				try { m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui()); }
@@ -369,15 +343,17 @@ void ScreenSing::manageEvent(SDL_Event event) {
 					return;
 				}
 			}
-			dispInFlash(game, ++config["graphic/webcam"]);
-			m_cam->pause(!config["graphic/webcam"].b());
-			return;
-		case Key::VideoEarlier: dispInFlash(game, --config["audio/video_delay"]); return;
-		case Key::VideoLater: dispInFlash(game, ++config["audio/video_delay"]); return;
-		case Key::RoundTripDown: dispInFlash(game, --config["audio/round-trip"]); return;
-		case Key::RoundTripUp: dispInFlash(game, ++config["audio/round-trip"]); return;
-		case Key::ControllerEarlier: dispInFlash(game, --config["audio/controller_delay"]); return;
-		case Key::ControllerLater: dispInFlash(game, ++config["audio/controller_delay"]); return;
+		}
+		if (cmd == Key::Suppress) m_audio.toggleCenterChannelSuppressor();
+		auto& option = config[std::string(edit.name)];
+		option.apply(edit);
+		if (cmd == Key::Vocals) m_audio.streamFade("Vocals", option.b() ? 0.0 : 1.0);
+		dispInFlash(game, option);
+		if (cmd == Key::Webcam) m_cam->pause(!option.b());
+		return;
+	}
+	switch (cmd) {
+		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).line.notes); return;
 		case Key::Home: m_audio.seekPos(0.0); break;
 		case Key::Forward:
 		case Key::Backward: {
@@ -404,6 +380,7 @@ void ScreenSing::manageEvent(SDL_Event event) {
 			}
 			return;
 		}
+		default: return;
 	}
 	for (auto& singer: m_layout_singer) singer->reset();
 }

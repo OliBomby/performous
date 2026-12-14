@@ -47,7 +47,34 @@ pub fn control(entry: &mut Entry) -> Control {
     }
 }
 
+impl Edit {
+    pub fn kind(&self) -> &'static str {
+        match self.change {
+            Change::Toggle => "bool",
+            Change::Cycle => "uint",
+            Change::Increase | Change::Decrease => "float",
+            _ => "",
+        }
+    }
+}
+
 impl Control {
+    pub fn adjust(&mut self, edit: &Edit, bounds: Bounds) {
+        match edit.change {
+            Change::Increase => self.advance("float", 1, bounds),
+            Change::Decrease => self.advance("float", -1, bounds),
+            Change::Toggle => self.current.flag = !self.current.flag,
+            Change::Cycle => {
+                self.current.count = if self.current.count >= edit.last {
+                    0
+                } else {
+                    self.current.count + 1
+                };
+            }
+            _ => {}
+        }
+    }
+
     pub fn notify(&self, name: &str, kind: &str) {
         if !name.is_empty() && matches!(kind, "uint" | "float" | "bool") {
             publish(name, self.current.number(kind));

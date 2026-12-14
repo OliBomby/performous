@@ -4,6 +4,33 @@
 use super::{Stage, ffi::*};
 use crate::input::ffi::{Action, Claim};
 
+/// Keep the in-song display modes independent of the menu's clamping.
+/// A shortcut wraps even when a loaded value is outside its normal range.
+pub fn shortcut_edit(key: Shortcut) -> Edit {
+    use crate::settings::ffi::Change;
+
+    let (name, change, last) = match key {
+        Shortcut::Suppress => ("audio/suppress_center_channel", Change::Toggle, 0),
+        Shortcut::Vocals => ("audio/mute_vocals_track", Change::Toggle, 0),
+        Shortcut::Karaoke => ("game/karaoke_mode", Change::Cycle, 2),
+        Shortcut::Text => ("game/Textstyle", Change::Cycle, 1),
+        Shortcut::Pitch => ("game/pitch", Change::Toggle, 0),
+        Shortcut::Webcam => ("graphic/webcam", Change::Toggle, 0),
+        Shortcut::VideoEarlier => ("audio/video_delay", Change::Decrease, 0),
+        Shortcut::VideoLater => ("audio/video_delay", Change::Increase, 0),
+        Shortcut::RoundTripDown => ("audio/round-trip", Change::Decrease, 0),
+        Shortcut::RoundTripUp => ("audio/round-trip", Change::Increase, 0),
+        Shortcut::ControllerEarlier => ("audio/controller_delay", Change::Decrease, 0),
+        Shortcut::ControllerLater => ("audio/controller_delay", Change::Increase, 0),
+        _ => ("", Change::Unchanged, 0),
+    };
+    Edit {
+        name: name.into(),
+        change,
+        last,
+    }
+}
+
 impl Stage {
     pub fn control(
         &mut self,
@@ -129,5 +156,69 @@ mod tests {
         claim.events.push(press(input::GUITAR_GREEN, 1.));
         assert_eq!(join_attempt(&mut claim), Join::Hint);
         assert_eq!(join_attempt(&mut claim), Join::Ignore);
+    }
+
+    #[test]
+    fn performance_shortcuts_edit_the_same_live_controls_as_the_menus() {
+        use crate::settings::ffi::{Bounds, Control as Setting};
+        let limits = Bounds {
+            minimum: -0.5,
+            maximum: 0.5,
+            step: 0.01,
+        };
+        let mut option = Setting::default();
+        for (code, name) in [
+            (6, "audio/suppress_center_channel"),
+            (25, "audio/mute_vocals_track"),
+            (26, "game/pitch"),
+            (4, "graphic/webcam"),
+        ] {
+            let edit = shortcut_edit(crate::sing::shortcut(code, false, false));
+            assert_eq!(edit.name, name);
+            option.adjust(&edit, limits);
+            assert!(option.current.flag);
+            option.adjust(&edit, limits);
+            assert!(!option.current.flag);
+        }
+        for (code, name, sequence) in [
+            (14, "game/karaoke_mode", [1, 2, 0, 1]),
+            (11, "game/Textstyle", [1, 0, 1, 0]),
+        ] {
+            let edit = shortcut_edit(crate::sing::shortcut(code, false, false));
+            assert_eq!(edit.name, name);
+            option.current.count = 0;
+            for expected in sequence {
+                option.adjust(&edit, limits);
+                assert_eq!(option.current.count, expected);
+            }
+            option.current.count = u16::MAX;
+            option.adjust(&edit, limits);
+            assert_eq!(option.current.count, 0);
+        }
+        for (code, name) in [
+            (54, "audio/video_delay"),
+            (45, "audio/round-trip"),
+            (47, "audio/controller_delay"),
+        ] {
+            let earlier = shortcut_edit(crate::sing::shortcut(code, false, false));
+            let later = shortcut_edit(crate::sing::shortcut(code + 1, true, true));
+            assert_eq!(earlier.name, name);
+            assert_eq!(later.name, name);
+            option.current.decimal = 0.0;
+            option.adjust(&earlier, limits);
+            assert_eq!(option.current.decimal, -0.01);
+            option.adjust(&later, limits);
+            assert_eq!(option.current.decimal, 0.0);
+            option.current.decimal = 0.5;
+            option.adjust(&later, limits);
+            assert_eq!(option.current.decimal, 0.5);
+        }
+        for code in [0, 21, 22, 74, 79, 80] {
+            let edit = shortcut_edit(crate::sing::shortcut(code, false, false));
+            assert!(edit.name.is_empty());
+            let before = option.current;
+            option.adjust(&edit, limits);
+            assert_eq!(option.current, before);
+        }
     }
 }

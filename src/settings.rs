@@ -73,6 +73,20 @@ pub mod ffi {
         count: u16,
         decimal: f32,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Change {
+        Unchanged,
+        Increase,
+        Decrease,
+        Toggle,
+        Cycle,
+    }
+    #[derive(Debug)]
+    struct Edit {
+        name: String,
+        change: Change,
+        last: u16,
+    }
     #[derive(Debug, Copy, Clone)]
     struct Bounds {
         minimum: f64,
@@ -125,6 +139,8 @@ pub mod ffi {
         fn scalar(kind: &str, value: f64) -> Scalar;
         fn number(self: &Scalar, kind: &str) -> f64;
         fn notify(self: &Control, name: &str, kind: &str);
+        fn kind(self: &Edit) -> &'static str;
+        fn adjust(self: &mut Control, edit: &Edit, bounds: Bounds);
         fn advance(self: &mut Control, kind: &str, direction: i32, bounds: Bounds);
         fn is_default(self: &Control, factory: bool) -> bool;
         fn reset(self: &mut Control, factory: bool);
