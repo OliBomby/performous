@@ -1,5 +1,5 @@
 //! Playable tracks in song order and the list of levels offered by the join menu.
-use super::ffi::{Change, Choice, Search, Track};
+use super::ffi::{Change, Choice, Panel, Search, Track};
 use crate::input::ffi::DevType;
 
 pub struct Tracks {
@@ -181,6 +181,25 @@ impl Tracks {
             update.choice = Choice::Rejoin;
         }
         update
+    }
+
+    pub fn adjust(&mut self, panel: &Panel, current: i32) -> Change {
+        let index = usize::from(panel.track);
+        let change = self.change(index, usize::from(panel.difficulty), current, panel.rejoin);
+        if change.choice == Choice::Track {
+            // The original selector looked up the chosen option by name.
+            let name = &self.entries[index].name;
+            self.index = self
+                .entries
+                .iter()
+                .position(|t| t.name == *name)
+                .unwrap_or(index);
+        }
+        change
+    }
+
+    pub(super) fn device(&self) -> DevType {
+        self.device
     }
 
     pub fn mode_name(&self, level: i32, keyboard: bool) -> String {

@@ -817,6 +817,25 @@ The three config files compared equal. All 240 Rust tests passed on
 stable, release and 1.88. Clippy passed with warnings denied, and all 294
 desktop tests passed on Linux release and under ASan/UBSan.
 
+### Instrument menus
+
+Rust now builds join and pause panels, applies navigation before a fret
+action on the same input, and keeps track, difficulty, lefty and rejoin
+state per instrument. A track change still takes priority over difficulty
+and rejoin. A rejected difficulty can be retried on later events. The
+desktop provides translations, draws the panel and carries out chart
+changes, bug reports and screen switches. The old native Menu, MenuOption,
+callback lists and temporary ConfigItem selectors have been removed.
+
+On the Linux offscreen device the original and Rust implementations
+matched all 38 sampled menu frames and 100 gameplay frames per instrument
+for guitar, drums and dance. All 414 sampled state records matched. The
+replay generator patch still applies. Stable Rust, release and Rust 1.88
+passed 242 tests each. Clippy passed with warnings denied. The 294
+desktop tests passed on Linux release, ASan/UBSan and MinGW x64 under
+Wine. The sanitizer build also passed 100 rounds of the six reader tests
+and the 360-request library reload run.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

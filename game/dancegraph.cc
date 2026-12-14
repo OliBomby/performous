@@ -43,7 +43,7 @@ void DanceGraph::finalizeTrackChange() {
 	if (m_pads == 0) throw std::runtime_error("Unknown track " + std::string(m_tracks->current()));
 	changeDifficulty(0);
 	setupJoinMenu();
-	m_menu.select(1);
+	m_menu.nav.select(1, m_menu.rows.size());
 }
 
 bool DanceGraph::selectLevel(int level) {

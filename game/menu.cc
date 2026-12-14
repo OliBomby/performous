@@ -1,67 +1,10 @@
 #include "menu.hh"
 
-#include "audio.hh"
 #include "platform.hh"
-#include "fs.hh"
 #include "game.hh"
 #include "log.hh"
-#include "screen.hh"
 #include "texture.hh"
 #include "theme.hh"
-
-MenuOption::MenuOption(std::string const& nm, std::string const& comm):
-  type(), value(), newValue(), callback(), name(nm), comment(comm), namePtr(), commentPtr()
-{}
-
-std::string MenuOption::getName() const {
-	if (namePtr) return *namePtr;
-	if (!name.empty()) return name;
-	if (value) return value->getValue();
-	return "";
-}
-
-const std::string& MenuOption::getComment() const { return commentPtr ? *commentPtr : comment; }
-
-bool MenuOption::isActive() const {
-	if (type == Type::CHANGE_VALUE) {
-		if (!value) return false;
-		if (value->getType() == "option_list" && value->ol().size() <= 1) return false;
-	}
-	return true;
-}
-
-
-Menu::Menu(): m_state(menus::state()) {}
-
-MenuOption &Menu::add(MenuOption opt) {
-	root_options.emplace_back(std::move(opt));
-	clear(true); // Adding resets menu stack
-	return root_options.back();
-}
-
-void Menu::move(int dir) {
-	m_state.step(dir, getOptions().size());
-}
-
-void Menu::select(unsigned sel) {
-	m_state.select(sel, getOptions().size());
-}
-
-menus::Layout Menu::layout(menus::Style style, double depth, double selection) const {
-	auto const& items = getOptions();
-	bool showValue = !items.empty() && items.at(curIndex()).type == MenuOption::Type::CHANGE_VALUE;
-	return m_state.layout(style, items.size(), showValue, depth, selection);
-}
-
-void Menu::navigate(Game& game, Audio& audio, menus::Style style, input::NavButton button) {
-	switch (m_state.navigate(style, button, getOptions().size())) {
-		case menus::Action::Idle: break;
-		case menus::Action::Pause: audio.togglePause(); break;
-		case menus::Action::ReturnHome: game.activateScreen("Intro"); break;
-		case menus::Action::Activate: action(game); break;
-		case menus::Action::Decrease: action(game, -1); break;
-	}
-}
 
 void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, unsigned depth, ConfigItem* value) {
 	if (event.type != SDL_KEYDOWN) return;
@@ -100,56 +43,6 @@ void changeMenuValue(Game& game, ConfigItem& value, int direction) {
 			throw;
 		}
 	}
-}
-
-void Menu::action(Game& game, int dir) {
-	if (empty()) return;  // Nothing selected (current() would throw)
-	switch (current().type) {
-		case MenuOption::Type::CHANGE_VALUE:
-			if (current().value) {
-				SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", current().getName());
-				changeMenuValue(game, *current().value, dir);
-			}
-			break;
-		case MenuOption::Type::SET_AND_CLOSE:
-			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
-			if (current().value) *(current().value) = current().newValue;
-			[[fallthrough]];  // Continuing to CLOSE_SUBMENU is intentional
-		case MenuOption::Type::CLOSE_SUBMENU: {
-			closeSubmenu();
-			break;
-		}
-		case MenuOption::Type::ACTIVATE_SCREEN: {
-			std::string screen = current().newValue.s();
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen={}...", screen);
-			clear();
-			if (screen.empty()) game.finished();
-			else game.activateScreen(screen);
-			break;
-		}
-		case MenuOption::Type::CALLBACK_FUNCTION: {
-			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", current().getName());
-			// A callback may rebuild its own menu while running.
-			if (auto callback = current().callback) callback();
-			break;
-		}
-	}
-}
-
-void Menu::clear(bool save_root) {
-	if (!save_root) root_options.clear();
-	m_state.reset();
-}
-
-void Menu::closeSubmenu() {
-	m_state.back();
-}
-
-void Menu::drawOverlay(Window& window, ThemeInstrumentMenu& theme) {
-	if (empty()) return;
-	auto const& items = getOptions();
-	drawMenuOverlay(window, theme, dimensions, items.size(), curIndex(), current().getComment(),
-		[&](std::size_t index) { return items[index].getName(); });
 }
 
 void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, Dimensions& dimensions,

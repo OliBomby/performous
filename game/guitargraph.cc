@@ -79,7 +79,7 @@ void GuitarGraph::finalizeTrackChange() {
 		throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
 	m_neck = std::make_unique<Texture>(findFile(std::string(m_tracks->neck())));
 	setupJoinMenu();
-	if (search == instrument::Search::Keep) m_menu.select(1);
+	if (search == instrument::Search::Keep) m_menu.nav.select(1, m_menu.rows.size());
 }
 
 bool GuitarGraph::selectLevel(int level) {
@@ -117,7 +117,7 @@ void GuitarGraph::engine() {
 		}
 		if (control.dispatch == instrument::Dispatch::Reopen) {
 			setupJoinMenu();
-			m_menu.open();
+			m_menu.nav.open = true;
 			break;
 		}
 		if (control.dispatch != instrument::Dispatch::Play || m_audio.isPaused()) continue;
@@ -134,7 +134,7 @@ void GuitarGraph::saveReport() {
 	recording::Options options{};
 	options.instrument = m_drums ? recording::Instrument::Drums : recording::Instrument::Guitar;
 	options.settings = readSettings();
-	options.lefty = m_leftymode.b();
+	options.lefty = m_menu.lefty;
 	options.pro = m_engine.proMode();
 	options.bre = m_song.hasBRE;
 	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options);
@@ -260,7 +260,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 
 	for (unsigned fret = 0; fret < m_pads; ++fret) {
 		bool powered = !(m_drums && fret == 0) && m_engine.starpower() > 0.01f;
-		m_effects->flames(fret, m_drums, m_leftymode.b(), m_vertices);
+		m_effects->flames(fret, m_drums, m_menu.lefty, m_vertices);
 		if (!m_vertices.empty()) {
 			UseTexture texture(window, powered ? m_flame_godmode : m_flame);
 			drawQuads(m_vertices);

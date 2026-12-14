@@ -92,7 +92,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +	m_autoEnd = end;
 +	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
-+	m_menu.close();
++	m_menu.nav.open = false;
  }
  
  void DanceGraph::onStop() {
@@ -162,12 +162,12 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +void GuitarGraph::autoplay(nlohmann::json const& p, double end) {
 +	if (!m_drums && !p["track"].get<std::string>().empty()) setTrack(p["track"].get<std::string>());
 +	if (!selectLevel(p["level"].get<int>())) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
-+	m_leftymode.b() = p.value("lefty", false);
++	m_menu.lefty = p.value("lefty", false);
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
 +	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
-+	m_menu.close();
++	m_menu.nav.open = false;
  }
  
  void GuitarGraph::saveReport() {

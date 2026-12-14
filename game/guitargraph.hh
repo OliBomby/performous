@@ -72,7 +72,7 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void drawNote(unsigned fret, Color, double tBeg, double tEnd, float whammy = 0.0f, bool tappable = false, bool hit = false, double hitAnim = 0.0, double releaseTime = 0.0);
 	void drawDrumfill(double tBeg, double tEnd);
 	void drawInfo(double time);
-	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_leftymode.b()); }
+	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_menu.lefty); }
 	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
 	// Gameplay rules and scoring
 	GuitarEngine m_engine;

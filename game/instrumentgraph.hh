@@ -11,7 +11,6 @@
 #include "texture.hh"
 #include "opengl_text.hh"
 #include "graphic/glutil.hh"
-#include "menu.hh"
 #include "screen.hh"
 #include "fs.hh"
 #include "util.hh"
@@ -101,7 +100,7 @@ public:
 	// General getters
 	bool joining(double time) const { return m_player.joining(time); }
 	bool ready() const { return m_player.ready; };
-	bool menuOpen() const { return m_menu.isOpen(); }
+	bool menuOpen() const { return m_menu.nav.open; }
 	void position(float cx, float width) { m_cx.setTarget(cx); m_width.setTarget(width); }
 	virtual double correctness() const { return 1.0; }
 	virtual unsigned getScore() const = 0;
@@ -118,7 +117,8 @@ public:
 	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
 	typedef std::vector<Popup> Popups;
 	Popups m_popups;
-	Menu m_menu;
+	instrument::Panel m_menu;
+	Dimensions m_menuDimensions;
 
 	rust::Box<instrument::Tracks> m_tracks;
 	virtual int currentLevel() const = 0;
@@ -128,6 +128,7 @@ public:
 	void setTrack(std::string const& name);
 	bool selectDifficulty(instrument::Search search, int delta = 0);
 	void setupJoinMenu();
+	std::string leftyComment() const;
 	void updateJoinMenu();
 	void adjustSelection();
 
@@ -149,15 +150,6 @@ public:
 	SvgTxtTheme m_text;
 	std::unique_ptr<SvgTxtThemeSimple> m_popupText;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
-
-	// Dynamic stuff for join menu
-	ConfigItem m_selectedTrack; /// menu modifies this to select track
-	ConfigItem m_selectedDifficulty; /// menu modifies this to select difficulty
-	ConfigItem m_rejoin; /// menu sets this if we want to re-join
-	ConfigItem m_leftymode; /// switch guitar notes to right-to-left direction
-	std::string m_trackOpt;
-	std::string m_difficultyOpt;
-	std::string m_leftyOpt;
 
 	// Misc counters etc.
 	unsigned m_pads; /// how many panels the current gaming mode uses

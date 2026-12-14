@@ -44,14 +44,19 @@ The most recent completed changes are as follows.
   `07acb2fa` makes Ninja recheck C++ objects when Rust headers change.
 * `c1b72758` moves preview timers and cover brightness to Rust.
   `6ea65c29` builds the main and settings menu pages in Rust.
-  `d9bf573e` optimizes the sort implementations. The Rust stage now owns
-  vocal setup and pause menus in `src/sing/menu.rs`. Keep navigation and
+  `d9bf573e` optimizes the sort implementations. `eb1dc10a` moves the
+  vocal setup and pause menus to `src/sing/menu.rs`. Keep navigation and
   cursor changes together in Rust. The desktop duet replay exposed a
   mismatch when the host passed the command back to Rust to move the cursor.
 
+* `daf68930` moves the browser playlist popup and removes native menu
+  callbacks from the path picker and playlist viewer. The Rust instrument
+  panel in `src/instrument/panel.rs` replaces the last native Menu instances.
+  Keep the replay generation patch in sync with instrument and stage changes.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
-ownership, menu construction and drawing, the song objects and loading thread,
+ownership, drawing, the song objects and loading thread,
 live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server dispatcher also remains. Preserve the web frontend. Finish the Rust
@@ -61,11 +66,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The stage menu changes passed 239 Rust tests on stable, release and 1.88.
+The instrument menu changes passed 242 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 294 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 six decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 234 tests under Wine. A full desktop run of the
+Windows Rust suite passed 237 tests under Wine. A full desktop run of the
 changing-format song completed. The 620-block normal playback capture
 matched all 317,440 reference samples. Miri was unavailable. Wine is
 partial coverage. The later 512-song benchmark improved all eleven sort

@@ -13,7 +13,7 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_audio(audio), m_song(song),
   m_dev(dev),
   m_cx(0.0, 0.2), m_width(0.5, 0.4),
-  m_menu(),
+  m_menu(instrument::panel()),
   m_tracks(instrument::tracks(dev->type)),
   m_button(findFile("button.svg")),
   m_arrow_up(findFile("arrow_button_up.svg")),
@@ -21,10 +21,6 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_arrow_left(findFile("arrow_button_left.svg")),
   m_arrow_right(findFile("arrow_button_right.svg")),
   m_text(findFile("sing_timetxt.svg"), config["graphic/text_lod"].f()),
-  m_selectedTrack(),
-  m_selectedDifficulty(0),
-  m_rejoin(false),
-  m_leftymode(false),
   m_pads(),
   m_player(instrument::participate(m_audio.getPosition()))
 {
@@ -65,48 +61,30 @@ void InstrumentGraph::changeDifficulty(int dir) {
 	selectDifficulty(instrument::Search::Step, dir);
 }
 
+std::string InstrumentGraph::leftyComment() const {
+	if (getGraphType() == input::DevType::DANCEPAD) return {};
+	return _("Toggle lefty-mode") + "\n (" + (m_menu.lefty ? _("ON") : _("OFF")) + ")";
+}
+
 void InstrumentGraph::setupJoinMenu() {
-	m_menu.clear();
-	updateJoinMenu();
-	m_menu.add(MenuOption(_("Ready!"), _("Start performing!")));
-	if (getGraphType() != input::DevType::DRUMS) {
-		ConfigItem::OptionList names;
-		for (auto const& track: m_tracks->entries()) names.emplace_back(std::string(track.name));
-		m_selectedTrack = ConfigItem(std::move(names));
-		m_selectedTrack.select(static_cast<unsigned short>(m_tracks->index()));
-		m_menu.add(MenuOption("", _("Select track"))).changer(m_selectedTrack);
-		m_menu.back().setDynamicName(m_trackOpt);
-	}
-	ConfigItem::OptionList levels;
-	unsigned short selected = 0;
-	for (int level: m_tracks->levels()) {
-		if (level == currentLevel()) selected = static_cast<unsigned short>(levels.size());
-		levels.push_back(std::to_string(level));
-	}
-	if (levels.empty()) throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
-	m_selectedDifficulty = ConfigItem(std::move(levels));
-	m_selectedDifficulty.select(selected);
-	m_menu.add(MenuOption("", _("Select difficulty"))).changer(m_selectedDifficulty);
-	m_menu.back().setDynamicName(m_difficultyOpt);
-	if (getGraphType() != input::DevType::DANCEPAD) {
-		m_menu.add(MenuOption(_("Lefty-mode"), "")).changer(m_leftymode);
-		m_menu.back().setDynamicComment(m_leftyOpt);
-	}
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
+	if (!m_menu.join(*m_tracks, currentLevel(), {
+		{_("Ready!"), _("Start performing!")},
+		{getTrack(), _("Select track")},
+		{getDifficultyString(), _("Select difficulty")},
+		{_("Lefty-mode"), leftyComment()},
+		{_("Quit"), _("Exit to song browser")}
+	})) throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
 }
 
 void InstrumentGraph::updateJoinMenu() {
-	m_trackOpt = getTrack();
-	m_difficultyOpt = getDifficultyString();
-	if (getGraphType() != input::DevType::DANCEPAD)
-		m_leftyOpt = _("Toggle lefty-mode") + "\n (" + (m_leftymode.b() ? _("ON") : _("OFF")) + ")";
+	m_menu.refresh(getTrack(), getDifficultyString(), leftyComment());
 }
 
 void InstrumentGraph::adjustSelection() {
-	auto change = m_tracks->change(m_selectedTrack.getSelection(), m_selectedDifficulty.getSelection(), currentLevel(), m_rejoin.b());
+	auto change = m_tracks->adjust(m_menu, currentLevel());
 	using instrument::Choice;
 	switch (change.choice) {
-		case Choice::Track: setTrack(m_selectedTrack.so()); break;
+		case Choice::Track: finalizeTrackChange(); break;
 		case Choice::Level: selectLevel(change.level); break;
 		case Choice::Rejoin:
 			unjoin();
@@ -120,14 +98,14 @@ void InstrumentGraph::adjustSelection() {
 }
 
 void InstrumentGraph::setupPauseMenu() {
-	m_menu.clear();
-	m_menu.add(MenuOption(_("Resume"), _("Back to performing!")));
-	if (canSaveReport()) m_menu.add(MenuOption(_("Save for a bug report"), _("Save this game so that it\ncan be attached to a bug report"))).call([this] { saveReport(); });
-	m_menu.add(MenuOption(_("Rejoin"), _("Change selections"))).changer(m_rejoin);
-	m_menu.add(MenuOption(_("Restart"), _("Start the song\nfrom the beginning"))).screen("Sing");
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
+	m_menu.pause(canSaveReport(), {
+		{_("Resume"), _("Back to performing!")},
+		{_("Save for a bug report"), _("Save this game so that it\ncan be attached to a bug report")},
+		{_("Rejoin"), _("Change selections")},
+		{_("Restart"), _("Start the song\nfrom the beginning")},
+		{_("Quit"), _("Exit to song browser")}
+	});
 }
-
 
 void InstrumentGraph::doUpdates() {
 	if (m_player.show_pause_menu(menuOpen())) {
@@ -144,35 +122,44 @@ void InstrumentGraph::quit(int) {
 }
 
 void InstrumentGraph::toggleMenu(int forcestate) {
-	if (forcestate == 1) { m_menu.open(); return; }
-	else if (forcestate == 0) { m_menu.close(); return; }
-	m_menu.toggle();
+	m_menu.nav.open = forcestate == 1 || (forcestate != 0 && !m_menu.nav.open);
 }
 
 
 instrument::Route InstrumentGraph::route(input::Event const& event, double time) {
-	return m_player.route({getGraphType(), isKeyboard(), m_leftymode.b(), menuOpen(), event.source.type,
+	return m_player.route({getGraphType(), isKeyboard(), m_menu.lefty, menuOpen(), event.source.type,
 		event.nav, to_underlying(event.button.id), event.value}, time);
 }
 
 void InstrumentGraph::applyMenu(instrument::Route const& route) {
-	using instrument::Action;
-	switch (route.action) {
-		case Action::Open: m_menu.open(); break;
-		case Action::Close: m_menu.close(); break;
-		case Action::Previous: m_menu.move(-1); break;
-		case Action::Next: m_menu.move(1); break;
-		case Action::Increase: m_menu.action(m_game, 1); break;
-		case Action::Decrease: m_menu.action(m_game, -1); break;
-		case Action::Idle: break;
+	if (route.action == instrument::Action::Idle && !route.fret_action) return;
+	using instrument::PanelEffect;
+	for (auto const& response: m_menu.apply(route, *m_tracks)) {
+		switch (response.effect) {
+			case PanelEffect::Idle: break;
+			case PanelEffect::Changed:
+				SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", std::string(response.name));
+				break;
+			case PanelEffect::Report:
+				SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(response.name));
+				saveReport();
+				break;
+			case PanelEffect::Restart:
+				SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Sing...");
+				m_game.activateScreen("Sing");
+				break;
+			case PanelEffect::Quit:
+				SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Songs...");
+				m_game.activateScreen("Songs");
+				break;
+		}
 	}
-	if (route.fret_action) m_menu.action(m_game, route.fret_action);
 }
 
 void InstrumentGraph::drawMenu() {
 	auto& window = m_game.getWindow();
 	ViewTrans view(window, static_cast<float>(m_cx.get()), 0.0f, 0.75f);  // Apply a per-player local perspective
-	if (m_menu.empty()) return;
+	if (m_menu.rows.empty()) return;
 	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
 	if (getGraphType() == input::DevType::DANCEPAD) dimensions.screenTop().middle().stretch(static_cast<float>(m_width.get()), 1.0);
 	else dimensions.screenBottom().middle().fixedWidth(static_cast<float>(std::min(m_width.get(), 0.5)));
@@ -182,10 +169,10 @@ void InstrumentGraph::drawMenu() {
 	m_arrow_down.dimensions.stretch(0.05f, 0.05f);
 	m_arrow_left.dimensions.stretch(0.05f, 0.05f);
 	m_arrow_right.dimensions.stretch(0.05f, 0.05f);
-	const auto cur = &m_menu.current();
-	float w = m_menu.dimensions.w();
-	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_leftymode.b(), w, m_width.get(),
-		th.option_selected.h(), m_menu.getOptions().size());
+	auto const& cur = m_menu.rows.at(m_menu.nav.selected);
+	float w = m_menuDimensions.w();
+	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_menu.lefty, w, m_width.get(),
+		th.option_selected.h(), m_menu.rows.size());
 	Transform trans(window, glmath::scale(layout.scale));
 	th.bg.dimensions.middle().center().stretch(w, layout.height);
 	th.bg.draw(window);
@@ -201,12 +188,12 @@ void InstrumentGraph::drawMenu() {
 		text.draw(window, label);
 	};
 	unsigned i = 0;
-	for (auto it = m_menu.begin(); it != m_menu.end(); ++it, ++i) {
-		auto menutext = it->getName();
-		auto& text = cur == &*it ? th.option_selected : th.getCachedOption(menutext);
-		if (cur == &*it) {
+	for (auto const& row: m_menu.rows) {
+		auto menutext = std::string(row.caption.name);
+		auto& text = i == m_menu.nav.selected ? th.option_selected : th.getCachedOption(menutext);
+		if (i == m_menu.nav.selected) {
 			bool up = layout.up_down && i > 0;
-			bool down = layout.up_down && i + 1 < m_menu.getOptions().size();
+			bool down = layout.up_down && i + 1 < m_menu.rows.size();
 			arrow(m_arrow_left, layout.left, layout.y);
 			arrow(m_arrow_right, layout.right, layout.y);
 			if (up) arrow(m_arrow_up, layout.vertical, layout.y - layout.step);
@@ -218,20 +205,21 @@ void InstrumentGraph::drawMenu() {
 				if (layout.drum_keys && down) hint('O', layout.y + layout.step);
 			}
 		}
-		ColorTrans c(window, Color::alpha(it->isActive() ? 1.0f : 0.5f));
+		ColorTrans c(window, Color::alpha(row.enabled ? 1.0f : 0.5f));
 		text.dimensions.middle(layout.text).center(layout.y);
 		text.draw(window, menutext);
 		layout.advance(text.w());
+		++i;
 	}
 	// Draw comment text
-	if (cur->getComment() != "") {
+	if (!cur.caption.comment.empty()) {
 		//th.comment_bg.dimensions.middle().screenBottom(-0.2);
 		//th.comment_bg.draw();
 		th.comment.dimensions.middle().screenBottom(-0.12f);
-		th.comment.draw(window, cur->getComment());
+		th.comment.draw(window, std::string(cur.caption.comment));
 	}
 	// Save the calculated menu dimensions
-	m_menu.dimensions.stretch(layout.widest, layout.height);
+	m_menuDimensions.stretch(layout.widest, layout.height);
 }
 
 void InstrumentGraph::drawPopups() {
@@ -252,7 +240,7 @@ void InstrumentGraph::handleCountdown(double time, double firstNote) {
 
 void InstrumentGraph::unjoin() {
 	m_player = instrument::participate(getNaN());
-	m_rejoin.b() = false;
+	m_menu.rejoin = false;
 }
 
 void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path const& notesFile,

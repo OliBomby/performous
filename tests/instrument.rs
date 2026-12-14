@@ -319,3 +319,82 @@ fn dance_levels_do_not_wrap_and_track_changes_precede_level_changes() {
     dance.cycle(0);
     assert_eq!(dance.current(), "dance-single");
 }
+
+#[test]
+fn join_panel_applies_frets_after_navigation_and_keeps_lefty_between_menus() {
+    use performous_core::instrument::{
+        ffi::{Item, JoinLabels, PanelEffect, PauseLabels},
+        panel,
+    };
+    let mut list = tracks(DevType::GUITAR);
+    let mut options = panel();
+    assert!(!options.join(&list, 1, JoinLabels::default()));
+    list.add_band(&song_band(&["Guitar", "Bass"], &[60, 65, 77, 85, 96]));
+    assert!(list.start(0));
+    assert!(options.join(&list, 1, JoinLabels::default()));
+    assert_eq!(options.rows.len(), 5);
+    options.refresh("Lead".into(), "Easy".into(), "OFF".into());
+    let mut player = participate(0.);
+    let mut hit = |button, nav| {
+        player.route(
+            Control {
+                menu: true,
+                nav,
+                ..press(DevType::GUITAR, button)
+            },
+            0.,
+        )
+    };
+    let effects = options.apply(&hit(GUITAR_GREEN, NavButton::DOWN), &list);
+    assert_eq!(effects[1].effect, PanelEffect::Changed);
+    assert_eq!(effects[1].name, "Lead");
+    assert_eq!(list.adjust(&options, 1).choice, Choice::Track);
+    assert_eq!(list.current(), "Bass");
+    assert!(options.join(&list, 1, JoinLabels::default()));
+    options.nav.select(1, options.rows.len());
+    options.apply(&hit(GUITAR_RED, NavButton::DOWN), &list);
+    assert_eq!(list.adjust(&options, 1).level, 3);
+    options.apply(&hit(GUITAR_RED, NavButton::DOWN), &list);
+    assert!(options.lefty);
+    options.apply(&hit(GUITAR_PICK_UP, NavButton::CANCEL), &list);
+    options.pause(true, PauseLabels::default());
+    assert!(options.lefty && !options.nav.open);
+    assert_eq!(options.rows[1].item, Item::Report);
+    let report = options.apply(&hit(GUITAR_RED, NavButton::DOWN), &list);
+    assert_eq!(report[1].effect, PanelEffect::Report);
+    options.apply(&hit(GUITAR_RED, NavButton::DOWN), &list);
+    assert_eq!(list.adjust(&options, 3).choice, Choice::Rejoin);
+    let restart = options.apply(&hit(GUITAR_RED, NavButton::DOWN), &list);
+    assert_eq!(restart[1].effect, PanelEffect::Restart);
+    assert!(options.rows.is_empty());
+    options.pause(false, PauseLabels::default());
+    assert_eq!(options.rows[1].item, Item::Rejoin);
+}
+
+#[test]
+fn join_panel_hides_unavailable_options_and_dims_fixed_choices() {
+    use performous_core::instrument::{
+        ffi::{Item, JoinLabels},
+        panel,
+    };
+    let mut options = panel();
+    for device in [DevType::DRUMS, DevType::GUITAR] {
+        let mut list = tracks(device);
+        list.add_band(&song_band(&["Guitar", "Drums"], &[85]));
+        assert!(list.start(0));
+        assert!(options.join(&list, 0, JoinLabels::default()));
+        let mut rows = options.rows.iter();
+        assert_eq!(rows.next().unwrap().item, Item::Close);
+        if device == DevType::GUITAR {
+            let track = rows.next().unwrap();
+            assert!(!track.enabled);
+            assert_eq!(track.item, Item::Track);
+        }
+        let difficulty = rows.next().unwrap();
+        assert!(!difficulty.enabled);
+        assert_eq!(difficulty.item, Item::Difficulty);
+        assert_eq!(rows.next().unwrap().item, Item::Lefty);
+        assert_eq!(rows.next().unwrap().item, Item::Quit);
+        assert!(rows.next().is_none());
+    }
+}

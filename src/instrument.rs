@@ -1,5 +1,7 @@
 //! Shared participation, countdown and menu presentation for dance and band players.
 mod controls;
+mod panel;
+pub use panel::panel;
 mod tracks;
 pub use crate::game::miss_sample;
 use crate::input::ffi::DevType;
@@ -10,6 +12,11 @@ pub use tracks::{Tracks, level_name, tracks};
 #[cxx::bridge(namespace = "instrument")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/menu.rs.h");
+        #[namespace = "menus"]
+        type Caption = crate::menu::ffi::Caption;
+        #[namespace = "menus"]
+        type State = crate::menu::ffi::State;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type DanceTracks = crate::charts::ffi::DanceTracks;
@@ -118,7 +125,69 @@ pub mod ffi {
         choice: Choice,
         level: i32,
     }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Item {
+        Close,
+        Track,
+        Difficulty,
+        Lefty,
+        Rejoin,
+        Report,
+        Restart,
+        Quit,
+    }
+    #[derive(Debug)]
+    struct PanelRow {
+        caption: Caption,
+        item: Item,
+        enabled: bool,
+    }
+    #[derive(Debug, Default)]
+    struct JoinLabels {
+        ready: Caption,
+        track: Caption,
+        level: Caption,
+        lefty: Caption,
+        quit: Caption,
+    }
+    #[derive(Debug, Default)]
+    struct PauseLabels {
+        resume: Caption,
+        report: Caption,
+        rejoin: Caption,
+        restart: Caption,
+        quit: Caption,
+    }
+    #[derive(Debug)]
+    struct Panel {
+        nav: State,
+        rows: Vec<PanelRow>,
+        track: u16,
+        difficulty: u16,
+        lefty: bool,
+        rejoin: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum PanelEffect {
+        Idle,
+        Changed,
+        Report,
+        Restart,
+        Quit,
+    }
+    #[derive(Debug, Default)]
+    struct Response {
+        effect: PanelEffect,
+        name: String,
+    }
     extern "Rust" {
+        fn panel() -> Panel;
+        fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
+        fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
+        fn refresh(self: &mut Panel, track: String, level: String, lefty: String);
+        fn apply(self: &mut Panel, route: &Route, tracks: &Tracks) -> [Response; 2];
+        fn adjust(self: &mut Tracks, panel: &Panel, current: i32) -> Change;
+
         type Tracks;
         fn tracks(device: DevType) -> Box<Tracks>;
         fn add_band(self: &mut Tracks, band: &Band);
@@ -132,13 +201,6 @@ pub mod ffi {
         fn levels(self: &Tracks) -> &[i32];
         fn neck(self: &Tracks) -> &'static str;
         fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
-        fn change(
-            self: &Tracks,
-            track: usize,
-            difficulty: usize,
-            current: i32,
-            rejoin: bool,
-        ) -> Change;
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
         fn level_name(device: DevType, level: i32) -> &'static str;
         fn miss_sample(drums: bool, fret: u32) -> &'static str;
