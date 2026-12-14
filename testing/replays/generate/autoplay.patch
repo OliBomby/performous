@@ -7,9 +7,9 @@ diff --git a/game/audio.cc b/game/audio.cc
  #include "performous-core/src/settings.rs.h"
  #include "audio.hh"
  #include "rust/cxx.h"
-@@ -235,7 +237,15 @@
- 		da::sample_const_iterator it = da::sample_const_iterator(inbuf + i, in);
- 		mics[i]->input(it, it + frames);
+@@ -155,7 +157,15 @@
+ 		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used
+ 		mics[i]->input({inbuf, static_cast<std::size_t>(frames) * mics.size()}, mics.size(), i);
  	}
 -	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
 +	if (!(outptr && outbuf)) return paContinue;

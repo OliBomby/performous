@@ -1,38 +1,25 @@
 #pragma once
 
-#include "ringbuffer.hh"
+#include "performous-core/src/playback.rs.h"
 #include <string>
 
-static const unsigned FFT_P = 10;
-static const std::size_t FFT_N = 1 << FFT_P;
-
- /** class to analyze input audio and transform it to frequency domain to get tone data */
 class Analyzer {
   public:
-	Analyzer(const Analyzer&) = delete;
-	const Analyzer& operator=(const Analyzer&) = delete;
-	/// constructor
 	Analyzer(double rate, std::string id, unsigned step = 200);
-	/** Add input data to buffer. This is thread-safe (against other functions). **/
-	template <typename InIt> void input(InIt begin, InIt end) {
-		m_buf.insert(begin, end);
-		m_passthrough.insert(begin, end);
+	microphone::Microphone const& microphone() const { return *m_mic; }
+	void input(rust::Slice<float const> samples, std::size_t channels = 1, std::size_t channel = 0) {
+		m_mic->capture(samples, channels, channel);
 	}
-	/** Call this to process all data input so far. **/
-	void process();
-	void practice(std::size_t index, microphone::Practice& frame);
-	vocals::Reading reading(double tuning) { return m_analyzer->reading(tuning); }
-	auto getTones() const { return m_analyzer->tones(); }
-	double getPeak() const { return m_analyzer->peak(); }
-	/** Give data away for mic pass-through */
+	void process() { m_mic->process(); }
+	void practice(std::size_t index, microphone::Practice& frame) { m_mic->practice(index, frame); }
+	vocals::Reading reading(double tuning) { return m_mic->reading(tuning); }
+	auto getTones() const { return m_mic->tones(); }
+	double getPeak() const { return m_mic->peak(); }
 	void output(float* begin, float* end, double rate);
-	/** Returns the id (color name) of the mic */
 	std::string const& getId() const { return m_id; }
 
   private:
 	std::string m_id;
-	RingBuffer<2 * FFT_N> m_buf;
-	RingBuffer<4096> m_passthrough;
+	rust::Box<microphone::Microphone> m_mic;
 	rust::Box<microphone::Monitor> m_monitor;
-	rust::Box<microphone::Analyzer> m_analyzer;
 };

@@ -66,7 +66,11 @@ or packaging procedure for the desktop executable, dependencies and data.
   drum samples, parses device strings, matches and assigns audio devices,
   builds the device grid and verifies opened channels. The host enumerates
   PortAudio hardware and opens the streams. Rust synchronizes the playback
-  clock and mixes the tracks, crossfades and effects. Each decoder and
+  clock and mixes the tracks, crossfades and effects. Rust separates
+  interleaved microphone channels into independent analysis and monitor
+  rings. The Rust scoring worker owns its microphone handles, session and
+  playback position reader. It wakes and joins on shutdown without keeping
+  references to C++ players, hardware or the current song. Each decoder and
   mixer share a bounded PCM buffer. The render and scoring threads can
   seek or query the clock without borrowing the mixer's working buffers.
   Rust handles the playback queue, crossfade order, command batches, pause,
@@ -169,7 +173,12 @@ tests and native replay suite are in the repository.
   band/dance songs produced 26,245 identical output lines.
 * The microphone comparison used 1,500 blocks across 11,025, 22,050, 44,100,
   48,000 and 96,000 Hz. Peak levels, detected tones and harmonics, selected
-  frequencies and monitor samples matched the reference output.
+  frequencies and monitor samples matched the reference output. This
+  comparison was repeated after moving the scoring thread. All 79 practice
+  frames, 28 simulated vocal frames and 48 synchronized results frames
+  matched. In one silent run the first sampled frame differed by 107
+  pixels on the progress bar. It matched the C++ frame with audio still
+  preloading exactly. A second run matched all 28 silent frames.
 * Geometry comparisons covered 240,000 karaoke bar vertices, 30,000 star
   placements, 225,248 pitch-wave vertices, 50,000 fret heads and 730,385
   sustain rows. All compared values matched.

@@ -1,10 +1,9 @@
 #include "player.hh"
 
-#include "analyzer.hh"
 #include "microphones.hh"
 
-Player::Player(VocalTrack& vocal, Analyzer& analyzer, vocals::Session& session):
-  m_vocal(vocal), m_analyzer(analyzer), m_color(getMicrophoneColor(analyzer.getId())),
+Player::Player(VocalTrack& vocal, std::string const& mic, vocals::Session& session):
+  m_vocal(vocal), m_color(getMicrophoneColor(mic)),
   m_score(), m_prevLineScore(-1.0), m_feedbackFader(0.0, 2.0), m_activitytimer() {
 	rust::Vec<vocals::Note> notes;
 	notes.reserve(vocal.notes.size());
@@ -13,10 +12,6 @@ Player::Player(VocalTrack& vocal, Analyzer& analyzer, vocals::Session& session):
 		notes.push_back({n.begin, n.end, n.note, static_cast<std::uint8_t>(n.type)});
 	}
 	session.add(std::move(notes), vocal.m_scoreFactor, vocal.endTime);
-}
-
-vocals::Reading Player::reading() const {
-	return m_analyzer.reading(m_vocal.tuning);
 }
 
 void Player::apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights) {

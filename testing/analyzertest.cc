@@ -25,7 +25,7 @@ struct UnitTest_Analyzer : public testing::Test {
 			data[n] = s;
 		}
 
-		analyzer.input(data.begin(), data.end());
+		analyzer.input({data.data(), data.size()});
 	}
 
 	Analyzer analyzer{Analyzer(48000, "id")};

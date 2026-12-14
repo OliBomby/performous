@@ -150,10 +150,10 @@ void Device::stop() {
 }
 
 int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames) try {
+	if (frames <= 0) return paContinue;
 	for (std::size_t i = 0; i < mics.size(); ++i) {
 		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used
-		da::sample_const_iterator it = da::sample_const_iterator(inbuf + i, in);
-		mics[i]->input(it, it + frames);
+		mics[i]->input({inbuf, static_cast<std::size_t>(frames) * mics.size()}, mics.size(), i);
 	}
 	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
 	return paContinue;
@@ -317,7 +317,8 @@ void Audio::fadeoutCurrent(double fadeTime) {
 	self->output.bus->fade_out(getSR(), fadeTime);
 }
 
-double Audio::getPosition() const { return self->output.bus->position(); }
+playback::Output const& Audio::output() const { return *self->output.bus; }
+double Audio::getPosition() const { return output().position(); }
 double Audio::getLength() const { return self->output.bus->duration(); }
 bool Audio::isPlaying() const { return self->output.bus->playing(); }
 void Audio::seek(double offset) { self->output.bus->seek_all(offset, true); }

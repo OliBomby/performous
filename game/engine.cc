@@ -1,32 +1,29 @@
-#include "performous-core/src/settings.rs.h"
 #include "engine.hh"
 
 #include "audio.hh"
 #include "analyzer.hh"
 #include "song.hh"
 #include "database.hh"
-#include "configuration.hh"
 #include "log.hh"
-#include <iostream>
-#include <list>
-
-const double Engine::TIMESTEP = 0.01;
+#include <stdexcept>
 
 Engine::Engine(Audio& audio, VocalTrackPtrs vocals, Database& database):
-  m_audio(audio), m_session(vocals::new_session()), m_quit(), m_database(database)
+  m_session(vocals::new_session()), m_worker(microphone::worker())
 {
-	auto& analyzers = m_audio.analyzers();
+	auto& analyzers = audio.analyzers();
 	if (analyzers.size() != vocals.size()) throw std::logic_error("Engine requires the same number of vocal tracks as there are analyzers.");
 	// Clear old player information
-	m_database.cur.clear();
-	m_database.scores.clear();
+	database.cur.clear();
+	database.scores.clear();
 	unsigned i = 0;
 	for (Analyzer& a: analyzers) {
-		m_database.cur.emplace_back(*vocals.at(i), a, *m_session);
-		m_players.push_back(&m_database.cur.back());
+		auto& vocal = *vocals.at(i);
+		m_worker->listen(a.microphone(), vocal.tuning);
+		database.cur.emplace_back(vocal, a.getId(), *m_session);
+		m_players.push_back(&database.cur.back());
 		++i;
 	}
-	m_thread.reset(new std::thread(std::ref(*this)));
+	m_worker->start(*m_session, audio.output());
 }
 
 // Only the render thread writes to the graph, pitch history, and feedback animations.
@@ -39,19 +36,6 @@ void Engine::present() {
 	}
 }
 
-void Engine::operator()() try {
-	std::vector<vocals::Reading> readings;
-	readings.reserve(m_players.size());
-	while (!m_quit) {
-		for (auto* player: m_players) player->m_analyzer.process();
-		double t = m_audio.getPosition() - settings::round_trip();
-		double delay = m_session->delay(t);
-		if (delay > 0.0) { std::this_thread::sleep_for(delay * 1s); continue; }
-		readings.clear();
-		for (auto* player: m_players) readings.push_back(player->reading());
-		m_session->record({readings.data(), readings.size()}, settings::difficulty());
-	}
-} catch (std::exception const& e) {
-	// An exception escaping a thread function calls std::terminate: stop scoring instead of killing the game
-	SpdLogger::error(LogSystem::SINGING, "Singing engine stopped, exception={}", e.what());
+void Engine::kill() {
+	if (!m_worker->stop()) SpdLogger::error(LogSystem::SINGING, "Singing engine stopped unexpectedly");
 }

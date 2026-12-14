@@ -51,13 +51,9 @@ pub mod ffi {
         lights: Vec<Light>,
     }
 
+    impl Vec<Note> {}
+
     extern "Rust" {
-        type Session;
-        fn new_session() -> Box<Session>;
-        fn add(self: &mut Session, notes: Vec<Note>, factor: f64, end: f64);
-        fn record(self: &Session, readings: &[Reading], difficulty: u32);
-        fn receive(self: &Session, updates: &mut Updates);
-        fn delay(self: &Session, position: f64) -> f64;
         fn pitch_difference(target: f64, pitch: f64) -> f64;
         fn full(difficulty: u32) -> f64;
         fn nonzero(difficulty: u32) -> f64;
@@ -71,7 +67,7 @@ pub mod ffi {
 }
 
 use ffi::{Feedback, Frame, Light, Note, Reading, Updates};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub fn frequency_to_note(frequency: f64, base: f64) -> f64 {
     let pitch = 69.0 + 12.0 * (frequency / base).ln() / std::f64::consts::LN_2;
@@ -256,8 +252,8 @@ impl Singer {
 
 /// Only the worker changes scoring state. Presentation takes ownership of all
 /// completed ticks in one swap, so it never waits on the worker during drawing.
-#[derive(Default)]
-pub struct Session(Mutex<Scoring>);
+#[derive(Clone, Default)]
+pub struct Session(Arc<Mutex<Scoring>>);
 
 #[derive(Default)]
 struct Scoring {
@@ -282,7 +278,7 @@ impl Session {
             0
         };
         self.0
-            .get_mut()
+            .lock()
             .unwrap_or_else(|e| e.into_inner())
             .voices
             .push((new_singer(notes, factor), ticks));

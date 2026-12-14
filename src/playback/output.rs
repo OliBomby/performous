@@ -60,7 +60,7 @@ struct Synth {
 
 #[derive(Default)]
 pub struct Output {
-    controls: Mutex<Controls>,
+    controls: Arc<Mutex<Controls>>,
     renderer: Mutex<Renderer>,
     samples: Mutex<Vec<Sample>>,
     guide: Mutex<Option<Synth>>,
@@ -88,19 +88,16 @@ impl Output {
         Box::new(Ticket(time))
     }
 
-    fn current(&self, read: fn(&Transport) -> f64) -> f64 {
-        let controls = self.controls();
-        if controls.pending.is_some() {
-            return f64::NAN;
-        }
-        controls.playing.first().map_or(f64::NAN, |time| read(time))
+    pub(crate) fn position_reader(&self) -> impl Fn() -> f64 + Send + use<> {
+        let controls = Arc::clone(&self.controls);
+        move || current(&controls, Transport::position)
     }
 
     pub fn position(&self) -> f64 {
-        self.current(Transport::position)
+        current(&self.controls, Transport::position)
     }
     pub fn duration(&self) -> f64 {
-        self.current(Transport::duration)
+        current(&self.controls, Transport::duration)
     }
     pub fn playing(&self) -> bool {
         let controls = self.controls();
@@ -271,4 +268,12 @@ impl Output {
             );
         }
     }
+}
+
+fn current(controls: &Mutex<Controls>, read: fn(&Transport) -> f64) -> f64 {
+    let controls = controls.lock().unwrap_or_else(|e| e.into_inner());
+    if controls.pending.is_some() {
+        return f64::NAN;
+    }
+    controls.playing.first().map_or(f64::NAN, |time| read(time))
 }

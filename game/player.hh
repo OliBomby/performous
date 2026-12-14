@@ -3,7 +3,7 @@
 #include "fs.hh"
 #include "notes.hh"
 #include "animvalue.hh"
-#include "performous-core/src/vocals.rs.h"
+#include "performous-core/src/playback.rs.h"
 #include "performous-core/src/graph.rs.h"
 
 #include <optional>
@@ -12,14 +12,11 @@
 #include <utility>
 
 class Song;
-class Analyzer;
 
 /// player class
 struct Player {
 	/// currently played vocal track
 	VocalTrack& m_vocal;
-	/// sound analyzer
-	Analyzer& m_analyzer;
 	/// player color for bars, waves, scores
 	Color m_color;
 	/// typedef for pitch
@@ -34,8 +31,7 @@ struct Player {
 	AnimValue m_feedbackFader;
 	/// activity timer
 	unsigned m_activitytimer;
-	Player(VocalTrack& vocal, Analyzer& analyzer, vocals::Session& session);
-	vocals::Reading reading() const;
+	Player(VocalTrack& vocal, std::string const& mic, vocals::Session& session);
 	void apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights);
 	/// player activity singing
 	float activity() const { return static_cast<float>(m_activitytimer / 300.0); }

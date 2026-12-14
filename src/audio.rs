@@ -1,6 +1,8 @@
 //! Microphone buffering, pitch detection and stereo monitoring.
+mod worker;
 use std::f64::consts::{PI, TAU};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+pub use worker::{Microphone, Worker, microphone, worker};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "microphone")]
@@ -19,12 +21,6 @@ pub mod ffi {
         age: usize,
     }
 
-    extern "C++" {
-        include!("performous-core/src/vocals.rs.h");
-        #[namespace = "vocals"]
-        type Reading = crate::vocals::ffi::Reading;
-    }
-
     #[derive(Debug, Default)]
     struct Practice {
         text_db: f64,
@@ -40,9 +36,9 @@ pub mod ffi {
         sharp: bool,
     }
 
+    impl Vec<Tone> {}
+
     extern "Rust" {
-        fn reading(self: &mut Analyzer, tuning: f64) -> Reading;
-        fn practice(self: &mut Analyzer, input: &Samples, index: usize, frame: &mut Practice);
         fn caption(self: &Practice) -> String;
         type Samples;
         fn new_samples(capacity: usize) -> Box<Samples>;
@@ -50,18 +46,6 @@ pub mod ffi {
         fn insert(self: &Samples, data: &[f32]);
         fn read(self: &Samples, data: &mut [f32]) -> bool;
         fn pop(self: &Samples, count: usize);
-
-        type Monitor;
-        fn new_monitor(rate: f64) -> Box<Monitor>;
-        fn mix(self: &mut Monitor, input: &Samples, output: &mut [f32], rate: f64);
-
-        type Analyzer;
-        fn new_analyzer(rate: f64, step: usize) -> Box<Analyzer>;
-        fn process(self: &mut Analyzer, input: &Samples);
-        fn peak(self: &Analyzer) -> f64;
-        fn tones(self: &Analyzer) -> &[Tone];
-        fn fft(self: &Analyzer) -> &[Bin];
-        fn find(self: &mut Analyzer, min: f64, max: f64) -> usize;
     }
 }
 
@@ -110,20 +94,25 @@ impl Samples {
     }
 
     pub fn insert(&self, data: &[f32]) {
+        self.insert_channel(data, 1, 0);
+    }
+
+    fn insert_channel(&self, data: &[f32], channels: usize, channel: usize) {
         let capacity = self.data.len();
-        if capacity == 0 {
+        if capacity == 0 || channel >= channels {
             return;
         }
-        let data = &data[data.len().saturating_sub(capacity)..];
+        let frames = data.len() / channels;
+        let count = frames.min(capacity);
         let start = self.written.load(Ordering::Relaxed);
-        let end = start + data.len() as u64;
+        let end = start + count as u64;
         let oldest = end.saturating_sub(capacity as u64);
         if oldest > self.read.load(Ordering::Acquire) {
             self.read.fetch_max(oldest, Ordering::AcqRel);
         }
         let mut i = (start % capacity as u64) as usize;
-        for sample in data {
-            self.data[i].store(sample.to_bits(), Ordering::Release);
+        for frame in data.chunks_exact(channels).skip(frames - count) {
+            self.data[i].store(frame[channel].to_bits(), Ordering::Release);
             i += 1;
             if i == capacity {
                 i = 0;

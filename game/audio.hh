@@ -108,6 +108,7 @@ class Audio {
 	/** Is the music playing (loaded and not at EOF yet, pause doesn't matter) **/
 	bool isPlaying() const;
 	/** Get the current position. If not known or nothing is playing, NaN is returned. **/
+	playback::Output const& output() const;
 	double getPosition() const;
 	void togglePause() { pause(!isPaused()); }
 	void pause(bool state = true);

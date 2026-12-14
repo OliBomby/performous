@@ -5,7 +5,8 @@ mod mixer;
 mod output;
 mod preview;
 mod video;
-use crate::vocals::note_to_frequency;
+use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
+use crate::vocals::{Session, new_session, note_to_frequency};
 pub use clock::{AudioClock, audio_clock};
 pub use decoder::{gain, seek_timestamp, timeline};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
@@ -64,6 +65,50 @@ pub mod ffi {
         width: u32,
         height: u32,
         pixels: Vec<u8>,
+    }
+    extern "C++" {
+        include!("performous-core/src/audio.rs.h");
+        #[namespace = "microphone"]
+        type Practice = crate::audio::ffi::Practice;
+        #[namespace = "microphone"]
+        type Tone = crate::audio::ffi::Tone;
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type Reading = crate::vocals::ffi::Reading;
+        #[namespace = "vocals"]
+        type Note = crate::vocals::ffi::Note;
+        #[namespace = "vocals"]
+        type Updates = crate::vocals::ffi::Updates;
+    }
+    #[namespace = "vocals"]
+    extern "Rust" {
+        type Session;
+        fn new_session() -> Box<Session>;
+        fn add(self: &mut Session, notes: Vec<Note>, factor: f64, end: f64);
+        fn record(self: &Session, readings: &[Reading], difficulty: u32);
+        fn receive(self: &Session, updates: &mut Updates);
+        fn delay(self: &Session, position: f64) -> f64;
+    }
+    #[namespace = "microphone"]
+    extern "Rust" {
+        type Monitor;
+        fn new_monitor(rate: f64) -> Box<Monitor>;
+        fn mix_capture(self: &mut Monitor, mic: &Microphone, output: &mut [f32], rate: f64);
+
+        type Microphone;
+        fn microphone(rate: f64, step: usize) -> Result<Box<Microphone>>;
+        fn capture(self: &Microphone, samples: &[f32], channels: usize, channel: usize);
+        fn process(self: &Microphone);
+        fn reading(self: &Microphone, tuning: f64) -> Reading;
+        fn practice(self: &Microphone, index: usize, frame: &mut Practice);
+        fn peak(self: &Microphone) -> f64;
+        fn tones(self: &Microphone) -> Vec<Tone>;
+
+        type Worker;
+        fn worker() -> Box<Worker>;
+        fn listen(self: &mut Worker, mic: &Microphone, tuning: f64);
+        fn start(self: &mut Worker, session: &Session, output: &Output) -> Result<()>;
+        fn stop(self: &mut Worker) -> bool;
     }
     // SAFETY: noexcept, accepts and returns only a scalar. The legacy game
     // shares its C random number sequence across audio and visual effects.
