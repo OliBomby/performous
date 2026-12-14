@@ -89,13 +89,13 @@ namespace {
 			m_trace->calls += 'a';
 			return ++m_frames % 2 ? Status::Ready : Status::Again;
 		}
-		Status receive_video(playback::Timeline&, playback::Video const& out) override {
+		playback::VideoFrame receive_video() override {
 			m_trace->calls += 'v';
-			if (m_scenario != Scenario::Full) return Status::Again;
+			if (m_scenario != Scenario::Full) return {Status::Again, 0, 0, 0, 0, 0.};
 			if (++m_frames == 21) m_trace->ready.set_value();
-			out.push(playback::rgb_frame(1, 1, 0.0));
-			return Status::Ready;
+			return {Status::Ready, 1, 1, 0, 0, 1.};
 		}
+		void convert_video(rust::Slice<std::uint8_t>, std::uint32_t) override {}
 		void report(rust::Str message) const override {
 			m_trace->errors.emplace_back(message);
 			if (m_trace->errors.size() == 4) m_trace->done.set_value();

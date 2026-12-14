@@ -109,6 +109,9 @@ namespace {
 
 void Texture::load(Bitmap const& bitmap, bool isText) {
 	glutil::GLErrorChecker glerror("Texture::load");
+	// Streaming frames can update the existing level and its mipmaps.
+	bool const reuse = !empty() && m_width == static_cast<float>(bitmap.width) &&
+		m_height == static_cast<float>(bitmap.height) && m_premultiplied == bitmap.linearPremul;
 	// Initialize dimensions
 	m_width = static_cast<float>(bitmap.width);
 	m_height = static_cast<float>(bitmap.height);
@@ -134,7 +137,10 @@ void Texture::load(Bitmap const& bitmap, bool isText) {
 	// Load the data into texture
 	PixFmt const& f = getPixFmt(bitmap.fmt);
 	glPixelStorei(GL_UNPACK_SWAP_BYTES, f.swap);
-	glTexImage2D(type(), 0, internalFormat(bitmap.linearPremul), bitmap.width, bitmap.height, 0, f.format, f.type, bitmap.data());
+	if (reuse)
+		glTexSubImage2D(type(), 0, 0, 0, bitmap.width, bitmap.height, f.format, f.type, bitmap.data());
+	else
+		glTexImage2D(type(), 0, internalFormat(bitmap.linearPremul), bitmap.width, bitmap.height, 0, f.format, f.type, bitmap.data());
 	if (!isText) glGenerateMipmap(type());
 }
 

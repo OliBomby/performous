@@ -13,6 +13,15 @@ const MAX_BYTES: usize = 512 * 1024 * 1024;
 const MAX_DIMENSION: i32 = 16384; // Bitmap::maxDimension
 
 pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'static str> {
+    rgb_buffer(width, height, timestamp, Vec::new())
+}
+
+fn rgb_buffer(
+    width: i32,
+    height: i32,
+    timestamp: f64,
+    mut pixels: Vec<u8>,
+) -> Result<Raster, &'static str> {
     if !(1..=MAX_DIMENSION).contains(&width) || !(1..=MAX_DIMENSION).contains(&height) {
         return Err("Invalid video dimensions");
     }
@@ -20,6 +29,7 @@ pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'st
         return Err("Invalid video timestamp");
     }
     // Preserve the texture's padded aspect ratio and 16-pixel row alignment.
+    let active = width as usize * 3;
     let width = (width as u32).next_multiple_of(16);
     let height = height as u32;
     let size = width as usize * height as usize * 3;
@@ -27,11 +37,23 @@ pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'st
         return Err("Video frame too large");
     }
     // Allow room for the converter's last SIMD store past the last pixel.
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(size + 64)
-        .map_err(|_| "Cannot allocate video frame")?;
-    pixels.resize(size + 64, 0);
+    if pixels.len() != size + 64 {
+        pixels = Vec::new();
+        pixels
+            .try_reserve_exact(size + 64)
+            .map_err(|_| "Cannot allocate video frame")?;
+        pixels.resize(size + 64, 0);
+    } else {
+        // The converter overwrites the active area. Preserve zero padding
+        // even when a new frame is narrower but has the same stride.
+        let stride = width as usize * 3;
+        if active < stride {
+            for row in pixels[..size].chunks_exact_mut(stride) {
+                row[active..].fill(0);
+            }
+        }
+        pixels[size..].fill(0);
+    }
     Ok(Raster {
         ticket: 0,
         format: Format::Rgb,
@@ -46,6 +68,7 @@ pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'st
 #[derive(Default)]
 struct State {
     frames: VecDeque<Raster>,
+    spare: Vec<u8>,
     bytes: usize,
     position: f64,
     seek: bool,
@@ -160,9 +183,27 @@ impl Video {
 
     // A backward keyframe seek may land seconds before the preview. Decode
     // dependencies, but avoid RGB conversion outside the visible interval.
-    pub fn needs_picture(&self, timestamp: f64) -> bool {
-        let state = self.lock();
-        !state.quit && !state.seek && timestamp >= state.position - 0.4
+    pub(super) fn acquire(
+        &self,
+        width: i32,
+        height: i32,
+        timestamp: f64,
+    ) -> Result<Option<Raster>, &'static str> {
+        let spare = {
+            let mut state = self.lock();
+            if state.quit || state.seek || timestamp < state.position - 0.4 {
+                return Ok(None);
+            }
+            std::mem::take(&mut state.spare)
+        };
+        rgb_buffer(width, height, timestamp, spare).map(Some)
+    }
+
+    pub(super) fn recycle(&self, pixels: Vec<u8>) {
+        let mut state = self.lock();
+        if state.bytes + pixels.len() <= MAX_BYTES && state.spare.is_empty() {
+            state.spare = pixels;
+        }
     }
 
     pub fn fade_target(&self, time: f64, texture_time: f64) -> f32 {
@@ -199,6 +240,26 @@ impl Picture {
 mod tests {
     use super::*;
     use crate::animation::WALL;
+
+    #[test]
+    fn reuse_uploaded_pixels_and_clear_padding_after_a_width_change() {
+        let queue = video_queue(0.);
+        let mut frame = queue.acquire(32, 2, 0.).unwrap().unwrap();
+        frame.pixels.fill(42);
+        let allocation = frame.pixels.as_ptr();
+        queue.recycle(frame.pixels);
+        queue.take(2.);
+        assert!(queue.acquire(17, 2, 1.).unwrap().is_none());
+        let next = queue.acquire(17, 2, 2.).unwrap().unwrap();
+        assert_eq!(next.pixels.as_ptr(), allocation);
+        assert!(next.pixels[51..96].iter().all(|&b| b == 0));
+        assert!(next.pixels[147..].iter().all(|&b| b == 0));
+        queue.recycle(next.pixels);
+        let smaller = queue.acquire(2, 1, 3.).unwrap().unwrap();
+        assert_eq!(smaller.pixels.len(), 16 * 3 + 64);
+        queue.stop();
+        assert!(queue.acquire(2, 1, 4.).unwrap().is_none());
+    }
 
     #[test]
     fn only_uploaded_frames_change_the_video_fade() {

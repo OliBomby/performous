@@ -71,10 +71,6 @@ impl Timeline {
         !self.waiting
     }
 
-    pub fn position(&self) -> f64 {
-        self.position
-    }
-
     pub fn has_audio(&self) -> bool {
         self.frames >= 0
     }

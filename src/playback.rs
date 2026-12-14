@@ -40,6 +40,14 @@ pub mod ffi {
         Again,
         End,
     }
+    struct VideoFrame {
+        status: Status,
+        width: i32,
+        height: i32,
+        pts: i64,
+        start: i64,
+        time_base: f64,
+    }
     struct AudioInfo {
         duration: f64,
         gain: f32,
@@ -61,8 +69,8 @@ pub mod ffi {
             time: &mut Timeline,
             out: &Stream,
         ) -> Result<Status>;
-        fn receive_video(self: Pin<&mut Codec>, time: &mut Timeline, out: &Video)
-        -> Result<Status>;
+        fn receive_video(self: Pin<&mut Codec>) -> Result<VideoFrame>;
+        fn convert_video(self: Pin<&mut Codec>, pixels: &mut [u8], stride: u32) -> Result<()>;
         fn report(self: &Codec, message: &str) -> Result<()>;
     }
 
@@ -211,7 +219,6 @@ pub mod ffi {
         fn gain(r128: f64, replay: &[u8]) -> Gain;
         type Timeline;
         fn avi_packet(self: &mut Timeline, dts: i64);
-        fn position(self: &Timeline) -> f64;
         fn has_audio(self: &Timeline) -> bool;
         fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);
         fn audio_block(
@@ -256,11 +263,8 @@ pub mod ffi {
         fn take_beats(self: &Preview) -> Vec<f64>;
 
         type Video;
-        fn needs_picture(self: &Video, timestamp: f64) -> bool;
-        fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster>;
-        fn push(self: &Video, frame: Raster);
         fn take(self: &Video, time: f64) -> Raster;
-        fn uploaded(self: &mut VideoReader, timestamp: f64);
+        fn uploaded(self: &mut VideoReader, frame: Raster);
         fn opacity(self: &mut VideoReader, time: f64) -> f32;
 
         type Stream;

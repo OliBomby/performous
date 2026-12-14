@@ -7,6 +7,7 @@ use super::{
     video::Picture,
     video_queue,
 };
+use crate::textures::ffi::Raster;
 use std::io;
 use std::pin::Pin;
 use std::sync::{
@@ -16,14 +17,12 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 
+type DecodeResult = Result<Status, Box<dyn std::error::Error>>;
+
 trait Sink: Send + Sync + 'static {
     const VIDEO: bool;
     fn request(&self, eof: bool) -> Request;
-    fn receive(
-        &self,
-        codec: Pin<&mut Codec>,
-        time: &mut Timeline,
-    ) -> Result<Status, cxx::Exception>;
+    fn receive(&self, codec: Pin<&mut Codec>, time: &mut Timeline) -> DecodeResult;
     fn stop(&self);
     fn end(&self) {}
 }
@@ -34,12 +33,8 @@ impl Sink for Stream {
     fn request(&self, eof: bool) -> Request {
         self.request(eof)
     }
-    fn receive(
-        &self,
-        codec: Pin<&mut Codec>,
-        time: &mut Timeline,
-    ) -> Result<Status, cxx::Exception> {
-        codec.receive_audio(time, self)
+    fn receive(&self, codec: Pin<&mut Codec>, time: &mut Timeline) -> DecodeResult {
+        Ok(codec.receive_audio(time, self)?)
     }
     fn stop(&self) {
         self.stop();
@@ -52,12 +47,16 @@ impl Sink for Video {
     fn request(&self, eof: bool) -> Request {
         self.request(eof)
     }
-    fn receive(
-        &self,
-        codec: Pin<&mut Codec>,
-        time: &mut Timeline,
-    ) -> Result<Status, cxx::Exception> {
-        codec.receive_video(time, self)
+    fn receive(&self, mut codec: Pin<&mut Codec>, time: &mut Timeline) -> DecodeResult {
+        let frame = codec.as_mut().receive_video()?;
+        if frame.status == Status::Ready {
+            time.timestamp(frame.pts, frame.start, frame.time_base);
+            if let Some(mut rgb) = self.acquire(frame.width, frame.height, time.position)? {
+                codec.convert_video(&mut rgb.pixels, rgb.width * 3)?;
+                self.push(rgb);
+            }
+        }
+        Ok(frame.status)
     }
     fn stop(&self) {
         self.stop();
@@ -174,8 +173,9 @@ impl VideoReader {
         &self.reader.queue
     }
 
-    pub fn uploaded(&mut self, timestamp: f64) {
-        self.picture.timestamp = timestamp;
+    pub fn uploaded(&mut self, frame: Raster) {
+        self.picture.timestamp = frame.timestamp;
+        self.frames().recycle(frame.pixels);
     }
 
     pub fn opacity(&mut self, time: f64) -> f32 {
@@ -220,7 +220,7 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                 Ok(Status::End) => eof = true,
                 Ok(_) => time.errors = 0,
                 Err(error) => {
-                    let _ = codec.report(error.what());
+                    let _ = codec.report(&error.to_string());
                     eof = time.failed(false);
                     if eof && Q::VIDEO {
                         let _ = codec.report("Terminating due to multiple errors.");
@@ -238,7 +238,7 @@ fn decode<Q: Sink>(
     out: &Q,
     time: &mut Timeline,
     quit: &AtomicBool,
-) -> Result<Status, cxx::Exception> {
+) -> DecodeResult {
     while !quit.load(Ordering::Relaxed) {
         let packet = codec.as_mut().read_packet(time)?;
         match packet {

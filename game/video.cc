@@ -15,7 +15,7 @@ void Video::prepare(double time) {
 	if (frame.pixels.empty()) return;
 	Bitmap bitmap(std::move(frame));
 	m_texture.load(bitmap);
-	m_reader->uploaded(bitmap.timestamp);
+	m_reader->uploaded(std::move(bitmap).release(0));
 }
 
 void Video::render(Window& window, double time) {

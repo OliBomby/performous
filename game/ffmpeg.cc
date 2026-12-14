@@ -8,6 +8,7 @@
 
 
 #include <array>
+#include <climits>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -243,7 +244,7 @@ bool FFmpeg::seek(std::int64_t timestamp) {
 	return std::string_view(m_formatContext->iformat->name) == "mpegts";
 }
 
-playback::Status FFmpeg::receive(playback::Timeline& time, AVMediaType type) {
+playback::Status FFmpeg::receive(AVMediaType type) {
 	if (!m_codecContext || m_codecContext->codec_type != type) throw std::logic_error("Wrong decoder type");
 	if (!m_frame) m_frame.reset(av_frame_alloc());
 	if (!m_frame) throw std::bad_alloc();
@@ -251,17 +252,22 @@ playback::Status FFmpeg::receive(playback::Timeline& time, AVMediaType type) {
 	if (ret == AVERROR_EOF) return playback::Status::End;
 	if (ret == AVERROR(EAGAIN)) return playback::Status::Again;
 	check(ret, "avcodec_receive_frame");
-	auto const& stream = *m_formatContext->streams[m_streamId];
-	time.timestamp(m_frame->pts, stream.start_time, av_q2d(stream.time_base));
 	return playback::Status::Ready;
 }
 
-playback::Status FFmpeg::receive_video(playback::Timeline& time, playback::Video const& out) {
-	auto status = receive(time, AVMEDIA_TYPE_VIDEO);
-	if (status != playback::Status::Ready) return status;
+playback::VideoFrame FFmpeg::receive_video() {
+	auto status = receive(AVMEDIA_TYPE_VIDEO);
+	if (status != playback::Status::Ready) return {status, 0, 0, 0, 0, 0.};
+	auto const& stream = *m_formatContext->streams[m_streamId];
+	return {status, m_frame->width, m_frame->height, m_frame->pts, stream.start_time, av_q2d(stream.time_base)};
+}
+
+void FFmpeg::convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) {
 	auto* frame = m_frame.get();
-	if (!out.needs_picture(time.position())) return status;
-	auto rgb = playback::rgb_frame(frame->width, frame->height, time.position());
+	if (!frame || frame->width <= 0 || frame->height <= 0 ||
+	    stride > INT_MAX || stride / 3 < static_cast<unsigned>(frame->width) ||
+	    pixels.size() < std::uint64_t(stride) * static_cast<unsigned>(frame->height) + 64)
+		throw std::runtime_error("Invalid RGB frame buffer");
 	// A decoder can change format or dimensions mid-stream. The cached
 	// converter consumes the previous context, including on failure.
 	auto format = static_cast<AVPixelFormat>(frame->format);
@@ -271,20 +277,20 @@ playback::Status FFmpeg::receive_video(playback::Timeline& time, playback::Video
 		frame->width, frame->height, format, frame->width, frame->height,
 		AV_PIX_FMT_RGB24, SWS_POINT, nullptr, nullptr, nullptr));
 	if (!m_swsContext) throw std::runtime_error("Cannot initialize video conversion");
-	std::array<std::uint8_t*, 4> planes{rgb.pixels.data()};
-	std::array<int, 4> strides{static_cast<int>(rgb.width * 3)};
+	std::array<std::uint8_t*, 4> planes{pixels.data()};
+	std::array<int, 4> strides{static_cast<int>(stride)};
 	int rows = sws_scale(m_swsContext.get(), frame->data, frame->linesize, 0,
 		frame->height, planes.data(), strides.data());
 	check(rows, "sws_scale");
 	if (rows != frame->height) throw std::runtime_error("Incomplete video frame");
-	out.push(std::move(rgb));
-	return status;
 }
 
 playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Stream const& out) {
 	if (!m_resampleContext) throw std::logic_error("Missing resampler");
-	auto status = receive(time, AVMEDIA_TYPE_AUDIO);
+	auto status = receive(AVMEDIA_TYPE_AUDIO);
 	if (status != playback::Status::Ready) return status;
+	auto const& stream = *m_formatContext->streams[m_streamId];
+	time.timestamp(m_frame->pts, stream.start_time, av_q2d(stream.time_base));
 	auto* frame = m_frame.get();
 	// Channel counts, sample rates and formats can change at packet
 	// boundaries. A planar stereo resampler would dereference a missing
