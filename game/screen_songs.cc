@@ -58,7 +58,6 @@ void ScreenSongs::exit() {
 	m_songbg_ground.reset();
 	m_picker->stop_preview();
 	m_previewSong.reset();
-	m_previewBeats.reset();
 }
 
 void ScreenSongs::manageEvent(input::Action const& event) {
@@ -124,9 +123,7 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker->jukebox());
-	if (m_previewBeats) {
-		m_previewSong->chart.timeline.append_beats((*m_previewBeats)->take_beats());
-	}
+	if (m_previewSong) m_picker->collect_beats(m_previewSong->chart);
 	if (!m_picker->ready()) return;
 	m_songs.update();
 	auto action = m_picker->preview_due(m_audio.isPaused())
@@ -138,21 +135,16 @@ void ScreenSongs::update() {
 	if (song && song->hasControllers()) song->loadNotes();
 	m_songbg.reset();
 	m_video.reset();
-	browser::PreviewStart start{};
 	if (song) {
 		double duration = m_picker->requires_duration(song->chart) ? song->getDurationSeconds() : song->chart.timeline.duration;
-		start = m_picker->begin_preview(song->chart, duration);
+		m_picker->begin_preview(song->chart, duration);
 	}
 	m_previewSong = song;
-	m_previewBeats.reset();
-	if (start.analyze) {
-		m_previewBeats = playback::preview_beats(start.seconds, !song->chart.timeline.beats.empty());
-	}
-	m_audio.playMusic(getGame(), m_picker->playing(), true, 1.0, start.seconds, m_previewBeats ? &**m_previewBeats : nullptr);
+	m_audio.playPreview(*m_picker);
 	if (song) {
 		auto background = song->chart.preview_background();
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
-		if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(assets::path(song->chart.video), song->chart.info.video_gap);
+		if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->chart);
 	}
 }
 

@@ -112,13 +112,10 @@ pub mod ffi {
         orders: [String; 11],
         playlist: [String; 5],
     }
-    #[derive(Debug, Default)]
-    struct PreviewStart {
-        seconds: f64,
-        analyze: bool,
-    }
-
     extern "C++" {
+        include!("performous-core/src/playback.rs.h");
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Music = crate::library::ffi::Music;
@@ -217,7 +214,15 @@ pub mod ffi {
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
         fn requires_duration(self: &Screen, chart: &Chart) -> bool;
-        fn begin_preview(self: &Screen, chart: &mut Chart, duration: f64) -> PreviewStart;
+        fn begin_preview(self: &mut Screen, chart: &mut Chart, duration: f64);
+        fn collect_beats(self: &Screen, chart: &mut Chart);
+        fn play_preview(
+            self: &Screen,
+            output: &Output,
+            order: &[usize],
+            rate: u32,
+            suppress: bool,
+        ) -> Result<()>;
         fn follow_beats(self: &Screen, chart: &Chart, layout: &mut Carousel) -> bool;
         fn ready(self: &Screen) -> bool;
         fn preview_due(self: &Screen, paused: bool) -> bool;

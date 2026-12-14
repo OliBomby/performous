@@ -1,13 +1,19 @@
 //! Automatic browsing and the shared browser/playlist cover policy.
 use super::{
     Screen,
-    ffi::{Background, Carousel, CoverArt, Preview, PreviewStart},
+    ffi::{Background, Carousel, CoverArt, Preview},
 };
 use crate::{
     animation::Animation,
     charts::ffi::Format,
     library::ffi::{Chart, Music},
 };
+
+#[derive(Default)]
+pub(super) struct Cue {
+    seconds: f64,
+    beats: Option<Box<crate::playback::Preview>>,
+}
 
 pub(super) struct Timers {
     background: Animation,
@@ -34,6 +40,7 @@ impl Screen {
         if action != Preview::Restart && self.playing.same_files(files) {
             return false;
         }
+        self.cue = Cue::default();
         self.playing.clone_from(files);
         true
     }
@@ -43,6 +50,7 @@ impl Screen {
     }
 
     pub fn stop_preview(&mut self) {
+        self.cue = Cue::default();
         self.playing.stems.clear();
     }
 
@@ -53,17 +61,52 @@ impl Screen {
                 .needs_preview_duration(chart.format == Format::Ini)
     }
 
-    pub fn begin_preview(&self, chart: &mut Chart, duration: f64) -> PreviewStart {
+    pub fn begin_preview(&mut self, chart: &mut Chart, duration: f64) {
+        self.cue = Cue::default();
         if self.jukebox {
-            return PreviewStart::default();
+            return;
         }
         let seconds = chart
             .timeline
             .preview_start(chart.format == Format::Ini, duration);
-        PreviewStart {
-            seconds,
-            analyze: seconds > 0. && !chart.has_controllers(),
+        self.cue.seconds = seconds;
+        if seconds > 0. && !chart.has_controllers() {
+            self.cue.beats = Some(crate::playback::preview_beats(
+                seconds,
+                !chart.timeline.beats.is_empty(),
+            ));
         }
+    }
+
+    /// The host pins the original song until the next preview is selected.
+    /// A late result from a replaced detector stays in its own queue.
+    pub fn collect_beats(&self, chart: &mut Chart) {
+        if let Some(beats) = &self.cue.beats {
+            chart.timeline.append_beats(beats.take_beats());
+        }
+    }
+
+    pub fn play_preview(
+        &self,
+        output: &crate::playback::Output,
+        order: &[usize],
+        rate: u32,
+        suppress: bool,
+    ) -> std::io::Result<()> {
+        let mut song = crate::playback::read_music(
+            &self.playing,
+            order,
+            rate,
+            true,
+            suppress,
+            1.,
+            self.cue.seconds,
+        )?;
+        if let Some(beats) = &self.cue.beats {
+            song.analyze_preview(beats, rate);
+        }
+        output.play_music(song);
+        Ok(())
     }
 
     /// The audio clock is shared with the mixer. Read it only for the
@@ -270,6 +313,31 @@ mod selection_tests {
     }
 
     #[test]
+    fn only_the_current_preview_can_append_beats_after_a_restart() {
+        let mut picker = screen();
+        let mut chart = empty_chart(0);
+        chart.music.set_track("background", b"track.ogg");
+        chart.timeline.preview = 10.;
+        assert!(picker.select_preview(Preview::Keep, &chart.music));
+        picker.begin_preview(&mut chart, 60.);
+        let first = picker.cue.beats.clone().unwrap();
+        first.publish(&[1., 2.], 0.);
+        assert!(!picker.select_preview(Preview::Keep, &chart.music));
+        picker.collect_beats(&mut chart);
+        assert_eq!(chart.timeline.beats, [11., 12.]);
+        assert!(picker.select_preview(Preview::Restart, &chart.music));
+        picker.begin_preview(&mut chart, 60.);
+        first.publish(&[3.], 0.);
+        picker.cue.beats.as_ref().unwrap().publish(&[4.], 1.);
+        picker.collect_beats(&mut chart);
+        picker.collect_beats(&mut chart);
+        assert_eq!(chart.timeline.beats, [11., 12., 14.]);
+        picker.stop_preview();
+        assert!(picker.cue.beats.is_none());
+        assert_eq!(picker.cue.seconds, 0.);
+    }
+
+    #[test]
     fn jukebox_never_probes_or_replaces_the_unset_start() {
         let mut picker = screen();
         let mut chart = empty_chart(0);
@@ -277,20 +345,23 @@ mod selection_tests {
         chart.timeline.preview = f64::NAN;
         picker.jukebox = true;
         assert!(!picker.requires_duration(&chart));
-        assert_eq!(picker.begin_preview(&mut chart, 65.).seconds, 0.);
+        picker.begin_preview(&mut chart, 65.);
+        assert_eq!(picker.cue.seconds, 0.);
         assert!(chart.timeline.preview.is_nan());
         picker.jukebox = false;
         assert!(picker.requires_duration(&chart));
-        let result = picker.begin_preview(&mut chart, 65.);
-        assert_eq!(result.seconds, 30.);
-        assert!(result.analyze);
+        picker.begin_preview(&mut chart, 65.);
+        assert_eq!(picker.cue.seconds, 30.);
+        assert!(picker.cue.beats.is_some());
         assert!(!picker.requires_duration(&chart));
         chart.timeline.preview = f64::NAN;
         chart.format = Format::Ini;
         assert!(!picker.requires_duration(&chart));
-        assert_eq!(picker.begin_preview(&mut chart, 65.).seconds, 5.);
+        picker.begin_preview(&mut chart, 65.);
+        assert_eq!(picker.cue.seconds, 5.);
         chart.timeline.preview = 0.;
-        assert!(!picker.begin_preview(&mut chart, 65.).analyze);
+        picker.begin_preview(&mut chart, 65.);
+        assert!(picker.cue.beats.is_none());
     }
 
     #[test]
@@ -315,10 +386,12 @@ mod selection_tests {
         assert!(picker.follow_beats(&chart, &mut layout));
         assert!(layout.controllers);
         assert_eq!(layout.quarter, 0.);
-        assert!(!picker.begin_preview(&mut chart, 60.).analyze);
+        picker.begin_preview(&mut chart, 60.);
+        assert!(picker.cue.beats.is_none());
         chart.band.parts.clear();
         chart.dance.tracks.push(Default::default());
-        assert!(!picker.begin_preview(&mut chart, 60.).analyze);
+        picker.begin_preview(&mut chart, 60.);
+        assert!(picker.cue.beats.is_none());
         picker.stop_preview();
         assert!(!picker.follow_beats(&chart, &mut layout));
         assert!(!layout.controllers);

@@ -7,13 +7,8 @@ static std::uint8_t videoLevels(unsigned width) {
 	return textures::video_levels(width, screenW(), config["graphic/stereo3d"].b());
 }
 
-static rust::Box<playback::VideoReader> openVideo(fs::path const& file, double gap) {
-	auto name = file.u8string();
-	return playback::video_reader({reinterpret_cast<std::uint8_t const*>(name.data()), name.size()}, gap);
-}
-
-Video::Video(fs::path const& videoFile, double videoGap):
-	m_reader(openVideo(videoFile, videoGap)) {}
+Video::Video(library::Chart const& chart):
+	m_reader(playback::chart_video(chart)) {}
 
 void Video::prepare(double time) {
 	auto frame = m_reader->frames().take(time);

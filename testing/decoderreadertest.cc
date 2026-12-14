@@ -3,6 +3,7 @@
 #include "game/assets.hh"
 
 #include "performous-core/src/playback.rs.h"
+#include "performous-core/src/browser.rs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -193,7 +194,9 @@ TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
 TEST(DecoderReader, seeksAfterEofAndSkipsPredictiveTransportPackets) {
 	auto trace = prepare(Scenario::Seek);
 	{
-		auto reader = playback::video_reader({}, 0.25);
+		auto chart = library::empty_chart(0);
+		chart.info.video_gap = 0.25;
+		auto reader = playback::chart_video(chart);
 		ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
 		reader->frames().take(7.5);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
@@ -305,7 +308,9 @@ TEST(DecoderReader, unloadingOneEffectJoinsOnlyItsReader) {
 
 TEST(DecoderReader, presentsEveryUntimedAviPictureIncludingDelayedFramesAfterRewind) {
 	auto path = (fs::path(REPLAY_DIR) / "reordered.avi").u8string();
-	auto reader = playback::video_reader(assets::bytes(path), 0.);
+	auto chart = library::empty_chart(0);
+	for (auto byte: assets::bytes(path)) chart.video.bytes.push_back(byte);
+	auto reader = playback::chart_video(chart);
 	auto& frames = reader->frames();
 	for (int pass = 0; pass < 2; ++pass) {
 		ASSERT_TRUE(frames.take(-1.).pixels.empty());
@@ -395,4 +400,31 @@ TEST(DecoderReader, stemLoaderKeepsEmptyMusicAndOpensRealTracks) {
 		std::this_thread::sleep_for(1ms);
 	} while (std::chrono::steady_clock::now() < deadline);
 	EXPECT_GT(output->duration(), 0.);
+}
+
+TEST(DecoderReader, browserRestartsAndStopsRealPreviewAudio) {
+	auto picker = browser::screen();
+	auto output = playback::output();
+	auto chart = library::empty_chart(0);
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	chart.music.set_track("background", assets::bytes(path));
+	chart.timeline.preview = 0.001;
+	std::size_t order[]{0};
+	float block[512]{};
+	for (auto action: {browser::Preview::Keep, browser::Preview::Restart}) {
+		ASSERT_TRUE(picker->select_preview(action, chart.music));
+		picker->begin_preview(chart, 5.);
+		picker->play_preview(*output, {order, 1}, 48000, false);
+		auto deadline = std::chrono::steady_clock::now() + 5s;
+		do {
+			if (output->begin_block({block, 512})) output->finish_block({block, 512});
+			picker->collect_beats(chart);
+			if (output->duration() > 0) break;
+			std::this_thread::sleep_for(1ms);
+		} while (std::chrono::steady_clock::now() < deadline);
+		EXPECT_GT(output->duration(), 0.);
+		EXPECT_FALSE(picker->select_preview(browser::Preview::Keep, chart.music));
+	}
+	picker->stop_preview();
+	EXPECT_TRUE(picker->playing().stems.empty());
 }

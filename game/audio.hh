@@ -19,6 +19,7 @@ const unsigned AUDIO_MAX_ANALYZERS = 11;
 
 int PaHostApiNameToHostApiTypeId (const std::string& name);
 
+namespace browser { struct Screen; }
 struct Output;
 
 class Analyzer;
@@ -72,7 +73,8 @@ class Audio {
 	 */
 	void playMusic(Game&, fs::path const& filename, bool preview = false, double fadeTime = 0.5, double startPos = 0.0);
 	/** Plays a list of songs **/
-	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0, playback::Preview const* beats = nullptr);
+	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0);
+	void playPreview(browser::Screen const& picker);
 	/** Loads/plays/unloads a sample **/
 	void loadSample(std::string const& streamId, fs::path const& filename);
 	void playSample(std::string const& streamId);

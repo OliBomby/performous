@@ -64,7 +64,7 @@ fn description(files: &Files, song: &Music) -> Vec<u8> {
     text
 }
 
-pub(super) fn read_music(
+pub(crate) fn read_music(
     files: &Files,
     order: &[usize],
     rate: u32,

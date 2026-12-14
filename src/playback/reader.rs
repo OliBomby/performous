@@ -220,6 +220,12 @@ pub(super) fn audio_reader(
     Ok(Box::new(AudioReader(reader)))
 }
 
+/// Keep the chart's native filename bytes and video gap together from
+/// the first browser preview through gameplay and reloads.
+pub(super) fn chart_video(chart: &crate::library::ffi::Chart) -> io::Result<Box<VideoReader>> {
+    video_reader(&chart.video.bytes, chart.info.video_gap)
+}
+
 pub(super) fn video_reader(filename: &[u8], gap: f64) -> io::Result<Box<VideoReader>> {
     let reader = Reader::start(filename, move |_| Ok(video_queue(gap)))?;
     Ok(Box::new(VideoReader {

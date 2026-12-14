@@ -9,6 +9,7 @@
 #include "game.hh"
 #include "analyzer.hh"
 #include "assets.hh"
+#include "performous-core/src/browser.rs.h"
 #include "util.hh"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ namespace {
 		}
 	}
 
-	auto loadMusic(Audio::Files const& files, unsigned rate, bool preview, double fade, double start) {
+	auto stemOrder(Audio::Files const& files) {
 		// Native hash iteration order affects rounding when several stems play.
 		std::unordered_map<std::string, std::size_t> tracks;
 		for (std::size_t i = 0; i < files.stems.size(); ++i)
@@ -38,6 +39,11 @@ namespace {
 		std::vector<std::size_t> order;
 		order.reserve(tracks.size());
 		for (auto const& track: tracks) order.push_back(track.second);
+		return order;
+	}
+
+	auto loadMusic(Audio::Files const& files, unsigned rate, bool preview, double fade, double start) {
+		auto order = stemOrder(files);
 		try {
 			return playback::read_music(files, {order.data(), order.size()}, rate, preview,
 				config["audio/suppress_center_channel"].b(), fade, start);
@@ -199,11 +205,18 @@ void Audio::unloadSample(std::string const& streamId) {
 	self->output.sampleOrder.erase(streamId);
 }
 
-void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, playback::Preview const* beats) {
-	Output& o = self->output;
-	auto m = loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos);
-	if (beats) m->analyze_preview(*beats, static_cast<unsigned>(getSR()));
-	o.bus->play_music(std::move(m));
+void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
+	output().play_music(loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos));
+}
+
+void Audio::playPreview(browser::Screen const& picker) {
+	auto order = stemOrder(picker.playing());
+	try {
+		picker.play_preview(output(), {order.data(), order.size()}, static_cast<unsigned>(getSR()),
+			config["audio/suppress_center_channel"].b());
+	} catch (rust::Error const& error) {
+		throw std::runtime_error(error.what());
+	}
 }
 
 void Audio::playMusic(Game& game, fs::path const& filename, bool preview, double fadeTime, double startPos) {

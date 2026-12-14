@@ -57,7 +57,7 @@ void ScreenSing::enter() {
 	// Load video
 	getGame().loading(_("Loading video..."), 0.2f);
 	if (!m_song->chart.video.bytes.empty() && config["graphic/video"].b()) {
-		m_video = std::make_unique<Video>(assets::path(m_song->chart.video), m_song->chart.info.video_gap);
+		m_video = std::make_unique<Video>(m_song->chart);
 	}
 	reloadGL();
 	// Load song notes

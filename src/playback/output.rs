@@ -87,7 +87,7 @@ pub fn output() -> Box<Output> {
 }
 
 impl Output {
-    pub(super) fn play_music(&self, song: Box<super::Music>) {
+    pub(crate) fn play_music(&self, song: Box<super::Music>) {
         self.preload
             .lock()
             .unwrap_or_else(|e| e.into_inner())

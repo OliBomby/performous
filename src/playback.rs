@@ -2,7 +2,7 @@
 mod clock;
 mod decoder;
 mod reader;
-use reader::{AudioReader, VideoReader, audio_reader, video_reader};
+use reader::{AudioReader, VideoReader, audio_reader, chart_video, video_reader};
 mod mixer;
 mod output;
 mod preview;
@@ -12,7 +12,8 @@ mod stems;
 mod tempo;
 use queue::{Music, Queue, music, queue};
 pub use singers::{Singers, singers};
-use stems::{open_audio, read_music};
+use stems::open_audio;
+pub(crate) use stems::read_music;
 mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
@@ -155,6 +156,8 @@ pub mod ffi {
         #[namespace = "library"]
         #[cxx_name = "Music"]
         type SongFiles = crate::library::ffi::Music;
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/sing.rs.h");
         #[namespace = "sing"]
         #[cxx_name = "Stream"]
@@ -268,10 +271,12 @@ pub mod ffi {
             start: f64,
         ) -> Result<Box<Music>>;
         fn samples(self: &AudioReader) -> &Stream;
+        fn chart_video(chart: &Chart) -> Result<Box<VideoReader>>;
         fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
         fn track_gain(r128: f64, replay: &[u8]) -> f32;
         fn timestamp_mode(format: &str, video: bool, h264: bool) -> TimestampMode;
+        #[derive(ExternType)]
         type Output;
         fn output() -> Box<Output>;
         type Music;

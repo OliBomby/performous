@@ -7,7 +7,7 @@
 class Video {
   public:
 	/// opens given video file
-	Video(fs::path const& videoFile, double videoGap = 0.0);
+	explicit Video(library::Chart const& chart);
 	void prepare(double time);  ///< Load the current video frame into a texture
 	void render(Window&, double time);  ///< Render the prepared video frame
 	/// returns Dimensions of video clip
