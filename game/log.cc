@@ -8,31 +8,23 @@
 
 #include <boost/iostreams/device/file_descriptor.hpp>
 #include <boost/iostreams/stream.hpp>
-#include <array>
-#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
-#include <future>
 #include <iostream>
-#include <string_view>
+#include <optional>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
 #elif (BOOST_OS_WINDOWS)
-#include <errhandlingapi.h>
+#include <windows.h>
 #include <fcntl.h>
-#include <fileapi.h>
 #include <io.h>
-#include <processenv.h>
 #include <cstdio>
 
 #if defined(_MSC_VER)
 #pragma warning(disable : 4996)
 #endif
-
-#define pipe(fd) _pipe(fd, 4096, _O_BINARY)
 
 #endif
 
@@ -40,10 +32,33 @@ using IOStream = boost::iostreams::stream<boost::iostreams::file_descriptor_sink
 
 // Capture stderr spam from other libraries and log it properly
 
+namespace {
+	bool connectStderr(std::uintptr_t endpoint) {
+#if BOOST_OS_WINDOWS
+		// Rust lends its writer. The CRT takes ownership of a different
+		// handle and closes it after duplicating it into the stderr slot.
+		auto process = GetCurrentProcess();
+		HANDLE copy = nullptr;
+		if (!DuplicateHandle(process, reinterpret_cast<HANDLE>(endpoint), process, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS))
+			return false;
+		int fd = _open_osfhandle(reinterpret_cast<std::intptr_t>(copy), _O_BINARY | _O_WRONLY);
+		if (fd < 0) {
+			CloseHandle(copy);
+			return false;
+		}
+		bool installed = _dup2(fd, Platform::stderr_fd) == 0;
+		_close(fd);
+		return installed;
+#else
+		return dup2(static_cast<int>(endpoint), Platform::stderr_fd) >= 0;
+#endif
+	}
+}
+
 struct StderrGrabber {
 	IOStream stream;
 	std::streambuf* backup;
-	std::future<void> logger;
+	std::optional<rust::Box<logging::Capture>> logger;
 	int handle_fd = -1;
 	StderrGrabber(): backup(std::cerr.rdbuf()) {
 		if (Platform::stderr_fd < 0) return;
@@ -54,40 +69,23 @@ struct StderrGrabber {
 #else
 		stream.open(boost::iostreams::file_descriptor_sink(handle_fd, boost::iostreams::never_close_handle));
 #endif
-		std::array<int,2> fd;
-		if (pipe(fd.data()) == -1) {
-			SpdLogger::notice(LogSystem::STDERR, "`pipe` returned an error: {}", std::strerror(errno));
+		try {
+			logger.emplace(logging::capture());
+		} catch (rust::Error const& e) {
+			SpdLogger::notice(LogSystem::STDERR, "`pipe` returned an error: {}", e.what());
 			return;
 		}
-		if (dup2(fd[1], Platform::stderr_fd) < 0) {
-			close(fd[0]);
-			close(fd[1]);
+		if (!connectStderr((*logger)->endpoint())) {
+			logger.reset();
 			return;
 		}
-		close(fd[1]);
+		(*logger)->connected();
 		std::cerr.rdbuf(stream.rdbuf());
 		SpdLogger::info(LogSystem::STDERR, "Standard error output redirected here.");
-		logger = std::async(std::launch::async, [fdpipe = fd[0]] {
-			auto lines = logging::redirect();
-			std::array<std::uint8_t, 4096> block;
-			while (true) {
-				auto n = read(fdpipe, block.data(), block.size());
-				if (n <= 0) break;
-				lines->feed({block.data(), static_cast<std::size_t>(n)});
-				while (lines->advance()) {
-					auto bytes = lines->text();
-					std::string_view text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
-					if (lines->warning()) SpdLogger::warn(LogSystem::STDERR, "stderr redirect: {}", text);
-					else SpdLogger::info(LogSystem::STDERR, "stderr redirect: {}", text);
-				}
-			}
-			close(fdpipe);
-			if (lines->count()) SpdLogger::notice(LogSystem::STDERR, "{} messages redirected to log.", lines->count());
-		});
 	}
 	~StderrGrabber() {
 		if (handle_fd < 0) return;
-		if (logger.valid()) {
+		if (logger) {
 			std::cerr.rdbuf(backup);
 			dup2(handle_fd, Platform::stderr_fd); // Closing the pipe releases the reader.
 		}

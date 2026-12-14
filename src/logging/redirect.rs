@@ -1,6 +1,97 @@
 //! Reassemble native library diagnostics from the desktop stderr pipe.
 //! Preserve the original bytes, including CRs, nulls and non-UTF-8 text.
 
+use super::{
+    ffi::{Level, System},
+    record,
+};
+use std::io::{self, PipeReader, PipeWriter, Read};
+use std::thread::{self, JoinHandle};
+
+pub struct Capture {
+    writer: Option<PipeWriter>,
+    worker: Option<JoinHandle<u32>>,
+}
+
+pub fn capture() -> io::Result<Box<Capture>> {
+    let (reader, writer) = io::pipe()?;
+    let worker = thread::Builder::new()
+        .name("stderr".into())
+        .spawn(move || consume(reader))?;
+    Ok(Box::new(Capture {
+        writer: Some(writer),
+        worker: Some(worker),
+    }))
+}
+
+impl Capture {
+    /// Borrowed until connected. The desktop duplicates this endpoint into
+    /// the CRT's stderr slot before dropping our copy.
+    pub fn endpoint(&self) -> usize {
+        #[cfg(unix)]
+        use std::os::fd::AsRawFd;
+        #[cfg(windows)]
+        use std::os::windows::io::AsRawHandle;
+
+        let Some(writer) = &self.writer else {
+            return usize::MAX;
+        };
+        #[cfg(unix)]
+        return writer.as_raw_fd() as usize;
+        #[cfg(windows)]
+        return writer.as_raw_handle() as usize;
+    }
+
+    pub fn connected(&mut self) {
+        self.writer = None;
+    }
+
+    fn join(&mut self) -> u32 {
+        // Installation may have failed before the host called connected.
+        // Dropping the last writer is what releases the blocking read.
+        self.writer = None;
+        self.worker
+            .take()
+            .and_then(|worker| worker.join().ok())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.join();
+    }
+}
+
+fn consume(mut reader: PipeReader) -> u32 {
+    let mut lines = Redirect::default();
+    let mut block = [0; 4096];
+    let mut message = Vec::from(b"stderr redirect: ");
+    let prefix = message.len();
+    while let Ok(n) = reader.read(&mut block) {
+        if n == 0 {
+            break;
+        }
+        lines.feed(&block[..n]);
+        while lines.advance() {
+            message.truncate(prefix);
+            message.extend_from_slice(lines.text());
+            let level = if lines.warning() {
+                Level::Warning
+            } else {
+                Level::Info
+            };
+            record(System::STDERR, level, &message);
+        }
+    }
+    let count = lines.count();
+    if count > 0 {
+        let message = format!("{count} messages redirected to log.");
+        record(System::STDERR, Level::Notice, message.as_bytes());
+    }
+    count
+}
+
 #[derive(Default)]
 pub struct Redirect {
     bytes: Vec<u8>,
@@ -86,5 +177,28 @@ mod tests {
             );
             assert_eq!(reader.count(), 5);
         }
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn pipe_handles_more_than_a_buffer_and_joins_after_the_last_writer_closes() {
+        let mut capture = capture().unwrap();
+        let mut copy = capture.writer.as_ref().unwrap().try_clone().unwrap();
+        capture.connected();
+        copy.write_all(&vec![b'a'; 128 * 1024]).unwrap();
+        copy.write_all(b"\nerror\n   detail\npartial").unwrap();
+        drop(copy);
+        assert_eq!(capture.join(), 3);
+    }
+
+    #[test]
+    fn failed_install_drops_the_unused_writer_before_joining() {
+        let mut capture = capture().unwrap();
+        assert_eq!(capture.join(), 0);
     }
 }

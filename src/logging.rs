@@ -4,6 +4,7 @@ mod redirect;
 mod terminal;
 mod worker;
 pub use file::{LogFile, open_log};
+use redirect::{Capture, capture};
 pub use redirect::{Redirect, redirect};
 pub use worker::{active, level, profile, record, start, stop, writing_file};
 
@@ -82,12 +83,9 @@ pub mod ffi {
         fn profile(enabled: bool) -> ProfileAction;
         fn stop();
 
-        type Redirect;
-        fn redirect() -> Box<Redirect>;
-        fn feed(self: &mut Redirect, data: &[u8]);
-        fn advance(self: &mut Redirect) -> bool;
-        fn text(self: &Redirect) -> &[u8];
-        fn warning(self: &Redirect) -> bool;
-        fn count(self: &Redirect) -> u32;
+        type Capture;
+        fn capture() -> Result<Box<Capture>>;
+        fn endpoint(self: &Capture) -> usize;
+        fn connected(self: &mut Capture);
     }
 }
