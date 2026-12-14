@@ -63,10 +63,7 @@ fn cover_positions_stay_fixed_as_queue_grows() {
 fn playlist_popup_choices_and_move_targets_follow_the_displayed_row() {
     use performous_core::{
         input::ffi::{NavButton as B, NavMenu as M},
-        playlist::{
-            ffi::{Choice as C, Effect as E},
-            list,
-        },
+        playlist::{Effect as E, ffi::Choice as C, list},
     };
     for (row, choices) in [
         (0, vec![C::Start, C::Remove, C::MoveDown, C::Back]),
@@ -128,10 +125,7 @@ fn playlist_popup_choices_and_move_targets_follow_the_displayed_row() {
 fn playlist_rebuild_resets_underlying_selection_only() {
     use performous_core::{
         input::ffi::{NavButton as B, NavMenu as M},
-        playlist::{
-            ffi::{Choice as C, Effect as E},
-            list,
-        },
+        playlist::{Effect as E, ffi::Choice as C, list},
     };
     let mut view = list();
     view.rebuild((0..12).map(|i| i.to_string()).collect());
@@ -154,4 +148,29 @@ fn playlist_rebuild_resets_underlying_selection_only() {
     assert_eq!(view.choices().first(), Some(&C::Continue));
     view.navigate(B::CANCEL, M::NONE, 0);
     assert!(view.choices().is_empty());
+}
+
+#[test]
+fn stale_play_requests_keep_the_popup_until_the_player_backs_out() {
+    use performous_core::{
+        input::ffi::{NavButton as B, NavMenu as M},
+        playlist::{ffi::Update, list, new_queue},
+    };
+    let mut list = list();
+    let mut queue = new_queue();
+    list.rebuild(vec!["First".into(), "Options".into()]);
+    assert_eq!(
+        queue.dispatch(&mut list, B::START, M::NONE).update,
+        Update::Show
+    );
+    let stale = queue.dispatch(&mut list, B::START, M::NONE);
+    assert_eq!(stale.update, Update::Idle);
+    assert!(stale.song.is_null());
+    assert!(!stale.changed);
+    assert!(!list.choices().is_empty());
+    assert_eq!(
+        queue.dispatch(&mut list, B::CANCEL, M::NONE).update,
+        Update::Idle
+    );
+    assert!(list.choices().is_empty());
 }

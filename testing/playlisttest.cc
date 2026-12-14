@@ -50,3 +50,51 @@ TEST(PlayList, WebEditsKeepAnInProgressFrameValid) {
 	EXPECT_EQ(frame->size(), 4u);
 	EXPECT_NE(frame->front(), nullptr);
 }
+
+TEST(PlayList, PopupMovesRemovesAndPlaysFromTheLiveQueue) {
+	using playlist::Update;
+	using B = input::NavButton;
+	using M = input::NavMenu;
+	PlayList queue;
+	fill(queue, 2);
+	auto viewer = playlist::list();
+	auto rebuild = [&] {
+		rust::Vec<rust::String> rows;
+		for (auto const& song: *queue.snapshot()) rows.emplace_back(song->chart.info.title);
+		rows.emplace_back("More");
+		viewer->rebuild(std::move(rows));
+	};
+	auto press = [&](B button, M menu = M::NONE) {
+		input::Action event{};
+		event.button = button;
+		event.menu = menu;
+		return queue.dispatch(*viewer, event);
+	};
+
+	rebuild();
+	auto original = queue.snapshot();
+	ASSERT_EQ(press(B::START).update, Update::Show);
+	press(B::NONE, M::A_NEXT);
+	press(B::NONE, M::A_NEXT);
+	EXPECT_EQ(queue.snapshot(), original);
+	ASSERT_EQ(press(B::START).update, Update::Rebuild);
+	auto moved = queue.snapshot();
+	EXPECT_EQ(moved->front(), original->back());
+	EXPECT_EQ(moved->back(), original->front());
+
+	rebuild();
+	ASSERT_EQ(press(B::START).update, Update::Show);
+	press(B::NONE, M::A_NEXT);
+	ASSERT_EQ(press(B::START).update, Update::Rebuild);
+	ASSERT_EQ(queue.snapshot()->size(), 1u);
+	EXPECT_EQ(queue.snapshot()->front(), original->front());
+
+	rebuild();
+	ASSERT_EQ(press(B::START).update, Update::Show);
+	auto play = press(B::START);
+	EXPECT_EQ(play.update, Update::Play);
+	EXPECT_EQ(play.song, original->front());
+	EXPECT_TRUE(queue.snapshot()->empty());
+	EXPECT_EQ(original->size(), 2u);
+	EXPECT_EQ(moved->size(), 2u);
+}

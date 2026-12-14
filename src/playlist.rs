@@ -53,23 +53,21 @@ pub mod ffi {
         Back,
     }
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum Effect {
+    enum Update {
         Idle,
         Show,
         Pause,
         Browse,
         Shuffle,
-        Clear,
         PlayNext,
         Play,
-        Remove,
-        Swap,
+        Rebuild,
     }
-    #[derive(Debug)]
-    struct Command {
-        effect: Effect,
-        index: u32,
-        other: u32,
+
+    struct Selection {
+        update: Update,
+        changed: bool,
+        song: SharedPtr<Song>,
     }
     #[derive(Default)]
     struct Schedule {
@@ -92,7 +90,12 @@ pub mod ffi {
         fn choices(self: &List) -> &[Choice];
         fn selected(self: &List) -> u32;
         fn layout(self: &List) -> Layout;
-        fn navigate(self: &mut List, button: NavButton, axis: NavMenu, count: usize) -> Command;
+        fn dispatch(
+            self: &mut Queue,
+            list: &mut List,
+            button: NavButton,
+            axis: NavMenu,
+        ) -> Selection;
         fn caption(
             self: &mut Schedule,
             number: u32,
@@ -119,6 +122,25 @@ use crate::input::ffi::{NavButton, NavMenu};
 use cxx::SharedPtr;
 use ffi::{Action, Covers, Entry, Schedule, Song, Viewer};
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Effect {
+    Idle,
+    Show,
+    Pause,
+    Browse,
+    Shuffle,
+    Clear,
+    PlayNext,
+    Play,
+    Remove,
+    Swap,
+}
+#[derive(Debug)]
+pub struct Command {
+    pub effect: Effect,
+    pub index: u32,
+    pub other: u32,
+}
 pub struct Queue {
     songs: Vec<Entry>,
     current: SharedPtr<Song>,
@@ -132,6 +154,57 @@ pub fn new_queue() -> Box<Queue> {
 }
 
 impl Queue {
+    /// Resolve a popup against the current queue under the same lock as
+    /// its edit. The popup can still name an entry that has disappeared.
+    pub fn dispatch(
+        &mut self,
+        list: &mut List,
+        button: NavButton,
+        axis: NavMenu,
+    ) -> ffi::Selection {
+        use ffi::Update;
+        let command = list.navigate(button, axis, self.songs.len());
+        let index = command.index as usize;
+        let mut song = SharedPtr::null();
+        let mut changed = false;
+        let update = match command.effect {
+            Effect::Idle => Update::Idle,
+            Effect::Pause => Update::Pause,
+            Effect::Show => Update::Show,
+            Effect::PlayNext => Update::PlayNext,
+            Effect::Shuffle => Update::Shuffle,
+            Effect::Browse => Update::Browse,
+            Effect::Play => {
+                song = self.take(index);
+                changed = !song.is_null();
+                if changed { Update::Play } else { Update::Idle }
+            }
+            Effect::Swap => {
+                self.swap(index, command.other as usize);
+                changed = true;
+                Update::Rebuild
+            }
+            Effect::Remove => {
+                changed = self.remove(index);
+                if self.songs.is_empty() {
+                    Update::Browse
+                } else {
+                    Update::Rebuild
+                }
+            }
+            Effect::Clear => {
+                self.clear();
+                changed = true;
+                Update::Browse
+            }
+        };
+        ffi::Selection {
+            update,
+            changed,
+            song,
+        }
+    }
+
     pub fn push(&mut self, song: SharedPtr<Song>) {
         if !song.is_null() {
             self.songs.push(Entry { song });

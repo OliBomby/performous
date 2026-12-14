@@ -9,6 +9,7 @@
 
 class PlayList {
 public:
+	playlist::Selection dispatch(playlist::List& list, input::Action const& event);
 	using SongList = std::vector<std::shared_ptr<Song>>;
 	void addSong(std::shared_ptr<Song> song);
 	std::shared_ptr<Song> getNext() { return getSong(0); }

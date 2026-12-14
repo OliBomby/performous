@@ -1,6 +1,9 @@
 //! Navigation and countdown for the screen between songs. A remote edit
 //! resets the list underneath an open popup, but the popup keeps its index.
-use super::ffi::{Action, Choice, Command, Effect, Viewer};
+use super::{
+    Command, Effect,
+    ffi::{Action, Choice, Viewer},
+};
 use crate::{
     animation::Animation,
     input::ffi::{NavButton, NavMenu},

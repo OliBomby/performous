@@ -2,6 +2,13 @@
 #include <algorithm>
 #include <random>
 
+playlist::Selection PlayList::dispatch(playlist::List& list, input::Action const& event) {
+	std::lock_guard<std::mutex> lock(m_mutex);
+	auto result = m_queue->dispatch(list, event.button, event.menu);
+	if (result.changed) m_snapshot.reset();
+	return result;
+}
+
 void PlayList::addSong(std::shared_ptr<Song> song) {
 	std::lock_guard<std::mutex> l(m_mutex);
 	m_queue->push(std::move(song));

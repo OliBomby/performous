@@ -52,30 +52,22 @@ void ScreenPlaylist::exit() {
 
 
 void ScreenPlaylist::manageEvent(input::Action const& event) {
-	using playlist::Effect;
+	using playlist::Update;
 	auto& game = getGame();
 	auto& queue = game.getCurrentPlayList();
-	auto command = m_viewer->navigate(event.button, event.menu, queue.size());
-	switch (command.effect) {
-		case Effect::Idle: break;
-		case Effect::Pause: m_audio.togglePause(); break;
-		case Effect::Show: showOptions(); break;
-		case Effect::PlayNext: playNext(); break;
-		case Effect::Play:
-			if (auto next = queue.getSong(command.index)) {
-				dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(next);
-				game.activateScreen("Sing");
-			}
+	auto result = queue.dispatch(*m_viewer, event);
+	switch (result.update) {
+		case Update::Idle: break;
+		case Update::Pause: m_audio.togglePause(); break;
+		case Update::Show: showOptions(); break;
+		case Update::PlayNext: playNext(); break;
+		case Update::Play:
+			dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(result.song));
+			game.activateScreen("Sing");
 			break;
-		case Effect::Shuffle: queue.shuffle(); createSongListMenu(); break;
-		case Effect::Swap: queue.swap(command.index, command.other); createSongListMenu(); break;
-		case Effect::Remove:
-			queue.removeSong(command.index);
-			if (queue.isEmpty()) game.activateScreen("Songs");
-			else createSongListMenu();
-			break;
-		case Effect::Clear: queue.clear(); [[fallthrough]];
-		case Effect::Browse: game.activateScreen("Songs"); break;
+		case Update::Shuffle: queue.shuffle(); [[fallthrough]];
+		case Update::Rebuild: createSongListMenu(); break;
+		case Update::Browse: game.activateScreen("Songs"); break;
 	}
 }
 
