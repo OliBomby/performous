@@ -73,9 +73,8 @@ void Webcam::render() {
 	if (!frames.running()) return;
 	auto frame = frames.take();
 	if (frame.width) {
-		Bitmap bitmap(std::move(frame));
-		m_texture.load(bitmap);
-		frames.recycle(std::move(bitmap.buf));
+		m_texture.load(frame);
+		frames.recycle(std::move(frame.pixels));
 	}
 	Transform trans(m_window, display::scale(-1.0f, 1.0f, 1.0f));
 	m_texture.draw(m_window);

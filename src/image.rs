@@ -122,7 +122,7 @@ pub fn mime(kind: Kind) -> &'static str {
     }
 }
 
-const MAX_DIMENSION: u32 = 16384;
+pub(crate) const MAX_DIMENSION: u32 = 16384;
 
 fn checked_size(width: u32, height: u32) -> io::Result<Size> {
     if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {

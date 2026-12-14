@@ -13,7 +13,7 @@ use ffi::{Format, Load, Raster};
 pub use mesh::load_obj;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
-pub use upload::video_levels;
+pub use upload::{text_raster, video_levels};
 pub use worker::{Worker, worker};
 
 #[allow(unsafe_code)]
@@ -188,7 +188,8 @@ pub mod ffi {
         fn enqueue(self: &Jobs, path: &[u8]) -> Result<u64>;
         fn cancel(self: &Jobs, ticket: u64);
         fn take_ready(self: &Jobs) -> Vec<Raster>;
-        fn resize_pixels(pixels: &mut Vec<u8>, size: usize) -> Result<()>;
+        fn resize(self: &mut Raster, width: u32, height: u32) -> Result<()>;
+        fn text_raster(width: f64, height: f64) -> Result<Raster>;
     }
 }
 

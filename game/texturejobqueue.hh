@@ -15,7 +15,7 @@
 class TextureJobQueue {
 public:
 	using Ticket = std::uint64_t;
-	using ApplyFunc = std::function<void (Bitmap& bitmap)>;
+	using ApplyFunc = std::function<void (textures::Raster& bitmap)>;
 
 	TextureJobQueue() = default;
 	TextureJobQueue(TextureJobQueue const&) = delete;
@@ -42,9 +42,8 @@ public:
 		for (auto& frame: m_worker->jobs().take_ready()) {
 			auto callback = m_callbacks.extract(frame.ticket);
 			if (callback.empty()) continue;
-			Bitmap bitmap(std::move(frame));
 			try {
-				callback.mapped()(bitmap);
+				callback.mapped()(frame);
 			} catch (...) {
 				// Finish the batch before propagating the first upload failure.
 				if (!failure) failure = std::current_exception();

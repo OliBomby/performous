@@ -14,7 +14,7 @@
 #include <librsvg/rsvg-cairo.h>
 #endif
 
-void loadSVG(Bitmap& bitmap, fs::path const& filename) {
+void loadSVG(textures::Raster& bitmap, fs::path const& filename) {
 	float factor = settings::svg_lod();
 	// Try to load a cached PNG instead
 	fs::path cache;
@@ -64,11 +64,10 @@ void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 	auto size = images::svg_size(svgDimension.width, svgDimension.height, factor, false);
 #endif
 	bitmap.resize(size.width, size.height);
-	bitmap.fmt = pix::Format::INT_ARGB;
-	bitmap.linearPremul = true;
+	bitmap.format = pix::Format::INT_ARGB;
 	// Raster with Cairo
 	std::shared_ptr<cairo_surface_t> surface(
-	  cairo_image_surface_create_for_data(&bitmap.buf[0], CAIRO_FORMAT_ARGB32, static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
+	  cairo_image_surface_create_for_data(&bitmap.pixels[0], CAIRO_FORMAT_ARGB32, static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
 	  cairo_surface_destroy);
 	std::shared_ptr<cairo_t> dc(cairo_create(surface.get()), cairo_destroy);
 	cairo_scale(dc.get(), factor, factor);
@@ -79,12 +78,12 @@ void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 	rsvg_handle_render_cairo(svgHandle.get(), dc.get());
 #endif
 	cairo_surface_flush(surface.get());
-	images::rgba_from_bgra({bitmap.buf.data(), bitmap.buf.size()});
-	bitmap.fmt = pix::Format::CHAR_RGBA;
+	images::rgba_from_bgra({bitmap.pixels.data(), bitmap.pixels.size()});
+	bitmap.format = pix::Format::CHAR_RGBA;
 	// Write to cache so that it can be loaded faster the next time
 	if (cache.empty()) return;
 	try {
-		images::save_svg_cache(assets::bytes(cache.u8string()), size, {bitmap.buf.data(), bitmap.buf.size()});
+		images::save_svg_cache(assets::bytes(cache.u8string()), size, {bitmap.pixels.data(), bitmap.pixels.size()});
 	} catch (std::exception const& error) {
 		SpdLogger::warn(LogSystem::IMAGE, "Unable to cache {}: {}", filename, error.what());
 	}

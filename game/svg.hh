@@ -2,6 +2,6 @@
 
 #include "fs.hh"
 
-struct Bitmap;
+namespace textures { struct Raster; }
 
-void loadSVG(Bitmap& bitmap, fs::path const& filename);
+void loadSVG(textures::Raster& bitmap, fs::path const& filename);

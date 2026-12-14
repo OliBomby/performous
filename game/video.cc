@@ -18,9 +18,8 @@ Video::Video(fs::path const& videoFile, double videoGap):
 void Video::prepare(double time) {
 	auto frame = m_reader->frames().take(time);
 	if (frame.pixels.empty()) return;
-	Bitmap bitmap(std::move(frame));
-	m_texture.load(bitmap, false, videoLevels(bitmap.width));
-	m_reader->uploaded(std::move(bitmap).release(0));
+	m_texture.load(frame, false, videoLevels(frame.width));
+	m_reader->uploaded(std::move(frame));
 }
 
 void Video::render(Window& window, double time) {

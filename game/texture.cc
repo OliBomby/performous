@@ -20,9 +20,8 @@ Shader& getShader(Window& window, std::string const& name) {
 	return window.shader(name);  // FIXME
 }
 
-void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& frame) {
+void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& bitmap) {
 	auto name = assets::path(path);
-	Bitmap bitmap;
 	try {
 		if (!fs::is_regular_file(name))
 		{
@@ -45,9 +44,9 @@ void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Ra
 	}
 	catch (std::exception& e) {
 		SpdLogger::error(LogSystem::IMAGE, "Error loading texture, exception={}", e.what());
-		return;
+		bitmap = {};
+		bitmap.format = pix::Format::CHAR_RGBA;
 	}
-	frame = std::move(bitmap).release(0);
 }
 
 namespace {
@@ -68,13 +67,13 @@ void updateTextures() { gTextureLoader->apply(); }
 
 template <typename T> TextureLoader::Ticket loader(T* target, fs::path const& name) {
 	// Temporarily add 1x1 pixel black texture
-	Bitmap bitmap;
-	bitmap.fmt = pix::Format::RGB;
+	textures::Raster bitmap{};
+	bitmap.format = pix::Format::RGB;
 	bitmap.resize(1, 1);
 	target->load(bitmap);
 	// Ask the loader to retrieve the image. The callback only runs on the main thread, and ~Texture()
 	// removes the job first, so it never runs for a destroyed Texture.
-	return gTextureLoader->push(name, [target](Bitmap& bitmap){ target->load(bitmap); });
+	return gTextureLoader->push(name, [target](textures::Raster& bitmap){ target->load(bitmap); });
 }
 
 Texture::Texture(fs::path const& filename) { m_loadTicket = loader(this, filename); }
@@ -86,10 +85,12 @@ namespace {
 	}
 }
 
-void Texture::load(Bitmap const& bitmap, bool isText, std::uint8_t levels) {
+void Texture::load(textures::Raster const& bitmap, bool isText, std::uint8_t levels) {
 	glutil::GLErrorChecker glerror("Texture::load");
-	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.fmt, bitmap.linearPremul, isText ? 0 : levels);
-	dimensions = Dimensions(bitmap.ar).fixedWidth(1.0f);
+	// Queued images used the destination texture's straight-alpha mode,
+	// including cached SVGs. Only direct Cairo text is premultiplied.
+	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.format, isText, isText ? 0 : levels);
+	dimensions = Dimensions(bitmap.aspect).fixedWidth(1.0f);
 
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(type(), id());
@@ -109,10 +110,11 @@ void Texture::load(Bitmap const& bitmap, bool isText, std::uint8_t levels) {
 
 	// Load the data into texture
 	glPixelStorei(GL_UNPACK_SWAP_BYTES, transfer.swap);
+	auto data = bitmap.pixels.empty() ? nullptr : bitmap.pixels.data();
 	if (transfer.reuse)
-		glTexSubImage2D(type(), 0, 0, 0, bitmap.width, bitmap.height, transfer.channels, transfer.element, bitmap.data());
+		glTexSubImage2D(type(), 0, 0, 0, bitmap.width, bitmap.height, transfer.channels, transfer.element, data);
 	else
-		glTexImage2D(type(), 0, internalFormat(bitmap.linearPremul), bitmap.width, bitmap.height, 0, transfer.channels, transfer.element, bitmap.data());
+		glTexImage2D(type(), 0, internalFormat(isText), bitmap.width, bitmap.height, 0, transfer.channels, transfer.element, data);
 	if (m_storage.levels) glGenerateMipmap(type());
 }
 

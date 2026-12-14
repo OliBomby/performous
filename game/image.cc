@@ -67,24 +67,23 @@ namespace {
 	#endif
 }
 
-void loadPNG(Bitmap& bitmap, fs::path const& filename) {
+void loadPNG(textures::Raster& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading PNG file, path={}", filename);
-	// A hack to assume linear premultiplied data if file extension is .premul.png (used for cached SVGs)
-	if (filename.stem().extension() == "premul") bitmap.linearPremul = true;
 	try {
+		bitmap.format = pix::Format::CHAR_RGBA;
 		auto png = images::open_png(assets::bytes(filename.u8string()));
 		auto size = png->size();
 		bitmap.resize(size.width, size.height);
-		png->decode({bitmap.buf.data(), bitmap.buf.size()});
+		png->decode({bitmap.pixels.data(), bitmap.pixels.size()});
 	} catch (std::exception const&) {
-		bitmap = Bitmap();
+		bitmap = {};
 		throw std::runtime_error("Reading PNG failed");
 	}
 }
 
-void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
+void loadJPEG(textures::Raster& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading JPEG file, path={}", filename);
-	bitmap.fmt = pix::Format::RGB;
+	bitmap.format = pix::Format::RGB;
 	struct my_jpeg_error_mgr jerr;
 	auto data = readFile(filename);
 	jpeg_decompress_struct cinfo;
@@ -104,7 +103,7 @@ void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
 		jpeg_start_decompress(&cinfo);
 		bitmap.resize(cinfo.output_width, cinfo.output_height);
 		unsigned stride = (bitmap.width * 3 + 3) & ~3u;  // Number of bytes per row (word-aligned)
-		unsigned char* ptr = &bitmap.buf[0];
+		unsigned char* ptr = &bitmap.pixels[0];
 		while (cinfo.output_scanline < bitmap.height) {
 			jpeg_read_scanlines(&cinfo, &ptr, 1);
 			ptr += stride;
@@ -116,14 +115,15 @@ void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
 	jpeg_destroy_decompress(&cinfo);
 }
 
-void loadWEBP(Bitmap& bitmap, fs::path const& filename) {
+void loadWEBP(textures::Raster& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading WEBP file, path={}", filename);
 	auto data = readFile(filename);
 	int width, height;
 	if (!WebPGetInfo(data.data(), data.size(), &width, &height) || width <= 0 || height <= 0)
 		throw std::runtime_error("Failed Checking WEBP file");
+	bitmap.format = pix::Format::CHAR_RGBA;
 	bitmap.resize(static_cast<unsigned>(width), static_cast<unsigned>(height));
-	if (!WebPDecodeRGBAInto(data.data(), data.size(), bitmap.buf.data(), bitmap.buf.size(), width * 4))
+	if (!WebPDecodeRGBAInto(data.data(), data.size(), bitmap.pixels.data(), bitmap.pixels.size(), width * 4))
 		throw std::runtime_error("Failed Decoding WEBP file");
 }
 
@@ -133,21 +133,4 @@ ImageType getImageType(fs::path const& path) {
 
 std::string getImageMimeType(fs::path const& path) {
 	return std::string(images::mime(getImageType(path)));
-}
-
-void Bitmap::crop(unsigned width, unsigned height, unsigned x, unsigned y) {
-	if (ptr) throw std::logic_error("Cannot Bitmap::crop foreign pointers.");
-	auto channels = fmt == pix::Format::RGB || fmt == pix::Format::BGR ? 3 : 4;
-	if (!images::crop({buf.data(), buf.size()}, {this->width, this->height},
-		{x, y, width, height}, static_cast<std::uint8_t>(channels)))
-		throw std::logic_error("Cannot crop to a size bigger then source image.");
-	this->width = width;
-	this->height = height;
-}
-
-void Bitmap::copyFromCairo(cairo_surface_t* surface) {
-	unsigned width = static_cast<unsigned>(cairo_image_surface_get_width(surface));
-	unsigned height = static_cast<unsigned>(cairo_image_surface_get_height(surface));
-	resize(width, height);
-	if (!buf.empty()) std::memcpy(buf.data(), cairo_image_surface_get_data(surface), buf.size());
 }

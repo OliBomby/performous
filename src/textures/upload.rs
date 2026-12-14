@@ -1,5 +1,34 @@
 //! Storage and pixel transfer rules for the OpenGL texture adapter.
-use super::ffi::{Format, Storage, Transfer};
+use super::ffi::{Format, Raster, Storage, Transfer};
+use crate::image::MAX_DIMENSION;
+
+impl Raster {
+    /// JPEG writes padded RGB rows, still images and Cairo need four
+    /// bytes per pixel. A failed resize leaves the previous image intact.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        if width > MAX_DIMENSION || height > MAX_DIMENSION {
+            return Err(format!("Image too large: {width}x{height}"));
+        }
+        super::resize_pixels(&mut self.pixels, width as usize * height as usize * 4)?;
+        self.width = width;
+        self.height = height;
+        self.aspect = width as f32 / height as f32;
+        Ok(())
+    }
+}
+
+pub fn text_raster(width: f64, height: f64) -> Result<Raster, String> {
+    let valid = 0.0..f64::from(MAX_DIMENSION + 1);
+    if !valid.contains(&width) || !valid.contains(&height) {
+        return Err("Invalid text bitmap dimensions".into());
+    }
+    let mut image = Raster {
+        format: Format::Argb,
+        ..Default::default()
+    };
+    image.resize(width as u32, height as u32)?;
+    Ok(image)
+}
 
 // OpenGL pixel formats and element types. The adapter passes the values
 // directly to glTexImage2D and glTexSubImage2D.
@@ -71,5 +100,37 @@ impl Storage {
         }
         self.levels = levels;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn text_surface_uses_truncated_dimensions_and_native_cairo_format() {
+        let bitmap = text_raster(9.999, 5.).unwrap();
+        assert_eq!((bitmap.width, bitmap.height), (9, 5));
+        assert_eq!(bitmap.format, Format::Argb);
+        assert_eq!(bitmap.aspect, 9. / 5.);
+        assert_eq!(bitmap.pixels, vec![0; 180]);
+        for bad in [-0.1, f64::NAN, f64::INFINITY, 16385.] {
+            assert!(text_raster(bad, 1.).is_err());
+            assert!(text_raster(1., bad).is_err());
+        }
+        assert_eq!(text_raster(16384.9, 0.).unwrap().width, 16384);
+    }
+
+    #[test]
+    fn growing_a_raster_preserves_pixels_and_rejects_oversize_before_mutation() {
+        let mut bitmap = Raster::default();
+        bitmap.resize(1, 1).unwrap();
+        bitmap.pixels[0] = 45;
+        bitmap.resize(2, 1).unwrap();
+        assert_eq!(
+            bitmap.resize(32768, 32769).unwrap_err(),
+            "Image too large: 32768x32769"
+        );
+        assert_eq!(bitmap.pixels, [45, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bitmap.aspect, 2.);
     }
 }

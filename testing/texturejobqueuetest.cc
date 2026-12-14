@@ -50,8 +50,8 @@ namespace {
 		bool m_open = false;
 	};
 
-	std::string fileOf(Bitmap const& bitmap) {
-		return std::string(bitmap.buf.begin(), bitmap.buf.end());
+	std::string fileOf(textures::Raster const& bitmap) {
+		return std::string(bitmap.pixels.begin(), bitmap.pixels.end());
 	}
 
 	/// Destroy a queue on another thread, and report whether that finished in time.
@@ -69,18 +69,16 @@ namespace {
 
 // The test executable supplies its own decoder at link time. Set the
 // fixture callback before publishing any jobs and clear it after joining.
-static std::function<void(Bitmap&, fs::path const&)> testDecoder;
+static std::function<void(textures::Raster&, fs::path const&)> testDecoder;
 
 void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& frame) {
-	Bitmap bitmap;
-	testDecoder(bitmap, assets::path(path));
-	frame = std::move(bitmap).release(0);
+	testDecoder(frame, assets::path(path));
 }
 
 class TextureJobQueueTest : public ::testing::Test {
 protected:
 	/// The fake loader. Files named "slow*" wait at the gate; files named "missing*" fail, leaving the bitmap empty.
-	void load(Bitmap& bitmap, fs::path const& name) {
+	void load(textures::Raster& bitmap, fs::path const& name) {
 		auto const file = name.string();
 		{
 			std::lock_guard<std::mutex> l(m_mutex);
@@ -90,13 +88,13 @@ protected:
 		if (file.rfind("slow", 0) == 0) gate.pass();
 		if (file.rfind("missing", 0) == 0) return;
 		if (file == "broken.png") throw std::runtime_error("decoder failed");
-		for (auto c: file) bitmap.buf.push_back(static_cast<std::uint8_t>(c));
+		for (auto c: file) bitmap.pixels.push_back(static_cast<std::uint8_t>(c));
 		bitmap.width = static_cast<unsigned>(file.size());
 		bitmap.height = 1;
 	}
 
 	void SetUp() override {
-		testDecoder = [this](Bitmap& bitmap, fs::path const& name) { load(bitmap, name); };
+		testDecoder = [this](textures::Raster& bitmap, fs::path const& name) { load(bitmap, name); };
 	}
 
 	void TearDown() override {
@@ -107,7 +105,7 @@ protected:
 
 	/// An apply function that records the file of the bitmap it is given, under the given label
 	TextureJobQueue::ApplyFunc record(std::string const& label) {
-		return [this, label](Bitmap& bitmap) { applied.push_back(label + ": " + fileOf(bitmap)); };
+		return [this, label](textures::Raster& bitmap) { applied.push_back(label + ": " + fileOf(bitmap)); };
 	}
 
 	/// Call apply() until the condition holds, as the main loop would every frame. Returns false on a timeout.
@@ -158,7 +156,7 @@ TEST_F(TextureJobQueueTest, aJobIsLoadedAndAppliedWithItsOwnFile) {
 TEST_F(TextureJobQueueTest, theWholeBitmapReachesTheApplyFunction) {
 	unsigned width = 0;
 	unsigned height = 0;
-	queue->push("cover.png", [&](Bitmap& bitmap) { width = bitmap.width; height = bitmap.height; });
+	queue->push("cover.png", [&](textures::Raster& bitmap) { width = bitmap.width; height = bitmap.height; });
 	ASSERT_TRUE(applyUntil([&] { return width != 0; }));
 	EXPECT_EQ(std::string("cover.png").size(), width);
 	EXPECT_EQ(1u, height);
@@ -166,7 +164,7 @@ TEST_F(TextureJobQueueTest, theWholeBitmapReachesTheApplyFunction) {
 
 TEST_F(TextureJobQueueTest, loadsRunOnTheWorkerThreadAndApplyRunsOnTheCallingThread) {
 	std::thread::id applyThread;
-	queue->push("cover.png", [&](Bitmap&) { applyThread = std::this_thread::get_id(); });
+	queue->push("cover.png", [&](textures::Raster&) { applyThread = std::this_thread::get_id(); });
 	ASSERT_TRUE(applyUntil([&] { return applyThread != std::thread::id(); }));
 	EXPECT_EQ(std::this_thread::get_id(), applyThread);
 	EXPECT_THAT(loaderThreads(), ElementsAre(::testing::Ne(std::this_thread::get_id())));
@@ -193,7 +191,7 @@ TEST_F(TextureJobQueueTest, aJobIsAppliedOnlyOnce) {
 TEST_F(TextureJobQueueTest, aFailedLoadIsStillAppliedWithAnEmptyBitmap) {
 	// The job must not stay pending forever: the Texture keeps its placeholder, and the job is forgotten
 	bool empty = false;
-	queue->push("missing.png", [&](Bitmap& bitmap) { empty = bitmap.buf.empty() && bitmap.width == 0 && bitmap.height == 0; applied.push_back("missing"); });
+	queue->push("missing.png", [&](textures::Raster& bitmap) { empty = bitmap.pixels.empty() && bitmap.width == 0 && bitmap.height == 0; applied.push_back("missing"); });
 	ASSERT_TRUE(applyUntilCount(1));
 	EXPECT_TRUE(empty);
 }
@@ -206,7 +204,7 @@ TEST_F(TextureJobQueueTest, aDecoderExceptionDoesNotStopTheWorker) {
 }
 
 TEST_F(TextureJobQueueTest, anUploadExceptionDoesNotLoseOtherCompletedTextures) {
-	queue->push("a.png", [](Bitmap&) { throw std::runtime_error("upload failed"); });
+	queue->push("a.png", [](textures::Raster&) { throw std::runtime_error("upload failed"); });
 	queue->push("b.png", record("next"));
 	queue->push("slow.png", record("slow"));
 	ASSERT_TRUE(gate.waitForArrivals(1));
@@ -257,7 +255,7 @@ TEST_F(TextureJobQueueTest, jobsAreLoadedAndAppliedOldestFirst) {
 TEST_F(TextureJobQueueTest, ticketsAreNonZeroAndIncreasing) {
 	TextureJobQueue::Ticket previous = 0;
 	for (int i = 0; i < 10; ++i) {
-		auto const ticket = queue->push("cover.png", [](Bitmap&) {});
+		auto const ticket = queue->push("cover.png", [](textures::Raster&) {});
 		EXPECT_NE(0u, ticket);
 		EXPECT_GT(ticket, previous);
 		previous = ticket;
@@ -265,11 +263,11 @@ TEST_F(TextureJobQueueTest, ticketsAreNonZeroAndIncreasing) {
 }
 
 TEST_F(TextureJobQueueTest, ticketsAreNotReusedAfterRemoveOrApply) {
-	auto const removed = queue->push("removed.png", [](Bitmap&) {});
+	auto const removed = queue->push("removed.png", [](textures::Raster&) {});
 	queue->remove(removed);
 	auto const appliedTicket = queue->push("cover.png", record("cover"));
 	ASSERT_TRUE(applyUntilCount(1));
-	auto const next = queue->push("next.png", [](Bitmap&) {});
+	auto const next = queue->push("next.png", [](textures::Raster&) {});
 	EXPECT_NE(removed, appliedTicket);
 	EXPECT_NE(removed, next);
 	EXPECT_NE(appliedTicket, next);
@@ -351,7 +349,7 @@ TEST_F(TextureJobQueueTest, aQueueIsDestroyedPromptlyRightAfterConstruction) {
 
 TEST_F(TextureJobQueueTest, aQueueWithPendingJobsIsDestroyedPromptlyWithoutApplyingThem) {
 	bool appliedAny = false;
-	for (int i = 0; i < 100; ++i) queue->push("cover" + std::to_string(i) + ".png", [&](Bitmap&) { appliedAny = true; });
+	for (int i = 0; i < 100; ++i) queue->push("cover" + std::to_string(i) + ".png", [&](textures::Raster&) { appliedAny = true; });
 	EXPECT_TRUE(destroysInTime(std::move(queue)));
 	EXPECT_FALSE(appliedAny);
 }

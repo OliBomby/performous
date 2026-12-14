@@ -164,7 +164,7 @@ public:
 	void draw(Window&, std::array<float, 9> const&) const;
 	using OpenGLTexture<GL_TEXTURE_2D>::draw;
 	/// loads texture into buffer
-	void load(Bitmap const& bitmap, bool isText = false, std::uint8_t levels = 4);
+	void load(textures::Raster const& bitmap, bool isText = false, std::uint8_t levels = 4);
 	void ensureLevels(std::uint8_t levels);
 	float width() const { return static_cast<float>(m_storage.width); }
 	float height() const { return static_cast<float>(m_storage.height); }

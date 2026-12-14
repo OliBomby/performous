@@ -10,7 +10,7 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 
 const MAX_FRAMES: usize = 20;
 const MAX_BYTES: usize = 512 * 1024 * 1024;
-const MAX_DIMENSION: i32 = 16384; // Bitmap::maxDimension
+const MAX_DIMENSION: i32 = crate::image::MAX_DIMENSION as i32;
 
 pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'static str> {
     rgb_buffer(width, height, timestamp, Vec::new())

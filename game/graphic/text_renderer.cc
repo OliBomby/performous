@@ -69,13 +69,12 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 	auto& layout = shaped.layout;
 	auto const border = shaped.font.border;
 	auto const [width, height] = shaped.extents(text);
-	if (!std::isfinite(width) || !std::isfinite(height) || width < 0 || height < 0 ||
-		width >= Bitmap::maxDimension + 1 || height >= Bitmap::maxDimension + 1)
-		throw std::runtime_error("Invalid text bitmap dimensions");
-
-	// Create Cairo surface and drawing context
+	// The raster outlives the Cairo context and surface, including during
+	// exception unwinding. Upload the same allocation after Cairo flushes.
+	auto bitmap = textures::text_raster(width, height);
 	std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
-	  cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(width), static_cast<int>(height)),
+	  cairo_image_surface_create_for_data(bitmap.pixels.empty() ? nullptr : bitmap.pixels.data(), CAIRO_FORMAT_ARGB32,
+	      static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
 	  cairo_surface_destroy);
 	if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
 		throw std::runtime_error(cairo_status_to_string(cairo_surface_status(surface.get())));
@@ -110,12 +109,6 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 		throw std::runtime_error(cairo_status_to_string(cairo_status(dc.get())));
 	cairo_surface_flush(surface.get());
 	// Load into m_texture (OpenGL texture)
-	Bitmap bitmap(cairo_image_surface_get_data(surface.get()));
-	bitmap.fmt = pix::Format::INT_ARGB;
-	bitmap.linearPremul = true;
-	auto bitmapWidth = static_cast<unsigned>(cairo_image_surface_get_width(surface.get()));
-	auto bitmapHeight = static_cast<unsigned>(cairo_image_surface_get_height(surface.get()));
-	bitmap.resize(bitmapWidth, bitmapHeight);
 	auto texture = std::make_unique<Texture>();
 	texture->load(bitmap, true);
 
