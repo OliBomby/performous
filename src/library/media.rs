@@ -1,5 +1,5 @@
 //! Companion-file lookup in the same order as the desktop parser.
-use super::ffi::{Asset, Discovery, MediaPath};
+use super::ffi::{Asset, Discovery, MediaPath, Music, Stem};
 use super::scan::path;
 use std::fs;
 use std::io;
@@ -92,7 +92,10 @@ pub fn discover(root: &[u8], fields: &[MediaPath<'_>]) -> io::Result<Discovery> 
             result.scanned = true;
         } else if !file.is_file() {
             result.scanned = true;
-            result.missing.push(slot);
+            result.missing.push(Asset {
+                slot,
+                file: fields[slot].bytes.to_vec(),
+            });
         }
     }
     if !result.scanned {
@@ -137,4 +140,139 @@ pub fn discover(root: &[u8], fields: &[MediaPath<'_>]) -> io::Result<Discovery> 
         }
     }
     Ok(result)
+}
+
+// Cache slots follow the JSON schema. The scanner instead considers
+// specialized instruments before allowing a generic background file.
+const CACHE_TRACKS: [&str; 14] = [
+    "background",
+    "Instrumental",
+    "Vocals",
+    "Vocals backing",
+    "Preview",
+    "Guitar",
+    "Bass",
+    "Drums",
+    "Drums snare",
+    "Drums cymbals",
+    "Drums toms",
+    "Keyboard",
+    "Coop guitar",
+    "Rhythm guitar",
+];
+const SCANNED: [&str; 13] = [
+    "Preview",
+    "Guitar",
+    "Bass",
+    "Drums",
+    "Drums snare",
+    "Drums cymbals",
+    "Drums toms",
+    "Keyboard",
+    "Coop guitar",
+    "Rhythm guitar",
+    "Vocals",
+    "Vocals backing",
+    "background",
+];
+
+impl Music {
+    fn index(&self, name: &str) -> Result<usize, usize> {
+        self.stems
+            .binary_search_by(|stem| stem.name.as_str().cmp(name))
+    }
+
+    pub fn backing_audio(&self) -> &[u8] {
+        self.track("background")
+    }
+
+    pub fn track(&self, name: &str) -> &[u8] {
+        self.index(name)
+            .map_or(&[], |i| self.stems[i].file.as_slice())
+    }
+
+    // Keep entries in the original map's lexical order for decoder creation,
+    // stream commands and diagnostics. Empty entries count for preview identity.
+    pub(crate) fn entry(&mut self, name: &str) -> &mut Vec<u8> {
+        let i = self.index(name).unwrap_or_else(|i| {
+            self.stems.insert(
+                i,
+                Stem {
+                    name: name.into(),
+                    file: Vec::new(),
+                },
+            );
+            i
+        });
+        &mut self.stems[i].file
+    }
+
+    pub fn set_track(&mut self, name: &str, file: &[u8]) {
+        file.clone_into(self.entry(name));
+    }
+
+    pub fn same_files(&self, other: &Self) -> bool {
+        self.stems.len() == other.stems.len()
+            && self.stems.iter().zip(&other.stems).all(|(a, b)| {
+                a.name == b.name
+                    && (a.file == b.file
+                        || matches!((path(&a.file),path(&b.file)), (Ok(a),Ok(b)) if a == b))
+            })
+    }
+
+    pub(super) fn restore(slots: &[String; 14]) -> Self {
+        let mut stems: Vec<_> = CACHE_TRACKS
+            .into_iter()
+            .zip(slots)
+            .map(|(name, file)| Stem {
+                name: name.into(),
+                file: file.as_bytes().into(),
+            })
+            .collect();
+        stems.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        Self { stems }
+    }
+
+    pub(super) fn cache_slots(&self) -> Result<[String; 14], std::str::Utf8Error> {
+        let mut slots = [const { String::new() }; 14];
+        for (slot, name) in slots.iter_mut().zip(CACHE_TRACKS) {
+            *slot = std::str::from_utf8(self.track(name))?.into();
+        }
+        Ok(slots)
+    }
+
+    pub fn discover(
+        &mut self,
+        root: &[u8],
+        pictures_and_midi: &[MediaPath<'_>],
+    ) -> io::Result<Discovery> {
+        if pictures_and_midi.len() != 4 {
+            return Err(io::Error::other(
+                "Expected cover, background, video and MIDI paths",
+            ));
+        }
+        self.stems.reserve(13usize.saturating_sub(self.stems.len()));
+        for name in SCANNED {
+            self.entry(name);
+        }
+        let fields = std::array::from_fn::<_, 17, _>(|slot| MediaPath {
+            bytes: if slot < 4 {
+                pictures_and_midi[slot].bytes
+            } else {
+                self.track(SCANNED[slot - 4])
+            },
+        });
+        let result = discover(root, &fields)?;
+        if result.scanned {
+            for asset in &result.found {
+                if asset.slot >= 4 {
+                    self.set_track(SCANNED[asset.slot - 4], &asset.file);
+                }
+            }
+            // Reserve preview files during discovery so they never become
+            // the backing audio. Playback previews use the main stems.
+            self.entry("Preview").clear();
+        }
+        Ok(result)
+    }
 }

@@ -1,5 +1,6 @@
 #include "songparser-txt.hh"
 #include "log.hh"
+#include "assets.hh"
 #include "songparserutil.hh"
 #include "performous-core/src/charts.rs.h"
 #include "rust/cxx.h"
@@ -30,9 +31,10 @@ void TxtSongParser::parse(Song& song) {
 		if (!full) {
 			importMetadata(song, meta);
 			if (song.chart.info.title.empty() || song.chart.info.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
-			if (!fs::exists(song.music[TrackName::BGMUSIC])) {
+			auto audio = assets::path(song.chart.music.backing_audio());
+			if (!fs::exists(audio)) {
 				song.chart.status = library::LoadStatus::ParserError;
-				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
+				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, audio.string());
 			}
 			if (meta.bpm != 0.0f) song.chart.timeline.initial_bpm(meta.bpm, meta.gap);
 			finishHeader(song);

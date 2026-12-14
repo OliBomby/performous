@@ -85,6 +85,7 @@ pub mod ffi {
         broken: bool,
         warnings: String,
         info: SongInfo,
+        music: Music,
         timeline: Timeline,
         vocals: VocalParts,
         band: Band,
@@ -165,6 +166,15 @@ pub mod ffi {
         name: Vec<u8>,
     }
 
+    #[derive(Debug, Clone)]
+    struct Stem {
+        name: String,
+        file: Vec<u8>,
+    }
+    #[derive(Default, Debug, Clone)]
+    struct Music {
+        stems: Vec<Stem>,
+    }
     struct MediaPath<'a> {
         bytes: &'a [u8],
     }
@@ -176,11 +186,18 @@ pub mod ffi {
     struct Discovery {
         scanned: bool,
         found: Vec<Asset>,
-        missing: Vec<usize>,
+        missing: Vec<Asset>,
     }
 
     extern "Rust" {
-        fn discover(root: &[u8], fields: &[MediaPath]) -> Result<Discovery>;
+        fn discover(
+            self: &mut Music,
+            root: &[u8],
+            pictures_and_midi: &[MediaPath],
+        ) -> Result<Discovery>;
+        fn backing_audio(self: &Music) -> &[u8];
+        fn set_track(self: &mut Music, name: &str, file: &[u8]);
+        fn same_files(self: &Music, other: &Music) -> bool;
         fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
         fn activation(self: &Directory, index: usize, configured: bool) -> FolderAction;
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;

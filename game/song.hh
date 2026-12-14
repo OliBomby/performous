@@ -70,8 +70,6 @@ public:
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
 	fs::path midifilename; ///< name of midi file in FoF format
-	using MusicFiles = std::map<std::string, fs::path>;
-	MusicFiles music; ///< music files (background, guitar, rhythm/bass, drums, vocals)
 	fs::path cover; ///< cd cover
 	fs::path background; ///< background image
 	fs::path video; ///< video

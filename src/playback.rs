@@ -115,6 +115,10 @@ pub mod ffi {
         sleep: bool,
     }
     extern "C++" {
+        include!("performous-core/src/sing.rs.h");
+        #[namespace = "sing"]
+        #[cxx_name = "Stream"]
+        type StreamLevel = crate::sing::ffi::Stream;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Raster = crate::textures::ffi::Raster;
@@ -247,7 +251,7 @@ pub mod ffi {
         fn seek_all(self: &Output, seconds: f64, relative: bool);
         fn toggle_center(self: &Output);
         fn track_level(self: &Output, track: String, level: f64);
-        fn pitch_bend(self: &Output, track: String, pitch: f64);
+        fn apply_mix(self: &Output, streams: Vec<StreamLevel>);
         fn fade_out(self: &Output, rate: f64, duration: f64);
         fn trigger(self: &Output, name: String);
         fn load_sample(self: &Output, name: String, reader: Box<AudioReader>, order: Vec<String>);

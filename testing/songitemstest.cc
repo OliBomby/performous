@@ -96,8 +96,13 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	EXPECT_EQ(song.chart.random_index, 35);
 	EXPECT_EQ(song.chart.status, library::LoadStatus::Header);
 	EXPECT_EQ(song.chart.keys.artist_len, 8u);
-	EXPECT_EQ(song.music.at(TrackName::BGMUSIC), fs::path("song.ogg"));
-	EXPECT_EQ(song.music.at(TrackName::DRUMS_CYMBALS), fs::path("cymbal.ogg"));
+	EXPECT_EQ(assets::path(song.chart.music.backing_audio()), fs::path("song.ogg"));
+	auto const& stems = song.chart.music.stems;
+	auto cymbals = std::find_if(stems.begin(), stems.end(), [](auto const& stem) {
+		return std::string(stem.name) == TrackName::DRUMS_CYMBALS;
+	});
+	ASSERT_NE(cymbals, stems.end());
+	EXPECT_EQ(assets::path({cymbals->file.data(), cymbals->file.size()}), fs::path("cymbal.ogg"));
 	EXPECT_TRUE(song.hasDuet());
 	EXPECT_TRUE(song.hasGuitars());
 	EXPECT_TRUE(song.hasDance());

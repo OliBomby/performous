@@ -6,10 +6,10 @@
 #include "notes.hh"
 #include "libda/portaudio.hpp"
 #include "aubio/aubio.h"
+#include "performous-core/src/library.rs.h"
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -67,7 +67,7 @@ class Audio {
 	std::unique_ptr<Impl> self;
 	friend class ScreenSongs;
   public:
-	typedef std::map<std::string, fs::path> Files;
+	using Files = library::Music;
 	static ConfigItem& backendConfig();
 	Audio();
 	~Audio();
@@ -120,8 +120,6 @@ class Audio {
 	void toggleCenterChannelSuppressor();
 	/** Adjust volume level of a single track (used for muting incorrectly played instruments). Range 0.0 to 1.0. **/
 	void streamFade(std::string track, double volume);
-	/** Do a pitch shift - used for guitar whammy bar */
-	void streamBend(std::string track, double pitchFactor);
 	/** Get sample rate */
 	static float getSR() { return 48000.0f; }
 };

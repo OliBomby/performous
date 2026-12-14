@@ -236,7 +236,9 @@ fn media_priority_explicit_paths_and_fallbacks() {
     let missing = dir.0.join("missing.avi");
     fields[2].bytes = missing.as_os_str().as_encoded_bytes();
     let result = discover(dir.0.as_os_str().as_encoded_bytes(), &fields).unwrap();
-    assert_eq!(result.missing, [2]);
+    assert_eq!(result.missing.len(), 1);
+    assert_eq!(result.missing[0].slot, 2);
+    assert_eq!(result.missing[0].file, fields[2].bytes);
     for (slot, name) in [
         (0, "album.png"),
         (1, "file.bg.webp"),
@@ -548,4 +550,93 @@ fn sort_keys_keep_delimiters_and_native_filename_bytes() {
     assert_eq!(chart.keys.by_title, b"B__A__\xff.txt");
     assert!(chart.cache_header().is_err());
     assert!(chart.export_row(&[]).is_err());
+}
+
+#[test]
+fn music_cache_preserves_slots_and_sorted_empty_tracks() {
+    let names = [
+        "background",
+        "Instrumental",
+        "Vocals",
+        "Vocals backing",
+        "Preview",
+        "Guitar",
+        "Bass",
+        "Drums",
+        "Drums snare",
+        "Drums cymbals",
+        "Drums toms",
+        "Keyboard",
+        "Coop guitar",
+        "Rhythm guitar",
+    ];
+    let mut header = Header::default();
+    for (i, slot) in header.music.iter_mut().enumerate() {
+        if i != 5 {
+            *slot = format!("{i}.ogg");
+        }
+    }
+    let chart = header.restore(7);
+    for (name, slot) in names.into_iter().zip(&header.music) {
+        assert_eq!(chart.music.track(name), slot.as_bytes());
+    }
+    assert_eq!(chart.music.stems.len(), 14);
+    assert!(
+        chart
+            .music
+            .stems
+            .windows(2)
+            .all(|pair| pair[0].name < pair[1].name)
+    );
+    assert_eq!(chart.cache_header().unwrap().music, header.music);
+    let mut copy = chart.music.clone();
+    assert!(copy.same_files(&chart.music));
+    copy.set_track("Vocals", b"lead.ogg");
+    assert!(!copy.same_files(&chart.music));
+    assert_eq!(copy.stems.len(), 14);
+}
+
+#[test]
+fn scanned_music_keeps_explicit_stems_and_retires_preview() {
+    use performous_core::library::ffi::{MediaPath, Music};
+    let dir = Temp::new();
+    for file in [
+        "song.ogg",
+        "preview.mp3",
+        "drums_3.ogg",
+        "vocals_2.ogg",
+        "other.mp3",
+    ] {
+        fs::write(dir.0.join(file), "").unwrap();
+    }
+    let mut music = Music::default();
+    let explicit = dir.0.join("other.mp3");
+    music.set_track("Vocals", explicit.as_os_str().as_encoded_bytes());
+    let fields = std::array::from_fn::<_, 4, _>(|_| MediaPath { bytes: &[] });
+    let discovered = music
+        .discover(dir.0.as_os_str().as_encoded_bytes(), &fields)
+        .unwrap();
+    assert!(discovered.found.iter().any(|a| a.slot == 4));
+    assert_eq!(music.stems.len(), 13);
+    assert!(music.track("Preview").is_empty());
+    for (name, file) in [
+        ("background", "song.ogg"),
+        ("Drums cymbals", "drums_3.ogg"),
+        ("Vocals backing", "vocals_2.ogg"),
+        ("Vocals", "other.mp3"),
+    ] {
+        assert_eq!(
+            music.track(name),
+            dir.0.join(file).as_os_str().as_encoded_bytes()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn music_opens_native_names_and_checks_utf8_at_cache_write() {
+    let mut chart = performous_core::library::empty_chart(0);
+    chart.music.set_track("background", b"song\xff.ogg");
+    assert_eq!(chart.music.track("background"), b"song\xff.ogg");
+    assert!(chart.cache_header().is_err());
 }

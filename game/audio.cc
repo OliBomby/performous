@@ -24,9 +24,9 @@ int PaHostApiNameToHostApiTypeId (const std::string& name) {
 }
 
 namespace {
-	auto openAudio(fs::path const& path, unsigned rate) {
+	auto openAudio(rust::Slice<std::uint8_t const> path, unsigned rate) {
 		try {
-			return playback::audio_reader(assets::bytes(path.u8string()), 4320256, rate);
+			return playback::audio_reader(path, 4320256, rate);
 		} catch (rust::Error const& error) {
 			throw std::runtime_error(error.what());
 		}
@@ -37,8 +37,8 @@ namespace {
 		// Open in file order. Keep the platform's hash iteration order for
 		// floating-point summation, then transfer each reader to Rust.
 		std::unordered_map<std::string, rust::Box<playback::AudioReader>> tracks;
-		for (auto const& [name, path]: files)
-			if (!path.empty()) tracks.emplace(name, openAudio(path, rate));
+		for (auto const& stem: files.stems)
+			if (!stem.file.empty()) tracks.emplace(std::string(stem.name), openAudio({stem.file.data(), stem.file.size()}, rate));
 		for (auto& [name, reader]: tracks) song->attach(rust::String(name), std::move(reader));
 		return song;
 	}
@@ -254,7 +254,7 @@ bool Audio::hasPlayback() const {
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
 	auto& output = self->output;
-	auto reader = openAudio(filename, static_cast<unsigned>(getSR()));
+	auto reader = openAudio(assets::bytes(filename.u8string()), static_cast<unsigned>(getSR()));
 	if (!output.sampleOrder.insert(streamId).second) return;
 	rust::Vec<rust::String> order;
 	order.reserve(output.sampleOrder.size());
@@ -276,7 +276,10 @@ void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double
 	auto m = loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos);
 	// Format debug message
 	std::string logmsg{"audio/debug: playMusic("};
-	for (auto& kv: filenames) fmt::format_to(std::back_inserter(logmsg), fmt::runtime("{}={}{}"), kv.first, kv.second.filename().string(), filenames.size() > 1 ? ", " : "");
+	for (auto const& stem: filenames.stems) {
+		auto path = assets::path({stem.file.data(), stem.file.size()});
+		fmt::format_to(std::back_inserter(logmsg), "{}={}{}", std::string(stem.name), path.filename().string(), filenames.stems.size() > 1 ? ", " : "");
+	}
 	fmt::format_to(std::back_inserter(logmsg), ") -> {}", fmt::ptr(&*m));
 	SpdLogger::debug(LogSystem::AUDIO, logmsg);
 	o.enqueue(std::move(m), std::move(beats));
@@ -284,7 +287,7 @@ void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double
 
 void Audio::playMusic(Game& game, fs::path const& filename, bool preview, double fadeTime, double startPos) {
 	Audio::Files m;
-	m["MAIN"] = filename;
+	m.set_track("MAIN", assets::bytes(filename.u8string()));
 	playMusic(game, m, preview, fadeTime, startPos);
 }
 
@@ -312,10 +315,6 @@ bool Audio::isPaused() const { return self->output.bus->paused(); }
 
 void Audio::streamFade(std::string track, double fadeLevel) {
 	self->output.bus->track_level(rust::String(track), fadeLevel);
-}
-
-void Audio::streamBend(std::string track, double pitchFactor) {
-	self->output.bus->pitch_bend(rust::String(track), pitchFactor);
 }
 
 void Audio::toggleSynth(Notes const& notes) {

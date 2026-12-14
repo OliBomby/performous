@@ -151,6 +151,27 @@ impl Output {
             time.toggle_center();
         }
     }
+    pub fn apply_mix(&self, streams: Vec<crate::sing::ffi::Stream>) {
+        if streams.is_empty() {
+            return;
+        }
+        let mut controls = self.controls();
+        for stream in streams {
+            if stream.apply_bend {
+                controls
+                    .commands
+                    .push(Command::Fade(stream.name.clone(), stream.volume));
+                controls
+                    .commands
+                    .push(Command::Bend(stream.name, stream.bend));
+            } else {
+                controls
+                    .commands
+                    .push(Command::Fade(stream.name, stream.volume));
+            }
+        }
+    }
+
     pub fn track_level(&self, track: String, level: f64) {
         self.controls().commands.push(Command::Fade(track, level));
     }

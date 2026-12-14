@@ -11,16 +11,6 @@
 #include <limits>
 #include <optional>
 
-namespace {
-	// Keep in sync with MUSIC in src/library/cache.rs.
-	std::array<std::string const*, 14> const musicTracks = {
-		&TrackName::BGMUSIC, &TrackName::INSTRUMENTAL, &TrackName::VOCAL_LEAD, &TrackName::VOCAL_BACKING,
-		&TrackName::PREVIEW, &TrackName::GUITAR, &TrackName::BASS, &TrackName::DRUMS,
-		&TrackName::DRUMS_SNARE, &TrackName::DRUMS_CYMBALS, &TrackName::DRUMS_TOMS,
-		&TrackName::KEYBOARD, &TrackName::GUITAR_COOP, &TrackName::GUITAR_RHYTHM
-	};
-}
-
 library::Header Song::cacheHeader() const {
 	auto h = chart.cache_header();
 	h.folder = path.u8string();
@@ -29,10 +19,6 @@ library::Header Song::cacheHeader() const {
 	h.background = background.u8string();
 	h.midi = midifilename.u8string();
 	h.video = video.u8string();
-	for (std::size_t i = 0; i < musicTracks.size(); ++i) {
-		auto it = music.find(*musicTracks[i]);
-		if (it != music.end()) h.music[i] = it->second.u8string();
-	}
 	return h;
 }
 
@@ -44,8 +30,6 @@ Song::Song(library::Header const& h, int randomIndex):
 	background = fs::u8path(std::string(h.background));
 	video = fs::u8path(std::string(h.video));
 	midifilename = fs::u8path(std::string(h.midi));
-	for (std::size_t i = 0; i < musicTracks.size(); ++i)
-		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
 	collateUpdate();
 }
 

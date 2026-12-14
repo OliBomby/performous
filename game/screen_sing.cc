@@ -73,7 +73,7 @@ void ScreenSing::enter() {
 	// Startup delay for instruments is longer than for singing only
 	double setup_delay = sing::setup_delay(m_song->hasControllers());
 	m_audio.pause();
-	m_audio.playMusic(getGame(), m_song->music, false, 0.0, setup_delay);
+	m_audio.playMusic(getGame(), m_song->chart.music, false, 0.0, setup_delay);
 	getGame().loading(_("Loading menu..."), 0.7f);
 	prepareVoicesMenu();
 	getGame().showLogo(false);
@@ -206,15 +206,11 @@ void ScreenSing::exit() {
 
 /// Manages the instrument drawing
 void ScreenSing::instrumentLayout(double time) {
-	auto& music = m_song->music;
+	auto& music = m_song->chart.music;
 	m_stage->begin_mix();
 	bool mute = config["audio/mute_vocals_track"].b();
 	if (!m_song->hasControllers()) {
-		if (!music["Instrumental"].empty()) {
-			sing::Mix mix{true, !music["Vocals"].empty(), mute, false};
-			for (auto name: {"background", "Instrumental", "Vocals"})
-				m_audio.streamFade(name, m_stage->stream(mix, name, name).volume);
-		}
+		m_audio.output().apply_mix(m_stage->vocal_mix(music, mute));
 		return;
 	}
 	auto& window = getGame().getWindow();
@@ -236,15 +232,12 @@ void ScreenSing::instrumentLayout(double time) {
 		instrument->draw(time);
 		m_stage->instrument(instrument->getTrack(), instrument->correctness(), instrument->getWhammy());
 	}
-	for (auto const& track: music) {
-		auto const& name = track.first;
-		sing::Mix mix{false, false, mute, music.size() <= 1};
-		if (name == "background") mix.instrumental = !music["Instrumental"].empty();
-		if (mix.instrumental || name == "Instrumental") mix.vocals = !music["Vocals"].empty();
-		auto stream = m_stage->stream(mix, name, _(name.c_str()));
-		m_audio.streamFade(name, stream.volume);
-		if (stream.apply_bend) m_audio.streamBend(name, stream.bend);
+	rust::Vec<rust::String> localized;
+	if (!m_instruments.empty()) {
+		localized.reserve(music.stems.size());
+		for (auto& stem: music.stems) localized.emplace_back(_(stem.name.c_str()));
 	}
+	m_audio.output().apply_mix(m_stage->band_mix(music, mute, {localized.data(), localized.size()}));
 }
 
 void ScreenSing::activateNextScreen()

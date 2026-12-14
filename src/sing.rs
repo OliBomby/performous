@@ -14,6 +14,9 @@ use std::collections::HashMap;
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Music = crate::library::ffi::Music;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type SungNote = crate::charts::ffi::SungNote;
@@ -121,6 +124,7 @@ pub mod ffi {
         width: f32,
     }
     struct Stream {
+        name: String,
         volume: f64,
         bend: f64,
         apply_bend: bool,
@@ -274,7 +278,13 @@ pub mod ffi {
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
         fn instrument(self: &mut Stage, name: &str, correctness: f64, whammy: f64);
-        fn stream(self: &Stage, mix: Mix, name: &str, localized: &str) -> Stream;
+        fn vocal_mix(self: &Stage, music: &mut Music, mute: bool) -> Vec<Stream>;
+        fn band_mix(
+            self: &Stage,
+            music: &mut Music,
+            mute: bool,
+            localized: &[String],
+        ) -> Vec<Stream>;
     }
 }
 
@@ -564,8 +574,49 @@ impl Stage {
         level.bend += whammy;
     }
 
+    pub fn vocal_mix(&self, music: &mut Music, mute: bool) -> Vec<Stream> {
+        if music.entry("Instrumental").is_empty() {
+            return Vec::new();
+        }
+        let mix = Mix {
+            instrumental: true,
+            vocals: !music.entry("Vocals").is_empty(),
+            mute,
+            single: false,
+        };
+        ["background", "Instrumental", "Vocals"]
+            .into_iter()
+            .map(|name| self.stream(mix, name, name))
+            .collect()
+    }
+
+    pub fn band_mix(&self, music: &mut Music, mute: bool, localized: &[String]) -> Vec<Stream> {
+        let mix = Mix {
+            instrumental: !music.track("Instrumental").is_empty(),
+            vocals: !music.track("Vocals").is_empty(),
+            mute,
+            single: music.stems.len() <= 1,
+        };
+        let streams = music
+            .stems
+            .iter()
+            .enumerate()
+            .map(|(i, stem)| {
+                let label = localized.get(i).unwrap_or(&stem.name);
+                self.stream(mix, &stem.name, label)
+            })
+            .collect();
+        // Looking up the instrumental while processing the last (background)
+        // entry in the original map adds a missing key for the next frame.
+        if music.stems.last().is_some_and(|s| s.name == "background") {
+            music.entry("Instrumental");
+        }
+        streams
+    }
+
     pub fn stream(&self, mix: Mix, name: &str, localized: &str) -> Stream {
         let mut result = Stream {
+            name: name.into(),
             volume: 1.0,
             bend: 0.0,
             apply_bend: false,

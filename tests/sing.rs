@@ -254,3 +254,34 @@ fn backdrop_fill_precedes_video_and_borders_use_the_rendered_aspect() {
     assert!(backdrop(true, 2.36, false).fill);
     assert_eq!(backdrop(false, 0.0, false).border(0.0), 0.5 / 2.35 + 0.2);
 }
+
+#[test]
+fn stream_commands_use_the_frame_start_tracks_before_inserting_instrumental() {
+    use performous_core::library::ffi::Music;
+    let mut scene = stage();
+    let mut music = Music::default();
+    music.set_track("background", b"song.ogg");
+    scene.instrument("Musik", 0.1, 0.8);
+    let first = scene.band_mix(&mut music, false, &["Musik".into()]);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].name, "background");
+    assert_eq!(first[0].volume, 0.333);
+    assert_eq!(first[0].bend, 0.8);
+    assert!(first[0].apply_bend);
+    assert_eq!(music.stems.len(), 2);
+    let second = scene.band_mix(&mut music, false, &["Instrumental".into(), "Musik".into()]);
+    assert_eq!(second[0].name, "Instrumental");
+    assert_eq!(second[0].volume, 0.);
+    assert_eq!(second[1].volume, 0.1);
+    assert!(scene.vocal_mix(&mut music, false).is_empty());
+    music.set_track("Instrumental", b"inst.ogg");
+    let vocal = scene.vocal_mix(&mut music, true);
+    assert_eq!(
+        vocal.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["background", "Instrumental", "Vocals"]
+    );
+    assert_eq!(
+        vocal.iter().map(|s| s.volume).collect::<Vec<_>>(),
+        [0., 1., 0.]
+    );
+}

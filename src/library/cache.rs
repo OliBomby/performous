@@ -5,8 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-// Same order as the Song music map adapter. Missing files still populate
-// empty map entries on cache hits, as in the original loader.
+// JSON property order for Header::music. See media::CACHE_TRACKS.
 const MUSIC: [&str; 14] = [
     "songFile",
     "instrumental",

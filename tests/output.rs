@@ -158,3 +158,22 @@ fn rendering_and_seeking_during_repeated_preloads_do_not_share_mutable_buffers()
         }
     });
 }
+
+#[test]
+fn mixed_instrument_commands_reach_the_active_song() {
+    use performous_core::{library::ffi::Music, sing::stage};
+    let bus = output();
+    let _song = queue(&bus, [32767, 0], 0.);
+    assert!(bus.update(true));
+    let mut music = Music::default();
+    music.set_track("guitar", b"guitar.ogg");
+    music.set_track("background", b"song.ogg");
+    let mut scene = stage();
+    scene.instrument("Gitarre", 0.125, 0.5);
+    scene.instrument("Gitarre", 0.375, -0.5);
+    bus.apply_mix(scene.band_mix(&mut music, false, &["Begleitung".into(), "Gitarre".into()]));
+    bus.update(false);
+    let mut frame = [0.; 2];
+    assert!(bus.music(&mut frame));
+    assert_eq!(frame, [0.25, 0.]);
+}

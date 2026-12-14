@@ -55,7 +55,7 @@ void ScreenSongs::exit() {
 	m_songbg.reset();
 	m_songbg_default.reset();
 	m_songbg_ground.reset();
-	m_playing.clear();
+	m_playing.stems.clear();
 	m_previewSong.reset();
 	m_previewBeats.reset();
 }
@@ -133,9 +133,9 @@ void ScreenSongs::update() {
 	if (action != browser::Preview::Keep) m_songs.advance(1);
 	auto song = m_songs.currentPtr();
 	// A finished preview must restart even when the next entry uses the same files.
-	if (action != browser::Preview::Restart && (song ? m_playing == song->music : m_playing.empty())) return;
+	if (action != browser::Preview::Restart && (song ? m_playing.same_files(song->chart.music) : m_playing.stems.empty())) return;
 	// Loading controller charts may add files. Play the header's set, as before.
-	auto music = song ? song->music : Song::MusicFiles{};
+	auto music = song ? song->chart.music : library::Music{};
 	if (song && song->hasControllers()) { song->loadNotes(); } // Needed for BPM info.
 	m_playing = std::move(music);
 	// Clear the old content and load new content if available
@@ -262,7 +262,7 @@ void ScreenSongs::drawCovers() {
 	browser::Carousel layout{static_cast<std::size_t>(m_songs.currentId()),
 		m_songs.size(), virtH(), 0.0, false, 0.0};
 	rust::Slice<double const> beats;
-	if (auto song = m_songs.currentPtr(); song && song->music == m_playing) {
+	if (auto song = m_songs.currentPtr(); song && song->chart.music.same_files(m_playing)) {
 		layout.controllers = song->hasControllers();
 		if (layout.controllers || !song->chart.timeline.beats.empty()) {
 			layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();

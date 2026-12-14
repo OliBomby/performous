@@ -1,5 +1,6 @@
 #include "songparserutil.hh"
 #include "midiparser.hh"
+#include "assets.hh"
 #include "performous-core/src/charts.rs.h"
 #include "performous-core/src/library.rs.h"
 
@@ -15,9 +16,9 @@ namespace SongParserUtil {
 		if (!meta.cover.empty()) song.cover = file(meta.cover);
 		if (!meta.video.empty()) song.video = file(meta.video);
 		if (!meta.background.empty()) song.background = file(meta.background);
-		if (!meta.audio.empty()) song.music[TrackName::BGMUSIC] = file(meta.audio);
-		if (!meta.instrumental.empty()) song.music[TrackName::INSTRUMENTAL] = file(meta.instrumental);
-		if (!meta.vocals.empty()) song.music[TrackName::VOCAL_LEAD] = file(meta.vocals);
+		if (!meta.audio.empty()) song.chart.music.set_track(TrackName::BGMUSIC, assets::bytes(file(meta.audio).u8string()));
+		if (!meta.instrumental.empty()) song.chart.music.set_track(TrackName::INSTRUMENTAL, assets::bytes(file(meta.instrumental).u8string()));
+		if (!meta.vocals.empty()) song.chart.music.set_track(TrackName::VOCAL_LEAD, assets::bytes(file(meta.vocals).u8string()));
 	}
 
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
@@ -36,35 +37,25 @@ namespace SongParserUtil {
 	}
 
 	void guessFiles(Song& song) {
-		using namespace TrackName;
-		std::array<fs::path*, 17> fields = {
-			&song.cover, &song.background, &song.video, &song.midifilename,
-			&song.music[PREVIEW], &song.music[GUITAR], &song.music[BASS], &song.music[DRUMS],
-			&song.music[DRUMS_SNARE], &song.music[DRUMS_CYMBALS], &song.music[DRUMS_TOMS],
-			&song.music[KEYBOARD], &song.music[GUITAR_COOP], &song.music[GUITAR_RHYTHM],
-			&song.music[VOCAL_LEAD], &song.music[VOCAL_BACKING], &song.music[BGMUSIC]
-		};
-		auto bytes = [](std::string const& s) {
-			return rust::Slice<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(s.data()), s.size());
-		};
-		std::array<std::string, 17> names;
-		std::array<library::MediaPath, 17> paths;
+		std::array<fs::path*, 4> fields = {&song.cover, &song.background, &song.video, &song.midifilename};
+		std::array<std::string, 4> names;
+		std::array<library::MediaPath, 4> paths;
 		for (std::size_t i = 0; i < fields.size(); ++i) {
 			names[i] = fields[i]->u8string();
-			paths[i].bytes = bytes(names[i]);
+			paths[i].bytes = assets::bytes(names[i]);
 		}
-		auto files = library::discover(bytes(song.path.u8string()), {paths.data(), paths.size()});
+		auto files = song.chart.music.discover(assets::bytes(song.path.u8string()), {paths.data(), paths.size()});
 		if (!files.scanned) return;
 		std::string logMissing, logFound;
-		for (auto slot: files.missing)
-			fmt::format_to(std::back_inserter(logMissing), "\n    {}{}", SpdLogger::newLineDec, fields.at(slot)->filename());
-		for (auto const& asset: files.found) {
-			auto& field = *fields.at(asset.slot);
-			field = fs::u8path(std::string(reinterpret_cast<char const*>(asset.file.data()), asset.file.size()));
-			fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, field.filename());
+		for (auto const& asset: files.missing) {
+			auto path = assets::path({asset.file.data(), asset.file.size()});
+			fmt::format_to(std::back_inserter(logMissing), "\n    {}{}", SpdLogger::newLineDec, path.filename());
 		}
-		// The audio backend does not play preview tracks yet.
-		song.music[PREVIEW].clear();
+		for (auto const& asset: files.found) {
+			auto path = assets::path({asset.file.data(), asset.file.size()});
+			fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, path.filename());
+			if (asset.slot < fields.size()) *fields[asset.slot] = std::move(path);
+		}
 
 		if (logFound.empty() && logMissing.empty()) {
 			return;
