@@ -34,7 +34,6 @@ namespace TrackName {
 	#endif
 }
 
-class ScreenSing;
 
 /**
 * Represents one song: its metadata (title, artist, BPM, file paths, ...) and, once loaded, its notes.
@@ -47,28 +46,19 @@ class ScreenSing;
 * PARSERERROR marks a song whose header failed some late validation (e.g. its audio file is missing)
 * but that should still show up in the browser (as broken) rather than be silently dropped.
 *
-* Song itself knows nothing about any particular file format. Parsing is delegated: SongParserFactory
-* (songparserfactory.hh) sniffs the file content and builds the matching ISongParser (isongparser.hh)
-* implementation -- TxtSongParser, IniSongParser, XmlSongParser or SmSongParser
-* (songparser-{txt,ini,xml,sm}.*). INI songs have no notes of their own; they pull them from a companion
-* MIDI file via the free functions in midiparser.*. Logic shared across formats (BPM/timing math, the
-* header-then-notes control flow, file auto-detection) lives as free functions under SongParserUtil
-* (songparserutil.*) rather than in a shared base class, so each format parser only carries the state it
-* actually needs.
+* Rust reads and detects the chart, parses the metadata and tracks, resolves
+* companion files and normalizes vocal notes. SongParserFactory and ISongParser
+* adapters handle character conversion, translation and importing these values
+* into the shared song object. INI songs use the companion MIDI reader.
 *
-* To add a new format: implement ISongParser in a new songparser-<format>.hh/.cc pair, then wire its
-* detection into SongParserFactory::create.
-*
-* Playback/UI-facing methods that pull in ffmpeg or ScreenSing (status(), getDurationSeconds(),
-* getPreviewStart()) live in song_playback.cc rather than here, so song.cc itself stays light enough to
-* link into the parser unit tests without dragging in the audio/graphics stack.
-**/
+* Duration probing lives in song_playback.cc so parser tests can link song.cc
+* without the FFmpeg stack.
+*/
 class Song {
 public:
 	/// Is the song parsed from the file yet?
 	enum class LoadStatus { NONE = 0, HEADER = 1, FULL = 2, PARSERERROR = -1 } loadStatus = LoadStatus::NONE;
 	/// status of song
-	enum class Status { NORMAL, INSTRUMENTAL_BREAK, FINISHED };
 	enum class Type { NONE, TXT, XML, INI, SM } type = Type::NONE;  ///< Set by SongParserFactory once the file format is known.
 	VocalTracks vocalTracks; ///< notes for the sing part
 	VocalTrack dummyVocal; ///< notes for the sing part
@@ -140,8 +130,6 @@ public:
 	void eraseVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	std::string str() const;  ///< Return "title by artist" string for UI
 	std::string strFull() const;  ///< Return multi-line full song info (used for searching)
-	/** Get the song status at a given timestamp **/
-	Status status(double time, ScreenSing* song);
 	// Get a selected track, or VOCAL_LEAD if not found or the first one if not found
 	VocalTrack& getVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	VocalTrack& getVocalTrack(unsigned idx = 0);

@@ -43,6 +43,7 @@ ScreenSing::ScreenSing(Game &game, std::string const& name, Audio& audio, Databa
 {}
 
 void ScreenSing::enter() {
+	m_ready = false;
 	keyPressed = false;
 	m_DuetTimeout.setValue(10);
 	// Initialize webcam
@@ -64,11 +65,12 @@ void ScreenSing::enter() {
 	// Load song notes
 	getGame().loading(_("Loading song..."), 0.4f);
 	try { m_song->loadNotes(false /* don't ignore errors */); }
-	catch (SongParserException& e) {
+	catch (std::exception const& e) {
 		SpdLogger::warning(LogSystem::SINGING, "Aborting Song: {}", e.what());
 		getGame().activateScreen("Songs");
+		if (!m_song->b0rked.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + m_song->b0rked);
+		return;
 	}
-	// Notify about broken tracks
 	if (!m_song->b0rked.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + m_song->b0rked);
 	// Startup delay for instruments is longer than for singing only
 	double setup_delay = (!m_song->hasControllers() ? -1.0 : -5.0);
@@ -84,6 +86,7 @@ void ScreenSing::enter() {
 		prepareVoicesMenu();
 	}
 	getGame().showLogo(false);
+	m_ready = true;
 	getGame().loading(_("Loading complete"), 1.0f);
 }
 
@@ -151,13 +154,19 @@ void ScreenSing::setupVocals() {
 		if (!analyzers.empty()) m_engine = std::make_unique<Engine>(m_audio, selectedTracks, m_database);
 	}
 	createPauseMenu();
-	bool sameVoice = true;
-	for (size_t player = 0; player < players(); ++player) {
-		ConfigItem& vocalTrack = m_vocalTracks[player];
-		if (player == 0) { m_selectedVocal = vocalTrack.ui(); }
-		if (vocalTrack.ui() != m_selectedVocal) { sameVoice = false; break; }
+	if (!m_song->vocalTracks.empty()) {
+		auto selected = m_vocalTracks[0].ui();
+		bool duet = false;
+		if (m_song->hasDuet() && m_duet.ui() == 0) {
+			for (size_t i = 1; i < players(); ++i)
+				if (m_vocalTracks[i].ui() != selected) duet = true;
+		}
+		auto const& track = duet ? m_song->getVocalTrack(SongParserUtil::DUET_BOTH) : m_song->getVocalTrack(selected);
+		rust::Vec<sing::Span> notes;
+		notes.reserve(track.notes.size());
+		for (auto const& note: track.notes) notes.push_back({note.begin, note.end});
+		m_stage->set_notes(std::move(notes));
 	}
-	m_singingDuet = (m_song->hasDuet() && m_duet.ui() == 0 && players() > 1 && sameVoice != true);
 	m_audio.pause(false);
 }
 
@@ -209,7 +218,8 @@ void ScreenSing::exit() {
 	m_song->dropNotes();
 	m_menuTheme.reset();
 	theme.reset();
-	m_exitFadingOut = false;
+	m_ready = false;
+	m_stage->reset();
 	m_audio.fadeout(getGame(), 0);
 	if (m_audio.isPaused()) m_audio.togglePause();
 	getGame().showLogo();
@@ -217,80 +227,44 @@ void ScreenSing::exit() {
 
 /// Manages the instrument drawing
 void ScreenSing::instrumentLayout(double time) {
+	auto& music = m_song->music;
+	m_stage->begin_mix();
+	bool mute = config["audio/mute_vocals_track"].b();
 	if (!m_song->hasControllers()) {
-		if (!m_song->music["Instrumental"].string().empty()) {
-			m_audio.streamFade("background", m_song->music["Vocals"].string().empty() && !config["audio/mute_vocals_track"].b() ? 1.0 : 0.0); // Background should be muted if both vocals and instrumental is set
-			m_audio.streamFade("Instrumental", m_song->music["Vocals"].string().empty() && !config["audio/mute_vocals_track"].b() ? 0.0 : 1.0);
-			m_audio.streamFade("Vocals", config["audio/mute_vocals_track"].b() ? 0.0 : 1.0);
+		if (!music["Instrumental"].empty()) {
+			sing::Mix mix{true, !music["Vocals"].empty(), mute, false};
+			for (auto name: {"background", "Instrumental", "Vocals"})
+				m_audio.streamFade(name, m_stage->stream(mix, name, name).volume);
 		}
 		return;
 	}
 	auto& window = getGame().getWindow();
-	int count_alive = 0, count_menu = 0, i = 0;
-	// Remove dead instruments and do the counting
-	for (Instruments::iterator it = m_instruments.begin(); it != m_instruments.end(); ) {
-		if ((*it)->dead()) {
-			it = m_instruments.erase(it);
-			continue;
-		}
-		++count_alive;
-		if ((*it)->menuOpen()) ++count_menu;
-		++it;
-	}
-	if (count_alive > 0) {
-		// Handle pause
-		bool shouldPause = count_menu > 0 || m_menu.isOpen();
-		if (shouldPause != m_audio.isPaused()) m_audio.togglePause();
+	m_instruments.erase(std::remove_if(m_instruments.begin(), m_instruments.end(),
+		[](auto const& i) { return i->dead(); }), m_instruments.end());
+	if (!m_instruments.empty()) {
+		bool pause = m_menu.isOpen() || std::any_of(m_instruments.begin(), m_instruments.end(),
+			[](auto const& i) { return i->menuOpen(); });
+		if (pause != m_audio.isPaused()) m_audio.togglePause();
 	} else if (time < -0.5) {
-		// Display help if no-one has joined yet
-		ColorTrans c(window, Color::alpha(static_cast<float>(clamp(-1.0 - 2.0 * time))));
+		ColorTrans c(window, Color::alpha(sing::help_alpha(time)));
 		m_help->draw(window);
 	}
-	double iw = std::min(0.5, 1.0 / count_alive);
-	typedef std::pair<unsigned, double> CountSum;
-	std::map<std::string, CountSum> volume; // Stream id to (count, sum)
-	std::map<std::string, CountSum> pitchbend; // Stream id to (count, sum)
-	for (Instruments::iterator it = m_instruments.begin(); it != m_instruments.end(); ++it, ++i) {
-		(*it)->engine();
-		(*it)->position(static_cast<float>((0.5f + static_cast<float>(i) - 0.5f * static_cast<float>(count_alive)) * iw), static_cast<float>(iw)); // Do layout stuff
-		(*it)->draw(time);
-		{
-			CountSum& cs = volume[(*it)->getTrack()];
-			cs.first++;
-			cs.second += (*it)->correctness();
-		}{
-			CountSum& cs = pitchbend[(*it)->getTrack()];
-			cs.first++;
-			cs.second += (*it)->getWhammy();
-		}
+	std::size_t index = 0;
+	for (auto& instrument: m_instruments) {
+		instrument->engine();
+		auto lane = sing::lane(index++, m_instruments.size());
+		instrument->position(lane.center, lane.width);
+		instrument->draw(time);
+		m_stage->instrument(instrument->getTrack(), instrument->correctness(), instrument->getWhammy());
 	}
-	// Set volume levels (averages of all instruments playing that track)
-	for (auto const& track: m_song->music) {
-		std::string const& name = track.first;
-		std::string locName = _(name.c_str());  // FIXME: There should NOT be gettext calls here!
-		double level = 1.0;
-		if (volume.find(locName) != volume.end()) {
-			CountSum cs = volume[locName];
-			if (cs.first > 0) level = cs.second / cs.first;
-			if (m_song->music.size() <= 1) level = std::max(0.333, level);
-		}
-		if (name == "Vocals") {
-			m_audio.streamFade(name, config["audio/mute_vocals_track"].b() ? 0.0 : 1.0);
-		}
-		else if (name == "background" && !m_song->music["Instrumental"].string().empty()) {
-			m_audio.streamFade(name, m_song->music["Vocals"].string().empty() && !config["audio/mute_vocals_track"].b() ? level : 0.0);
-		}
-		else if (name == "Instrumental") {
-			m_audio.streamFade(name, m_song->music["Vocals"].string().empty() && !config["audio/mute_vocals_track"].b() ? 0.0 : level);
-		}
-		else {
-			m_audio.streamFade(name, level);
-		}
-		if (pitchbend.find(locName) != pitchbend.end()) {
-			CountSum cs = pitchbend[locName];
-			level = cs.second;
-			m_audio.streamBend(name, level);
-		}
+	for (auto const& track: music) {
+		auto const& name = track.first;
+		sing::Mix mix{false, false, mute, music.size() <= 1};
+		if (name == "background") mix.instrumental = !music["Instrumental"].empty();
+		if (mix.instrumental || name == "Instrumental") mix.vocals = !music["Vocals"].empty();
+		auto stream = m_stage->stream(mix, name, _(name.c_str()));
+		m_audio.streamFade(name, stream.volume);
+		if (stream.apply_bend) m_audio.streamBend(name, stream.bend);
 	}
 }
 
@@ -314,209 +288,167 @@ void ScreenSing::activateNextScreen()
 	}
 }
 
+sing::Playback ScreenSing::playback(double time) const {
+	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_menu.isOpen(), config["game/autoplay"].b()};
+}
+
+void ScreenSing::grade() {
+	if (m_engine) { m_engine->kill(); m_engine->present(); }
+	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
+}
+
+void ScreenSing::tryJoin(input::SourceId source) {
+	auto dev = getGame().controllers.registerDevice(source);
+	if (!dev) return;
+	auto result = sing::Join::Ignore;
+	for (input::Event ev; dev->getEvent(ev);)
+		if (ev.pressed()) result = sing::join(dev->type, to_underlying(ev.button.id), result);
+	if (result == sing::Join::Hint) {
+		bool keys = source.isKeyboard();
+		std::string msg;
+		if (dev->type == input::DevType::DANCEPAD) msg = keys ? _("Press UP to join dance!") : _("Step UP to join!");
+		else if (dev->type == input::DevType::GUITAR) msg = keys ? _("Press 1 to join guitar!") : _("Press GREEN to join!");
+		else msg = keys ? _("Press SPACE to join drums!") : _("KICK to join!");
+		getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
+	} else if (result == sing::Join::Accept) {
+		if (dev->type == input::DevType::DANCEPAD)
+			m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, dev));
+		else
+			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, dev, m_instruments.size()));
+	}
+}
+
 void ScreenSing::manageEvent(input::NavEvent const& event) {
+	if (!m_ready) return;
 	keyPressed = true;
-	input::NavButton nav = event.button;
 	m_quitTimer.setValue(config["game/results_timeout"].ui());
-	double time = m_audio.getPosition();
-	Song::Status status = m_song->status(time, this);
-	// When score window is displayed
-	if (m_score_window.get()) {
-		if (nav == input::NavButton::START || nav == input::NavButton::CANCEL) {
-			// Fade the outro out before leaving; a second press during the fade leaves immediately
-			if (!m_exitFadingOut && m_audio.isPlaying() && !m_audio.isPaused()) {
-				m_audio.fadeoutCurrent();
-				m_exitFadingOut = true;
-			} else activateNextScreen();
-		}
-		return;  // The rest are only available when score window is not displayed
-	}
-	// Instant quit with CANCEL at the very beginning
-	if (nav == input::NavButton::CANCEL && time < 1.0) {
-		if (m_menu.isOpen()) { m_menu.moveToLast(); }
-		else { getGame().activateScreen(config["game/autoplay"].b() ? "Songs" : "Playlist"); }
-		return;
-	}
+	auto state = playback(m_audio.getPosition());
+	sing::Tracks tracks{m_song->hasDance(), m_song->hasGuitars(), m_song->hasDrums()};
+	bool participant = tracks.participates(event.devType);
+	bool change = state.menu && !m_menu.empty() && m_menu.current().type == MenuOption::Type::CHANGE_VALUE;
+	auto command = m_stage->navigation(state, event.button, participant, change);
 
-	if (event.repeat == 0 && devCanParticipate(event.devType)) {
-		input::DevicePtr dev = getGame().controllers.registerDevice(event.source);
-		if (dev) {
-			// Eat all events and see if any are valid for joining
-			input::DevType type = input::DevType::GENERIC;
-			std::string msg;
-			for (input::Event ev; dev->getEvent(ev);) {
-				if (ev.value == 0.0) continue;
-				if (dev->type == input::DevType::DANCEPAD && m_song->hasDance()) {
-					if (ev.button == input::ButtonId::DANCEPAD_UP) type = dev->type;
-					else msg = dev->source.isKeyboard() ? _("Press UP to join dance!") : _("Step UP to join!");
-				}
-				else if (dev->type == input::DevType::GUITAR && m_song->hasGuitars()) {
-					if (ev.button == input::ButtonId::GUITAR_GREEN) type = dev->type;
-					else if (ev.button != input::ButtonId::GUITAR_WHAMMY && ev.button != input::ButtonId::GUITAR_GODMODE) {
-						msg = dev->source.isKeyboard() ? _("Press 1 to join guitar!") : _("Press GREEN to join!");
-					}
-				}
-				else if (dev->type == input::DevType::DRUMS && m_song->hasDrums()) {
-					if (ev.button == input::ButtonId::DRUMS_KICK) type = dev->type;
-					else msg = dev->source.isKeyboard() ? _("Press SPACE to join drums!") : _("KICK to join!");
+	using Cmd = sing::Command;
+	switch (command) {
+		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
+		case Cmd::Advance: activateNextScreen(); return;
+		case Cmd::Last: m_menu.moveToLast(); return;
+		case Cmd::Songs: getGame().activateScreen("Songs"); return;
+		case Cmd::Playlist: getGame().activateScreen("Playlist"); return;
+		default: break;
+	}
+	if (!state.results && event.repeat == 0 && participant) tryJoin(event.source);
+	switch (command) {
+		case Cmd::Open: m_menu.open(); m_audio.togglePause(); return;
+		case Cmd::Previous: m_menu.move(-1); return;
+		case Cmd::Next: m_menu.move(1); return;
+		case Cmd::Select:
+		case Cmd::Decrease: {
+			if (m_menu.empty()) return;
+			auto option = m_menu.current().getVirtName();
+			m_menu.action(getGame(), command == Cmd::Decrease ? -1 : 1);
+			if (option == "song/duet") prepareVoicesMenu(m_menu.curIndex());
+			if (!m_menu.isOpen() && m_audio.isPaused()) m_audio.togglePause();
+			return;
+		}
+		case Cmd::Start: break;
+		default: return;
+	}
+	if (!m_instruments.empty() || m_layout_singer.empty()) return;
+	auto status = m_stage->phase(state.time, state.menu);
+	if (status == sing::Phase::Finished) grade();
+	else if (status == sing::Phase::Break) {
+		std::vector<double> starts;
+		for (auto const& singer: m_layout_singer) starts.push_back(singer->lyrics_begin());
+		double delta = sing::skip(state.time, {starts.data(), starts.size()});
+		if (std::isfinite(delta)) m_audio.seek(delta);
+	}
+}
+
+void ScreenSing::manageEvent(SDL_Event event) {
+	if (!m_ready) return;
+	keyPressed = true;
+	if (m_score_window || m_menu.isOpen() || event.type != SDL_KEYDOWN) return;
+	for (auto& i: m_instruments) if (!i->menuOpen()) return;
+	auto const& key = event.key.keysym;
+	if (!(key.mod & Platform::shortcutModifier())) return;
+	using Key = sing::Shortcut;
+	auto cmd = sing::shortcut(key.scancode, key.mod & KMOD_SHIFT, m_song->hasDance());
+	auto& game = getGame();
+	switch (cmd) {
+		case Key::Ignore: return;
+		case Key::Suppress:
+			m_audio.toggleCenterChannelSuppressor();
+			dispInFlash(game, ++config["audio/suppress_center_channel"]);
+			return;
+		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).notes); return;
+		case Key::Vocals: {
+			auto& mute = config["audio/mute_vocals_track"];
+			mute.b() = !mute.b();
+			m_audio.streamFade("Vocals", mute.b() ? 0.0 : 1.0);
+			dispInFlash(game, mute);
+			return;
+		}
+		case Key::Karaoke: {
+			auto& karaoke = config["game/karaoke_mode"];
+			if (karaoke.ui() >= 2) karaoke.ui() = 0;
+			else ++karaoke;
+			dispInFlash(game, karaoke);
+			return;
+		}
+		case Key::Text: {
+			auto& style = config["game/Textstyle"];
+			style.ui() = style.ui() ? 0 : 1;
+			dispInFlash(game, style);
+			return;
+		}
+		case Key::Pitch: dispInFlash(game, ++config["game/pitch"]); return;
+		case Key::Webcam:
+			if (!Webcam::enabled()) return;
+			if (!m_cam) {
+				try { m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui()); }
+				catch (std::exception const& e) {
+					SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
+					return;
 				}
 			}
-			if (!msg.empty()) getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
-			else if (type == input::DevType::DANCEPAD)
-				m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, dev));
-			else if (type != input::DevType::GENERIC)
-				m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, dev, m_instruments.size()));
+			dispInFlash(game, ++config["graphic/webcam"]);
+			m_cam->pause(!config["graphic/webcam"].b());
+			return;
+		case Key::VideoEarlier: dispInFlash(game, --config["audio/video_delay"]); return;
+		case Key::VideoLater: dispInFlash(game, ++config["audio/video_delay"]); return;
+		case Key::RoundTripDown: dispInFlash(game, --config["audio/round-trip"]); return;
+		case Key::RoundTripUp: dispInFlash(game, ++config["audio/round-trip"]); return;
+		case Key::ControllerEarlier: dispInFlash(game, --config["audio/controller_delay"]); return;
+		case Key::ControllerLater: dispInFlash(game, ++config["audio/controller_delay"]); return;
+		case Key::Home: m_audio.seekPos(0.0); break;
+		case Key::Forward:
+		case Key::Backward: {
+			bool forward = cmd == Key::Forward;
+			double pos = m_audio.getPosition();
+			Song::SongSection section("error", 0);
+			if (forward ? m_song->getNextSection(pos, section) : m_song->getPrevSection(pos, section)) {
+				m_audio.seekPos(section.begin);
+				SpdLogger::info(LogSystem::DANCING, "Section={}", section.name);
+			} else m_audio.seek(forward ? 5.0 : -5.0);
+			if (forward) return;
+			break;
 		}
-	}
-
-	// Only pause or esc opens the global menu (instruments have their own menus)
-	// TODO: This should probably check if the source is participating as an instrument or not rather than check for its type
-	if (!devCanParticipate(event.devType) && (nav == input::NavButton::PAUSE || nav == input::NavButton::CANCEL) && !m_audio.isPaused() && !m_menu.isOpen()) {
-		m_menu.open();
-		m_audio.togglePause();
-	}
-	// Global/singer pause menu navigation
-	if (m_menu.isOpen()) {
-		int do_action = 0;
-		if (nav == input::NavButton::START) { do_action = 1; }
-		else if (nav == input::NavButton::LEFT) {
-			if (m_menu.current().type == MenuOption::Type::CHANGE_VALUE) { do_action = -1; }
-			else { m_menu.move(-1); return; }
-		}
-		else if (nav == input::NavButton::RIGHT) {
-			if (m_menu.current().type == MenuOption::Type::CHANGE_VALUE) { do_action = 1; }
-			else { m_menu.move(1); return; }
-			}
-		else if (nav == input::NavButton::DOWN) { m_menu.move(1); return; }
-		else if (nav == input::NavButton::UP) { m_menu.move(-1); return; }
-
-		if (do_action != 0) {
-			std::string currentOption = m_menu.current().getVirtName();
-			m_menu.action(getGame(), do_action);
-			if (currentOption == "song/duet") { prepareVoicesMenu(m_menu.curIndex()); }
-			// Did the action close the menu?
-			if (!m_menu.isOpen() && m_audio.isPaused()) {
-				m_audio.togglePause();
+		case Key::Reload:
+		case Key::Restart: {
+			double time = m_audio.getPosition();
+			exit();
+			m_song->reload();
+			enter();
+			if (m_ready && cmd == Key::Reload) {
+				m_audio.pause();
+				std::this_thread::sleep_for(500ms);
+				m_audio.seekPos(time);
 			}
 			return;
 		}
 	}
-	// Start button has special functions for skipping things (only in singing for now)
-	if (nav == input::NavButton::START && m_instruments.empty() && !m_layout_singer.empty() && !m_audio.isPaused()) {
-		// Open score dialog early
-		if (status == Song::Status::FINISHED) {
-			if (m_engine) { m_engine->kill(); m_engine->present(); }
-			m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database); // Song finished, but no score window -> show it
-		}
-		// Skip instrumental breaks
-		else if (status == Song::Status::INSTRUMENTAL_BREAK) {
-			if (time < 0) m_audio.seek(0.0);
-			else {
-				// TODO: Instead of calculating here, calculate instrumental breaks right after song loading and store in Song data structures
-				double diff = getInf();
-				for (auto const& singer: m_layout_singer) {
-					double d = singer->lyrics_begin() - 3.0 - time;
-					if (d < diff) diff = d; // Ignore singers with no remaining lyrics.
-				}
-				if (std::isfinite(diff) && diff > 0.0) m_audio.seek(diff);
-			}
-		}
-	}
-}
-
-
-void ScreenSing::manageEvent(SDL_Event event) {
-	keyPressed = true;
-	// Check to see if a menu is open and bail out before changes can be made
-	if (m_score_window.get() || m_menu.isOpen()) return;
-	for (auto& i: m_instruments) if (!i->menuOpen()) return;
-	double time = m_audio.getPosition();
-	SDL_Scancode key = event.key.keysym.scancode;
-	// Ctrl combinations that can be used while performing
-	if (event.type == SDL_KEYDOWN && (event.key.keysym.mod & Platform::shortcutModifier())) {
-		if (key == SDL_SCANCODE_C) {
-			m_audio.toggleCenterChannelSuppressor();
-			++config["audio/suppress_center_channel"];
-			dispInFlash(getGame(), config["audio/suppress_center_channel"]);
-		}
-		if (key == SDL_SCANCODE_S) m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).notes);
-		if (key == SDL_SCANCODE_V) {
-			config["audio/mute_vocals_track"].b() = !config["audio/mute_vocals_track"].b();
-			m_audio.streamFade("Vocals", config["audio/mute_vocals_track"].b() ? 0.0 : 1.0);
-			dispInFlash(getGame(), config["audio/mute_vocals_track"]);
-		}
-		if (key == SDL_SCANCODE_K)  { // Toggle karaoke mode
-			if(config["game/karaoke_mode"].ui() >=2) config["game/karaoke_mode"].ui() = 0;
-			else ++config["game/karaoke_mode"];
-			dispInFlash(getGame(), config["game/karaoke_mode"]);
-		}
-		if (key == SDL_SCANCODE_H) {
-			config["game/Textstyle"].ui() ? config["game/Textstyle"].ui() = 0 : ++config["game/Textstyle"].ui();
-			dispInFlash(getGame(), config["game/Textstyle"]);
-			}
-		if (key == SDL_SCANCODE_W) dispInFlash(getGame(), ++config["game/pitch"]); // Toggle pitch wave
-		// Toggle webcam
-		if (key == SDL_SCANCODE_A && Webcam::enabled()) {
-			// Initialize if we haven't done that already
-			if (!m_cam) {
-				try {
-					m_cam = std::make_unique<Webcam>(getGame().getWindow(), config["graphic/webcamid"].ui()); }
-				catch (...) {}
-			}
-			if (m_cam) {
-				dispInFlash(getGame(), ++config["graphic/webcam"]); m_cam->pause(!config["graphic/webcam"].b());
-			}
-		}
-		// Latency settings
-		if (key == SDL_SCANCODE_COMMA) dispInFlash(getGame(), --config["audio/video_delay"]);
-		if (key == SDL_SCANCODE_PERIOD) dispInFlash(getGame(), ++config["audio/video_delay"]);
-		if (key == SDL_SCANCODE_MINUS) dispInFlash(getGame(), --config["audio/round-trip"]);
-		if (key == SDL_SCANCODE_EQUALS) dispInFlash(getGame(), ++config["audio/round-trip"]);
-		if (key == SDL_SCANCODE_LEFTBRACKET) dispInFlash(getGame(), --config["audio/controller_delay"]);
-		if (key == SDL_SCANCODE_RIGHTBRACKET) dispInFlash(getGame(), ++config["audio/controller_delay"]);
-		bool seekback = false;
-
-		if (m_song->danceTracks.empty()) { // Seeking backwards is currently not permitted for dance songs
-			if (key == SDL_SCANCODE_HOME) { m_audio.seekPos(0.0); seekback = true; }
-			if (key == SDL_SCANCODE_LEFT) {
-				Song::SongSection section("error", 0);
-				if (m_song->getPrevSection(m_audio.getPosition(), section)) {
-					m_audio.seekPos(section.begin);
-					// TODO: display popup with section.name here
-					SpdLogger::info(LogSystem::DANCING, "Section={}", section.name);
-				} else m_audio.seek(-5.0);
-				seekback = true;
-			}
-		}
-		if (key == SDL_SCANCODE_RIGHT) {
-			Song::SongSection section("error", 0);
-			if (m_song->getNextSection(m_audio.getPosition(), section)) {
-				m_audio.seekPos(section.begin);
-				// TODO: display popup with section.name here
-				SpdLogger::info(LogSystem::DANCING, "Section={}", section.name);
-			} else m_audio.seek(5.0);
-		}
-
-		// Some things must be reset after seeking backwards
-		if (seekback)
-			for (unsigned i = 0; i < m_layout_singer.size(); ++i)
-				m_layout_singer[i]->reset();
-		// Reload current song
-		if (key == SDL_SCANCODE_R && event.key.keysym.mod & KMOD_SHIFT) {
-			exit();
-			m_song->reload();
-			enter();
-			m_audio.pause();
-			std::this_thread::sleep_for(500ms);
-			m_audio.seekPos(time);
-		}
-		// Just restart
-		else if (key == SDL_SCANCODE_R) {
-			exit();
-			m_song->reload();
-			enter();
-		}
-	}
+	for (auto& singer: m_layout_singer) singer->reset();
 }
 
 namespace {
@@ -537,6 +469,7 @@ namespace {
 }
 
 void ScreenSing::prepare() {
+	if (!m_ready) return;
 	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
 	getGame().controllers.enableEvents(m_song->hasControllers() && !m_menu.isOpen() && !m_score_window.get());
 	double time = m_audio.getPosition();
@@ -551,15 +484,6 @@ void ScreenSing::prepare() {
 	}
 }
 
-/// Test if a given device type can join the current song.
-// TODO: Somehow avoid duplicating these same checks in ScreenSing::prepare.
-bool ScreenSing::devCanParticipate(input::DevType const& devType) const {
-	if (devType == input::DevType::DANCEPAD && m_song->hasDance()) return true;
-	if (devType == input::DevType::GUITAR && m_song->hasGuitars()) return true;
-	if (devType == input::DevType::DRUMS && m_song->hasDrums()) return true;
-	return false;
-}
-
 size_t ScreenSing::players() const {
 	auto& analyzers = m_audio.analyzers();
 
@@ -567,12 +491,13 @@ size_t ScreenSing::players() const {
 }
 
 void ScreenSing::draw() {
+	if (!m_ready) return;
 	auto& window = getGame().getWindow();
 	// Get the time in the song
 	double length = m_audio.getLength();
 	double time = m_audio.getPosition();
 	time -= config["audio/video_delay"].f();
-	double songPercent = clamp(time / length);
+	auto timer = sing::timer(time, length);
 
 	// Rendering starts
 	{
@@ -611,15 +536,17 @@ void ScreenSing::draw() {
 		m_layout_singer[i]->draw(window, time, fullSinger ? LayoutSinger::PositionMode::FULL : (i == 0 ? LayoutSinger::PositionMode::TOP : LayoutSinger::PositionMode::BOTTOM));
 	}
 
-	Song::Status status = m_song->status(time, this);
+	auto state = playback(time);
+	auto status = m_stage->phase(time, state.menu);
+	bool karaoke = config["game/karaoke_mode"].ui() != 0;
 
 	// Compute and draw the timer and the progressbar
 	{
-		unsigned t = static_cast<unsigned>(clamp(time, 0.0, length));
+		unsigned t = timer.seconds;
 		m_progress->dimensions.fixedWidth(0.4f).left(-0.5f).screenTop();
 		theme->timer.dimensions.screenTop(0.5f * m_progress->dimensions.h());
 		theme->songinfo.dimensions.screenBottom(-0.01f);
-		m_progress->draw(window, static_cast<float>(songPercent));
+		m_progress->draw(window, timer.progress);
 
 		Song::SongSection section("error", 0);
 		std::string statustxt;
@@ -630,67 +557,33 @@ void ScreenSing::draw() {
 		}
 
 		if (!m_score_window.get() && m_instruments.empty() && !m_layout_singer.empty()) {
-			if (status == Song::Status::INSTRUMENTAL_BREAK) {
-				statustxt += _("   ENTER to skip instrumental break");
+			auto caption = m_stage->caption(status, karaoke, state.autoplay, !m_audio.analyzers().empty(),
+				m_statusTextSwitch.get() == 0);
+			switch (caption.prompt) {
+				case sing::Prompt::None: break;
+				case sing::Prompt::Skip: statustxt += _("   ENTER to skip instrumental break"); break;
+				case sing::Prompt::Autoplay: statustxt += _("   Autoplay enabled"); break;
+				case sing::Prompt::Grading: statustxt += _("   Remember to wait for grading!"); break;
+				case sing::Prompt::Prepare: statustxt += _("   Prepare for the next song!"); break;
+				case sing::Prompt::Choose: statustxt += _("   Choose your next song!"); break;
 			}
-			if (status == Song::Status::FINISHED && !config["game/karaoke_mode"].ui()) {
-				if(config["game/autoplay"].b()) {
-					if(m_displayAutoPlay) {
-						statustxt += _("   Autoplay enabled");
-					} else {
-						if(!m_audio.analyzers().empty()) {
-							statustxt += _("   Remember to wait for grading!");
-						} else {
-							statustxt += _("   Prepare for the next song!");
-						}
-					}
-
-					if(m_statusTextSwitch.get() == 0) {
-						m_displayAutoPlay = !m_displayAutoPlay;
-						m_statusTextSwitch.setValue(1);
-					}
-				} else {
-					if(!m_audio.analyzers().empty()) {
-						statustxt += _("   Remember to wait for grading!");
-					} else {
-						statustxt += _("   Choose your next song!");
-					}
-				}
-			} else if(status == Song::Status::FINISHED && config["game/autoplay"].b()) {
-				statustxt += _("   Autoplay enabled");
-			}
+			if (caption.restart_timer) m_statusTextSwitch.setValue(1);
 		}
-
 		theme->timer.draw(window, statustxt);
 	}
 
-	if (config["game/karaoke_mode"].ui() && !m_song->hasControllers()) { //guitar track? display the score window anyway!
-		if (!m_audio.isPlaying()) {
-			getGame().activateScreen("Playlist");
-			return;
-		}
-	} else {
-		if (m_score_window.get()) {
-			// Score window has been created (we are near the end)
-			if (m_exitFadingOut && !m_audio.isPlaying()) { activateNextScreen(); return; }  // Exit fade finished
-			if (m_score_window->empty()) {  // No players to display scores for
-				if (!m_audio.isPlaying()) { activateNextScreen(); return; }
-			} else {  // Window being displayed
-				if (m_quitTimer.get() == 0.0 && !m_audio.isPaused() && !m_exitFadingOut) {
-					// Results timeout: fade the outro out too, then leave once the fade finishes (handled above)
-					if (m_audio.isPlaying()) { m_audio.fadeoutCurrent(); m_exitFadingOut = true; }
-					else { activateNextScreen(); return; }
-				}
-				m_score_window->draw();
-			}
-		}
-		else if (!m_audio.isPlaying() || (status == Song::Status::FINISHED
-		  && m_audio.getLength() - time <= (m_song->instrumentTracks.empty() && m_song->danceTracks.empty() ? 3.0 : 0.2) )) {
-			// Time to create the score window
+	sing::Grading grading{karaoke, m_song->hasControllers(), !m_song->instrumentTracks.empty() || !m_song->danceTracks.empty(),
+		length, m_score_window && m_score_window->empty(), m_score_window && m_quitTimer.get() == 0.0};
+	switch (m_stage->outcome(state, grading, status)) {
+		case sing::Outcome::Continue: break;
+		case sing::Outcome::Playlist: getGame().activateScreen("Playlist"); return;
+		case sing::Outcome::Advance: activateNextScreen(); return;
+		case sing::Outcome::Fade: m_audio.fadeoutCurrent(); [[fallthrough]];
+		case sing::Outcome::Draw: m_score_window->draw(); break;
+		case sing::Outcome::Grade:
 			m_quitTimer.setValue(config["game/results_timeout"].ui());
-			if (m_engine) { m_engine->kill(); m_engine->present(); }
-			m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
-		}
+			grade();
+			break;
 	}
 
 	// Menus on top of everything

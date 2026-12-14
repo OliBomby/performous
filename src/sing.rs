@@ -1,0 +1,472 @@
+//! Singing screen transitions and stream levels. The host samples the audio
+//! clock, renders widgets and invokes the requested playback operations.
+use crate::input::{
+    self,
+    ffi::{DevType, NavButton},
+};
+use std::collections::HashMap;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "sing")]
+pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type DevType = crate::input::ffi::DevType;
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+    }
+
+    #[derive(Debug, Copy, Clone)]
+    struct Span {
+        begin: f64,
+        end: f64,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Phase {
+        Normal,
+        Break,
+        Finished,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Command {
+        Ignore,
+        Fade,
+        Advance,
+        Last,
+        Songs,
+        Playlist,
+        Open,
+        Previous,
+        Next,
+        Decrease,
+        Select,
+        Start,
+    }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Playback {
+        time: f64,
+        paused: bool,
+        playing: bool,
+        results: bool,
+        menu: bool,
+        autoplay: bool,
+    }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Tracks {
+        dance: bool,
+        guitars: bool,
+        drums: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Join {
+        Ignore,
+        Accept,
+        Hint,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Outcome {
+        Continue,
+        Playlist,
+        Advance,
+        Fade,
+        Draw,
+        Grade,
+    }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Grading {
+        karaoke: bool,
+        controllers: bool,
+        has_tracks: bool,
+        length: f64,
+        empty: bool,
+        timeout: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Prompt {
+        None,
+        Skip,
+        Autoplay,
+        Grading,
+        Prepare,
+        Choose,
+    }
+    struct Caption {
+        prompt: Prompt,
+        restart_timer: bool,
+    }
+    struct Timer {
+        seconds: u32,
+        progress: f32,
+    }
+    struct Lane {
+        center: f32,
+        width: f32,
+    }
+    struct Stream {
+        volume: f64,
+        bend: f64,
+        apply_bend: bool,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Mix {
+        instrumental: bool,
+        vocals: bool,
+        mute: bool,
+        single: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Shortcut {
+        Ignore,
+        Suppress,
+        Synth,
+        Vocals,
+        Karaoke,
+        Text,
+        Pitch,
+        Webcam,
+        VideoEarlier,
+        VideoLater,
+        RoundTripDown,
+        RoundTripUp,
+        ControllerEarlier,
+        ControllerLater,
+        Home,
+        Backward,
+        Forward,
+        Reload,
+        Restart,
+    }
+
+    extern "Rust" {
+        type Stage;
+        fn stage() -> Box<Stage>;
+        fn reset(self: &mut Stage);
+        fn set_notes(self: &mut Stage, notes: Vec<Span>);
+        fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
+        fn navigation(
+            self: &mut Stage,
+            playback: Playback,
+            nav: NavButton,
+            participant: bool,
+            change_value: bool,
+        ) -> Command;
+        fn outcome(self: &mut Stage, playback: Playback, grading: Grading, phase: Phase)
+        -> Outcome;
+        fn caption(
+            self: &mut Stage,
+            phase: Phase,
+            karaoke: bool,
+            autoplay: bool,
+            microphones: bool,
+            expired: bool,
+        ) -> Caption;
+        fn participates(self: &Tracks, device: DevType) -> bool;
+        fn join(device: DevType, button: u32, previous: Join) -> Join;
+        fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut;
+        fn skip(time: f64, next_lyrics: &[f64]) -> f64;
+        fn timer(time: f64, length: f64) -> Timer;
+        fn lane(index: usize, count: usize) -> Lane;
+        fn help_alpha(time: f64) -> f32;
+        fn begin_mix(self: &mut Stage);
+        fn instrument(self: &mut Stage, name: &str, correctness: f64, whammy: f64);
+        fn stream(self: &Stage, mix: Mix, name: &str, localized: &str) -> Stream;
+    }
+}
+
+use ffi::*;
+
+#[derive(Default)]
+pub struct Stage {
+    notes: Option<Vec<Span>>,
+    fading: bool,
+    show_autoplay: bool,
+    levels: HashMap<String, Level>,
+}
+
+pub fn stage() -> Box<Stage> {
+    Box::default()
+}
+
+impl Stage {
+    pub fn reset(&mut self) {
+        self.fading = false;
+        self.notes = None;
+        self.levels.clear();
+        // The alternating autoplay message persists between songs.
+    }
+
+    pub fn set_notes(&mut self, notes: Vec<Span>) {
+        self.notes = Some(notes);
+    }
+
+    pub fn phase(&self, time: f64, menu: bool) -> Phase {
+        // An instrumental chart and a vocal track with zero notes differ.
+        let Some(notes) = &self.notes else {
+            return Phase::Normal;
+        };
+        if menu {
+            return Phase::Normal;
+        }
+        let next = notes.partition_point(|n| n.end < time);
+        match notes.get(next) {
+            None => Phase::Finished,
+            Some(n) if n.begin > time + 4.0 => Phase::Break,
+            _ => Phase::Normal,
+        }
+    }
+
+    pub fn navigation(
+        &mut self,
+        p: Playback,
+        nav: NavButton,
+        participant: bool,
+        change_value: bool,
+    ) -> Command {
+        use NavButton as B;
+        if p.results {
+            if !matches!(nav, B::START | B::CANCEL) {
+                return Command::Ignore;
+            }
+            if !self.fading && p.playing && !p.paused {
+                self.fading = true;
+                return Command::Fade;
+            }
+            return Command::Advance;
+        }
+        if nav == B::CANCEL && p.time < 1.0 {
+            return if p.menu {
+                Command::Last
+            } else if p.autoplay {
+                Command::Songs
+            } else {
+                Command::Playlist
+            };
+        }
+        if !participant && matches!(nav, B::PAUSE | B::CANCEL) && !p.paused && !p.menu {
+            return Command::Open;
+        }
+        if p.menu {
+            return match nav {
+                B::START => Command::Select,
+                B::LEFT if change_value => Command::Decrease,
+                B::RIGHT if change_value => Command::Select,
+                B::LEFT | B::UP => Command::Previous,
+                B::RIGHT | B::DOWN => Command::Next,
+                _ => Command::Ignore,
+            };
+        }
+        if nav == B::START && !p.paused {
+            Command::Start
+        } else {
+            Command::Ignore
+        }
+    }
+
+    pub fn outcome(&mut self, p: Playback, g: Grading, phase: Phase) -> Outcome {
+        if g.karaoke && !g.controllers {
+            return if p.playing {
+                Outcome::Continue
+            } else {
+                Outcome::Playlist
+            };
+        }
+        if !p.results {
+            let tail = if g.has_tracks { 0.2 } else { 3.0 };
+            return if !p.playing || (phase == Phase::Finished && g.length - p.time <= tail) {
+                Outcome::Grade
+            } else {
+                Outcome::Continue
+            };
+        }
+        if !p.playing && (self.fading || g.empty) {
+            return Outcome::Advance;
+        }
+        if g.empty {
+            return Outcome::Continue;
+        }
+        if g.timeout && !p.paused && !self.fading {
+            if !p.playing {
+                return Outcome::Advance;
+            }
+            self.fading = true;
+            return Outcome::Fade;
+        }
+        Outcome::Draw
+    }
+
+    pub fn caption(
+        &mut self,
+        phase: Phase,
+        karaoke: bool,
+        autoplay: bool,
+        microphones: bool,
+        expired: bool,
+    ) -> Caption {
+        let prompt = match phase {
+            Phase::Break => Prompt::Skip,
+            Phase::Finished if autoplay && (karaoke || self.show_autoplay) => Prompt::Autoplay,
+            Phase::Finished if !karaoke && microphones => Prompt::Grading,
+            Phase::Finished if !karaoke && autoplay => Prompt::Prepare,
+            Phase::Finished if !karaoke => Prompt::Choose,
+            _ => Prompt::None,
+        };
+        let restart_timer = phase == Phase::Finished && !karaoke && autoplay && expired;
+        if restart_timer {
+            self.show_autoplay = !self.show_autoplay;
+        }
+        Caption {
+            prompt,
+            restart_timer,
+        }
+    }
+}
+
+impl Tracks {
+    pub fn participates(&self, device: DevType) -> bool {
+        match device {
+            DevType::DANCEPAD => self.dance,
+            DevType::GUITAR => self.guitars,
+            DevType::DRUMS => self.drums,
+            _ => false,
+        }
+    }
+}
+
+/// A wrong button in a batch takes precedence over a valid join. Whammy
+/// and GodMode are neutral so that a resting guitar can still join.
+pub fn join(device: DevType, button: u32, previous: Join) -> Join {
+    if previous == Join::Hint {
+        return previous;
+    }
+    match (device, button) {
+        (DevType::DANCEPAD, input::DANCEPAD_UP)
+        | (DevType::GUITAR, input::GUITAR_GREEN)
+        | (DevType::DRUMS, input::DRUMS_KICK) => Join::Accept,
+        (DevType::GUITAR, input::GUITAR_WHAMMY | input::GUITAR_GODMODE) => previous,
+        (DevType::GUITAR | DevType::DANCEPAD | DevType::DRUMS, _) => Join::Hint,
+        _ => previous,
+    }
+}
+
+pub fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut {
+    use Shortcut as S;
+    match scancode {
+        6 => S::Suppress,
+        22 => S::Synth,
+        25 => S::Vocals,
+        14 => S::Karaoke,
+        11 => S::Text,
+        26 => S::Pitch,
+        4 => S::Webcam,
+        54 => S::VideoEarlier,
+        55 => S::VideoLater,
+        45 => S::RoundTripDown,
+        46 => S::RoundTripUp,
+        47 => S::ControllerEarlier,
+        48 => S::ControllerLater,
+        74 if !dance => S::Home,
+        80 if !dance => S::Backward,
+        79 => S::Forward,
+        21 if shift => S::Reload,
+        21 => S::Restart,
+        _ => S::Ignore,
+    }
+}
+
+pub fn skip(time: f64, next_lyrics: &[f64]) -> f64 {
+    if time < 0.0 {
+        return 0.0;
+    }
+    let delta = next_lyrics
+        .iter()
+        .map(|begin| begin - 3.0 - time)
+        .fold(f64::INFINITY, f64::min);
+    if delta.is_finite() && delta > 0.0 {
+        delta
+    } else {
+        f64::NAN
+    }
+}
+
+pub fn timer(time: f64, length: f64) -> Timer {
+    // Preloading publishes NaN until a stream is ready.
+    let seconds = if time < 0.0 {
+        0.0
+    } else if time > length {
+        length
+    } else {
+        time
+    };
+    let progress = (time / length).clamp(0.0, 1.0);
+    Timer {
+        seconds: seconds as u32,
+        progress: if progress.is_nan() {
+            0.0
+        } else {
+            progress as f32
+        },
+    }
+}
+
+pub fn lane(index: usize, count: usize) -> Lane {
+    let width = (1.0 / count as f64).min(0.5);
+    let offset = 0.5 + index as f32 - 0.5 * count as f32;
+    Lane {
+        center: (f64::from(offset) * width) as f32,
+        width: width as f32,
+    }
+}
+
+pub fn help_alpha(time: f64) -> f32 {
+    (-1.0 - 2.0 * time).clamp(0.0, 1.0) as f32
+}
+
+#[derive(Default)]
+struct Level {
+    count: u32,
+    volume: f64,
+    bend: f64,
+}
+
+impl Stage {
+    pub fn begin_mix(&mut self) {
+        for level in self.levels.values_mut() {
+            *level = Level::default();
+        }
+    }
+
+    pub fn instrument(&mut self, name: &str, correctness: f64, whammy: f64) {
+        let level = match self.levels.get_mut(name) {
+            Some(level) => level,
+            None => self.levels.entry(name.into()).or_default(),
+        };
+        level.count += 1;
+        level.volume += correctness;
+        level.bend += whammy;
+    }
+
+    pub fn stream(&self, mix: Mix, name: &str, localized: &str) -> Stream {
+        let mut result = Stream {
+            volume: 1.0,
+            bend: 0.0,
+            apply_bend: false,
+        };
+        if let Some(level) = self.levels.get(localized).filter(|level| level.count > 0) {
+            result.volume = level.volume / f64::from(level.count);
+            if mix.single {
+                result.volume = result.volume.max(0.333);
+            }
+            result.apply_bend = true;
+            result.bend = level.bend;
+        }
+        let background = !mix.vocals && !mix.mute;
+        match name {
+            "Vocals" => result.volume = f64::from(!mix.mute),
+            "background" if mix.instrumental && !background => result.volume = 0.0,
+            "Instrumental" if background => result.volume = 0.0,
+            _ => {}
+        }
+        result
+    }
+}

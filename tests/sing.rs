@@ -1,0 +1,194 @@
+use performous_core::{
+    input::{
+        self,
+        ffi::{DevType, NavButton},
+    },
+    sing::{ffi::*, *},
+};
+
+#[test]
+fn phase_observes_exact_note_ends_breaks_and_menu_guard() {
+    let mut scene = stage();
+    assert_eq!(scene.phase(12.0, false), Phase::Normal);
+    scene.set_notes(vec![
+        Span {
+            begin: 5.0,
+            end: 6.0,
+        },
+        Span {
+            begin: 11.0,
+            end: 12.0,
+        },
+    ]);
+    for (time, expected) in [
+        (0.99, Phase::Break),
+        (1.0, Phase::Normal),
+        (6.0, Phase::Normal),
+        (6.0001, Phase::Break),
+        (7.0, Phase::Normal),
+        (12.0, Phase::Normal),
+        (12.01, Phase::Finished),
+    ] {
+        assert_eq!(scene.phase(time, false), expected);
+        assert_eq!(scene.phase(time, true), Phase::Normal);
+    }
+    assert_eq!(skip(-1.0, &[]), 0.0);
+    assert_eq!(skip(6.1, &[f64::NAN, 15.0, 11.0]), 8.0 - 6.1);
+    assert!(skip(6.1, &[6.1, 10.0]).is_nan());
+    assert!(skip(6.1, &[f64::INFINITY]).is_nan());
+    scene.set_notes(vec![]);
+    assert_eq!(scene.phase(0.0, false), Phase::Finished);
+    scene.reset();
+    assert_eq!(scene.phase(0.0, false), Phase::Normal);
+}
+
+#[test]
+fn menu_and_gameplay_have_distinct_input_priority() {
+    let mut scene = stage();
+    let mut p = Playback {
+        menu: true,
+        playing: true,
+        ..Default::default()
+    };
+    let mut cmd = |p, nav, inst, value| scene.navigation(p, nav, inst, value);
+    assert_eq!(cmd(p, NavButton::CANCEL, true, false), Command::Last);
+    assert_eq!(cmd(p, NavButton::LEFT, false, false), Command::Previous);
+    assert_eq!(cmd(p, NavButton::LEFT, false, true), Command::Decrease);
+    assert_eq!(cmd(p, NavButton::RIGHT, false, true), Command::Select);
+    p.menu = false;
+    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Playlist);
+    p.autoplay = true;
+    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Songs);
+    p.time = 1.0;
+    assert_eq!(cmd(p, NavButton::CANCEL, false, false), Command::Open);
+    assert_eq!(cmd(p, NavButton::CANCEL, true, false), Command::Ignore);
+    assert_eq!(cmd(p, NavButton::START, false, false), Command::Start);
+    p.results = true;
+    assert_eq!(cmd(p, NavButton::START, false, false), Command::Fade);
+    assert_eq!(cmd(p, NavButton::START, false, false), Command::Advance);
+}
+
+#[test]
+fn results_use_instrument_tail_and_wait_for_fade() {
+    let mut scene = stage();
+    let mut p = Playback {
+        time: 7.0,
+        playing: true,
+        ..Default::default()
+    };
+    let mut g = Grading {
+        length: 10.0,
+        ..Default::default()
+    };
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Grade);
+    g.controllers = true;
+    g.has_tracks = true;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Continue);
+    p.time = 9.81;
+    assert_eq!(scene.outcome(p, g, Phase::Normal), Outcome::Continue);
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Grade);
+    p.results = true;
+    g.timeout = true;
+    g.empty = true;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Continue);
+    g.empty = false;
+    p.paused = true;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Draw);
+    p.paused = false;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Fade);
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Draw);
+    p.playing = false;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Advance);
+    g.karaoke = true;
+    g.controllers = false;
+    assert_eq!(scene.outcome(p, g, Phase::Finished), Outcome::Playlist);
+}
+
+#[test]
+fn stream_mix_averages_correctness_sums_bends_and_selects_stems() {
+    let mut scene = stage();
+    let mut mix = Mix {
+        instrumental: true,
+        vocals: false,
+        mute: false,
+        single: false,
+    };
+    scene.instrument("Gitarre", 0.125, 0.5);
+    scene.instrument("Gitarre", 0.375, 0.75);
+    let s = scene.stream(mix, "Guitar", "Gitarre");
+    assert_eq!((s.volume, s.bend, s.apply_bend), (0.25, 1.25, true));
+    mix.single = true;
+    assert_eq!(scene.stream(mix, "Guitar", "Gitarre").volume, 0.333);
+    scene.begin_mix();
+    let s = scene.stream(mix, "Guitar", "Gitarre");
+    assert_eq!((s.volume, s.apply_bend), (1.0, false));
+    let volume = |mix, name| scene.stream(mix, name, name).volume;
+    for (vocals, mute, expected) in [
+        (false, false, [1., 0., 1.]),
+        (true, false, [0., 1., 1.]),
+        (true, true, [0., 1., 0.]),
+        (false, true, [0., 1., 0.]),
+    ] {
+        mix.vocals = vocals;
+        mix.mute = mute;
+        assert_eq!(
+            ["background", "Instrumental", "Vocals"].map(|n| volume(mix, n)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn join_rules_distinguish_hints_modifiers_and_dance_seeking() {
+    let tracks = Tracks {
+        guitars: true,
+        dance: true,
+        drums: false,
+    };
+    assert!(tracks.participates(DevType::GUITAR));
+    assert!(!tracks.participates(DevType::DRUMS));
+    let accepted = join(DevType::GUITAR, input::GUITAR_GREEN, Join::Ignore);
+    assert_eq!(accepted, Join::Accept);
+    assert_eq!(
+        join(DevType::GUITAR, input::GUITAR_GODMODE, accepted),
+        accepted
+    );
+    let hint = join(DevType::GUITAR, input::GUITAR_RED, accepted);
+    assert_eq!(join(DevType::GUITAR, input::GUITAR_GREEN, hint), Join::Hint);
+    assert_eq!(
+        join(DevType::DANCEPAD, input::DANCEPAD_UP, Join::Ignore),
+        Join::Accept
+    );
+    assert_eq!(shortcut(80, false, true), Shortcut::Ignore);
+    assert_eq!(shortcut(80, false, false), Shortcut::Backward);
+    assert_eq!(shortcut(79, false, true), Shortcut::Forward);
+    assert_eq!(shortcut(21, true, false), Shortcut::Reload);
+}
+
+#[test]
+fn timer_handles_loading_and_prompts_switch_after_display() {
+    let loading = timer(f64::NAN, f64::NAN);
+    assert_eq!((loading.seconds, loading.progress), (0, 0.0));
+    assert_eq!(timer(2.99, 15.0).seconds, 2);
+    assert_eq!(timer(11.0, 10.0).progress, 1.0);
+    let mut scene = stage();
+    let first = scene.caption(Phase::Finished, false, true, true, true);
+    assert_eq!(first.prompt, Prompt::Grading);
+    assert!(first.restart_timer);
+    assert_eq!(
+        scene
+            .caption(Phase::Finished, false, true, true, false)
+            .prompt,
+        Prompt::Autoplay
+    );
+    assert_eq!(
+        scene.caption(Phase::Break, true, true, true, true).prompt,
+        Prompt::Skip
+    );
+    assert_eq!(
+        scene
+            .caption(Phase::Finished, true, false, true, true)
+            .prompt,
+        Prompt::None
+    );
+}

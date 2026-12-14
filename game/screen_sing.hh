@@ -13,7 +13,7 @@
 #include "instrumentgraph.hh"
 #include "instruments.hh"
 
-#include <deque>
+#include "performous-core/src/sing.rs.h"
 
 class Audio;
 class Backgrounds;
@@ -38,12 +38,9 @@ class ScreenSing: public Screen {
 	void reloadGL();
 	void manageEvent(SDL_Event event);
 	void manageEvent(input::NavEvent const& event);
-	Menu const& getMenu() const { return m_menu; }
 	void prepare();
 	void draw();
 
-	unsigned selectedVocalTrack() const { return m_selectedVocal; }
-	bool singingDuet() const { return m_singingDuet; }
 	void setupVocals();
 
 	void setSong (std::shared_ptr<Song> song_)
@@ -60,10 +57,12 @@ class ScreenSing: public Screen {
 	  */
 	void activateNextScreen();
 	void instrumentLayout(double time);
+	void tryJoin(input::SourceId source);
+	void grade();
+	sing::Playback playback(double time) const;
 	void createPauseMenu();
 	void drawMenu();
 	void prepareVoicesMenu(unsigned moveSelectionTo = 0);
-	bool devCanParticipate(input::DevType const& devType) const;
 	size_t players() const; // Always have at least one player to display lyrics and prevent crashes.
 
 	Audio& m_audio;
@@ -88,13 +87,10 @@ class ScreenSing: public Screen {
 	AnimValue m_statusTextSwitch;
 	AnimValue m_DuetTimeout;
 	std::string m_selectedTrack;
-	std::string m_selectedTrackLocalized;
 	ConfigItem m_vocalTracks[AUDIO_MAX_ANALYZERS];
 	ConfigItem m_duet;
-	bool m_singingDuet;
-	unsigned m_selectedVocal;
-	bool m_displayAutoPlay = false;
+	rust::Box<sing::Stage> m_stage = sing::stage();
 	bool keyPressed = false;
-	bool m_exitFadingOut = false; ///< Music is fading out before leaving the score window
+	bool m_ready = false;
 };
 
