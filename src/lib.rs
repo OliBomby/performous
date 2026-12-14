@@ -24,6 +24,7 @@ pub mod scores;
 pub mod settings;
 pub mod sing;
 pub mod vocals;
+pub mod web;
 mod xml;
 
 #[cfg(test)]

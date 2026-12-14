@@ -5,6 +5,7 @@
 #include <cpprest/filestream.h>
 
 #include "screen_playlist.hh"
+#include "performous-core/src/web.rs.h"
 
 class RequestHandler
 {
@@ -23,13 +24,11 @@ class RequestHandler
 	void Delete(web::http::http_request request);
 	void Error(pplx::task<void>& t);
 
-	web::json::value ExtractJsonFromRequest(web::http::http_request request);
-
 	void HandleFile(web::http::http_request request, std::string filePath = "");
-	web::json::value SongsToJsonObject(std::unique_lock<std::mutex> lock, bool includeName);
+	rust::String songs(std::unique_lock<std::mutex> lock, remote::List list);
 	std::map<std::string, std::string> GenerateLocaleDict();
 	std::vector<std::string> GetTranslationKeys();
-	std::shared_ptr<Song> GetSongFromJSON(web::json::value);
+	std::shared_ptr<Song> findSong(remote::Song const& song);
 
 	web::http::experimental::listener::http_listener m_listener;
 

@@ -4,20 +4,31 @@
 #include "game.hh"
 
 #include <cstdint>
+#include <string_view>
 
 #ifdef USE_WEBSERVER
 namespace {
 	// cpprest's string reply overloads reinterpret a char stream buffer as
 	// an unsigned-char buffer. Build a byte stream with the correct type.
 	void replyBytes(web::http::http_request const& request, web::http::status_code status,
-		std::string const& text, std::string const& mime = "text/plain; charset=utf-8") {
+		std::string_view text, std::string const& mime = "text/plain; charset=utf-8") {
 		std::vector<unsigned char> bytes(text.begin(), text.end());
 		auto body = concurrency::streams::bytestream::open_istream(std::move(bytes));
 		request.reply(status, body, text.size(), utility::conversions::to_string_t(mime));
 	}
 
-	void replyJson(web::http::http_request const& request, web::json::value const& value) {
-		replyBytes(request, web::http::status_codes::OK, utility::conversions::to_utf8string(value.serialize()), "application/json");
+	std::string_view view(rust::String const& value) {
+		return {value.data(), value.size()};
+	}
+
+	void replyJson(web::http::http_request const& request, rust::String const& value) {
+		replyBytes(request, web::http::status_codes::OK, view(value), "application/json");
+	}
+
+	remote::Song snapshot(Song const& song, double duration = 0.0) {
+		return {rust::String(song.title), rust::String(song.artist), rust::String(song.edition),
+			rust::String(song.language), rust::String(song.creator), rust::String(song.providedBy),
+			rust::String(song.comment), song.loadStatus == Song::LoadStatus::PARSERERROR, duration};
 	}
 }
 
@@ -60,21 +71,8 @@ void RequestHandler::HandleFile(web::http::http_request request, std::string fil
 
 
 	concurrency::streams::fstream::open_istream(utility::conversions::to_string_t(fileToSend), std::ios::in).then([=](concurrency::streams::istream is) {
-		std::string content_type = "";
-		if (path.find(".html") != std::string::npos) {
-			content_type = "text/html";
-		}
-		else if (path.find(".js") != std::string::npos) {
-			content_type = "text/javascript";
-		}
-		else if (path.find(".css") != std::string::npos) {
-			content_type = "text/css";
-		}
-		else
-		{
-			// This will identify most common image types or use "application/octet-stream"
-			content_type = getImageMimeType(path);
-		}
+		auto content_type = std::string(remote::mime(path));
+		if (content_type.empty()) content_type = getImageMimeType(path);
 
 		request.reply(web::http::status_codes::OK, is, utility::conversions::to_string_t(content_type)).then([](pplx::task<void> t) {
 			try {
@@ -107,185 +105,95 @@ void RequestHandler::HandleFile(web::http::http_request request, std::string fil
 		});
 }
 
-void RequestHandler::Get(web::http::http_request request)
-{
-	std::string content_type = "text/html";
-	auto uri = request.relative_uri().path();
-	auto query = utility::conversions::to_utf8string(request.relative_uri().query());
-	if (query != "") {
-		uri += utility::conversions::to_string_t("?") + request.relative_uri().query();
-	}
-	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler GET request, path={}", utility::conversions::to_utf8string(uri));
+void RequestHandler::Get(web::http::http_request request) {
 	auto path = utility::conversions::to_utf8string(request.relative_uri().path());
-	if (path == "/") {
-		HandleFile(request, findFile("index.html").string());
-	}
-	else if (path == "/api/getDataBase.json") { //get database
-		auto lock = m_songs.lockBrowser();
-		m_songs.setFilter("");
-		auto sort = browser::web_order(query);
-		if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
-		m_songs.update();
-		auto jsonRoot = SongsToJsonObject(std::move(lock), true);
-		replyJson(request, jsonRoot);
-		return;
-	}
-	else if (path == "/api/language") {
-		auto localeMap = GenerateLocaleDict();
-		web::json::value jsonRoot = web::json::value::object();
-		for (auto const& kv : localeMap) {
-			std::string key = kv.first;
-			//Hack to get an easy key value pair within the json object.
-			if (key == "Web interface by Niek Nooijens and Arjan Speiard, for full credits regarding Performous see /docs/Authors.txt") {
-				key = "Credits";
-			}
-			std::replace(key.begin(), key.end(), ' ', '_');
-			key = UnicodeUtil::toLower(key);
-			jsonRoot[utility::conversions::to_string_t(key)] = web::json::value(utility::conversions::to_string_t(kv.second));
-		}
-		replyJson(request, jsonRoot);
-		return;
-	}
-	else if (path == "/api/getCurrentPlaylist.json") {
-		web::json::value jsonRoot = web::json::value::array();
-		unsigned i = 0;
-		for (auto const& song : m_game.getCurrentPlayList().getList()) {
+	auto query = utility::conversions::to_utf8string(request.relative_uri().query());
+	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler GET request, path={}", path + (query.empty() ? "" : "?" + query));
+	using Get = remote::Get;
+	switch (remote::get(path)) {
+		case Get::Index: HandleFile(request, "index.html"); break;
+		case Get::File: HandleFile(request); break;
+		case Get::Library: {
 			auto lock = m_songs.lockBrowser();
-			web::json::value songObject = web::json::value::object();
-			songObject[utility::conversions::to_string_t("Title")] = web::json::value::string(utility::conversions::to_string_t(song->title));
-			songObject[utility::conversions::to_string_t("Artist")] = web::json::value::string(utility::conversions::to_string_t(song->artist));
-			songObject[utility::conversions::to_string_t("Edition")] = web::json::value::string(utility::conversions::to_string_t(song->edition));
-			songObject[utility::conversions::to_string_t("Language")] = web::json::value::string(utility::conversions::to_string_t(song->language));
-			songObject[utility::conversions::to_string_t("Creator")] = web::json::value::string(utility::conversions::to_string_t(song->creator));
-			songObject[utility::conversions::to_string_t("Duration")] = web::json::value(song->getDurationSeconds());
-			songObject[utility::conversions::to_string_t("HasError")] = web::json::value::boolean(song->loadStatus == Song::LoadStatus::PARSERERROR);
-			songObject[utility::conversions::to_string_t("ProvidedBy")] = web::json::value(utility::conversions::to_string_t(song->providedBy));
-			songObject[utility::conversions::to_string_t("Comment")] = web::json::value(utility::conversions::to_string_t(song->comment));
-			jsonRoot[i] = songObject;
-			i++;
+			m_songs.setFilter("");
+			auto sort = browser::web_order(query);
+			if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
+			m_songs.update();
+			replyJson(request, songs(std::move(lock), remote::List::Library));
+			break;
 		}
-
-		replyJson(request, jsonRoot);
-		return;
-	}
-	else if (path == "/api/getplaylistTimeout") {
-		replyBytes(request, web::http::status_codes::OK, std::to_string(settings::playlist_timeout()));
-		return;
-	}
-	else {
-		HandleFile(request);
+		case Get::Language: {
+			rust::Vec<remote::Translation> items;
+			for (auto const& [key, text]: GenerateLocaleDict())
+				items.push_back({rust::String(UnicodeUtil::toLower(key)), rust::String(text)});
+			replyJson(request, remote::translations(std::move(items)));
+			break;
+		}
+		case Get::Playlist: {
+			auto queue = m_game.getCurrentPlayList().snapshot();
+			rust::Vec<remote::Song> items;
+			items.reserve(queue->size());
+			for (auto const& song: *queue) {
+				auto lock = m_songs.lockBrowser();
+				items.push_back(snapshot(*song, song->getDurationSeconds()));
+			}
+			replyJson(request, remote::songs(remote::List::Playlist, std::move(items)));
+			break;
+		}
+		case Get::Timeout:
+			replyBytes(request, web::http::status_codes::OK, std::to_string(settings::playlist_timeout()));
+			break;
 	}
 }
 
-void RequestHandler::Post(web::http::http_request request)
-{
-	auto uri = request.relative_uri().path();
-	auto query = utility::conversions::to_utf8string(request.relative_uri().query());
-	if (query != "") {
-		uri += utility::conversions::to_string_t("?") + request.relative_uri().query();
-	}
-	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler POST request, path={}", utility::conversions::to_utf8string(uri));
-
+void RequestHandler::Post(web::http::http_request request) {
 	auto path = utility::conversions::to_utf8string(request.relative_uri().path());
-
-	web::json::value jsonPostBody = ExtractJsonFromRequest(request);
-
-	if (jsonPostBody == web::json::value::null()) {
-		replyBytes(request, web::http::status_codes::BadRequest, "Post body is malformed. Please make a valid request.");
-		return;
+	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler POST request, path={}", utility::conversions::to_utf8string(request.relative_uri().to_string()));
+	std::string body;
+	try {
+		body = request.extract_utf8string().get();
+	} catch (std::exception const& e) {
+		SpdLogger::error(LogSystem::WEBSERVER, "Cannot read POST body: {}", e.what());
 	}
-
-	if (path == "/api/add") {
-		auto lock = m_songs.lockBrowser();
-		std::shared_ptr<Song> songPointer = GetSongFromJSON(jsonPostBody);
-		if (!songPointer) {
-			auto artist = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Artist")].as_string());
-			auto title = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Title")].as_string());
-			replyBytes(request, web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" was not found.");
+	auto& queue = m_game.getCurrentPlayList();
+	auto command = remote::post(path, {reinterpret_cast<std::uint8_t const*>(body.data()), body.size()}, queue.size());
+	using Op = remote::Operation;
+	switch (command.operation) {
+		case Op::Reply:
+			replyBytes(request, command.status, view(command.message));
+			return;
+		case Op::Search: {
+			auto lock = m_songs.lockBrowser();
+			m_songs.setFilter(std::string(command.query));
+			replyJson(request, songs(std::move(lock), remote::List::Search));
 			return;
 		}
-		else if (songPointer->loadStatus == Song::LoadStatus::PARSERERROR) {
-			auto artist = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Artist")].as_string());
-			auto title = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Title")].as_string());
-			replyBytes(request, web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" Song load status is error. Please check what's wrong with it.");
-			return;
+		case Op::Add: {
+			auto lock = m_songs.lockBrowser();
+			auto song = findSong(command.song);
+			if (!song || song->loadStatus == Song::LoadStatus::PARSERERROR) {
+				replyBytes(request, web::http::status_codes::NotFound, view(command.song.unavailable(bool(song))));
+				return;
+			}
+			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->artist, song->title);
+			queue.addSong(song);
+			break;
 		}
-		else {
-			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", songPointer->artist, songPointer->title);
-			m_game.getCurrentPlayList().addSong(songPointer);
-			ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
-			m_pp->triggerSongListUpdate();
-
-			replyBytes(request, web::http::status_codes::OK, "success");
-			return;
-		}
-	}
-	else if (path == "/api/remove") {
-		if (m_game.getCurrentPlayList().isEmpty()) {
-			replyBytes(request, web::http::status_codes::BadRequest, "Playlist is empty.");
-			return;
-		}
-		try {
-			unsigned songIdToDelete = jsonPostBody[utility::conversions::to_string_t("songId")].as_number().to_uint32();
-			if (!m_game.getCurrentPlayList().removeSong(songIdToDelete)) {
+		case Op::Remove:
+			if (!queue.removeSong(command.index)) {
 				replyBytes(request, web::http::status_codes::BadRequest, "Unknown song id.");
 				return;
 			}
-			ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
-			m_pp->triggerSongListUpdate();
-
-			replyBytes(request, web::http::status_codes::OK, "success");
-			return;
-		}
-		catch (web::json::json_exception const& e) {
-			std::string str = std::string("JSON Exception: ") + e.what();
-			replyBytes(request, web::http::status_codes::BadRequest, str);
-			return;
-		}
+			break;
+		case Op::Move:
+			queue.move(command.index, command.position);
+			break;
 	}
-	else if (path == "/api/setposition") {
-		if (m_game.getCurrentPlayList().isEmpty()) {
-			replyBytes(request, web::http::status_codes::BadRequest, "Playlist is empty.");
-			return;
-		}
-		try {
-			unsigned songIdToMove = jsonPostBody[utility::conversions::to_string_t("songId")].as_number().to_uint32();
-			unsigned positionToMoveTo = jsonPostBody[utility::conversions::to_string_t("position")].as_number().to_uint32();
-			unsigned sizeOfPlaylist = static_cast<unsigned>(m_game.getCurrentPlayList().size());
-			if (songIdToMove >= sizeOfPlaylist) {
-				replyBytes(request, web::http::status_codes::BadRequest, "Not gonna move the unknown song you've provided \"" + std::to_string(songIdToMove + 1) + "\". Please make a valid request.");
-				return;
-			}
-			if (positionToMoveTo < sizeOfPlaylist) {
-				m_game.getCurrentPlayList().move(songIdToMove, positionToMoveTo);
-				ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
-				m_pp->triggerSongListUpdate();
-				replyBytes(request, web::http::status_codes::OK, "success");
-				return;
-			}
-			else {
-				replyBytes(request, web::http::status_codes::BadRequest, "Not gonna move the song to \"" + std::to_string(positionToMoveTo + 1) + "\" since the list ain't that long. Please make a valid request.");
-				return;
-			}
-		}
-		catch (web::json::json_exception const& e) {
-			std::string str = std::string("JSON Exception: ") + e.what();
-			replyBytes(request, web::http::status_codes::BadRequest, str);
-			return;
-		}
-	}
-	else if (path == "/api/search") {
-		auto query = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("query")].as_string());
+	{
 		auto lock = m_songs.lockBrowser();
-		m_songs.setFilter(query);
-		auto jsonRoot = SongsToJsonObject(std::move(lock), false);
-		replyJson(request, jsonRoot);
-		return;
+		if (auto screen = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"))) screen->triggerSongListUpdate();
 	}
-	else {
-		replyBytes(request, web::http::status_codes::NotFound, "The path \"" + path + "\" was not found.");
-		return;
-	}
+	replyBytes(request, command.status, view(command.message));
 }
 
 void RequestHandler::Delete(web::http::http_request request)
@@ -298,78 +206,25 @@ void RequestHandler::Put(web::http::http_request request)
 	request.reply(web::http::status_codes::OK);
 }
 
-web::json::value RequestHandler::ExtractJsonFromRequest(web::http::http_request request) {
-	web::json::value jsonBody = web::json::value::null();
-	request.extract_json().then([&jsonBody](pplx::task<web::json::value> task)
-		{
-			try
-			{
-				jsonBody = task.get();
-			}
-			catch (web::json::json_exception const& e)
-			{
-				SpdLogger::error(LogSystem::WEBSERVER, "CPPRest JSON ERROR. Exception={}", e.what());
-			}
-		}).wait();
-
-		return jsonBody;
+rust::String RequestHandler::songs(std::unique_lock<std::mutex> lock, remote::List list) {
+	// Copy mutable metadata under the browser lock. Serialize after releasing it.
+	rust::Vec<remote::Song> items;
+	items.reserve(m_songs.size());
+	for (std::size_t i = 0; i < m_songs.size(); ++i) items.push_back(snapshot(*m_songs[i]));
+	lock.unlock();
+	return remote::songs(list, std::move(items));
 }
 
-
-web::json::value RequestHandler::SongsToJsonObject(std::unique_lock<std::mutex> lock, bool includeName) {
-	// The UI can reload a Song in place. Copy the response fields while
-	// locked, then release the browser before allocating JSON objects.
-	struct Item {
-		std::string title, artist, edition, language, creator, providedBy, comment;
-		bool error;
-	};
-	std::vector<Item> items;
-	items.reserve(m_songs.size());
+std::shared_ptr<Song> RequestHandler::findSong(remote::Song const& wanted) {
+	m_songs.setFilter("");
 	for (std::size_t i = 0; i < m_songs.size(); ++i) {
 		auto const& song = *m_songs[i];
-		items.push_back({song.title, song.artist, song.edition, song.language, song.creator,
-			song.providedBy, song.comment, song.loadStatus == Song::LoadStatus::PARSERERROR});
+		if (song.title == view(wanted.title) && song.artist == view(wanted.artist) &&
+			song.edition == view(wanted.edition) && song.language == view(wanted.language) &&
+			song.creator == view(wanted.creator) && song.providedBy == view(wanted.provided_by) &&
+			song.comment == view(wanted.comment)) return m_songs[i];
 	}
-	lock.unlock();
-
-	web::json::value root = web::json::value::array(items.size());
-	for (std::size_t i = 0; i < items.size(); ++i) {
-		auto const& song = items[i];
-		auto object = web::json::value::object();
-		auto put = [&](std::string const& key, std::string const& text) {
-			object[utility::conversions::to_string_t(key)] = web::json::value::string(utility::conversions::to_string_t(text));
-		};
-		put("Title", song.title);
-		put("Artist", song.artist);
-		put("Edition", song.edition);
-		put("Language", song.language);
-		put("Creator", song.creator);
-		if (includeName) put("name", song.artist + " " + song.title);
-		object[utility::conversions::to_string_t("HasError")] = web::json::value::boolean(song.error);
-		put("ProvidedBy", song.providedBy);
-		put("Comment", song.comment);
-		root[i] = std::move(object);
-	}
-	return root;
-}
-
-std::shared_ptr<Song> RequestHandler::GetSongFromJSON(web::json::value jsonDoc) {
-	m_songs.setFilter("");
-
-	for (size_t i = 0; i < m_songs.size(); i++) {
-		if (m_songs[i]->title == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Title")].as_string()) &&
-			m_songs[i]->artist == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Artist")].as_string()) &&
-			m_songs[i]->edition == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Edition")].as_string()) &&
-			m_songs[i]->language == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Language")].as_string()) &&
-			m_songs[i]->creator == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Creator")].as_string()) &&
-			m_songs[i]->providedBy == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("ProvidedBy")].as_string()) &&
-			m_songs[i]->comment == utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Comment")].as_string())) {
-				SpdLogger::info(LogSystem::WEBSERVER, "Found requested song, {} - {}", m_songs[i]->artist, m_songs[i]->title);
-				return m_songs[i];
-		}
-	}
-	SpdLogger::info(LogSystem::WEBSERVER, "Couldn't find requested song, {} - {}", utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Artist")].as_string()), utility::conversions::to_utf8string(jsonDoc[utility::conversions::to_string_t("Title")].as_string()));
-	return std::shared_ptr<Song>();
+	return {};
 }
 
 std::map<std::string, std::string> RequestHandler::GenerateLocaleDict() {
