@@ -26,7 +26,9 @@
 #include "screen_players.hh"
 #include "screen_playlist.hh"
 
-#include <boost/program_options.hpp>
+#include "performous-core/src/cli.rs.h"
+#include <boost/predef/os/windows.h>
+#include <cstring>
 #include <fmt/format.h>
 #include <SDL_keyboard.h>
 #include <SDL_scancode.h>
@@ -195,31 +197,25 @@ void jstestLoop() {
 		input::Controllers controllers;
 		controllers.enableEvents(true);
 		// Main loop
-		int oldjoy = -1, oldaxis = -1, oldvalue = -1;
+		cli::JoystickTest tester{};
 		while (true) {
 			SDL_Event e;
 			while(SDL_PollEvent(&e) == 1) {
-				std::string ret;
+				rust::String ret;
 				if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) {
 					return;
 				} else if (e.type == SDL_KEYDOWN) {
-					SDL_Scancode key = e.key.keysym.scancode;
-					ret = fmt::format("Keyboard key={}({}), modifier={}.", int(key), key, SDL_Keymod(e.key.keysym.mod));
+					auto key = e.key.keysym.scancode;
+					auto name = SDL_GetScancodeName(key);
+					ret = cli::keycode(static_cast<int>(key), name ? name : "", e.key.keysym.mod);
 				} else if (e.type == SDL_JOYBUTTONDOWN) {
-					ret = fmt::format("Joy ID={}, button={}, state={}.", int(e.jbutton.which), int(e.jbutton.button), int(e.jbutton.state));
+					ret = cli::button(e.jbutton.which, e.jbutton.button, e.jbutton.state);
 				} else if (e.type == SDL_JOYAXISMOTION) {
-					if ((oldjoy != int(e.jaxis.which)) || (oldaxis != int(e.jaxis.axis)) || (oldvalue != int(e.jaxis.value))) {
-						ret = fmt::format("Joy ID={}, axis={}, value={}.", int(e.jaxis.which), int(e.jaxis.axis), int(e.jaxis.value));
-						oldjoy = int(e.jaxis.which);
-						oldaxis = int(e.jaxis.axis);
-						oldvalue = int(e.jaxis.value);
-					}
+					ret = tester.motion(e.jaxis.which, e.jaxis.axis, e.jaxis.value);
 				} else if (e.type == SDL_JOYHATMOTION) {
-					ret = fmt::format("Joy ID={}, hat={}, value={}.", int(e.jhat.which), int(e.jhat.hat), int(e.jhat.value));
+					ret = cli::hat(e.jhat.which, e.jhat.hat, e.jhat.value);
 				}
-				if (!ret.empty()) {
-					std::cout << ret << std::endl;	
-				}
+				if (!ret.empty()) std::cout << ret.c_str() << std::endl;
 			}
 			window.blank(); window.swap();
 			std::this_thread::sleep_for(10ms); // Max 100 FPS
@@ -230,11 +226,15 @@ void jstestLoop() {
 	return;
 }
 
-template <typename Container> void confOverride(Container const& c, std::string const& name) {
-	if (c.empty()) return;  // Don't override if no options specified
-	ConfigItem::StringList& sl = config[name].sl();
+static std::string argumentText(cli::Argument const& arg) {
+	return {arg.bytes.begin(), arg.bytes.end()};
+}
+
+static void confOverride(rust::Vec<cli::Argument> const& values, std::string const& name) {
+	if (values.empty()) return;
+	auto& sl = config[name].sl();
 	sl.clear();
-	std::copy(c.begin(), c.end(), std::back_inserter(sl));
+	for (auto const& value: values) sl.emplace_back(argumentText(value));
 }
 
 void outputOptionalFeatureStatus();
@@ -322,64 +322,31 @@ int main(int argc, char** argv) {
 	Platform platform;
 #endif
 	std::srand(static_cast<unsigned>(std::time(nullptr)));
-	// Parse commandline options
-	std::vector<std::string> devices;
-	std::vector<std::string> songdirs;
-	namespace po = boost::program_options;
-	po::options_description opt1("Generic options", 160, 80);
-	std::string songlist;
-	std::string logLevel;
-	opt1.add_options()
-	  ("help,h", "Print this message.")
-	  ("?,?", "Print this message.")
-	  ("log,l", po::value<std::string>(&logLevel)->value_name("<level>"), "Minimum level to log to console. Possible values are: trace, debug, info, notice, warn, error and off. Default is 'notice'. Unless 'trace' is specified, the logfile will always be set to 'debug'.")
-	  ("version,v", "Display version number")
-	  ("songlist", po::value<std::string>(&songlist)->value_name("<path>"), "Save a list of songs in the specified folder");
-	po::options_description opt2("Configuration options", 160, 80);
-	opt2.add_options()
-	  ("audio", po::value<std::vector<std::string> >(&devices)->value_name("<device>")->composing(), "Specify a string to match audio devices to use; see audiohelp for details.")
-	  ("audiohelp", "Print audio related information")
-	  ("jstest", "Utility to get joystick button mappings");
-	po::options_description opt3("Hidden options");
-	opt3.add_options()
-	  ("songdir", po::value<std::vector<std::string> >(&songdirs)->composing(), "");
-	// Process flagless options as songdirs
-	po::positional_options_description p;
-	p.add("songdir", -1);
-	po::options_description cmdline;
-	cmdline.add(opt1).add(opt2);
-	po::variables_map vm;
-	// Load the arguments
-	try {
-		po::options_description allopts(cmdline);
-		allopts.add(opt3);
-		po::store(po::command_line_parser(argc, argv).options(allopts).positional(p).run(), vm);
-	}	
-	catch (boost::program_options::unknown_option const& e) {
-		std::cerr << e.what() << '\n' << std::endl;
-		std::cout << cmdline << "\n  Any arguments without a switch are interpreted as song folders.\n" << std::endl;
+	// Use the arguments delivered by SDL, including non-UTF-8 paths on Unix.
+	rust::Vec<cli::Argument> args;
+	for (int i = 1; i < argc; ++i) {
+		auto bytes = reinterpret_cast<std::uint8_t const*>(argv[i]);
+		args.push_back(cli::argument({bytes, std::strlen(argv[i])}));
+	}
+	auto options = cli::parse(std::move(args));
+	if (!options.diagnostic.empty())
+		std::cerr.write(reinterpret_cast<char const*>(options.diagnostic.data()), static_cast<std::streamsize>(options.diagnostic.size()));
+	if (options.failed) return EXIT_FAILURE;
+	if (options.version) {
+		std::cout << PACKAGE " " VERSION << std::endl;
 		return EXIT_SUCCESS;
 	}
-	catch (std::exception& e) {
-		std::cerr << "Error parsing program options. Exception=" << e.what() << std::endl;
-		return EXIT_FAILURE;
+	if (options.help) {
+		std::cout << std::string(cli::usage()) << std::flush;
+		return EXIT_SUCCESS;
 	}
-	po::notify(vm);
-	auto levelString = UnicodeUtil::toUpper(logLevel);
+	auto levelString = UnicodeUtil::toUpper(argumentText(options.log));
 	auto levelEnum = spdlog::level::from_str(levelString);
 	
 	if (levelString != "OFF" && levelEnum == spdlog::level::off) {
 		// spdlog::level::off is the default fallback for level::from_str, so only take that value into account if it was explicitly requested.
 		levelEnum = spdlog::level::warn; // The default warn is our notice.
 	}	
-	if (vm.count("version")) {
-		std::cout << PACKAGE " " VERSION << std::endl;
-		return EXIT_SUCCESS;
-	}
-	if (vm.count("help") || vm.count("?")) {
-		std::cout << cmdline << "\n  Any arguments without a switch are interpreted as song folders.\n" << std::endl;
-		return EXIT_SUCCESS;
-	}
 	// Configuration queries the host APIs. Keep PortAudio alive until after
 	// the game shuts down, but handle unavailable audio before creating it.
 	std::optional<portaudio::Init> audioSystem;
@@ -400,23 +367,18 @@ int main(int argc, char** argv) {
 	readConfig();
 	SpdLogger::toggleProfilerLogger();
 
-	if (vm.count("audiohelp")) {
+	if (options.audiohelp) {
 		SpdLogger::notice(LogSystem::LOGGER, "Starting the audio subsystem for audiohelp (errors printed on console may be ignored).");
 		Audio audio;
 		// Print the devices
 		std::cout << portaudio::AudioBackends().dump();
-		// Some examples
-		std::cout << "Example --audio parameters" << std::endl;
-		std::cout << "  --audio \"out=2\"         # Pick first working two-channel playback device" << std::endl;
-		std::cout << "  --audio \"dev=1 out=2\"   # Pick device id 1 and assign stereo playback" << std::endl;
-		std::cout << "  --audio 'dev=\"HDA Intel\" mics=blue,red'   # HDA Intel with two mics" << std::endl;
-		std::cout << "  --audio 'dev=pulse out=2 mics=blue'       # PulseAudio with input and output" << std::endl;
+		std::cout << std::string(cli::audio_usage()) << std::flush;
 		return EXIT_SUCCESS;
 	}
 	// Override XML config for options that were specified from commandline or performous.conf
-	confOverride(songdirs, "paths/songs");
-	confOverride(devices, "audio/devices");
-	if (vm.count("jstest")) { // Joystick test program
+	confOverride(options.folders, "paths/songs");
+	confOverride(options.devices, "audio/devices");
+	if (options.jstest) { // Joystick test program
 		SpdLogger::info(LogSystem::CONTROLLERS, 
 			"Starting jstest input test utility.\n"
 			"Joystick utility - Touch your joystick to see buttons here\n"
@@ -427,7 +389,7 @@ int main(int argc, char** argv) {
 		return EXIT_SUCCESS;
 	}
 	// Run the game init and main loop
-	mainLoop(songlist);
+	mainLoop(argumentText(options.songlist));
 	SpdLogger::info(LogSystem::LOGGER, "Exiting normally.");
 	return EXIT_SUCCESS; // Do not remove. SDL_Main (which this function is called on some platforms) needs return statement.
 }

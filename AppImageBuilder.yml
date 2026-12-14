@@ -28,7 +28,6 @@ AppDir:
       - libavutil58
       - libboost-iostreams1.83.0
       - libboost-locale1.83.0
-      - libboost-program-options1.83.0
       - libc6
       - libcairo2
       - libepoxy0

@@ -1,0 +1,302 @@
+//! Desktop command line. Preserve Boost.Program_options short groups, unique
+//! long prefixes, composing device and path lists, and diagnostic precedence.
+use ffi::{Argument, Options};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "cli")]
+pub mod ffi {
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Argument {
+        bytes: Vec<u8>,
+    }
+    #[derive(Debug, Default)]
+    struct Options {
+        help: bool,
+        version: bool,
+        audiohelp: bool,
+        jstest: bool,
+        failed: bool,
+        diagnostic: Vec<u8>,
+        log: Argument,
+        songlist: Argument,
+        devices: Vec<Argument>,
+        folders: Vec<Argument>,
+    }
+    #[derive(Debug, Default)]
+    struct JoystickTest {
+        previous: bool,
+        device: i32,
+        axis: u8,
+        value: i16,
+    }
+    extern "Rust" {
+        fn keycode(code: i32, name: &str, mods: u16) -> String;
+        fn button(device: i32, button: u8, state: u8) -> String;
+        fn motion(self: &mut JoystickTest, device: i32, axis: u8, value: i16) -> String;
+        fn hat(device: i32, hat: u8, value: u8) -> String;
+        fn argument(value: &[u8]) -> Argument;
+        fn parse(args: Vec<Argument>) -> Options;
+        fn usage() -> &'static str;
+        fn audio_usage() -> &'static str;
+    }
+}
+
+pub fn argument(value: &[u8]) -> Argument {
+    Argument {
+        bytes: value.to_vec(),
+    }
+}
+
+pub fn usage() -> &'static str {
+    concat!(
+        "\n",
+        "Generic options:\n",
+        "  -h [ --help ]          Print this message.\n",
+        "  -? [ --? ]             Print this message.\n",
+        "  -l [ --log ] <level>   Minimum level to log to console. Possible values are: trace, debug, info, notice, warn, error and off. Default is 'notice'. Unless \n",
+        "                         'trace' is specified, the logfile will always be set to 'debug'.\n",
+        "  -v [ --version ]       Display version number\n",
+        "  --songlist <path>      Save a list of songs in the specified folder\n",
+        "\n",
+        "Configuration options:\n",
+        "  --audio <device>       Specify a string to match audio devices to use; see audiohelp for details.\n",
+        "  --audiohelp            Print audio related information\n",
+        "  --jstest               Utility to get joystick button mappings\n",
+        "\n",
+        "  Any arguments without a switch are interpreted as song folders.\n",
+        "\n",
+    )
+}
+
+pub fn audio_usage() -> &'static str {
+    concat!(
+        "Example --audio parameters\n",
+        "  --audio \"out=2\"         # Pick first working two-channel playback device\n",
+        "  --audio \"dev=1 out=2\"   # Pick device id 1 and assign stereo playback\n",
+        "  --audio 'dev=\"HDA Intel\" mics=blue,red'   # HDA Intel with two mics\n",
+        "  --audio 'dev=pulse out=2 mics=blue'       # PulseAudio with input and output\n",
+    )
+}
+
+const NAMES: [&str; 9] = [
+    "?",
+    "audio",
+    "audiohelp",
+    "help",
+    "jstest",
+    "log",
+    "songdir",
+    "songlist",
+    "version",
+];
+
+enum Issue {
+    Unknown(Vec<u8>),
+    Invalid(String),
+}
+
+fn long_name(name: &[u8], original: &[u8]) -> Result<&'static str, Issue> {
+    let mut matches = NAMES.into_iter().filter(|n| n.as_bytes().starts_with(name));
+    let first = matches
+        .next()
+        .ok_or_else(|| Issue::Unknown(original.to_vec()))?;
+    if first.as_bytes() != name
+        && let Some(second) = matches.next()
+    {
+        return Err(Issue::Invalid(format!(
+            "option '{}' is ambiguous and matches '--{first}', and '--{second}'",
+            String::from_utf8_lossy(original)
+        )));
+    }
+    Ok(first)
+}
+
+fn missing_after_equals(name: &str) -> Issue {
+    let label = if name.is_empty() {
+        String::new()
+    } else {
+        format!(" '--{name}'")
+    };
+    Issue::Invalid(format!(
+        "the argument for option{label} should follow immediately after the equal sign"
+    ))
+}
+
+#[derive(Default)]
+struct Parser {
+    options: Options,
+    seen: Vec<&'static str>,
+    duplicate: Option<&'static str>,
+}
+
+impl Parser {
+    fn option(
+        &mut self,
+        name: &'static str,
+        attached: Option<&[u8]>,
+        rest: &mut impl Iterator<Item = Argument>,
+    ) -> Result<(), Issue> {
+        if !matches!(name, "audio" | "songdir") {
+            if self.seen.contains(&name) {
+                self.duplicate.get_or_insert(name);
+            } else {
+                self.seen.push(name);
+            }
+        }
+        let mut value = || {
+            if let Some(value) = attached {
+                return Ok(argument(value));
+            }
+            // Only a standalone, recognized short option prevents consuming
+            // the next token as a value, even if it starts with two dashes.
+            let missing = || {
+                Issue::Invalid(format!(
+                    "the required argument for option '--{name}' is missing"
+                ))
+            };
+            let value = rest.next().ok_or_else(missing)?;
+            match value.bytes.as_slice() {
+                b"-h" | b"-?" | b"-l" | b"-v" => Err(missing()),
+                v if v.starts_with(b"--")
+                    && v.iter().position(|&b| b == b'=') == Some(v.len() - 1) =>
+                {
+                    Err(missing_after_equals(name))
+                }
+                _ => Ok(value),
+            }
+        };
+        match name {
+            "log" => self.options.log = value()?,
+            "songlist" => self.options.songlist = value()?,
+            "audio" => self.options.devices.push(value()?),
+            "songdir" => self.options.folders.push(value()?),
+            _ if attached.is_some() => {
+                return Err(Issue::Invalid(format!(
+                    "option '--{name}' does not take any arguments"
+                )));
+            }
+            "help" | "?" => self.options.help = true,
+            "version" => self.options.version = true,
+            "jstest" => self.options.jstest = true,
+            "audiohelp" => self.options.audiohelp = true,
+            _ => return Err(Issue::Unknown(name.as_bytes().to_vec())),
+        }
+        Ok(())
+    }
+
+    fn read(mut self, args: Vec<Argument>) -> Result<Options, Issue> {
+        let mut rest = args.into_iter();
+        while let Some(arg) = rest.next() {
+            let bytes = arg.bytes.as_slice();
+            if bytes == b"--" {
+                self.options.folders.extend(rest);
+                break;
+            }
+            if let Some(long) = bytes.strip_prefix(b"--") {
+                let (name, attached) = if let Some(eq) = long.iter().position(|&b| b == b'=') {
+                    if eq + 1 == long.len() {
+                        return Err(missing_after_equals(&String::from_utf8_lossy(&long[..eq])));
+                    }
+                    (&long[..eq], Some(&long[eq + 1..]))
+                } else {
+                    (long, None)
+                };
+                let name = if name.is_empty() {
+                    "songdir"
+                } else {
+                    long_name(name, bytes)?
+                };
+                self.option(name, attached, &mut rest)?;
+            } else if bytes.starts_with(b"-") && bytes.len() > 1 {
+                for (i, &flag) in bytes.iter().enumerate().skip(1) {
+                    let name = match flag {
+                        b'h' => "help",
+                        b'?' => "?",
+                        b'v' => "version",
+                        b'l' => "log",
+                        _ => return Err(Issue::Unknown(arg.bytes)),
+                    };
+                    let suffix = &bytes[i + 1..];
+                    if name == "log" {
+                        self.option(name, (!suffix.is_empty()).then_some(suffix), &mut rest)?;
+                        break;
+                    }
+                    self.option(name, None, &mut rest)?;
+                }
+            } else {
+                self.options.folders.push(arg);
+            }
+        }
+        // Boost checks duplicates when storing the parsed options, after
+        // all tokenization and missing-value diagnostics have succeeded.
+        if let Some(name) = self.duplicate {
+            return Err(Issue::Invalid(format!(
+                "option '--{name}' cannot be specified more than once"
+            )));
+        }
+        Ok(self.options)
+    }
+}
+
+pub fn parse(args: Vec<Argument>) -> Options {
+    match Parser::default().read(args) {
+        Ok(options) => options,
+        Err(Issue::Unknown(token)) => Options {
+            help: true,
+            diagnostic: [b"unrecognised option '".as_slice(), &token, b"'\n\n"].concat(),
+            ..Default::default()
+        },
+        Err(Issue::Invalid(message)) => Options {
+            failed: true,
+            diagnostic: format!("Error parsing program options. Exception={message}\n")
+                .into_bytes(),
+            ..Default::default()
+        },
+    }
+}
+
+pub fn keycode(code: i32, name: &str, mods: u16) -> String {
+    let name = if name.is_empty() { "UNKNOWN" } else { name };
+    let mut keys = String::new();
+    // Left and right modifiers collapse to a single SDL modifier name.
+    for (mask, label) in [
+        (0xc0, "CTRL"),
+        (0x03, "SHIFT"),
+        (0x0300, "ALT"),
+        (0x0c00, "GUI"),
+    ] {
+        if mods & mask != 0 {
+            if !keys.is_empty() {
+                keys.push('+');
+            }
+            keys.push_str(label);
+        }
+    }
+    if keys.is_empty() {
+        keys.push_str("NONE");
+    }
+    format!("Keyboard key={code}({name}), modifier={keys}.")
+}
+
+pub fn button(device: i32, button: u8, state: u8) -> String {
+    format!("Joy ID={device}, button={button}, state={state}.")
+}
+
+pub fn hat(device: i32, hat: u8, value: u8) -> String {
+    format!("Joy ID={device}, hat={hat}, value={value}.")
+}
+
+impl ffi::JoystickTest {
+    pub fn motion(&mut self, device: i32, axis: u8, value: i16) -> String {
+        if self.previous && (self.device, self.axis, self.value) == (device, axis, value) {
+            return String::new();
+        }
+        *self = Self {
+            previous: true,
+            device,
+            axis,
+            value,
+        };
+        format!("Joy ID={device}, axis={axis}, value={value}.")
+    }
+}

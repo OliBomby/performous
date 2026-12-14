@@ -5,7 +5,6 @@
 #include "log.hh"
 #include "util.hh"
 
-#include <fmt/format.h>
 #include <SDL_events.h>
 
 #include <climits>
@@ -135,41 +134,3 @@ namespace input {
 	Hardware::ptr constructJoysticks();
 	Hardware::ptr constructMidi();
 }
-// Custom formatter for SDL_Keymod
-template <>
-struct fmt::formatter<SDL_Keymod>: formatter<std::string_view> {
-	// Format function
-	template <typename FormatContext>
-	auto format(const SDL_Keymod& mod, FormatContext& ctx) const {
-		// Convert mod flags into a readable string
-		std::string mod_str;
-		if (mod & KMOD_CTRL) mod_str.append("CTRL+");
-		if (mod & KMOD_SHIFT) mod_str.append("SHIFT+");
-		if (mod & KMOD_ALT) mod_str.append("ALT+");
-		if (mod & KMOD_GUI) mod_str.append("GUI+");
-
-		// Remove trailing '+' if any
-		if (!mod_str.empty()) {
-			mod_str.pop_back();
-		} else {
-			mod_str = "NONE";
-		}
-
-		// Write the formatted string to the output
-		return formatter<std::string_view>::format(mod_str, ctx);
-	}
-};
-
-template <>
-struct fmt::formatter<SDL_Scancode>: formatter<std::string_view> {
-	// Format function
-	template <typename FormatContext>
-	auto format(const SDL_Scancode& scancode, FormatContext& ctx) const{
-		// Get the scancode name
-		const char* scancode_name = SDL_GetScancodeName(scancode);
-		std::string name = scancode_name && *scancode_name ? scancode_name : "UNKNOWN";
-
-		// Write the scancode name to the output
-		return formatter<std::string_view>::format(name, ctx);
-	}
-};
