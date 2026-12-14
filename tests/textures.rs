@@ -226,3 +226,54 @@ fn fills_and_song_icons_keep_distinct_strip_orders() {
         assert_eq!(icon[2].uv, [f32::from(sprite) / 8., 0.]);
     }
 }
+
+#[test]
+fn full_width_video_only_builds_mipmaps_that_can_be_sampled() {
+    use performous_core::textures::video_levels;
+    for (width, expected) in [
+        (320, 0),
+        (640, 0),
+        (656, 1),
+        (960, 1),
+        (1280, 1),
+        (1920, 2),
+        (2560, 2),
+        (3840, 3),
+        (16384, 4),
+    ] {
+        assert_eq!(video_levels(width, 640., false), expected);
+    }
+    assert_eq!(video_levels(1920, 1920., false), 0);
+    assert_eq!(video_levels(1920, 1919.99, false), 1);
+    assert_eq!(video_levels(1920, 1920., true), 4);
+    for extent in [0., -1., f32::NAN, f32::INFINITY] {
+        assert_eq!(video_levels(640, extent, false), 4);
+    }
+}
+
+#[test]
+fn streamed_storage_reuses_only_compatible_base_images_and_grows_on_resize() {
+    use performous_core::textures::ffi::{Format, Storage};
+    let mut image = Storage::default();
+    let first = image.upload(1920, 1080, Format::Rgb, false, 0).unwrap();
+    assert!(!first.reuse);
+    assert!(!first.swap);
+    assert_eq!(first.channels, 0x1907);
+    assert_eq!(first.element, 0x1401);
+    assert!(!image.extend_levels(0));
+    assert!(image.extend_levels(2));
+    assert!(!image.extend_levels(1));
+    let more = image.upload(1920, 1080, Format::Bgr, false, 1).unwrap();
+    assert!(more.reuse && more.swap);
+    assert_eq!(more.channels, 0x80e0);
+    assert_eq!(image.levels, 1);
+    let resize = image.upload(1280, 720, Format::Rgba, false, 0).unwrap();
+    assert!(!resize.reuse);
+    let alpha = image.upload(1280, 720, Format::Argb, true, 4).unwrap();
+    assert!(!alpha.reuse);
+    assert!(alpha.swap);
+    assert_eq!(alpha.channels, 0x80e1);
+    assert_eq!(alpha.element, 0x8035);
+    assert!(image.upload(0, 0, Format { repr: 99 }, false, 0).is_err());
+    assert_eq!(image.width, 1280);
+}

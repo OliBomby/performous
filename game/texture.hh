@@ -158,19 +158,18 @@ public:
 	/// creates texture from file
 	Texture(fs::path const& filename);
 	~Texture();
-	bool empty() const { return m_width * m_height == 0.f; } ///< Test if the loading has failed
+	bool empty() const { return m_storage.width == 0 || m_storage.height == 0; } ///< Test if the loading has failed
 	/// draws texture
 	void draw(Window&) const;
 	void draw(Window&, std::array<float, 9> const&) const;
 	using OpenGLTexture<GL_TEXTURE_2D>::draw;
 	/// loads texture into buffer
-	void load(Bitmap const& bitmap, bool isText = false);
-	float width() const { return m_width; }
-	float height() const { return m_height; }
+	void load(Bitmap const& bitmap, bool isText = false, std::uint8_t levels = 4);
+	void ensureLevels(std::uint8_t levels);
+	float width() const { return static_cast<float>(m_storage.width); }
+	float height() const { return static_cast<float>(m_storage.height); }
 private:
-	float m_width = 0.f;
-	float m_height = 0.f;
-	bool m_premultiplied = true;
+	textures::Storage m_storage{};
 	TextureLoader::Ticket m_loadTicket = 0;  ///< The TextureLoader job loading this texture's file (0 if none)
 };
 

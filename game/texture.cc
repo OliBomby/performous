@@ -77,46 +77,16 @@ template <typename T> TextureLoader::Ticket loader(T* target, fs::path const& na
 Texture::Texture(fs::path const& filename) { m_loadTicket = loader(this, filename); }
 Texture::~Texture() { if (m_loadTicket) gTextureLoader->remove(m_loadTicket); }
 
-// Stuff for converting pix::Format into OpenGL enum values & other flags
 namespace {
-	struct PixFmt {
-		PixFmt() = default;
-		PixFmt(GLenum f, GLenum t, bool s): format(f), type(t), swap(s) {}
-		GLenum format = GL_RGB;
-		GLenum type = GL_UNSIGNED_BYTE;
-		bool swap = false;  // Reverse byte order
-	};
-	struct PixFormats {
-		typedef std::map<pix::Format, PixFmt> Map;
-		Map m;
-		PixFormats() {
-			using namespace pix;
-			m[Format::RGB] = PixFmt(GL_RGB, GL_UNSIGNED_BYTE, false);
-			m[Format::BGR] = PixFmt(GL_BGR, GL_UNSIGNED_BYTE, true);
-			m[Format::CHAR_RGBA] = PixFmt(GL_RGBA, GL_UNSIGNED_BYTE, false);
-			m[Format::INT_ARGB] = PixFmt(GL_BGRA, GL_UNSIGNED_INT_8_8_8_8, true);
-		}
-	} pixFormats;
-	PixFmt const& getPixFmt(pix::Format format) {
-		PixFormats::Map::const_iterator it = pixFormats.m.find(format);
-		if (it != pixFormats.m.end()) return it->second;
-		throw std::logic_error("Unknown pixel format");
-	}
 	GLint internalFormat(bool linear) {
 		return (!linear && GL_EXT_framebuffer_sRGB ? GL_SRGB_ALPHA : GL_RGBA);
 	}
 }
 
-void Texture::load(Bitmap const& bitmap, bool isText) {
+void Texture::load(Bitmap const& bitmap, bool isText, std::uint8_t levels) {
 	glutil::GLErrorChecker glerror("Texture::load");
-	// Streaming frames can update the existing level and its mipmaps.
-	bool const reuse = !empty() && m_width == static_cast<float>(bitmap.width) &&
-		m_height == static_cast<float>(bitmap.height) && m_premultiplied == bitmap.linearPremul;
-	// Initialize dimensions
-	m_width = static_cast<float>(bitmap.width);
-	m_height = static_cast<float>(bitmap.height);
+	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.fmt, bitmap.linearPremul, isText ? 0 : levels);
 	dimensions = Dimensions(bitmap.ar).fixedWidth(1.0f);
-	m_premultiplied = bitmap.linearPremul;
 
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(type(), id());
@@ -125,7 +95,7 @@ void Texture::load(Bitmap const& bitmap, bool isText) {
 	glTexParameterf(type(), GL_TEXTURE_MIN_FILTER, isText ? GL_LINEAR : GL_LINEAR_MIPMAP_NEAREST);
 	// When texture area is large, bilinear filter the original
 	glTexParameterf(type(), GL_TEXTURE_MAG_FILTER, isText ? GL_NEAREST : GL_LINEAR);
-	if (!isText) glTexParameterf(type(), GL_TEXTURE_MAX_LEVEL, 4);
+	if (!isText) glTexParameteri(type(), GL_TEXTURE_MAX_LEVEL, m_storage.levels);
 	glerror.check("glTexParameterf");
 
 	// Anisotropy is potential trouble maker
@@ -135,20 +105,28 @@ void Texture::load(Bitmap const& bitmap, bool isText) {
 	}
 
 	// Load the data into texture
-	PixFmt const& f = getPixFmt(bitmap.fmt);
-	glPixelStorei(GL_UNPACK_SWAP_BYTES, f.swap);
-	if (reuse)
-		glTexSubImage2D(type(), 0, 0, 0, bitmap.width, bitmap.height, f.format, f.type, bitmap.data());
+	glPixelStorei(GL_UNPACK_SWAP_BYTES, transfer.swap);
+	if (transfer.reuse)
+		glTexSubImage2D(type(), 0, 0, 0, bitmap.width, bitmap.height, transfer.channels, transfer.element, bitmap.data());
 	else
-		glTexImage2D(type(), 0, internalFormat(bitmap.linearPremul), bitmap.width, bitmap.height, 0, f.format, f.type, bitmap.data());
-	if (!isText) glGenerateMipmap(type());
+		glTexImage2D(type(), 0, internalFormat(bitmap.linearPremul), bitmap.width, bitmap.height, 0, transfer.channels, transfer.element, bitmap.data());
+	if (m_storage.levels) glGenerateMipmap(type());
+}
+
+void Texture::ensureLevels(std::uint8_t levels) {
+	if (!m_storage.extend_levels(levels)) return;
+	glutil::GLErrorChecker glerror("Texture::ensureLevels");
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(type(), id());
+	glTexParameteri(type(), GL_TEXTURE_MAX_LEVEL, m_storage.levels);
+	glGenerateMipmap(type());
 }
 
 void Texture::draw(Window& window) const {
 	if (empty()) return;
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)
-	glBlendFunc(m_premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glBlendFunc(m_storage.premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	draw(window, dimensions, TexCoords(tex.x1, tex.y1, tex.x2, tex.y2));
 }
 
@@ -156,6 +134,6 @@ void Texture::draw(Window& window, std::array<float, 9> const& matrix) const {
 	if (empty()) return;
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)
-	glBlendFunc(m_premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glBlendFunc(m_storage.premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	draw(window, dimensions, TexCoords(tex.x1, tex.y1, tex.x2, tex.y2), matrix);
 }

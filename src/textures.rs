@@ -4,11 +4,13 @@ mod camera;
 mod geometry;
 pub use geometry::{solid, song_icon};
 mod mesh;
+mod upload;
 pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
 pub use mesh::load_obj;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
+pub use upload::video_levels;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "textures")]
@@ -92,6 +94,20 @@ pub mod ffi {
         Bgr,
     }
     #[derive(Debug, Default)]
+    struct Storage {
+        width: u32,
+        height: u32,
+        premultiplied: bool,
+        levels: u8,
+    }
+    struct Transfer {
+        channels: u32,
+        element: u32,
+        swap: bool,
+        reuse: bool,
+    }
+
+    #[derive(Debug, Default)]
     struct Load {
         ticket: u64,
         path: Vec<u8>,
@@ -107,6 +123,16 @@ pub mod ffi {
         format: Format,
     }
     extern "Rust" {
+        fn video_levels(width: u32, screen_width: f32, stereo: bool) -> u8;
+        fn upload(
+            self: &mut Storage,
+            width: u32,
+            height: u32,
+            format: Format,
+            premultiplied: bool,
+            levels: u8,
+        ) -> Result<Transfer>;
+        fn extend_levels(self: &mut Storage, levels: u8) -> bool;
         fn fill(self: &Gauge, value: f32, width: f32, height: f32) -> Result<Fill>;
         fn resize(self: &mut Layout, sizing: Sizing, width: f32, height: f32);
         fn left(self: &Layout) -> f32;
