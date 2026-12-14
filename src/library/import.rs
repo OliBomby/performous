@@ -1,6 +1,9 @@
 //! Two-phase import for the live song. The reader supplies decoded chart text,
 //! locale-specific labels and file discovery between the two passes.
-use super::ffi::{Adjustment, Chart, LoadStatus};
+use super::{
+    Adjustment,
+    ffi::{Chart, LoadStatus},
+};
 use crate::charts::{
     self,
     ffi::{Lyrics, Metadata, Voice},

@@ -11,6 +11,31 @@ namespace {
 	}
 
 	struct ChartLocale final: library::ChartText {
+		fs::path const& m_filename;
+		explicit ChartLocale(fs::path const& file) : m_filename(file) {}
+
+		static rust::Vec<std::uint8_t> bytes(std::string const& value) {
+			rust::Vec<std::uint8_t> result;
+			result.reserve(value.size());
+			for (auto b: value) result.push_back(static_cast<std::uint8_t>(b));
+			return result;
+		}
+
+		rust::Vec<std::uint8_t> chart_label() const override {
+			try {
+				return bytes(formatPath(m_filename));
+			} catch (fs::filesystem_error const&) {
+				return bytes(m_filename.u8string());
+			}
+		}
+		rust::Vec<std::uint8_t> asset_label(Bytes path, bool basename) const override {
+			auto file = assets::path(path);
+			return bytes(basename ? formatPath(file.filename()) : file.string());
+		}
+		rust::String decimal(double value, bool single) const override {
+			return single ? fmt::format("{}", static_cast<float>(value)) : fmt::format("{}", value);
+		}
+
 		rust::String decode(Bytes bytes, Bytes filename) const override {
 			try {
 				return UnicodeUtil::convertToUTF8(text(bytes), std::string(text(filename)));
@@ -34,90 +59,32 @@ namespace {
 			return language == "tr" || language == "az";
 		}
 	};
-
-	void reportCorrection(Song const& song, charts::Summary const& result, float low) {
-		if (result.corrections.empty() && result.shift == 0.0f) return;
-		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.chart.info.artist, song.chart.info.title, song.filename);
-		for (auto const& c: result.corrections) {
-			fmt::format_to(std::back_inserter(msg), "Overlapping notes=({}, {}). After changing duration, end={}, length={}",
-				std::string(c.first), std::string(c.second), c.end, c.length);
-			if (c.join) fmt::format_to(std::back_inserter(msg), "\n{}Resulting note too short, will combine them instead.", SpdLogger::newLineDec);
-		}
-		if (result.shift != 0.0f) fmt::format_to(std::back_inserter(msg),
-			"\n{}Negative notes found, minimum pitch={}. Will transpose the entire song by {} octaves to compensate.",
-			SpdLogger::newLineDec, low - result.shift, result.shift / 12);
-		SpdLogger::debug(LogSystem::SONGPARSER, msg);
-	}
-
-	void reportFiles(Song const& song, library::Discovery const& files) {
-		if (!files.scanned) return;
-		std::string logMissing, logFound;
-		for (auto const& asset: files.missing) {
-			auto path = assets::path({asset.file.data(), asset.file.size()});
-			fmt::format_to(std::back_inserter(logMissing), "\n    {}{}", SpdLogger::newLineDec, path.filename());
-		}
-		for (auto const& asset: files.found) {
-			auto path = assets::path({asset.file.data(), asset.file.size()});
-			fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, path.filename());
-		}
-
-		if (logFound.empty() && logMissing.empty()) {
-			return;
-		}
-		if (!logMissing.empty()) {
-			logMissing.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Missing files:", song.chart.info.artist, song.chart.info.title, song.filename, SpdLogger::newLineDec));
-			SpdLogger::notice(LogSystem::SONGPARSER, logMissing);
-		}
-		if (!logFound.empty()) {
-			logFound.insert(0, fmt::format("SongParser, processing song={} - {}({}).\n  {}Autodetected files:", song.chart.info.artist, song.chart.info.title, song.filename, SpdLogger::newLineDec));
-			SpdLogger::debug(LogSystem::SONGPARSER, logFound);
-		}
-	}
-
-	void diagnostics(Song const& song, library::ParseReport const& parsed) {
-		if (parsed.audio_missing) {
-			auto audio = assets::path({parsed.audio_path.data(), parsed.audio_path.size()});
-			SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, audio.string());
-		}
-		reportFiles(song, parsed.files);
-		if (parsed.read_midi)
-			SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", parsed.bpm);
-		for (auto n: parsed.short_notes)
-			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
-		for (auto const& warning: parsed.warnings) {
-			SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, warning);
-		}
-		for (unsigned i = 0; i < parsed.skipped_breaks; ++i)
-			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.", song.filename);
-		for (unsigned i = 0; i < parsed.overlaps; ++i)
-			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Will try to fix overlap (most likely between both singers) with a linebreak.", song.filename);
-		for (auto const& c: parsed.changes) reportCorrection(song, c.summary, c.low);
-		if (parsed.reversed)
-			SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", parsed.reversed, assets::path(song.chart.midi).string());
-	}
 }
 
 library::Source Song::readChart() {
+	library::ParseReport report{};
 	try {
-		return chart.read_source(ChartLocale{}, assets::bytes(filename.u8string()));
+		return chart.read_source(ChartLocale{filename}, assets::bytes(filename.u8string()), report);
 	} catch (rust::Error const& e) {
-		throw SongParserException(*this, e.what(), std::string_view(e.what()) == "Could not open song file" ? 0 : 1);
+		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}
 }
 
 void Song::parseChart(charts::Format format, std::string_view bytes) {
 	library::ParseReport report{};
 	try {
-		chart.parse_song(ChartLocale{}, assets::bytes(path.u8string()), format,
+		chart.parse_song(ChartLocale{filename}, assets::bytes(path.u8string()), format,
 			{reinterpret_cast<std::uint8_t const*>(bytes.data()), bytes.size()}, report);
 	} catch (rust::Error const& e) {
-		diagnostics(*this, report);
 		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}
-	diagnostics(*this, report);
 }
 
 void Song::parseChart() {
-	auto source = readChart();
-	parseChart(source.format, text({source.bytes.data(), source.bytes.size()}));
+	library::ParseReport report{};
+	try {
+		chart.load_chart(ChartLocale{filename}, assets::bytes(path.u8string()), assets::bytes(filename.u8string()), report);
+	} catch (rust::Error const& e) {
+		throw SongParserException(*this, e.what(), report.line, report.warn);
+	}
 }

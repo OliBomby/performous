@@ -31,5 +31,8 @@ namespace library {
 		virtual rust::String section_title(rust::Slice<std::uint8_t const> bytes) const = 0;
 		virtual rust::String together() const = 0;
 		virtual bool turkic() const = 0;
+		virtual rust::Vec<std::uint8_t> chart_label() const = 0;
+		virtual rust::Vec<std::uint8_t> asset_label(rust::Slice<std::uint8_t const> path, bool basename) const = 0;
+		virtual rust::String decimal(double value, bool single) const = 0;
 	};
 }

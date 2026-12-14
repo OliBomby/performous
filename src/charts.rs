@@ -13,6 +13,7 @@ pub use xml::{xml_encoding, xml_header, xml_notes};
 mod timeline;
 pub use timeline::timeline;
 mod source;
+pub(crate) use source::OPEN_ERROR;
 pub use source::{format, read_chart};
 mod ultrastar;
 use regex::Regex;

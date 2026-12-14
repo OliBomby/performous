@@ -162,3 +162,22 @@ TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     EXPECT_EQ("Classic Rock", std::string(song.chart.info.genre));
     EXPECT_EQ("video-example.webm", assets::path(song.chart.video).filename().string());
 }
+
+TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) {
+    auto song = makeSong("short.txt", "#T:x\n");
+    auto check = [](Song& song, unsigned line, char const* message) {
+        try {
+            song.parseChart();
+            FAIL() << "Invalid source accepted";
+        } catch (SongParserException const& e) {
+            EXPECT_EQ(e.file(), song.filename);
+            EXPECT_EQ(e.line(), line);
+            EXPECT_STREQ(e.what(), message);
+            EXPECT_EQ(std::string(song.chart.warnings), message);
+        }
+    };
+    check(song, 1, "Does not look like a song file (wrong size)");
+    auto missing = makeSong("absent.txt", TXT_CONTENT);
+    fs::remove(missing.filename);
+    check(missing, 0, "Could not open song file");
+}

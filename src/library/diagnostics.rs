@@ -1,0 +1,290 @@
+//! Parser messages use the same path spelling and numeric precision as
+//! the desktop. Keep paths as bytes, including names outside UTF-8.
+use super::ffi::{Chart, ChartText, Discovery, ParseReport};
+use crate::charts::ffi::Summary;
+use crate::logging::{
+    self,
+    ffi::{Level, System},
+};
+use std::{cell::OnceCell, io::Write};
+
+const CONTINUE: &str = "             └---";
+
+pub struct Adjustment {
+    pub summary: Summary,
+    pub low: f32,
+}
+
+#[derive(Default)]
+pub(super) struct Diagnostics {
+    pub(super) status: ParseReport,
+    pub(super) audio_missing: bool,
+    pub(super) audio_path: Vec<u8>,
+    pub(super) files: Discovery,
+    pub(super) read_midi: bool,
+    pub(super) bpm: f64,
+    pub(super) reversed: u32,
+    pub(super) short_notes: Vec<u32>,
+    pub(super) warnings: Vec<String>,
+    pub(super) skipped_breaks: u32,
+    pub(super) overlaps: u32,
+    pub(super) changes: Vec<Adjustment>,
+}
+
+impl Diagnostics {
+    pub(super) fn log(&self, chart: &Chart, host: &ChartText) {
+        self.emit(
+            chart,
+            || host.chart_label().unwrap_or_default(),
+            |path, basename| {
+                host.asset_label(path, basename)
+                    .unwrap_or_else(|_| path.to_vec())
+            },
+            |number, single| {
+                host.decimal(number, single)
+                    .unwrap_or_else(|_| number.to_string())
+            },
+            |level, bytes| logging::record(System::SONGPARSER, level, bytes),
+        );
+    }
+
+    fn emit(
+        &self,
+        chart: &Chart,
+        filename: impl Fn() -> Vec<u8>,
+        asset: impl Fn(&[u8], bool) -> Vec<u8>,
+        decimal: impl Fn(f64, bool) -> String,
+        mut log: impl FnMut(Level, &[u8]),
+    ) {
+        // Canonicalization can touch the disk. Most charts need no messages.
+        let name = OnceCell::new();
+        let file = || name.get_or_init(&filename).as_slice();
+        let heading = || {
+            let mut line = format!(
+                "SongParser, processing song={} - {}(",
+                chart.info.artist, chart.info.title
+            )
+            .into_bytes();
+            line.extend_from_slice(file());
+            line.extend_from_slice(b").");
+            line
+        };
+        let txt = |suffix: &[u8]| [b"TXT Parser (", file(), suffix].concat();
+
+        if self.audio_missing {
+            let mut line = txt(b") -- Required song file is not available at path=");
+            line.extend_from_slice(&asset(&self.audio_path, false));
+            log(Level::Error, &line);
+        }
+        if self.files.scanned {
+            for (files, caption, level) in [
+                (&self.files.missing, "Missing files", Level::Notice),
+                (&self.files.found, "Autodetected files", Level::Debug),
+            ] {
+                if files.is_empty() {
+                    continue;
+                }
+                let mut line = heading();
+                write!(line, "\n  {CONTINUE}{caption}:").unwrap();
+                for entry in files {
+                    write!(line, "\n    {CONTINUE}").unwrap();
+                    line.extend_from_slice(&asset(&entry.file, true));
+                }
+                log(level, &line);
+            }
+        }
+        if self.read_midi {
+            log(
+                Level::Debug,
+                format!("MIDI Parser --  Got a BPM: {}", decimal(self.bpm, false)).as_bytes(),
+            );
+        }
+        for n in &self.short_notes {
+            log(
+                Level::Info,
+                &txt(format!(", line {n}) -- Notes must have positive durations.").as_bytes()),
+            );
+        }
+        for warning in &self.warnings {
+            log(Level::Notice, &txt(format!(") -- {warning}.").as_bytes()));
+        }
+        for (count, suffix) in [
+            (
+                self.skipped_breaks,
+                ") -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.",
+            ),
+            (
+                self.overlaps,
+                ") -- Will try to fix overlap (most likely between both singers) with a linebreak.",
+            ),
+        ] {
+            if count > 0 {
+                let line = txt(suffix.as_bytes());
+                for _ in 0..count {
+                    log(Level::Info, &line);
+                }
+            }
+        }
+        for adjustment in &self.changes {
+            let summary = &adjustment.summary;
+            if summary.corrections.is_empty() && summary.shift == 0. {
+                continue;
+            }
+            let mut line = heading();
+            for c in &summary.corrections {
+                write!(
+                    line,
+                    "Overlapping notes=({}, {}). After changing duration, end={}, length={}",
+                    c.first,
+                    c.second,
+                    decimal(c.end, false),
+                    decimal(c.length, false)
+                )
+                .unwrap();
+                if c.join {
+                    write!(
+                        line,
+                        "\n{CONTINUE}Resulting note too short, will combine them instead."
+                    )
+                    .unwrap();
+                }
+            }
+            if summary.shift != 0. {
+                write!(line, "\n{CONTINUE}Negative notes found, minimum pitch={}. Will transpose the entire song by {} octaves to compensate.",
+                    decimal((adjustment.low - summary.shift).into(), true), decimal((summary.shift / 12.).into(), true)).unwrap();
+            }
+            log(Level::Debug, &line);
+        }
+        if self.reversed != 0 {
+            let mut line = format!(
+                "MIDI Parser -- Skipping {} reversed notes in ",
+                self.reversed
+            )
+            .into_bytes();
+            line.extend_from_slice(&asset(&chart.midi.bytes, false));
+            log(Level::Notice, &line);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        charts::ffi::Correction,
+        library::{empty_chart, ffi::Asset},
+    };
+
+    #[test]
+    fn successful_scan_does_not_format_paths() {
+        Diagnostics::default().emit(
+            &empty_chart(0),
+            || panic!(),
+            |_, _| panic!(),
+            |_, _| panic!(),
+            |_, _| panic!(),
+        );
+    }
+
+    #[test]
+    fn report_preserves_native_bytes_severity_and_diagnostic_order() {
+        let mut chart = empty_chart(0);
+        chart.info.artist = "artist".into();
+        chart.info.title = "title".into();
+        chart.midi.bytes = b"notes.mid".to_vec();
+        let mut report = Diagnostics {
+            audio_missing: true,
+            audio_path: b"missing.ogg".to_vec(),
+            read_midi: true,
+            bpm: 125.,
+            short_notes: vec![13],
+            warnings: vec!["check timing".into()],
+            skipped_breaks: 2,
+            overlaps: 1,
+            reversed: 3,
+            changes: vec![Adjustment {
+                low: 10.,
+                summary: Summary {
+                    shift: 12.,
+                    corrections: vec![Correction {
+                        first: "A".into(),
+                        second: "B".into(),
+                        end: 1.,
+                        length: 0.,
+                        join: true,
+                    }],
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        report.files.scanned = true;
+        report.files.missing.push(Asset {
+            slot: 0,
+            file: b"bad.avi".to_vec(),
+        });
+        report.files.found.push(Asset {
+            slot: 0,
+            file: b"video.avi".to_vec(),
+        });
+        let mut lines = Vec::new();
+        let calls = std::cell::Cell::new(0);
+        report.emit(
+            &chart,
+            || {
+                calls.set(calls.get() + 1);
+                b"song\xff".to_vec()
+            },
+            |path, basename| {
+                assert_eq!(basename, path.ends_with(b".avi"));
+                path.to_vec()
+            },
+            |v, _| v.to_string(),
+            |level, bytes| lines.push((level, bytes.to_vec())),
+        );
+        assert_eq!(calls.get(), 1);
+        use Level as L;
+        assert_eq!(
+            lines.iter().map(|l| l.0).collect::<Vec<_>>(),
+            [
+                L::Error,
+                L::Notice,
+                L::Debug,
+                L::Debug,
+                L::Info,
+                L::Notice,
+                L::Info,
+                L::Info,
+                L::Info,
+                L::Debug,
+                L::Notice
+            ]
+        );
+        assert_eq!(
+            lines[0].1,
+            b"TXT Parser (song\xff) -- Required song file is not available at path=missing.ogg"
+        );
+        assert!(
+            lines[1]
+                .1
+                .ends_with("Missing files:\n                 └---bad.avi".as_bytes())
+        );
+        assert!(lines[2].1.ends_with(b"video.avi"));
+        assert_eq!(lines[3].1, b"MIDI Parser --  Got a BPM: 125");
+        assert_eq!(
+            lines[4].1,
+            b"TXT Parser (song\xff, line 13) -- Notes must have positive durations."
+        );
+        assert_eq!(lines[6], lines[7]);
+        assert!(lines[9].1.starts_with(
+            b"SongParser, processing song=artist - title(song\xff).Overlapping notes=(A, B)."
+        ));
+        assert!(lines[9].1.ends_with(
+            b"minimum pitch=-2. Will transpose the entire song by 1 octaves to compensate."
+        ));
+        assert_eq!(
+            lines[10].1,
+            b"MIDI Parser -- Skipping 3 reversed notes in notes.mid"
+        );
+    }
+}

@@ -4,24 +4,25 @@ use crate::library::path;
 use std::fs::File;
 use std::io::Read;
 
+pub(crate) const OPEN_ERROR: &str = "Could not open song file";
+
 pub fn read_chart(filename: &[u8]) -> Result<Vec<u8>, &'static str> {
-    const OPEN: &str = "Could not open song file";
     const SIZE: &str = "Does not look like a song file (wrong size)";
     const MAX: u64 = 100_000;
-    let name = path(filename).map_err(|_| OPEN)?;
+    let name = path(filename).map_err(|_| OPEN_ERROR)?;
     // A named pipe with a .txt suffix must not stall the scanner.
     if !name.is_file() {
-        return Err(OPEN);
+        return Err(OPEN_ERROR);
     }
-    let file = File::open(name).map_err(|_| OPEN)?;
-    let len = file.metadata().map_err(|_| OPEN)?.len();
+    let file = File::open(name).map_err(|_| OPEN_ERROR)?;
+    let len = file.metadata().map_err(|_| OPEN_ERROR)?.len();
     if len > MAX {
         return Err(SIZE);
     }
     let mut bytes = Vec::with_capacity(len as usize + 1);
     file.take(MAX + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| OPEN)?;
+        .map_err(|_| OPEN_ERROR)?;
     if !(10..=MAX as usize).contains(&bytes.len()) {
         return Err(SIZE);
     }

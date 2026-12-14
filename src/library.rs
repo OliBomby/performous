@@ -5,6 +5,8 @@ mod import;
 mod loader;
 mod parser;
 pub use chart::empty_chart;
+mod diagnostics;
+pub use diagnostics::Adjustment;
 mod directory;
 mod export;
 pub use directory::directory;
@@ -29,8 +31,6 @@ pub mod ffi {
         #[namespace = "assets"]
         type Name = crate::assets::ffi::Name;
         include!("performous-core/src/charts.rs.h");
-        #[namespace = "charts"]
-        type Summary = crate::charts::ffi::Summary;
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
         #[namespace = "charts"]
@@ -58,6 +58,9 @@ pub mod ffi {
         fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
         fn together(self: &ChartText) -> Result<String>;
         fn turkic(self: &ChartText) -> Result<bool>;
+        fn chart_label(self: &ChartText) -> Result<Vec<u8>>;
+        fn asset_label(self: &ChartText, path: &[u8], basename: bool) -> Result<Vec<u8>>;
+        fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
         type Visitor;
         fn song_random_index() -> i32;
@@ -109,10 +112,6 @@ pub mod ffi {
         by_title: Vec<u8>,
         artist_len: usize,
         title_len: usize,
-    }
-    struct Adjustment {
-        summary: Summary,
-        low: f32,
     }
     struct Chart {
         keys: Collation,
@@ -240,21 +239,22 @@ pub mod ffi {
     struct ParseReport {
         line: u32,
         warn: bool,
-        audio_missing: bool,
-        audio_path: Vec<u8>,
-        files: Discovery,
-        read_midi: bool,
-        bpm: f64,
-        reversed: u32,
-        short_notes: Vec<u32>,
-        warnings: Vec<String>,
-        skipped_breaks: u32,
-        overlaps: u32,
-        changes: Vec<Adjustment>,
     }
 
     extern "Rust" {
-        fn read_source(self: &mut Chart, host: &ChartText, filename: &[u8]) -> Result<Source>;
+        fn read_source(
+            self: &mut Chart,
+            host: &ChartText,
+            filename: &[u8],
+            report: &mut ParseReport,
+        ) -> Result<Source>;
+        fn load_chart(
+            self: &mut Chart,
+            host: &ChartText,
+            root: &[u8],
+            filename: &[u8],
+            report: &mut ParseReport,
+        ) -> Result<()>;
         fn parse_song(
             self: &mut Chart,
             host: &ChartText,
