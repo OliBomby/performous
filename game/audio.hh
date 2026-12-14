@@ -1,7 +1,8 @@
 #pragma once
 
 #include "configuration.hh"
-#include "ffmpeg.hh"
+#include "fs.hh"
+#include "performous-core/src/playback.rs.h"
 #include "notes.hh"
 #include "libda/portaudio.hpp"
 #include "aubio/aubio.h"
@@ -52,7 +53,7 @@ class ConfigItem;
 class PreviewBeats {
 public:
 	PreviewBeats(double start, bool hasBeats);
-	void analyze(AudioBuffer& buffer);
+	void analyze(rust::Vec<float> samples);
 	rust::Vec<double> take() const { return m_timeline->take_beats(); }
 private:
 	std::unique_ptr<aubio_tempo_t, decltype(&del_aubio_tempo)> m_tempo;

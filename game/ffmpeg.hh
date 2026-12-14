@@ -4,7 +4,6 @@
 #include "performous-core/src/playback.rs.h"
 #include "texture.hh"
 #include "util.hh"
-#include "aubio/aubio.h"
 
 #include <cstdint>
 #include <memory>
@@ -91,16 +90,3 @@ class FFmpeg final: public playback::Codec {
 #endif
 
 #define FFMPEG_CHECKED(func, args, caller) FFmpeg::check(func args, caller)
-
-class AudioBuffer {
-  public:
-	using uFvec = std::unique_ptr<fvec_t, std::integral_constant<decltype(&del_fvec), &del_fvec>>;
-
-	AudioBuffer(fs::path const& file, unsigned rate, size_t size = 4320256);
-	uFvec makePreviewBuffer();
-	playback::Stream const& stream() const { return m_reader->samples(); }
-
-  private:
-	size_t m_size;
-	rust::Box<playback::AudioReader> m_reader;
-};

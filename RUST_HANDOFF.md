@@ -67,9 +67,14 @@ The most recent completed changes are as follows.
   archives. In `08233cde` the Rust desktop owns each native screen with
   its registered name. Lookup returns a borrowed view for callbacks.
 
-* `e85699cf` moves profiler checkpoints and reporting to Rust. Song tempos
-  and beat arrays now live on `song.timeline` alongside section and
+* `e85699cf` moves profiler checkpoints and reporting to Rust. In `8c086db1`
+  song tempos and beat arrays move to `song.timeline` alongside section and
   preview data. Keep the tempo conversion through f32 for cache entries.
+
+* The music preload queue, decoder lifetimes and mono preview buffers
+  are in `src/playback/queue.rs`. Keep worker shutdown off the audio
+  callback. The host still determines the native hash iteration order
+  and runs aubio on the resulting mono buffer.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
@@ -83,10 +88,10 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The timeline changes passed 254 Rust tests on stable, release and 1.88.
-Clippy passed with warnings denied. All 297 desktop tests passed on Linux,
+The music queue changes passed 255 Rust tests on stable, release and 1.88.
+Clippy passed with warnings denied. All 299 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
-six decoder tests passed 100 consecutive sanitizer repetitions. The
+eight decoder tests passed 100 consecutive sanitizer repetitions. The
 Windows Rust suite runs under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
@@ -114,9 +119,9 @@ before use and adapt them to changed interfaces.
   `bash /tmp/checkasan` runs the instrumented build and a variable-resolution
   video with seeking and restarting. `bash /tmp/withdisplay 105 bash /tmp/wpl`
   builds and runs the Windows desktop tests and a song through Wine.
-* `bash /tmp/formatstest` exercises changing AAC channels and rates.
-  `bash /tmp/ocheckmix` compares audio blocks. `bash /tmp/comparecharts`
-  compares 26,245 lines of chart data. `bash /tmp/cplay ''` checks guitar,
+* `bash /tmp/qformattest` exercises changing AAC channels and rates.
+  `bash /tmp/queuemix` compares audio blocks. `bash /tmp/timelinecompare`
+  compares 26,449 lines of chart data. `bash /tmp/cplay ''` checks guitar,
   drums and dance frames, scores and events. `bash /tmp/checkscreens`
   checks 215 menu and browser frames. `bash /tmp/rechecklyrics` regenerates
   the vocal comparison and `bash /tmp/progscore` then checks 48 results
@@ -125,7 +130,7 @@ before use and adapt them to changed interfaces.
   mismatch. Compare the same readiness state using the original as oracle.
 * `bash /tmp/introframes` checks 177 intro, folder and playlist frames.
   `bash /tmp/configrecord` checks saving and resetting settings.
-  `bash /tmp/testzero` and `bash /tmp/testpaired` check browser clocks.
+  `bash /tmp/testzero` and `bash /tmp/queuepaired` check browser clocks.
   `bash /tmp/verifyframes` checks video pixels and `bash /tmp/compareorders`
   runs the paired sort benchmark. Run benchmarks without background builds.
   `bash /tmp/dlgbuild` checks notifications and `bash /tmp/codecstress`

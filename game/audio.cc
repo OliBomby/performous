@@ -8,6 +8,7 @@
 #include "log.hh"
 #include "game.hh"
 #include "analyzer.hh"
+#include "assets.hh"
 #include "util.hh"
 
 #include "aubio/aubio.h"
@@ -21,28 +22,26 @@ int PaHostApiNameToHostApiTypeId (const std::string& name) {
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 
-// Only the callback mutates the mixer. The UI and scoring threads can
-// read or seek the transport without borrowing the callback's scratch buffers.
-struct Music {
-	std::unordered_map<std::string, std::unique_ptr<AudioBuffer>> tracks;
-	std::shared_ptr<PreviewBeats> beats;
-	rust::Box<playback::Transport> time;
-	rust::Box<playback::Mixer> mixer;
-
-	Music(Audio::Files const& files, unsigned rate, bool preview, double fadeTime, std::shared_ptr<PreviewBeats> timeline):
-	  beats(std::move(timeline)),
-	  time(playback::transport(rate, preview, config["audio/suppress_center_channel"].b())),
-	  mixer(playback::mixer(rate, fadeTime)) {
-		for (auto const& [name, path]: files) {
-			if (!path.empty()) tracks.emplace(name, std::make_unique<AudioBuffer>(path, rate));
+namespace {
+	auto openAudio(fs::path const& path, unsigned rate) {
+		try {
+			return playback::audio_reader(assets::bytes(path.u8string()), 4320256, rate);
+		} catch (rust::Error const& error) {
+			throw std::runtime_error(error.what());
 		}
-		for (auto const& [name, track]: tracks) mixer->attach(*time, rust::String(name), track->stream());
 	}
 
-	bool prepare(playback::Ticket const& ticket);
-};
+	auto loadMusic(Audio::Files const& files, unsigned rate, bool preview, double fade, double start) {
+		auto song = playback::music(rate, preview, config["audio/suppress_center_channel"].b(), fade, start);
+		// Open in file order. Keep the platform's hash iteration order for
+		// floating-point summation, then transfer each reader to Rust.
+		std::unordered_map<std::string, rust::Box<playback::AudioReader>> tracks;
+		for (auto const& [name, path]: files)
+			if (!path.empty()) tracks.emplace(name, openAudio(path, rate));
+		for (auto& [name, reader]: tracks) song->attach(rust::String(name), std::move(reader));
+		return song;
+	}
 
-namespace {
 	constexpr uint_t previewHop = 768;
 	constexpr uint_t previewWindow = 1536;
 }
@@ -51,15 +50,14 @@ PreviewBeats::PreviewBeats(double start, bool hasBeats)
 : m_tempo(new_aubio_tempo("default", previewWindow, previewHop, static_cast<uint_t>(Audio::getSR())), &del_aubio_tempo),
   m_timeline(playback::preview_beats(start, hasBeats)) {}
 
-void PreviewBeats::analyze(AudioBuffer& buffer) {
+void PreviewBeats::analyze(rust::Vec<float> samples) {
 	if (!m_tempo) return;
-	auto samples = buffer.makePreviewBuffer();
 	smpl_t value = 0.0f;
 	fvec_t result{1, &value};
 	std::vector<double> detected;
 	double firstPeriod = 0.0;
-	for (std::size_t offset = 0; offset + previewHop <= samples->length; offset += previewHop) {
-		fvec_t input{previewHop, samples->data + offset};
+	for (std::size_t offset = 0; offset + previewHop <= samples.size(); offset += previewHop) {
+		fvec_t input{previewHop, samples.data() + offset};
 		aubio_tempo_do(m_tempo.get(), &input, &result);
 		if (value == 0) continue;
 		if (detected.empty()) firstPeriod = aubio_tempo_get_period_s(m_tempo.get());
@@ -68,55 +66,40 @@ void PreviewBeats::analyze(AudioBuffer& buffer) {
 	m_timeline->publish({detected.data(), detected.size()}, firstPeriod);
 }
 
-bool Music::prepare(playback::Ticket const& ticket) {
-	for (auto const& [name, track]: tracks) {
-		auto status = ticket.prepare(track->stream(), name);
-		if (status == playback::Preparation::Waiting) return false;
-		if (status == playback::Preparation::Analyze && beats) {
-			try {
-				beats->analyze(*track);
-			} catch (std::exception const& e) {
-				SpdLogger::warn(LogSystem::AUDIO, "Preview analysis failed: {}", e.what());
-			}
-		}
-	}
-	return true;
-}
-
-/// Native decoders must be stopped and joined outside the device callback.
 struct Output {
-	struct Decoders {
-		std::unique_ptr<Music> music;
-		rust::Box<playback::Ticket> ticket;
-	};
 	std::mutex mutex;
-	std::vector<Decoders> decoders;
-	bool preloading = false;
-	bool ready = false;
+	std::shared_ptr<PreviewBeats> detector;
+	std::string pending;
+	rust::Box<playback::Queue> queue = playback::queue();
 	std::vector<Analyzer*> mics;
 	std::atomic<bool> monitorsReady{false};
-	std::unordered_map<std::string, std::unique_ptr<AudioBuffer>> samples;
+	std::unordered_map<std::string, rust::Box<playback::AudioReader>> samples;
 	rust::Box<playback::Output> bus = playback::output();
 
-	void enqueue(std::unique_ptr<Music> song) {
+	void enqueue(rust::Box<playback::Music> song, std::shared_ptr<PreviewBeats> beats) {
+		auto label = fmt::format("{}", fmt::ptr(&*song));
 		std::lock_guard<std::mutex> lock(mutex);
-		if (preloading) SpdLogger::debug(LogSystem::AUDIO, "earlier music still preloading, disposing {}", fmt::ptr(decoders.back().music.get()));
-		decoders.reserve(decoders.size() + 1);
-		auto ticket = bus->enqueue(std::move(song->time), std::move(song->mixer));
-		decoders.erase(std::remove_if(decoders.begin(), decoders.end(),
-			[](auto const& d) { return d.ticket->expired(); }), decoders.end());
-		decoders.push_back({std::move(song), std::move(ticket)});
-		preloading = true;
-		ready = false;
+		if (!pending.empty()) SpdLogger::debug(LogSystem::AUDIO, "earlier music still preloading, disposing {}", pending);
+		queue->enqueue(*bus, std::move(song));
+		detector = std::move(beats);
+		pending = std::move(label);
 	}
 
 	void callbackUpdate() {
 		std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
 		if (!lock.owns_lock()) return;
-		if (preloading && !ready) ready = decoders.back().music->prepare(*decoders.back().ticket);
-		if (bus->update(ready)) {
-			SpdLogger::debug(LogSystem::AUDIO, "preload done -> playing: {}", fmt::ptr(decoders.back().music.get()));
-			preloading = ready = false;
+		auto status = queue->poll(*bus, !!detector);
+		while (status == playback::Poll::Preview) {
+			try {
+				detector->analyze(queue->preview_pcm());
+			} catch (std::exception const& e) {
+				SpdLogger::warn(LogSystem::AUDIO, "Preview analysis failed: {}", e.what());
+			}
+			status = queue->poll(*bus, true);
+		}
+		if (status == playback::Poll::Started) {
+			SpdLogger::debug(LogSystem::AUDIO, "preload done -> playing: {}", pending);
+			pending.clear();
 		}
 	}
 
@@ -269,12 +252,12 @@ bool Audio::hasPlayback() const {
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
 	auto& output = self->output;
-	auto [it, added] = output.samples.emplace(streamId, std::make_unique<AudioBuffer>(filename, static_cast<unsigned>(getSR())));
+	auto [it, added] = output.samples.emplace(streamId, openAudio(filename, static_cast<unsigned>(getSR())));
 	if (!added) return;
 	rust::Vec<rust::String> order;
 	order.reserve(output.samples.size());
 	for (auto const& sample: output.samples) order.push_back(rust::String(sample.first));
-	output.bus->add_sample(rust::String(streamId), it->second->stream(), std::move(order));
+	output.bus->add_sample(rust::String(streamId), it->second->samples(), std::move(order));
 }
 
 void Audio::playSample(std::string const& streamId) {
@@ -288,14 +271,13 @@ void Audio::unloadSample(std::string const& streamId) {
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, std::shared_ptr<PreviewBeats> beats) {
 	Output& o = self->output;
-	auto m = std::make_unique<Music>(filenames, getSR(), preview, fadeTime, std::move(beats));
-	m->time->seek(startPos);
+	auto m = loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos);
 	// Format debug message
 	std::string logmsg{"audio/debug: playMusic("};
 	for (auto& kv: filenames) fmt::format_to(std::back_inserter(logmsg), fmt::runtime("{}={}{}"), kv.first, kv.second.filename().string(), filenames.size() > 1 ? ", " : "");
-	fmt::format_to(std::back_inserter(logmsg), ") -> {}", fmt::ptr(m.get()));
+	fmt::format_to(std::back_inserter(logmsg), ") -> {}", fmt::ptr(&*m));
 	SpdLogger::debug(LogSystem::AUDIO, logmsg);
-	o.enqueue(std::move(m));
+	o.enqueue(std::move(m), std::move(beats));
 }
 
 void Audio::playMusic(Game& game, fs::path const& filename, bool preview, double fadeTime, double startPos) {

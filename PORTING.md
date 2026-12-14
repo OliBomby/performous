@@ -1022,10 +1022,31 @@ All 297 desktop tests passed on Linux release, ASan/UBSan and Windows
 under Wine. The changing-format song, decoder repetitions and concurrent
 library refreshes passed.
 
+### Music preloading and decoder reclamation
+
+The Rust queue owns each song's readers, checks their preload watermarks,
+transfers the mixer to the output and releases expired readers when the
+UI enqueues another song. The device callback never joins a reader. The
+native adapter preserves file opening order and the platform hash order
+for mixing. It still supplies the audio device and aubio beat detector.
+The Rust queue supplies the mono preview buffer and resumes the remaining
+tracks after analysis. The old native AudioBuffer class is gone.
+
+The desktop tests now cover replacing a still-running decoder and
+resuming a preview after analysis. Linux release and ASan/UBSan passed
+299 desktop tests and the eight decoder tests passed 100 sanitizer runs.
+Stable, release and Rust 1.88 each passed 255 tests. Clippy passed with
+warnings denied. The 620-block comparison matched 317,440 samples. The
+paired preview comparison matched both mono buffers, browser states and
+38 frames. The changing-format AAC clip retained its stereo 400/440 Hz,
+mono 220 Hz and stereo 400/440 Hz sections. The reload stress check
+finished all 360 requests. All 299 MinGW desktop tests passed under
+Wine and the two macOS archive slices matched the separate builds.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 297 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 299 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

@@ -1,5 +1,6 @@
 #include "common.hh"
 #include "game/ffmpeg.hh"
+#include "game/assets.hh"
 
 #include "performous-core/src/playback.rs.h"
 
@@ -177,7 +178,8 @@ TEST(DecoderReader, cancelsBlockedWriterAndUnrelatedStreams) {
 }
 
 TEST(DecoderReader, resamplesStereoMonoStereoWithTwoSampleRates) {
-	AudioBuffer audio(fs::path(REPLAY_DIR) / "channel-change.aac", 48000, 144000);
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	auto audio = playback::audio_reader(assets::bytes(path), 144000, 48000);
 	std::vector<float> pcm(33000);
 	// The file contains 11 stereo, 10 mono and 11 stereo AAC frames.
 	// Wait for audio past the last measurement window before counting pitches.
@@ -189,11 +191,44 @@ TEST(DecoderReader, resamplesStereoMonoStereoWithTwoSampleRates) {
 	};
 	auto deadline = std::chrono::steady_clock::now() + 5s;
 	do {
-		audio.stream().preview({pcm.data(), pcm.size()}, 1.f);
+		audio->samples().preview({pcm.data(), pcm.size()}, 1.f);
 		if (std::any_of(pcm.begin() + 31000, pcm.end(), [](float s) { return s != 0.f; })) break;
 		std::this_thread::sleep_for(1ms);
 	} while (std::chrono::steady_clock::now() < deadline);
 	EXPECT_NEAR(crossings(3000), 44, 2);
 	EXPECT_NEAR(crossings(14000), 22, 2);
 	EXPECT_NEAR(crossings(26000), 44, 2);
+}
+
+TEST(DecoderReader, replacingPendingMusicJoinsItsDecoderBeforeReturning) {
+	auto output = playback::output();
+	auto queue = playback::queue();
+	auto trace = prepare(Scenario::OtherStream);
+	auto pending = playback::music(48000, false, false, 0.1, 0.0);
+	pending->attach("guitar", playback::audio_reader({}, 256, 48000));
+	queue->enqueue(*output, std::move(pending));
+	ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
+	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Idle);
+	queue->enqueue(*output, playback::music(48000, false, false, 0.0, 0.0));
+	EXPECT_NE(trace->destroyed, std::thread::id{});
+	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Started);
+}
+
+TEST(DecoderReader, previewResumesAfterBeatAnalysis) {
+	auto output = playback::output();
+	auto queue = playback::queue();
+	auto song = playback::music(48000, true, false, 0.1, 0.001);
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	song->attach("background", playback::audio_reader(assets::bytes(path), 144000, 48000));
+	queue->enqueue(*output, std::move(song));
+	auto deadline = std::chrono::steady_clock::now() + 5s;
+	auto status = queue->poll(*output, true);
+	while (status == playback::Poll::Idle && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(1ms);
+		status = queue->poll(*output, true);
+	}
+	ASSERT_EQ(status, playback::Poll::Preview);
+	EXPECT_EQ(queue->preview_pcm().size(), 72000u);
+	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Started);
+	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Idle);
 }

@@ -6,7 +6,6 @@
 #include "log.hh"
 #include "util.hh"
 
-#include "aubio/aubio.h"
 
 #include <array>
 #include <iostream>
@@ -47,25 +46,6 @@ namespace {
 		return fmt::format("{}.{}.{}", major, minor, micro);
 	}
 }
-
-AudioBuffer::uFvec AudioBuffer::makePreviewBuffer() {
-	uFvec fvec(new_fvec(static_cast<uint_t>(m_size / 2)));
-	if (!fvec) throw std::bad_alloc();
-	stream().preview({fvec->data, fvec->length}, float(settings::music_volume(true)) / 100.0f);
-	return fvec;
-}
-
-static rust::Box<playback::AudioReader> openAudio(fs::path const& file, unsigned rate, size_t size) {
-	auto name = file.u8string();
-	try {
-		return playback::audio_reader({reinterpret_cast<std::uint8_t const*>(name.data()), name.size()}, size, rate);
-	} catch (rust::Error const& error) {
-		throw std::runtime_error(error.what());
-	}
-}
-
-AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
-	m_size(size), m_reader(openAudio(file, rate, size)) {}
 
 static void printFFmpegInfo() {
 	bool matches = LIBAVUTIL_VERSION_INT == avutil_version() &&

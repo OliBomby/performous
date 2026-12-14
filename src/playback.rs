@@ -6,6 +6,8 @@ use reader::{AudioReader, VideoReader, audio_reader, video_reader};
 mod mixer;
 mod output;
 mod preview;
+mod queue;
+use queue::{Music, Queue, music, queue};
 mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
@@ -73,6 +75,12 @@ pub mod ffi {
         Waiting,
         Ready,
         Analyze,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Poll {
+        Idle,
+        Preview,
+        Started,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum GainSource {
@@ -173,11 +181,15 @@ pub mod ffi {
             time_base: f64,
         ) -> Result<i64>;
         type Output;
-        type Ticket;
         fn output() -> Box<Output>;
-        fn enqueue(self: &Output, time: Box<Transport>, mixer: Box<Mixer>) -> Box<Ticket>;
-        fn expired(self: &Ticket) -> bool;
-        fn prepare(self: &Ticket, stream: &Stream, name: &str) -> Preparation;
+        type Music;
+        fn music(rate: u32, preview: bool, suppress: bool, fade: f64, start: f64) -> Box<Music>;
+        fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
+        type Queue;
+        fn queue() -> Box<Queue>;
+        fn enqueue(self: &mut Queue, output: &Output, song: Box<Music>);
+        fn poll(self: &mut Queue, output: &Output, analyze: bool) -> Poll;
+        fn preview_pcm(self: &Queue) -> Vec<f32>;
         fn position(self: &Output) -> f64;
         fn duration(self: &Output) -> f64;
         fn playing(self: &Output) -> bool;
@@ -194,17 +206,8 @@ pub mod ffi {
         fn remove_sample(self: &Output, name: &str);
         fn stop_synth(self: &Output);
         fn toggle_synth(self: &Output, notes: Vec<Guide>, rate: f64);
-        fn update(self: &Output, ready: bool) -> bool;
         fn music(self: &Output, output: &mut [f32]) -> bool;
         fn finish_block(self: &Output, output: &mut [f32]);
-
-        type Transport;
-        fn transport(rate: u32, preview: bool, suppress: bool) -> Box<Transport>;
-        fn seek(self: &Transport, time: f64);
-
-        type Mixer;
-        fn mixer(rate: u32, fade_time: f64) -> Box<Mixer>;
-        fn attach(self: &mut Mixer, time: &mut Transport, name: String, stream: &Stream);
 
         type Preview;
         fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;
