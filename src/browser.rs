@@ -352,27 +352,34 @@ impl Browser {
         // search and XML export.
         match self.order {
             Order::Title | Order::Artist | Order::Creator => {
-                // Compare compact prefixes before following pointers into the
-                // song library. Resolve prefix ties with the full byte string,
-                // including short keys with embedded or trailing zeroes.
+                // Artist and title lists have long runs of equal prefixes.
+                // Group those using compact keys first, then compare full
+                // strings only within runs. Both passes preserve tie order.
                 let mut short = self.order == Order::Creator;
                 let mut ranks: Vec<_> = keys
                     .iter()
                     .enumerate()
                     .map(|(i, key)| {
                         short = short && key.text.len() <= 8 && key.text.last() != Some(&0);
-                        let mut bytes = [0; 8];
-                        let n = key.text.len().min(bytes.len());
-                        bytes[..n].copy_from_slice(&key.text[..n]);
+                        let bytes = match key.text.first_chunk::<8>() {
+                            Some(prefix) => *prefix,
+                            None => {
+                                let mut bytes = [0; 8];
+                                bytes[..key.text.len()].copy_from_slice(key.text);
+                                bytes
+                            }
+                        };
                         (u64::from_be_bytes(bytes), i)
                     })
                     .collect();
-                if short {
-                    ranks.sort_by_key(|&(prefix, _)| prefix);
-                } else {
-                    ranks.sort_by(|&(a, i), &(b, j)| {
-                        a.cmp(&b).then_with(|| keys[i].text.cmp(keys[j].text))
-                    });
+                ranks.sort_by_key(|&(prefix, _)| prefix);
+                if !short {
+                    // Zero padding can also tie distinct short binary keys.
+                    for run in ranks.chunk_by_mut(|a, b| a.0 == b.0) {
+                        if run.len() > 1 {
+                            run.sort_by_key(|&(_, i)| keys[i].text);
+                        }
+                    }
                 }
                 self.store(ranks.iter().map(|&(_, i)| &keys[i]), descending);
                 return;

@@ -740,6 +740,43 @@ x64 under Wine passed 229, and Clippy passed. Linux release, ASan/UBSan
 and Windows under Wine each passed 294 desktop tests. Both the Linux
 playback and browser stress runs and the Wine song launch completed.
 
+### Browser sort measurements after profiling
+
+On the 512-song Linux fixture, file-time log formatting took 5.87 ms
+at the median versus 6 microseconds in the sort itself. Rust now resolves
+shared parent directories once per sort. Missing folders and leaf symlinks
+still use the host formatter. The cache expires at the end of the sort.
+For text keys Rust first groups eight-byte prefixes and then stably orders
+the full strings within each tie. On the captured artist keys this took
+6.58 microseconds versus 16.26 in the previous Rust implementation.
+
+Five paired runs alternated launch order on CPUs 4 and 5, with nine
+repetitions per order per run. All 13,365 selection, search and order
+lines matched. All 10,240 file-time log messages matched excluding
+timestamps. All eleven orders improved at both the median and p95 on
+this fixture. The timings below are in microseconds.
+
+| Order | Original median | Port median | Original p95 | Port p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Random | 27.46 | 15.20 | 30.99 | 20.23 |
+| Title | 28.23 | 20.74 | 39.31 | 28.40 |
+| Artist | 20.25 | 12.93 | 32.54 | 16.23 |
+| Edition | 33.83 | 18.70 | 42.86 | 24.72 |
+| Genre | 8.55 | 7.85 | 10.91 | 9.62 |
+| Path | 171.13 | 51.62 | 239.94 | 79.05 |
+| Language | 31.62 | 15.55 | 37.57 | 18.21 |
+| Score | 1309.88 | 70.01 | 1508.28 | 120.76 |
+| Most sung | 1271.72 | 50.29 | 6694.38 | 57.18 |
+| File time | 10758.94 | 3421.87 | 18955.54 | 10195.55 |
+| Creator | 34.59 | 15.92 | 43.27 | 27.17 |
+
+File-time results vary with filesystem load. These measurements cover
+sortSpecificChange, excluding screen rendering and input polling. They
+do not establish performance across libraries, actions or platforms.
+All 236 tests passed on stable, in release mode and on Rust 1.88.
+Clippy passed. Linux release, ASan/UBSan and Windows x64 under Wine
+passed 294 desktop tests each.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

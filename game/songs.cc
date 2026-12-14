@@ -1,4 +1,5 @@
 #include "songs.hh"
+#include "assets.hh"
 #include "configuration.hh"
 #include "database.hh"
 #include "unicode.hh"
@@ -287,8 +288,12 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 	}
 	if (order == Order::FileTime) {
 		// Read timestamps together before waking the asynchronous logger.
+		auto names = assets::log_paths(assets::bytes(PathCache::getBaseDir().u8string()));
 		for (auto const& key: keys) {
-			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", source[key.index].song->path, key.number);
+			auto const& folder = source[key.index].song->path;
+			auto label = names->folder(assets::bytes(folder.u8string()));
+			auto name = label.bytes.empty() ? formatPath(folder) : assets::path(label).string();
+			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
 		}
 	}
 #ifdef _WIN32

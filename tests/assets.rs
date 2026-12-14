@@ -201,3 +201,46 @@ fn profiler_rotates_five_generations_and_truncates_the_live_file() {
     }
     assert!(!temp.0.join("profiler.6.txt").exists());
 }
+
+#[test]
+fn file_time_labels_keep_the_install_folder_and_respect_component_boundaries() {
+    let tmp = Temp::new();
+    let base = dunce::canonicalize(&tmp.0).unwrap().join("game");
+    let child = tmp.put("game/music/first/song.txt");
+    let next = tmp.put("game/music/second/song.txt");
+    let outside = tmp.put("game-extra/music/song.txt");
+    let mut names = performous_core::assets::log_paths(bytes(&base)).unwrap();
+    assert_eq!(names.folder(bytes(&base)), Name::from(base.clone()));
+    for (file, name) in [(child, "first"), (next, "second")] {
+        assert_eq!(
+            names.folder(bytes(file.parent().unwrap())),
+            Name::from(Path::new("game").join("music").join(name))
+        );
+    }
+    let external = outside.parent().unwrap();
+    assert_eq!(
+        names.folder(bytes(external)),
+        Name::from(dunce::canonicalize(external).unwrap())
+    );
+    assert_eq!(names.folder(bytes(&base.join("missing"))), Name::default());
+    assert_eq!(names.folder(b"track"), Name::default());
+}
+
+#[cfg(unix)]
+#[test]
+fn file_time_labels_recheck_links_on_each_sort_and_keep_native_bytes() {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let tmp = Temp::new();
+    let base = dunce::canonicalize(&tmp.0).unwrap();
+    let link = base.join("library");
+    let leaf = std::ffi::OsStr::from_bytes(b"song\xff");
+    for parent in ["one", "two"] {
+        fs::create_dir_all(base.join(parent).join(leaf)).unwrap();
+        symlink(parent, &link).unwrap();
+        let mut names = performous_core::assets::log_paths(bytes(&base)).unwrap();
+        let relative = Path::new(base.file_name().unwrap()).join(parent).join(leaf);
+        assert_eq!(names.folder(bytes(&link.join(leaf))), Name::from(relative));
+        assert_eq!(names.folder(bytes(&link)), Name::default());
+        fs::remove_file(&link).unwrap();
+    }
+}

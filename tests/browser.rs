@@ -430,3 +430,31 @@ fn path_order_compares_roots_components_and_trailing_separators() {
     assert_eq!(browser.visible(), expected);
     assert_eq!(browser.target(), 9);
 }
+
+#[test]
+fn shared_artist_prefixes_follow_stable_full_key_order_in_both_directions() {
+    let names: Vec<_> = (0..1024)
+        .map(|i| format!("Group {:02}__Song {}", i % 11, (i * 13) % 17))
+        .collect();
+    let mut expected: Vec<_> = (0..names.len()).collect();
+    expected.sort_by_key(|&i| &names[i]);
+    let mut browser = new_browser(2);
+    for descending in [false, true] {
+        let mut keys: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| Key {
+                index,
+                selected: index == 155,
+                number: 0,
+                text: name.as_bytes(),
+            })
+            .collect();
+        if descending {
+            expected.reverse();
+        }
+        browser.arrange(&mut keys, descending);
+        assert_eq!(browser.visible(), expected);
+        assert_eq!(browser.visible()[browser.target()], 155);
+    }
+}

@@ -2,8 +2,10 @@
 
 mod backgrounds;
 mod install;
+mod log_paths;
 pub use backgrounds::{Backgrounds, backgrounds};
 pub use install::{profiler_log, system_paths};
+pub use log_paths::{LogPaths, log_paths};
 
 use crate::library::path;
 use ffi::{Lookup, Name};
@@ -43,6 +45,9 @@ pub mod ffi {
             roaming: &[u8],
         ) -> Result<SystemPaths>;
         fn profiler_log(cache: &[u8]) -> Result<Name>;
+        type LogPaths;
+        fn log_paths(base: &[u8]) -> Result<Box<LogPaths>>;
+        fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
         type Roots;
         fn roots(home: &[u8], directories: Vec<Name>) -> Result<Box<Roots>>;
         fn expand(self: &Roots, value: &[u8]) -> Result<Vec<Name>>;

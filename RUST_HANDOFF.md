@@ -39,6 +39,13 @@ The most recent completed changes are as follows.
   notification animation and folder selection. The reference returns
   the cover target directly because its easing song count stays zero.
 
+* `698b5a14` creates the native codec on its reader thread and
+  `3eb6fd4c` moves owned RGB rasters and upload fades to Rust.
+  `07acb2fa` makes Ninja recheck C++ objects when Rust headers change.
+* `c1b72758` moves preview timers and cover brightness to Rust.
+  `6ea65c29` builds the main and settings menu pages in Rust.
+  See PORTING.md for the subsequent sort optimizations.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
 ownership, menu construction and drawing, the song objects and loading thread,
@@ -58,8 +65,9 @@ six decoder tests passed 100 consecutive sanitizer repetitions. The
 Windows Rust suite passed 225 tests under Wine. A full desktop run of the
 changing-format song completed. The 620-block normal playback capture
 matched all 317,440 reference samples. Miri was unavailable. Wine is
-partial coverage. See PORTING.md for remaining artist and file time sort
-regressions. Native Windows and macOS, long sessions, all visuals
+partial coverage. The later 512-song benchmark improved all eleven sort
+orders at the median and p95. Live preview beats can differ when the
+audio callback receives different amounts of preloaded data. Native Windows and macOS, long sessions, all visuals
 and action latency remain open. No absolute stability or parity claims.
 
 Use the reproducible commands in PORTING.md. These additional temporary
@@ -84,8 +92,11 @@ before use and adapt them to changed interfaces.
   frames. Check the actual equality counts in the output files. Different
   stages of audio preload or asynchronous texture upload can cause a
   mismatch. Compare the same readiness state using the original as oracle.
-* `bash /tmp/folderbuild` compares 215 menu frames using an offscreen
-  scripted device. It adapts the playlist driver to the Rust viewer.
+* `bash /tmp/introframes` checks 177 intro, folder and playlist frames.
+  `bash /tmp/configrecord` checks saving and resetting settings.
+  `bash /tmp/testzero` and `bash /tmp/testpaired` check browser clocks.
+  `bash /tmp/verifyframes` checks video pixels and `bash /tmp/compareorders`
+  runs the paired sort benchmark. Run benchmarks without background builds.
   `bash /tmp/dlgbuild` checks notifications and `bash /tmp/codecstress`
   runs the sanitizer suite, video playback, repeated decoder tests and
   concurrent local song queries during reloading. The desktop tests
