@@ -158,6 +158,10 @@ TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 	auto expression = keys();
 	EXPECT_EQ("Band,The", expression.first);
 	EXPECT_EQ("Song,LA", expression.second);
+	terms.setValue(ConfigItem::StringList{});
+	auto unchanged = keys();
+	EXPECT_EQ("The Band", unchanged.first);
+	EXPECT_EQ("LA Song", unchanged.second);
 	terms.setValue(ConfigItem::StringList{"The"});
 	EXPECT_EQ(original, keys());
 }

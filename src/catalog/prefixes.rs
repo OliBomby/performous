@@ -13,13 +13,11 @@ pub fn prefixes(terms: Vec<String>, alphabet: Alphabet) -> Box<Prefixes> {
     // compares by value with the first and last term when adding delimiters,
     // so repeated endpoints may produce a different or invalid expression.
     let mut pattern = String::new();
-    if terms.is_empty()
-        || terms.iter().enumerate().any(|(i, term)| {
-            (i != 0 && term == &terms[0])
-                || (i + 1 != terms.len() && Some(term) == terms.last())
-                || term.bytes().any(|c| br"\^$.|?*+()[]{}".contains(&c))
-        })
-    {
+    if terms.iter().enumerate().any(|(i, term)| {
+        (i != 0 && term == &terms[0])
+            || (i + 1 != terms.len() && Some(term) == terms.last())
+            || term.bytes().any(|c| br"\^$.|?*+()[]{}".contains(&c))
+    }) {
         pattern.push_str("^((");
         for term in &terms {
             if Some(term) != terms.first() {
@@ -114,6 +112,12 @@ mod tests {
             matcher(&["A", "B", "A"]).pattern(),
             r"^((A)\s(.+))$|BA)\s(.+))$"
         );
-        assert_eq!(matcher(&[]).pattern(), "^((");
+    }
+
+    #[test]
+    fn no_ignored_words_preserves_the_original_sort_keys() {
+        let p = matcher(&[]);
+        assert!(p.pattern().is_empty());
+        assert!(p.reorder(b"The Band").is_empty());
     }
 }
