@@ -723,3 +723,39 @@ fn windows_media_resolves_drive_relative_root_relative_and_absolute_names() {
     assert_eq!(chart.background.bytes, br"D:\Songs\Demo\background.jpg");
     assert_eq!(chart.video.bytes, br"E:\images\film.avi");
 }
+
+#[test]
+fn midi_browser_and_gameplay_use_the_same_chart_and_reopen_the_file() {
+    use performous_core::{library::empty_chart, midi};
+    let dir = Temp::new();
+    let file = dir.0.join("notes.mid");
+    let mut chart = empty_chart(17);
+    chart.midi.bytes = file.as_os_str().as_encoded_bytes().to_vec();
+    chart.info.start = 0.125;
+    chart.timeline.initial_bpm(90., 1.).unwrap();
+    chart.band.add_header("Drums");
+    let mut bytes = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk".to_vec();
+    let mut track = vec![];
+    for _ in 0..4 {
+        track.extend([0, 0x90, 60, 100, 48, 60, 0]);
+    }
+    track.extend([1, 0xff, 0x2f, 0]);
+    bytes.extend((track.len() as u32).to_be_bytes());
+    bytes.extend(track);
+    fs::write(&file, bytes).unwrap();
+    assert_eq!(midi::read_header(&mut chart).unwrap(), 120.);
+    assert_eq!(chart.timeline.tempos.len(), 1);
+    assert_eq!(chart.timeline.tempos[0].begin, 0.);
+    assert_eq!(chart.timeline.tempos[0].step, 0.125);
+    assert!(!chart.band.has("Drums"));
+    assert!(chart.band.has("Guitar"));
+    assert!(chart.band.parts[0].frets.is_empty());
+    let mut notes = midi::read_notes(&mut chart).unwrap();
+    assert_eq!(chart.timeline.beats, [0.125, 0.625, 1.125, 1.625]);
+    assert!(chart.band.parts.is_empty());
+    assert_eq!(notes.finish_instruments(&mut chart), 0);
+    assert_eq!(chart.band.parts[0].frets[0].notes.len(), 4);
+    fs::write(&file, b"bad").unwrap();
+    assert!(midi::read_notes(&mut chart).is_err());
+    assert!(chart.band.parts.is_empty());
+}

@@ -1,6 +1,8 @@
 #include "common.hh"
 
-#include "game/midifile.hh"
+#include "game/assets.hh"
+#include "performous-core/src/midi.rs.h"
+#include "rust/cxx.h"
 
 #include <atomic>
 #include <cstdint>
@@ -11,6 +13,10 @@
 
 namespace {
 	using Bytes = std::vector<std::uint8_t>;
+
+	auto loadMidi(std::filesystem::path const& path) {
+		return midi::load(assets::bytes(path.u8string()));
+	}
 
 	void append(Bytes& out, Bytes const& in) { out.insert(out.end(), in.begin(), in.end()); }
 	void append(Bytes& out, std::string const& in) { out.insert(out.end(), in.begin(), in.end()); }
@@ -59,7 +65,7 @@ TEST(MidiFileParser, ParsesMinimalFile) {
 	append(events, endOfTrack);
 	append(file, track(events));
 	TmpMidi tmp(file);
-	MidiFileParser midi(tmp.path);
+	auto midi = loadMidi(tmp.path);
 	ASSERT_EQ(midi.tracks.size(), 1u);
 	ASSERT_EQ(midi.tempochanges.size(), 1u);
 	EXPECT_EQ(midi.tempochanges.front().value, 500000u);
@@ -78,7 +84,7 @@ TEST(MidiFileParser, LyricAfterRemovedVocalNoteDoesNotTouchEmptyLyrics) {
 	append(events, endOfTrack);
 	append(file, track(events));
 	TmpMidi tmp(file);
-	MidiFileParser midi(tmp.path);
+	auto midi = loadMidi(tmp.path);
 	ASSERT_EQ(midi.tracks.size(), 1u);
 	EXPECT_TRUE(midi.tracks.front().lyrics.empty());
 }
@@ -89,7 +95,7 @@ TEST(MidiFileParser, ChunkLargerThanFileThrowsInsteadOfTerminating) {
 	appendU32(file, 0xFFFFFFFF);  // chunk size far beyond the end of the file
 	append(file, Bytes{0x00, 0x01, 0x00, 0x02, 0x01, 0xE0});
 	TmpMidi tmp(file);
-	EXPECT_ANY_THROW(MidiFileParser midi(tmp.path));
+	EXPECT_ANY_THROW(loadMidi(tmp.path));
 }
 
 TEST(MidiFileParser, ZeroDivisionIsRejected) {
@@ -99,7 +105,7 @@ TEST(MidiFileParser, ZeroDivisionIsRejected) {
 	append(events, endOfTrack);
 	append(file, track(events));
 	TmpMidi tmp(file);
-	EXPECT_THROW(MidiFileParser midi(tmp.path), std::runtime_error);
+	EXPECT_THROW(loadMidi(tmp.path), rust::Error);
 }
 
 TEST(MidiFileParser, MissingTempoDefaultsTo120Bpm) {
@@ -110,10 +116,10 @@ TEST(MidiFileParser, MissingTempoDefaultsTo120Bpm) {
 	append(events, endOfTrack);
 	append(file, track(events));
 	TmpMidi tmp(file);
-	MidiFileParser midi(tmp.path);
+	auto midi = loadMidi(tmp.path);
 	ASSERT_EQ(midi.tempochanges.size(), 1u);
-	EXPECT_EQ(midi.tempochanges.front().value, MidiFileParser::defaultTempo);
-	EXPECT_DOUBLE_EQ(midi.get_seconds(480), 0.5);
+	EXPECT_EQ(midi.tempochanges.front().value, 500000u);
+	EXPECT_DOUBLE_EQ(midi.seconds(480), 0.5);
 }
 
 TEST(MidiFileParser, LateFirstTempoKeeps120BpmBeforeIt) {
@@ -122,8 +128,8 @@ TEST(MidiFileParser, LateFirstTempoKeeps120BpmBeforeIt) {
 	append(events, endOfTrack);
 	append(file, track(events));
 	TmpMidi tmp(file);
-	MidiFileParser midi(tmp.path);
+	auto midi = loadMidi(tmp.path);
 	ASSERT_EQ(midi.tempochanges.size(), 2u);
-	EXPECT_DOUBLE_EQ(midi.get_seconds(480), 0.5);
-	EXPECT_DOUBLE_EQ(midi.get_seconds(960), 1.5);
+	EXPECT_DOUBLE_EQ(midi.seconds(480), 0.5);
+	EXPECT_DOUBLE_EQ(midi.seconds(960), 1.5);
 }

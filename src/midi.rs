@@ -6,6 +6,12 @@ use std::io::{BufRead, BufReader};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "midi")]
 pub mod ffi {
+    struct Notes {
+        file: File,
+        instruments: Vec<Part>,
+        reversed: u32,
+    }
+
     #[derive(Default)]
     struct File {
         format: u16,
@@ -61,6 +67,9 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/guitar.rs.h");
         #[namespace = "instrument"]
         type Part = crate::guitar::ffi::Part;
@@ -71,8 +80,9 @@ pub mod ffi {
 
     extern "Rust" {
         fn load(filename: &[u8]) -> Result<File>;
-        fn arrangement(self: &File, start: f64) -> Arrangement;
-        fn playable(self: &Track) -> bool;
+        fn read_header(chart: &mut Chart) -> Result<f64>;
+        fn read_notes(chart: &mut Chart) -> Result<Notes>;
+        fn finish_instruments(self: &mut Notes, chart: &mut Chart) -> u32;
         fn seconds(self: &File, tick: u32) -> f64;
         fn voice(self: &File, track: &Track, text: Vec<String>, start: f64) -> Result<Voice>;
     }
@@ -186,6 +196,55 @@ pub fn load(filename: &[u8]) -> Parsed<File> {
         stream: BufReader::new(file),
         remaining: len,
     })
+}
+
+fn reopen(chart: &mut ffi::Chart) -> Parsed<File> {
+    chart.vocals.tracks.clear();
+    chart.band.parts.clear();
+    load(&chart.midi.bytes)
+}
+
+/// The browser needs the list of playable parts and the first tempo only.
+pub fn read_header(chart: &mut ffi::Chart) -> Parsed<f64> {
+    let file = reopen(chart)?;
+    for track in file.tracks {
+        if track.name.is_empty() || !track.playable() {
+            continue;
+        }
+        if track.vocal {
+            chart
+                .vocals
+                .insert(crate::charts::vocal_part(&track.name, &track.name));
+        } else {
+            chart.band.add_header(&track.name);
+        }
+    }
+    let tempo = file.tempochanges.first().ok_or("Missing MIDI tempo")?;
+    let bpm = 60_000_000.0 / f64::from(tempo.value);
+    chart.timeline.initial_bpm(bpm as f32, 0.)?;
+    Ok(bpm)
+}
+
+/// Install beats before importing lyrics, and publish the instrument
+/// tracks only once vocal conversion and normalization have succeeded.
+pub fn read_notes(chart: &mut ffi::Chart) -> Parsed<ffi::Notes> {
+    let mut file = reopen(chart)?;
+    let arrangement = file.arrangement(chart.info.start);
+    chart.timeline.append_beats(arrangement.beats);
+    file.tracks.retain(|t| t.vocal && !t.name.is_empty());
+    Ok(ffi::Notes {
+        file,
+        instruments: arrangement.instruments,
+        reversed: arrangement.reversed,
+    })
+}
+
+impl ffi::Notes {
+    pub fn finish_instruments(&mut self, chart: &mut ffi::Chart) -> u32 {
+        chart.band.parts = std::mem::take(&mut self.instruments);
+        chart.has_bre |= self.file.has_bre;
+        self.reversed
+    }
 }
 
 pub fn parse(data: &[u8]) -> Parsed<File> {

@@ -50,8 +50,6 @@ set(GAME_SOURCES
 	"../game/util.cc"
 
 	"../game/i18n.cc"
-	"../game/midifile.cc"
-	"../game/midiparser.cc"
 	"../game/song.cc"
 	"../game/songitems.cc"
 	"../game/songparser-ini.cc"

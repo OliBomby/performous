@@ -1,5 +1,5 @@
 #include "songparserutil.hh"
-#include "midiparser.hh"
+#include "performous-core/src/midi.rs.h"
 #include "assets.hh"
 #include "performous-core/src/charts.rs.h"
 #include "performous-core/src/library.rs.h"
@@ -60,7 +60,10 @@ namespace SongParserUtil {
 
 	void finishHeader(Song& song) {
 		guessFiles(song);
-		if (!song.chart.midi.bytes.empty()) MidiParser::parseHeader(song);
+		if (!song.chart.midi.bytes.empty()) {
+			auto bpm = midi::read_header(song.chart);
+			SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", bpm);
+		}
 		song.chart.finish_header();
 	}
 }
