@@ -2,6 +2,9 @@ find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin" "$ENV{USERPROF
 
 set(rust_dir "${CMAKE_BINARY_DIR}/cargo")
 set(rust_output "${rust_dir}/release")
+set(rust_name "${CMAKE_STATIC_LIBRARY_PREFIX}performous_core${CMAKE_STATIC_LIBRARY_SUFFIX}")
+set(rust_archives)
+set(rust_merge)
 set(rust_env "CARGO_TARGET_DIR=${rust_dir}" "PERFORMOUS_DESKTOP=1")
 set(ENABLE_WEBSERVER AUTO CACHE STRING "Use webserver")
 set_property(CACHE ENABLE_WEBSERVER PROPERTY STRINGS AUTO ON OFF)
@@ -22,9 +25,41 @@ if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     list(APPEND rust_env
         "CXX_x86_64_pc_windows_gnu=${CMAKE_CXX_COMPILER}"
         "AR_x86_64_pc_windows_gnu=${CMAKE_AR}")
+elseif(APPLE)
+    if(CMAKE_OSX_DEPLOYMENT_TARGET)
+        list(APPEND rust_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
+    # Cargo defaults to the host architecture, which can differ from the
+    # requested desktop build even when only one architecture is selected.
+    set(rust_archs ${CMAKE_OSX_ARCHITECTURES})
+    list(REMOVE_DUPLICATES rust_archs)
+    foreach(arch IN LISTS rust_archs)
+        if(arch STREQUAL "arm64")
+            set(rust_target aarch64-apple-darwin)
+        elseif(arch STREQUAL "x86_64")
+            set(rust_target x86_64-apple-darwin)
+        else()
+            message(FATAL_ERROR "Unsupported macOS architecture for Performous Rust core: ${arch}")
+        endif()
+        list(APPEND rust_args --target ${rust_target})
+        set(rust_output "${rust_dir}/${rust_target}/release")
+        list(APPEND rust_archives "${rust_output}/${rust_name}")
+    endforeach()
+    list(LENGTH rust_archives rust_count)
+    if(rust_count GREATER 1)
+        if(NOT CMAKE_LIPO)
+            find_program(CMAKE_LIPO NAMES lipo llvm-lipo REQUIRED)
+        endif()
+        set(rust_output "${rust_dir}/universal")
+        set(rust_merge
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${rust_output}"
+            COMMAND "${CMAKE_LIPO}" -create ${rust_archives} -output "${rust_output}/${rust_name}")
+    else()
+        set(rust_archives) # The single archive is already the primary output.
+    endif()
 endif()
 
-set(rust_lib "${rust_output}/${CMAKE_STATIC_LIBRARY_PREFIX}performous_core${CMAKE_STATIC_LIBRARY_SUFFIX}")
+set(rust_lib "${rust_output}/${rust_name}")
 file(GLOB_RECURSE rust_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.rs")
 # Ninja must know which headers Cargo may replace before checking the
 # C++ dependency files. Otherwise it can link objects built for an older ABI.
@@ -39,9 +74,10 @@ foreach(bridge IN LISTS bridges)
     list(APPEND bridge_headers "${rust_dir}/cxxbridge/performous-core/${bridge}.h")
 endforeach()
 add_custom_command(OUTPUT "${rust_lib}"
-    BYPRODUCTS ${bridge_headers}
+    BYPRODUCTS ${bridge_headers} ${rust_archives}
     COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${CARGO_EXECUTABLE}"
         build --lib --locked --release --target-dir "${rust_dir}" ${rust_args}
+    ${rust_merge}
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     DEPENDS "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/chrono.hh game/codec.hh game/song_fwd.hh ${rust_sources}
     COMMENT "Building Performous Rust core and C++ bindings"

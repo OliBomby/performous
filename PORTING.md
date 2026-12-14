@@ -45,6 +45,18 @@ CMake invokes Cargo and links the release library into both executables.
 Cargo alone builds the library and core tests. Use the existing CMake install
 or packaging procedure for the desktop executable, dependencies and data.
 
+On macOS, CMake passes the deployment target and requested architectures
+to Cargo. Leave `CMAKE_OSX_ARCHITECTURES` unset for the host default. For
+a universal build, install both targets and use dependencies compiled for
+both architectures. The Rust archives are combined with `lipo`.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cmake -S . -B build-mac -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+cmake --build build-mac --target performous_cargo
+lipo -archs build-mac/cargo/universal/libperformous_core.a
+```
+
 ## Migration boundaries
 
 * Rust owns the dance, guitar, bass and drum rules, vocal scoring, animation
@@ -931,6 +943,17 @@ passed 249 tests each on stable, release and 1.88, with 244 under Wine.
 Clippy passed with warnings denied. All 297 desktop tests passed on Linux
 release, ASan/UBSan and MinGW x64 under Wine. The decoder stress, song
 reload and Windows playback runs passed.
+
+### macOS archive selection
+
+A Linux cross-build used the desktop CMake module in isolation, Zig 0.14.1
+for CXX, Rust 1.88 and llvm-lipo 22. Both single-architecture builds and
+the universal build succeeded. Extracting each slice reproduced the input
+archive byte for byte. The Rust objects recorded macOS 11.0 as requested.
+A second Ninja run did no work. With Rust 1.100.1 both target archives
+compiled, but llvm-lipo 22 could not read the LLVM 23 bitcode. Use a
+compatible archive tool. The macOS desktop still needs linking, packaging
+and execution on a Mac.
 
 ### Remaining checks
 

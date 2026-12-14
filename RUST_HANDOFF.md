@@ -59,7 +59,7 @@ The most recent completed changes are as follows.
 
 * `467d077a` snapshots both song folder lists before starting the loader.
   `685f84d8` prepares literal articles for sorting in Rust. Keep the
-  ECMAScript fallback for custom expressions. The audio ring now wakes
+  ECMAScript fallback for custom expressions. In `4ac8826c` the audio ring wakes
   a producer only when a read crosses below half capacity or requests
   a seek. Stop also wakes the decoder at EOF.
 
@@ -87,6 +87,10 @@ orders at the median and p95. Live preview beats can differ when the
 audio callback receives different amounts of preloaded data. Native Windows
 and macOS, long sessions, all visuals
 and action latency remain open. No absolute stability or parity claims.
+
+The CMake module cross-built the Rust desktop archive for Apple Silicon,
+Intel and universal macOS using Rust 1.88. Both extracted slices matched.
+See PORTING.md for the toolchain limitation and commands.
 
 Use the reproducible commands in PORTING.md. These additional temporary
 resources are available only if the workspace host persists. Inspect scripts
