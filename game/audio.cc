@@ -24,21 +24,26 @@ int PaHostApiNameToHostApiTypeId (const std::string& name) {
 namespace {
 	auto openAudio(rust::Slice<std::uint8_t const> path, unsigned rate) {
 		try {
-			return playback::audio_reader(path, 4320256, rate);
+			return playback::open_audio(path, rate);
 		} catch (rust::Error const& error) {
 			throw std::runtime_error(error.what());
 		}
 	}
 
 	auto loadMusic(Audio::Files const& files, unsigned rate, bool preview, double fade, double start) {
-		auto song = playback::music(rate, preview, config["audio/suppress_center_channel"].b(), fade, start);
-		// Open in file order. Keep the platform's hash iteration order for
-		// floating-point summation, then transfer each reader to Rust.
-		std::unordered_map<std::string, rust::Box<playback::AudioReader>> tracks;
-		for (auto const& stem: files.stems)
-			if (!stem.file.empty()) tracks.emplace(std::string(stem.name), openAudio({stem.file.data(), stem.file.size()}, rate));
-		for (auto& [name, reader]: tracks) song->attach(rust::String(name), std::move(reader));
-		return song;
+		// Native hash iteration order affects rounding when several stems play.
+		std::unordered_map<std::string, std::size_t> tracks;
+		for (std::size_t i = 0; i < files.stems.size(); ++i)
+			if (!files.stems[i].file.empty()) tracks.emplace(std::string(files.stems[i].name), i);
+		std::vector<std::size_t> order;
+		order.reserve(tracks.size());
+		for (auto const& track: tracks) order.push_back(track.second);
+		try {
+			return playback::read_music(files, {order.data(), order.size()}, rate, preview,
+				config["audio/suppress_center_channel"].b(), fade, start);
+		} catch (rust::Error const& error) {
+			throw std::runtime_error(error.what());
+		}
 	}
 }
 
@@ -197,14 +202,6 @@ void Audio::unloadSample(std::string const& streamId) {
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, playback::Preview const* beats) {
 	Output& o = self->output;
 	auto m = loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos);
-	// Format debug message
-	std::string logmsg{"audio/debug: playMusic("};
-	for (auto const& stem: filenames.stems) {
-		auto path = assets::path({stem.file.data(), stem.file.size()});
-		fmt::format_to(std::back_inserter(logmsg), "{}={}{}", std::string(stem.name), path.filename().string(), filenames.stems.size() > 1 ? ", " : "");
-	}
-	fmt::format_to(std::back_inserter(logmsg), ") -> {}", fmt::ptr(&*m));
-	SpdLogger::debug(LogSystem::AUDIO, logmsg);
 	if (beats) m->analyze_preview(*beats, static_cast<unsigned>(getSR()));
 	o.bus->play_music(std::move(m));
 }

@@ -375,3 +375,24 @@ TEST(DecoderReader, backgroundPreviewPublishesTheOriginalAubioBeatsOnce) {
 	EXPECT_EQ(count, beats.size());
 	EXPECT_TRUE(timeline->take_beats().empty());
 }
+
+TEST(DecoderReader, stemLoaderKeepsEmptyMusicAndOpensRealTracks) {
+	auto output = playback::output();
+	library::Music files{};
+	files.set_track("preview", {});
+	output->play_music(playback::read_music(files, {}, 48000, false, false, 0., 0.));
+	float pcm[1024]{};
+	if (output->begin_block({pcm, 1024})) output->finish_block({pcm, 1024});
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	files.set_track("background", assets::bytes(path));
+	std::size_t order[]{0};
+	auto song = playback::read_music(files, {order, 1}, 48000, false, false, 0., 0.);
+	output->play_music(std::move(song));
+	auto deadline = std::chrono::steady_clock::now() + 5s;
+	do {
+		if (output->begin_block({pcm, 1024})) output->finish_block({pcm, 1024});
+		if (output->duration() > 0) break;
+		std::this_thread::sleep_for(1ms);
+	} while (std::chrono::steady_clock::now() < deadline);
+	EXPECT_GT(output->duration(), 0.);
+}

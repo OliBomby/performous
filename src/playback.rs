@@ -8,9 +8,11 @@ mod output;
 mod preview;
 mod queue;
 mod singers;
+mod stems;
 mod tempo;
 use queue::{Music, Queue, music, queue};
 pub use singers::{Singers, singers};
+use stems::{open_audio, read_music};
 mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
@@ -149,6 +151,10 @@ pub mod ffi {
         sleep: bool,
     }
     extern "C++" {
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        #[cxx_name = "Music"]
+        type SongFiles = crate::library::ffi::Music;
         include!("performous-core/src/sing.rs.h");
         #[namespace = "sing"]
         #[cxx_name = "Stream"]
@@ -251,6 +257,16 @@ pub mod ffi {
         type AudioReader;
         type VideoReader;
         fn audio_reader(filename: &[u8], capacity: usize, rate: u32) -> Result<Box<AudioReader>>;
+        fn open_audio(filename: &[u8], rate: u32) -> Result<Box<AudioReader>>;
+        fn read_music(
+            files: &SongFiles,
+            order: &[usize],
+            rate: u32,
+            preview: bool,
+            suppress: bool,
+            fade: f64,
+            start: f64,
+        ) -> Result<Box<Music>>;
         fn samples(self: &AudioReader) -> &Stream;
         fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
