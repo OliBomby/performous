@@ -50,7 +50,7 @@ pub mod ffi {
         fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
         type Roots;
         fn roots(home: &[u8], directories: Vec<Name>) -> Result<Box<Roots>>;
-        fn expand(self: &Roots, value: &[u8]) -> Result<Vec<Name>>;
+        fn song_folders(self: &Roots, system: &[Name], user: &[Name]) -> Result<Vec<Name>>;
         fn directories(
             self: &Roots,
             data: &[u8],
@@ -95,8 +95,23 @@ pub fn roots(home: &[u8], directories: Vec<Name>) -> io::Result<Box<Roots>> {
 
 impl Roots {
     pub fn expand(&self, value: &[u8]) -> io::Result<Vec<Name>> {
-        let value = path(value)?;
         let mut result = Vec::new();
+        self.expand_into(value, &mut result)?;
+        Ok(result)
+    }
+
+    /// Keep repeated directories. Each occurrence publishes songs in scan order,
+    /// even when the cache lets them share the same live song object.
+    pub fn song_folders(&self, system: &[Name], user: &[Name]) -> io::Result<Vec<Name>> {
+        let mut result = Vec::with_capacity(system.len() + user.len());
+        for folder in system.iter().chain(user) {
+            self.expand_into(&folder.bytes, &mut result)?;
+        }
+        Ok(result)
+    }
+
+    fn expand_into(&self, value: &[u8], result: &mut Vec<Name>) -> io::Result<()> {
+        let value = path(value)?;
         let mut components = value.components();
         match components.next().map(|c| c.as_os_str().as_encoded_bytes()) {
             Some(b"~") => result.push(self.home.join(components.as_path()).into()),
@@ -107,7 +122,7 @@ impl Roots {
             }
             _ => result.push(value.into()),
         }
-        Ok(result)
+        Ok(())
     }
 
     /// The host applies platform-specific weak canonicalization before
@@ -134,7 +149,7 @@ impl Roots {
             }
         }
         for item in extra {
-            dirs.extend(self.expand(&item.bytes)?);
+            self.expand_into(&item.bytes, &mut dirs)?;
         }
         Ok(dirs)
     }

@@ -33,9 +33,11 @@ void Songs::reload() {
 	if (!m_progress->start()) return;
 	if (m_thread.joinable()) m_thread.join();
 	try {
-		m_thread = std::thread([this] {
+		// Copy the lists on the UI thread. The path picker can edit them
+		// while this scan is reading the cache or walking a previous root.
+		m_thread = std::thread([this, system = config["paths/system-songs"].sl(), user = config["paths/songs"].sl()] {
 			try {
-				reload_internal();
+				reload_internal(system, user);
 			} catch (std::exception const& e) {
 				SpdLogger::error(LogSystem::SONGS, "Song loader error: {}", e.what());
 			}
@@ -49,7 +51,7 @@ void Songs::reload() {
 
 const std::string SONGS_CACHE_JSON_FILE = "songs.json";
 
-void Songs::reload_internal() {
+void Songs::reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user) {
 	{
 		std::unique_lock<std::shared_mutex> l(m_mutex);
 		m_store->clear();
@@ -62,9 +64,7 @@ void Songs::reload_internal() {
 	prof("load-cache");
 	SpdLogger::notice(LogSystem::SONGCACHE, "Finished reading the song cache. Will now check songs on disk to update it if necessary.");
 
-	Paths systemSongs = PathCache::getPathsConfig("paths/system-songs");
-	Paths paths = PathCache::getPathsConfig("paths/songs");
-	paths.insert(paths.begin(), systemSongs.begin(), systemSongs.end());
+	auto paths = PathCache::songFolders(system, user);
 
 	for (auto it = paths.begin(); m_progress->running() && it != paths.end(); ++it) { //loop through stored directories from config
 		std::string msg{fmt::format("Scanning directory={}.", *it)};

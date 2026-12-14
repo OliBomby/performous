@@ -41,10 +41,6 @@ std::shared_ptr<assets::Roots const> assets::searchPath() {
 	return snapshot;
 }
 
-Paths PathCache::pathExpand(fs::path p) {
-	return nativePaths(assets::searchPath()->expand(assets::bytes(p.u8string())));
-}
-
 void PathCache::pathBootstrap() {
 	{
 		Lock lock(m_mutex);
@@ -193,11 +189,14 @@ std::list<std::string> getThemes() {
 	return themes;
 }
 
-Paths PathCache::getPathsConfig(std::string const& confOption) {
-	Lock l(m_mutex);
-	Paths ret;
-	for (auto const& str: config[confOption].sl()) {
-		ret.splice(ret.end(), pathExpand(str)); // Add expanded paths to ret.
-	}
-	return ret;
+Paths PathCache::songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user) {
+	auto names = [](std::vector<std::string> const& folders) {
+		rust::Vec<assets::Name> result;
+		result.reserve(folders.size());
+		for (auto const& dir: folders) result.push_back(nameOf(fs::path(dir).u8string()));
+		return result;
+	};
+	auto shared = names(system);
+	auto local = names(user);
+	return nativePaths(assets::searchPath()->song_folders({shared.data(), shared.size()}, {local.data(), local.size()}));
 }

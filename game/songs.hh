@@ -73,7 +73,7 @@ class Songs {
 	rust::Box<library::Refresh> loadCache();
 
 	void dumpSongs_internal();
-	void reload_internal();
+	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);
 	void reload_internal(fs::path const& p, library::Refresh& cache);
 	void filter_internal();
 	void arrange(View const& source, bool refresh, bool descending);

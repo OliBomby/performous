@@ -244,3 +244,25 @@ fn file_time_labels_recheck_links_on_each_sort_and_keep_native_bytes() {
         fs::remove_file(&link).unwrap();
     }
 }
+
+#[test]
+fn song_folders_keep_system_priority_and_repeated_roots() {
+    let name = |path: &str| Name::from(PathBuf::from(path));
+    let search = roots(b"user", vec![name("first"), name("second")]).unwrap();
+    let mut system = vec![name("DATADIR/songs"), name("local")];
+    let mut user = vec![name("~/songs"), name("local")];
+    let folders = search.song_folders(&system, &user).unwrap();
+    system.clear();
+    user.clear();
+    assert_eq!(
+        folders,
+        [
+            Name::from(Path::new("first").join("songs")),
+            Name::from(Path::new("second").join("songs")),
+            name("local"),
+            Name::from(Path::new("user").join("songs")),
+            name("local"),
+        ]
+    );
+    assert!(search.song_folders(&[], &[]).unwrap().is_empty());
+}

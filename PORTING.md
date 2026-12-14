@@ -863,6 +863,22 @@ medians fell from 21.51 to 2.82 microseconds. The median of the four p95
 values rose from 37.55 to 40.18 microseconds, with two pairs faster and
 two slower. Callback tail latency still needs verification.
 
+### Reload folder snapshots
+
+A reload captures both configured folder lists before the worker starts.
+The path picker can change them while the worker reads the cache. Rust
+expands system then user directories against one set of resource roots
+and preserves duplicates. The host still converts native path strings.
+
+An instrumented desktop run held the worker until the UI replaced both
+lists. The original 32-song library, four rounds of single, empty and
+duplicate roots, and one restored scan produced the expected counts
+(32, then 32/0/64 four times, then 32) in release and ASan/UBSan builds.
+The 360-request reload run and 100 rounds of the reader tests also passed.
+Stable, release and Rust 1.88 passed 245 tests, with 240 under Wine.
+Clippy and 296 desktop tests on each of Linux release, ASan/UBSan and
+MinGW x64 under Wine passed. The Windows song run exited normally.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

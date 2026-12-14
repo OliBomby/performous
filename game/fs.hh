@@ -34,9 +34,6 @@ struct PathCache {
 	static fs::path base, share, locale, sysConf, home, conf, data, cache;
 
   public:
-	/// Expand a path specifier as a list of actual paths. Expands ~ (home) and DATADIR (Performous search path).
-	static Paths pathExpand(fs::path p);
-
 	/// Determine where the important system paths and most importantly the config schema are. Must be run before any of the functions below.
 	static void pathBootstrap();
 	
@@ -57,7 +54,7 @@ struct PathCache {
 	static fs::path const& getShareDir();  ///< Get Performous system-level data folder.
 	static fs::path const& getLocaleDir();  ///< Get the system local folder.
 
-	static Paths getPathsConfig(std::string const& confOption);  ///< Return expanded list of paths specified by a path config option
+	static Paths songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user);
 };
 
 std::string formatPath(const fs::path& target);
