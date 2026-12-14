@@ -44,8 +44,8 @@ RUN <<EOR
 		libboost-iostreams-dev libboost-locale-dev libboost-system-dev \
 		libssl-dev \
 		libportmidi-dev libopencv-dev libaubio-dev libwebp-dev \
-		ca-certificates file libgtest-dev libgmock-dev google-mock libspdlog-dev
-		apt-get -y satisfy "libfmt-dev (>= 8)" "Conflicts: libspdlog-dev (<< 1.12)"
+		ca-certificates file libgtest-dev libgmock-dev google-mock
+		apt-get -y satisfy "libfmt-dev (>= 8)"
 	apt-get clean
 	mkdir -p /root/performous
 EOR

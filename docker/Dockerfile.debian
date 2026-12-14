@@ -34,7 +34,7 @@ RUN <<EOR
 		libssl-dev \
 		libportmidi-dev libopencv-dev libaubio-dev nlohmann-json3-dev \
 		libfmt-dev ca-certificates file libgmock-dev libgtest-dev libwebp-dev
-	apt-get -y satisfy "libfmt-dev (>= 8)" "Conflicts: libspdlog-dev (<< 1.12)"
+	apt-get -y satisfy "libfmt-dev (>= 8)"
 	apt-get -y clean
 	mkdir -p /root/performous
 EOR

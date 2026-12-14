@@ -6,6 +6,8 @@ file(GLOB SOURCE_FILES CONFIGURE_DEPENDS
 	"libda/*.cc"
 	"utils/*.cc"
 )
+# Cargo compiles this adapter for both the desktop and standalone Rust tests.
+list(REMOVE_ITEM SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/logplatform.cc")
 file(GLOB HEADER_FILES
 	"*.hh"
 	"graphic/*.hh"
@@ -123,7 +125,6 @@ set(SELF_BUILT_AUBIO "AUTO" CACHE STRING "rule to allow self build of Aubio depe
 set(SELF_BUILT_JSON "AUTO" CACHE STRING "rule to allow self build of Json dependency library [NEVER|AUTO*|ALWAYS]")
 # This is AUTO cause CED is not available on ubuntu
 set(SELF_BUILT_CED "AUTO" CACHE STRING "rule to allow self build of Ced dependency library [NEVER|AUTO*|ALWAYS]")
-set(SELF_BUILT_SPDLOG "AUTO" CACHE STRING "rule to allow self build of Spdlog dependency library [NEVER|AUTO*|ALWAYS]")
 
 set(Aubio_REQUIRED_VERSION "0.4.9")
 
@@ -142,10 +143,8 @@ endforeach(lib)
 
 find_package(fmt 8.1 REQUIRED CONFIG)
 
-find_package(Spdlog REQUIRED MODULE)
-
-target_compile_definitions(performous PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,SPDLOG_FMT_EXTERNAL,SPDLOG_FMT_EXTERNAL_HO> FMT_USE_CONSTEXPR)
-target_link_libraries(performous PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,fmt::fmt,fmt::fmt-header-only> spdlog::spdlog_header_only)
+target_compile_definitions(performous PRIVATE FMT_USE_CONSTEXPR)
+target_link_libraries(performous PRIVATE fmt::fmt)
 
 # Activating MIDI hardware (e-drums with USB/MIDI connection)
 set(ENABLE_MIDI AUTO CACHE STRING "Use midi hardware (e-drums with USB/MIDI connection)")

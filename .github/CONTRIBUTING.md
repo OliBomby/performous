@@ -198,8 +198,6 @@ pip3 install -r ./macos-bundler-requirements.txt
 python3 ./macos-bundler.py --prefer-homebrew --debug
 ```
 
-One known Homebrew-specific issue this project works around: Homebrew's `fmt` package is often newer than even the latest version (as of august 2026) of `spdlog` expects, which used to cause `-Werror`/`-Wdeprecated-declarations` build failures. This is handled (`cmake/Modules/FindSpdlog.cmake` marks the spdlog headers as system headers), so it shouldn't need any manual workaround. If you hit a similar deprecation error building against a very new Homebrew library, look for something similar.
-
 #### Known issues
 
 * Arabic and other right-to-left text does not currently render correctly on macOS; this is suspected to be a font/fontconfig configuration issue rather than a rendering-engine bug (see `game/unicode.hh`).

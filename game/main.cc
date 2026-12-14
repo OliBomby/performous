@@ -30,7 +30,6 @@
 #include <cstring>
 #include <fmt/format.h>
 #include <SDL.h>
-#include <spdlog/spdlog.h>
 
 #include <cstdlib>
 #include <cstdint>
@@ -318,11 +317,8 @@ void outputOptionalFeatureStatus();
 	if (SpdLogger::initialized()) {
 		SpdLogger::error(LogSystem::LOGGER, "Fatal error, exception={}", msg);
 		SpdLogger::notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
-		// The loggers are asynchronous: flush() only queues a flush request behind the pending
-		// messages, and shutdown() waits for that queue to be processed. Both are needed: the
-		// Rust file sink is buffered and std::abort() skips destructors.
-		spdlog::default_logger()->flush();
-		spdlog::shutdown();
+		// Join the worker before abort skips the buffered file destructors.
+		logging::stop();
 	} else {
 		std::cerr << "FATAL ERROR: " << msg << std::endl;
 	}
@@ -364,13 +360,7 @@ int main(int argc, char** argv) {
 		std::cout << std::string(cli::usage()) << std::flush;
 		return EXIT_SUCCESS;
 	}
-	auto levelString = UnicodeUtil::toUpper(argumentText(options.log));
-	auto levelEnum = spdlog::level::from_str(levelString);
-	
-	if (levelString != "OFF" && levelEnum == spdlog::level::off) {
-		// spdlog::level::off is the default fallback for level::from_str, so only take that value into account if it was explicitly requested.
-		levelEnum = spdlog::level::warn; // The default warn is our notice.
-	}	
+	auto levelEnum = logging::level(UnicodeUtil::toUpper(argumentText(options.log)));
 	// Configuration queries the host APIs. Keep PortAudio alive until after
 	// the game shuts down, but handle unavailable audio before creating it.
 	std::optional<portaudio::Init> audioSystem;

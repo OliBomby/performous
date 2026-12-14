@@ -94,12 +94,10 @@ if(GTest_FOUND)
 	find_package(Json REQUIRED)
 	target_include_directories(performous_test SYSTEM PRIVATE ${Json_INCLUDE_DIRS})
 
-	find_package(Spdlog REQUIRED MODULE)
-
 	target_link_libraries(performous_test PRIVATE GTest::gtest GTest::gtest_main GTest::gmock)
 
-	target_compile_definitions(performous_test PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,SPDLOG_FMT_EXTERNAL,SPDLOG_FMT_EXTERNAL_HO> FMT_USE_CONSTEXPR)
-	target_link_libraries(performous_test PRIVATE $<IF:$<NOT:$<BOOL:${SPDLOG_FMT_EXTERNAL_HO}>>,fmt::fmt,fmt::fmt-header-only> spdlog::spdlog_header_only)
+	target_compile_definitions(performous_test PRIVATE FMT_USE_CONSTEXPR)
+	target_link_libraries(performous_test PRIVATE fmt::fmt)
 
 	target_include_directories(performous_test PRIVATE ".." "../game" "${Performous_BINARY_DIR}/game")
 

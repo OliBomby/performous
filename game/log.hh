@@ -1,95 +1,64 @@
 #pragma once
 
-#include "logger_subsystem.hh"
-
+#include "performous-core/src/logging.rs.h"
 #include <fmt/format.h>
-
 #include <memory>
-#include <shared_mutex>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <utility>
 
-using namespace std::string_view_literals;
-
-// Must be defined before any spdlog header is included (spdlog/common.h reads it).
-#define SPDLOG_LEVEL_NAMES { "TRACE"sv, "DEBUG"sv, "INFO"sv, "NOTICE"sv, "WARNING"sv, "ERROR"sv, "OFF"sv }
-
-// Only the level enum: the loggers and sinks are used in log.cc only, so that the rest of
-// the code doesn't compile spdlog (header-only, slow to compile) again and again.
-#include <spdlog/common.h>
-
-namespace spdlog { class logger; }
-
-using LoggerPtr = std::shared_ptr<spdlog::logger>;
-
-template<>
-struct fmt::formatter<LogSystem> : fmt::formatter<std::string> {
-	auto format(LogSystem subsystem, format_context &ctx) const -> decltype(ctx.out())
-	{
-		return format_to(ctx.out(), "{}", subsystem.toString());
-	}
-};
+using LogSystem = logging::System;
+using LogLevel = logging::Level;
 
 struct StderrGrabber;
 
 class SpdLogger {
   public:
-	SpdLogger(spdlog::level::level_enum const& consoleLevel = spdlog::level::info);
+	SpdLogger(LogLevel consoleLevel = LogLevel::Info);
 	~SpdLogger();
 
-	// A format string and its arguments, checked at compile time, like spdlog's own log().
+	// A format string and its arguments, checked at compile time.
 	template <typename... Args>
-	static void log(LogSystem::Values subsystem, spdlog::level::level_enum level, fmt::format_string<Args...> format, Args &&...args) {
+	static void log(LogSystem subsystem, LogLevel level, fmt::format_string<Args...> format, Args &&...args) {
 #if FMT_VERSION >= 100000  // format_string::get() is new in fmt 10
 		vlog(subsystem, level, format.get(), fmt::make_format_args(args...));
 #else
 		vlog(subsystem, level, format, fmt::make_format_args(args...));
 #endif
 	}
-	// A single message (or value), printed as is, like spdlog's own log().
+	// A single message (or value), printed as is.
 	template <typename T>
-	static void log(LogSystem::Values subsystem, spdlog::level::level_enum level, T const& message) {
+	static void log(LogSystem subsystem, LogLevel level, T const& message) {
 		vlog(subsystem, level, "{}", fmt::make_format_args(message));
 	}
 
 	static void toggleProfilerLogger();
 
 	template <typename... Args>
-	static void error(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::critical, std::forward<Args>(args)...); }
+	static void error(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Error, std::forward<Args>(args)...); }
 	
 	// For convenience, let's use both.
 	template <typename... Args>
-	static void warn(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::err, std::forward<Args>(args)...); }
+	static void warn(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Warning, std::forward<Args>(args)...); }
 	template <typename... Args>
-	static void warning(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::err, std::forward<Args>(args)...); }
+	static void warning(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Warning, std::forward<Args>(args)...); }
 
 	template <typename... Args>
-	static void notice(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::warn, std::forward<Args>(args)...); }
+	static void notice(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Notice, std::forward<Args>(args)...); }
 	
 	template <typename... Args>
-	static void info(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::info, std::forward<Args>(args)...); }
+	static void info(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Info, std::forward<Args>(args)...); }
 
 	template <typename... Args>
-	static void debug(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::debug, std::forward<Args>(args)...); }
+	static void debug(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Debug, std::forward<Args>(args)...); }
 	
 	template <typename... Args>
-	static void trace(LogSystem::Values subsystem, Args &&...args) { log(subsystem, spdlog::level::trace, std::forward<Args>(args)...); }
+	static void trace(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Trace, std::forward<Args>(args)...); }
 
-	static bool initialized() { return m_defaultLogger != nullptr; }
+	static bool initialized() { return logging::active(); }
 
 	inline static const std::string newLineDec = "             └---"; // new line decorator.
   private:
-	inline static const std::string formatString{"[%T]:::%^%n / %l%$::: %v"};
-	static std::unordered_map<LogSystem, LoggerPtr> builtLoggers;
-	static LoggerPtr getLogger(LogSystem::Values const& loggerName);
-	static std::shared_mutex m_LoggerRegistryMutex;
-	static LoggerPtr m_defaultLogger;
-	static LoggerPtr m_ProfilerLogger;
-	static void vlog(LogSystem::Values subsystem, spdlog::level::level_enum level, fmt::string_view format, fmt::format_args args);
-	static void initializeSinks(spdlog::level::level_enum const& consoleLevel = spdlog::level::info);
-	static LoggerPtr constructLogger(const LogSystem system);
+	static void vlog(LogSystem subsystem, LogLevel level, fmt::string_view format, fmt::format_args args);
 	static std::unique_ptr<StderrGrabber> grabber;
 	/// Point to the log file and flush the logs
 	static void finish();
