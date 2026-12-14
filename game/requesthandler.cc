@@ -1,28 +1,17 @@
+#include "webserver.hh"
+
+#ifdef USE_WEBSERVER
 #include "performous-core/src/settings.rs.h"
-#include "requesthandler.hh"
+#include "songs.hh"
+#include "log.hh"
 #include "unicode.hh"
 #include "game.hh"
 
-#include <cstdint>
 #include <string_view>
 
-#ifdef USE_WEBSERVER
 namespace {
-	// cpprest's string reply overloads reinterpret a char stream buffer as
-	// an unsigned-char buffer. Build a byte stream with the correct type.
-	void replyBytes(web::http::http_request const& request, web::http::status_code status,
-		std::string_view text, std::string const& mime = "text/plain; charset=utf-8") {
-		std::vector<unsigned char> bytes(text.begin(), text.end());
-		auto body = concurrency::streams::bytestream::open_istream(std::move(bytes));
-		request.reply(status, body, text.size(), utility::conversions::to_string_t(mime));
-	}
-
 	std::string_view view(rust::String const& value) {
 		return {value.data(), value.size()};
-	}
-
-	void replyJson(web::http::http_request const& request, rust::String const& value) {
-		replyBytes(request, web::http::status_codes::OK, view(value), "application/json");
 	}
 
 	remote::Song snapshot(Song const& song, double duration = 0.0) {
@@ -32,101 +21,45 @@ namespace {
 	}
 }
 
-RequestHandler::RequestHandler(Game& game, Songs& songs)
-	: m_game(game), m_songs(songs) {
-}
-
-RequestHandler::RequestHandler(Game& game, std::string url, Songs& songs)
-	: m_listener(utility::conversions::to_string_t(url)), m_game(game), m_songs(songs) {
-	m_listener.support(web::http::methods::GET, std::bind(&RequestHandler::Get, this, std::placeholders::_1));
-	m_listener.support(web::http::methods::PUT, std::bind(&RequestHandler::Put, this, std::placeholders::_1));
-	m_listener.support(web::http::methods::POST, std::bind(&RequestHandler::Post, this, std::placeholders::_1));
-	m_listener.support(web::http::methods::DEL, std::bind(&RequestHandler::Delete, this, std::placeholders::_1));
-
-}
-
-void RequestHandler::Error(pplx::task<void>& t) {
+void WebServer::file(remote::Event& event, std::string const& path) {
 	try {
-		t.get();
-	}
-	catch (...) {
+		auto name = fs::path(path).filename().string();
+		auto lock = m_songs.lockBrowser();
+		auto filename = findFile(name).u8string();
+		lock.unlock();
+		auto mime = std::string(remote::mime(path));
+		if (mime.empty()) mime = getImageMimeType(path);
+		event.reply->file({reinterpret_cast<std::uint8_t const*>(filename.data()), filename.size()}, mime);
+	} catch (std::exception const& e) {
+		SpdLogger::error(LogSystem::WEBSERVER, "HandleFile() File Not Found. {}", e.what());
+		event.reply->text(404, rust::String(std::string("INTERNAL ERROR, MISSING FILE: ") + e.what()));
 	}
 }
 
-void RequestHandler::HandleFile(web::http::http_request request, std::string filePath) {
-	std::string fileToSend;
-	std::string clientIp = utility::conversions::to_utf8string(request.remote_address());
-	auto path = filePath != "" ? utility::conversions::to_utf8string(utility::conversions::to_string_t(filePath)) : utility::conversions::to_utf8string(request.relative_uri().path());
-	auto const fileName = fs::path(path).filename().string();
-
-	try {
-		fileToSend = findFile(fileName).string();
-	}
-	catch (std::exception const& e) {  // findFile("") (e.g. GET /js/) throws std::logic_error
-		SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() File Not Found. Client {}. {}"), clientIp, e.what());
-		auto const errorMsg = std::string("INTERNAL ERROR, MISSING FILE: ") + e.what();
-		replyBytes(request, web::http::status_codes::NotFound, errorMsg);
-		return;
-	}
-
-
-	concurrency::streams::fstream::open_istream(utility::conversions::to_string_t(fileToSend), std::ios::in).then([=](concurrency::streams::istream is) {
-		auto content_type = std::string(remote::mime(path));
-		if (content_type.empty()) content_type = getImageMimeType(path);
-
-		request.reply(web::http::status_codes::OK, is, utility::conversions::to_string_t(content_type)).then([](pplx::task<void> t) {
-			try {
-				t.get();
-			}
-			catch (...) {
-				//
-			}
-			});
-
-		}).then([=](pplx::task<void>t) {
-			try {
-				t.get();
-			}
-			catch (const web::http::http_exception &e) {
-				SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() HTTP Exception. Client {}. {}"), clientIp, e.what());
-				auto const errorMsg = std::string("HTTP ERROR: ") + e.what();
-				replyBytes(request, web::http::status_codes::InternalError, errorMsg);
-			}
-			catch (const std::exception &e)
-			{
-				SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() Std. Exception. Client {}. {}"), clientIp, e.what());
-				auto const errorMsg = std::string("INTERNAL ERROR: ") + e.what();
-				replyBytes(request, web::http::status_codes::InternalError, errorMsg);
-			}
-			catch (...) {
-				SpdLogger::error(LogSystem::WEBSERVER, "HandleFile() Unknown Exception. Client {}.", clientIp);
-				replyBytes(request, web::http::status_codes::InternalError, "INTERNAL ERROR: Unknown Exception");
-			}
-		});
-}
-
-void RequestHandler::Get(web::http::http_request request) {
-	auto path = utility::conversions::to_utf8string(request.relative_uri().path());
-	auto query = utility::conversions::to_utf8string(request.relative_uri().query());
+void WebServer::get(remote::Event& event) {
+	auto path = std::string(event.path);
+	auto query = std::string(event.query);
 	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler GET request, path={}", path + (query.empty() ? "" : "?" + query));
 	using Get = remote::Get;
 	switch (remote::get(path)) {
-		case Get::Index: HandleFile(request, "index.html"); break;
-		case Get::File: HandleFile(request); break;
+		case Get::Index: file(event, "index.html"); break;
+		case Get::File: file(event, path); break;
 		case Get::Library: {
 			auto lock = m_songs.lockBrowser();
 			m_songs.setFilter("");
 			auto sort = browser::web_order(query);
 			if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
 			m_songs.update();
-			replyJson(request, songs(std::move(lock), remote::List::Library));
+			event.reply->json(songs(std::move(lock), remote::List::Library));
 			break;
 		}
 		case Get::Language: {
 			rust::Vec<remote::Translation> items;
+			auto lock = m_songs.lockBrowser();
 			for (auto const& [key, text]: GenerateLocaleDict())
 				items.push_back({rust::String(UnicodeUtil::toLower(key)), rust::String(text)});
-			replyJson(request, remote::translations(std::move(items)));
+			lock.unlock();
+			event.reply->json(remote::translations(std::move(items)));
 			break;
 		}
 		case Get::Playlist: {
@@ -137,42 +70,35 @@ void RequestHandler::Get(web::http::http_request request) {
 				auto lock = m_songs.lockBrowser();
 				items.push_back(snapshot(*song, song->getDurationSeconds()));
 			}
-			replyJson(request, remote::songs(remote::List::Playlist, std::move(items)));
+			event.reply->json(remote::songs(remote::List::Playlist, std::move(items)));
 			break;
 		}
 		case Get::Timeout:
-			replyBytes(request, web::http::status_codes::OK, std::to_string(settings::playlist_timeout()));
+			event.reply->text(200, rust::String(std::to_string(settings::playlist_timeout())));
 			break;
 	}
 }
 
-void RequestHandler::Post(web::http::http_request request) {
-	auto path = utility::conversions::to_utf8string(request.relative_uri().path());
-	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler POST request, path={}", utility::conversions::to_utf8string(request.relative_uri().to_string()));
-	std::string body;
-	try {
-		body = request.extract_utf8string().get();
-	} catch (std::exception const& e) {
-		SpdLogger::error(LogSystem::WEBSERVER, "Cannot read POST body: {}", e.what());
-	}
+void WebServer::post(remote::Event& event) {
+	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler POST request, path={}", std::string(event.path));
 	auto& queue = m_game.getCurrentPlayList();
-	auto command = remote::post(path, {reinterpret_cast<std::uint8_t const*>(body.data()), body.size()}, queue.size());
+	auto command = remote::post(event.path, {event.body.data(), event.body.size()}, queue.size());
 	using Op = remote::Operation;
 	switch (command.operation) {
 		case Op::Reply:
-			replyBytes(request, command.status, view(command.message));
+			event.reply->text(command.status, std::move(command.message));
 			return;
 		case Op::Search: {
 			auto lock = m_songs.lockBrowser();
 			m_songs.setFilter(std::string(command.query));
-			replyJson(request, songs(std::move(lock), remote::List::Search));
+			event.reply->json(songs(std::move(lock), remote::List::Search));
 			return;
 		}
 		case Op::Add: {
 			auto lock = m_songs.lockBrowser();
 			auto song = findSong(command.song);
 			if (!song || song->loadStatus == Song::LoadStatus::PARSERERROR) {
-				replyBytes(request, web::http::status_codes::NotFound, view(command.song.unavailable(bool(song))));
+				event.reply->text(404, command.song.unavailable(bool(song)));
 				return;
 			}
 			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->artist, song->title);
@@ -181,7 +107,7 @@ void RequestHandler::Post(web::http::http_request request) {
 		}
 		case Op::Remove:
 			if (!queue.removeSong(command.index)) {
-				replyBytes(request, web::http::status_codes::BadRequest, "Unknown song id.");
+				event.reply->text(400, "Unknown song id.");
 				return;
 			}
 			break;
@@ -189,24 +115,11 @@ void RequestHandler::Post(web::http::http_request request) {
 			queue.move(command.index, command.position);
 			break;
 	}
-	{
-		auto lock = m_songs.lockBrowser();
-		if (auto screen = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"))) screen->triggerSongListUpdate();
-	}
-	replyBytes(request, command.status, view(command.message));
+	queue.notifyRemoteEdit();
+	event.reply->text(command.status, std::move(command.message));
 }
 
-void RequestHandler::Delete(web::http::http_request request)
-{
-	request.reply(web::http::status_codes::OK);
-}
-
-void RequestHandler::Put(web::http::http_request request)
-{
-	request.reply(web::http::status_codes::OK);
-}
-
-rust::String RequestHandler::songs(std::unique_lock<std::mutex> lock, remote::List list) {
+rust::String WebServer::songs(std::unique_lock<std::mutex> lock, remote::List list) {
 	// Copy mutable metadata under the browser lock. Serialize after releasing it.
 	rust::Vec<remote::Song> items;
 	items.reserve(m_songs.size());
@@ -215,7 +128,7 @@ rust::String RequestHandler::songs(std::unique_lock<std::mutex> lock, remote::Li
 	return remote::songs(list, std::move(items));
 }
 
-std::shared_ptr<Song> RequestHandler::findSong(remote::Song const& wanted) {
+std::shared_ptr<Song> WebServer::findSong(remote::Song const& wanted) {
 	m_songs.setFilter("");
 	for (std::size_t i = 0; i < m_songs.size(); ++i) {
 		auto const& song = *m_songs[i];
@@ -227,7 +140,7 @@ std::shared_ptr<Song> RequestHandler::findSong(remote::Song const& wanted) {
 	return {};
 }
 
-std::map<std::string, std::string> RequestHandler::GenerateLocaleDict() {
+std::map<std::string, std::string> WebServer::GenerateLocaleDict() {
 	std::vector<std::string> translationKeys = GetTranslationKeys();
 	std::map<std::string, std::string> localeMap;
 	for (auto const& translationKey : translationKeys) {
@@ -236,7 +149,7 @@ std::map<std::string, std::string> RequestHandler::GenerateLocaleDict() {
 	return localeMap;
 }
 
-std::vector<std::string> RequestHandler::GetTranslationKeys() {
+std::vector<std::string> WebServer::GetTranslationKeys() {
 	std::vector<std::string> tranlationKeys = {
 		translate_noop("Performous web frontend"),
 		translate_noop("View database"),

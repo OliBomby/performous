@@ -90,11 +90,6 @@ if(GTest_FOUND)
 	find_package(fmt 8.1 REQUIRED CONFIG)
 	target_link_libraries(performous_test PRIVATE fmt::fmt)
 
-	# CppRESTSDK and their godforsaken U macro.
-	if(fmt_VERSION VERSION_GREATER_EQUAL 9.0.0)
-		target_compile_definitions(performous_test PRIVATE -D_TURN_OFF_PLATFORM_STRING)
-	endif()
-
 	find_package(ICU 65 REQUIRED uc data i18n io)
 	target_link_libraries(performous_test PRIVATE ICU::uc ICU::data ICU::i18n ICU::io)
 

@@ -92,9 +92,14 @@ or packaging procedure for the desktop executable, dependencies and data.
   and parses the text templates used by the SVG themes. Rust calculates
   text placement, zoom, tab stops and font parameters. The build no
   longer needs libxml++. Pango, Cairo and librsvg are still in use.
+* Rust handles HTTP, JSON, asset delivery and the web API. The native
+  dispatcher takes snapshots of live song metadata, resolves translations
+  and applies commands. Worker threads read live audio and timeout settings
+  through atomic values. Playlist changes no longer access the screen
+  manager from the web thread.
 * The remaining C++ host includes startup, hardware access, screen objects,
   OpenGL, fonts, FFmpeg and PortAudio integration, live configuration and
-  song objects, database adapters, networking and the web server. The web
+  song objects, database adapters and the web dispatcher. The web
   frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock,
   the shared C random number sequence used by the audio clock and opaque
@@ -357,10 +362,23 @@ native host and leak detection disabled for GUI runs.
   allocating channels. Large counts in device strings no longer allocate
   a correspondingly large list of empty microphone names.
 
+### Web service checks
+
+* The Rust HTTP server replaces cpprest. A local comparison of 21 requests
+  across the API and 12 requests for frontend files, missing files and
+  HTTP methods matched status, content type and body. A stress run made
+  360 requests during preview changes and song reloads with the sanitized
+  native host. Socket tests exercise interleaved clients, incomplete
+  requests and shutdown while waiting to retry a busy port.
+* POST bodies now have a 16 MiB limit to bound buffering per request.
+  The desktop build can disable the listener with
+  `-DENABLE_WEBSERVER=OFF`. Rust tests can omit it with
+  `--no-default-features`.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 283 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 284 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

@@ -21,7 +21,7 @@ sudo apt-get install git-core cmake build-essential gettext help2man \
    libepoxy-dev libsdl2-dev libcairo2-dev libpango1.0-dev librsvg2-dev \
    libboost-all-dev libavcodec-dev libavformat-dev libswscale-dev libswresample-dev \
    libpng-dev libjpeg-dev portaudio19-dev \
-   libopencv-dev libportmidi-dev libcpprest-dev nlohmann-json3-dev libfmt-dev \
+   libopencv-dev libportmidi-dev nlohmann-json3-dev libfmt-dev \
    libwebp-dev
 ```
 
@@ -67,7 +67,7 @@ sudo dnf install git cmake gcc-c++ gettext cairo-devel librsvg2-devel libsigc++2
 sudo dnf install git cmake gcc-c++ gettext cairo-devel librsvg2-devel libsigc++20-devel \
 glibmm24-devel boost-devel SDL2-devel libepoxy-devel ffmpeg-devel \
 portaudio-devel help2man lsb-release opencv-devel portmidi-devel libjpeg-turbo-devel \
-pango-devel jsoncpp-devel glm-devel openblas-devel fftw-devel cpprest-devel \
+pango-devel jsoncpp-devel glm-devel openblas-devel fftw-devel \
 libwebp-devel fmt-devel
 ```
 (You may need to include `--allowerasing` for this to complete successfully)
@@ -96,7 +96,7 @@ echo macosx_deployment_target 15.0 | sudo tee -a /opt/local/etc/macports/macport
 #### 2. Dependencies
 
 ```bash
-sudo port install boost cairo cmake cpprestsdk dylibbundler ffmpeg8 \
+sudo port install boost cairo cmake dylibbundler ffmpeg8 \
    fftw-3-single libfmt12 fontconfig freetype glm help2man icu libepoxy \
    librsvg libsdl2 nlohmann-json opencv4 openssl pango \
    portaudio portmidi
@@ -183,12 +183,10 @@ You'll most likely need to visit the audio configuration first in the in-game co
 MacPorts remains the recommended, CI-verified package manager. Homebrew is community-supported on a best-effort basis for dev builds only.
 
 ```bash
-brew install boost cairo cmake cpprestsdk dylibbundler ffmpeg fftw fmt fontconfig freetype \
+brew install boost cairo cmake dylibbundler ffmpeg fftw fmt fontconfig freetype \
    glm googletest help2man icu4c libepoxy librsvg nlohmann-json \
    opencv pango portaudio portmidi sdl2
 ```
-
-(`cpprestsdk` is deprecated upstream — its repository is archived — but Homebrew still bottles it; it's only needed for webserver support.)
 
 Then, from `osx-utils/`, run the bundler script in debug mode with `--prefer-homebrew --debug`. Building the dmg (not using `--debug`) will fail.
 

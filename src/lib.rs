@@ -12,6 +12,8 @@ pub mod devices;
 pub mod game;
 pub mod graph;
 pub mod guitar;
+#[cfg(feature = "webserver")]
+pub mod http;
 pub mod input;
 pub mod library;
 pub mod menu;

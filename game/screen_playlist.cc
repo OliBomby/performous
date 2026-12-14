@@ -119,7 +119,7 @@ void ScreenPlaylist::draw() {
 	if (overlay_menu.isOpen()) {
 		drawMenu();
 	}
-	if (needsUpdate.exchange(false)) createSongListMenu();
+	if (getGame().getCurrentPlayList().takeRemoteEdit()) createSongListMenu();
 	auto snapshot = getGame().getCurrentPlayList().snapshot();
 	auto covers = playlist::covers(snapshot->size());
 	for (std::size_t i = covers.count; i > 0; --i) {
@@ -331,8 +331,4 @@ void ScreenPlaylist::createSongMenu(unsigned songNumber) {
 	overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))).call([this]() {
 		overlay_menu.close();
 	});
-}
-
-void ScreenPlaylist::triggerSongListUpdate() {
-	needsUpdate = true;
 }

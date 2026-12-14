@@ -15,6 +15,8 @@ fn main() {
         "src/scores.rs",
         "src/settings.rs",
         "src/web.rs",
+        #[cfg(feature = "webserver")]
+        "src/http.rs",
         "src/sing.rs",
         "src/vocals.rs",
         "src/audio.rs",

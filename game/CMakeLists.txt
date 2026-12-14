@@ -141,10 +141,6 @@ foreach(lib SDL2 PangoCairo LibRSVG AVFormat SWResample SWScale ZLIB JPEG PNG We
 endforeach(lib)
 
 find_package(fmt 8.1 REQUIRED CONFIG)
-# CppRESTSDK and their godforsaken U macro.
-if(fmt_VERSION VERSION_GREATER_EQUAL 9.0.0)
-	target_compile_definitions(performous PRIVATE -D_TURN_OFF_PLATFORM_STRING)
-endif()
 
 find_package(Spdlog REQUIRED MODULE)
 
@@ -203,49 +199,8 @@ if(OPENCV_VIDEOIO_FOUND)
 	add_definitions("-DUSE_OPENCV")
 endif()
 
-# Activating webserver
-set(ENABLE_WEBSERVER AUTO CACHE STRING "Use webserver")
-set_property(CACHE ENABLE_WEBSERVER PROPERTY STRINGS AUTO ON OFF)
-if("AUTO" STREQUAL "${ENABLE_WEBSERVER}")
-	# webserver not requested explicitly, best effort try to find it
-	find_package(cpprestsdk QUIET)
-	if (NOT cpprestsdk_FOUND)
-		find_package(CppRest QUIET)
-	endif()
-	if(cpprestsdk_FOUND OR CppRest_FOUND)
-		message(STATUS "Webserver support: Enabled (automatically found)")
-	else()
-		message(STATUS "Webserver support: Disabled (cpprestsdk not found)")
-		SET (ENABLE_WEBSERVER OFF FORCE)
-	endif()
-elseif(ENABLE_WEBSERVER)
-	# webserver explicitly requested, make it mandatory
-	find_package(cpprestsdk)
-	if (NOT cpprestsdk_FOUND)
-		find_package(CppRest QUIET REQUIRED)
-	endif()
-	if(cpprestsdk_FOUND OR CppRest_FOUND)
-		message(STATUS "Webserver support: Enabled (explicitly enabled)")
-	else()
-	# webserver explicitly disabled
-		message(STATUS "Webserver support: Disabled (explicitly disabled)")
-	endif()
-endif()
-
-# if cpprest is found, add it to the dependencies
-if(cpprestsdk_FOUND OR CppRest_FOUND)
-	# add other required dependencies then
-	# FIXME: move this to the CppRest package includes if possible
-	find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS chrono thread)
-	find_package(OpenSSL REQUIRED)
-	if(cpprestsdk_FOUND)
-		target_link_libraries(performous PRIVATE cpprestsdk::cpprest)
-	else()
-		target_include_directories(performous SYSTEM PRIVATE ${CppRest_INCLUDE_DIRS})
-		target_link_libraries(performous PRIVATE ${CppRest_LIBRARIES})
-	endif()
-	target_link_libraries(performous PRIVATE Boost::boost Boost::chrono OpenSSL::SSL OpenSSL::Crypto)
-	add_definitions("-DUSE_WEBSERVER")
+if(ENABLE_WEBSERVER)
+	target_compile_definitions(performous PRIVATE USE_WEBSERVER)
 endif()
 
 if(WIN32)

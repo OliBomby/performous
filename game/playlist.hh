@@ -2,6 +2,7 @@
 
 #include "song.hh"
 #include "performous-core/src/playlist.rs.h"
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -23,7 +24,12 @@ public:
 	void swap(unsigned index1, unsigned index2);
 	void move(unsigned fromIndex, unsigned toIndex);
 
+	// The web worker never needs to look up or borrow a live screen.
+	void notifyRemoteEdit() { m_remoteEdit.store(true); }
+	bool takeRemoteEdit() { return m_remoteEdit.exchange(false); }
+
 private:
+	std::atomic<bool> m_remoteEdit{false};
 	rust::Box<playlist::Queue> m_queue = playlist::new_queue();
 	mutable std::mutex m_mutex;
 	mutable std::shared_ptr<SongList const> m_snapshot;

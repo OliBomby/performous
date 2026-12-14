@@ -8,7 +8,14 @@ publish = false
 [lib]
 crate-type = ["rlib", "staticlib"]
 
+[features]
+default = ["webserver"]
+webserver = ["dep:axum", "dep:hostname", "dep:tokio"]
+
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
+hostname = { version = "0.4", optional = true }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time"], optional = true }
 cxx = "1"
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }

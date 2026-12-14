@@ -12,7 +12,6 @@
 #include "webcam.hh"
 #include "theme.hh"
 #include "configuration.hh"
-#include <atomic>
 #include <vector>
 #include <unordered_map>
 
@@ -35,7 +34,6 @@ public:
 	void enter();
 	void exit();
 	void reloadGL();
-	void triggerSongListUpdate();
 private:
 	Menu overlay_menu;
 	Menu songlist_menu;
@@ -58,7 +56,6 @@ private:
 	void draw_menu_options();
 	bool playNext();
 	playlist::Viewer m_viewer{};
-	std::atomic<bool> needsUpdate{false};
 	Texture& getCover(Song const& song);
 	std::unique_ptr<Texture> m_singCover;
 	std::unique_ptr<Texture> m_instrumentCover;
