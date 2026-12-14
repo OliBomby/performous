@@ -147,7 +147,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +	}
  	// Handle all events
  	for (input::Event ev; m_dev->getEvent(ev); ) {
- 		// Lefty mode flip of buttons
+ 		auto control = route(ev, time);
 @@ -351,6 +363,22 @@
  	if (!m_drums) m_effects->hold_buttons(m_engine.core());
  	m_engine.update(time);

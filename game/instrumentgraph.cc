@@ -63,6 +63,25 @@ void InstrumentGraph::toggleMenu(int forcestate) {
 }
 
 
+instrument::Route InstrumentGraph::route(input::Event const& event, double time) {
+	return m_player.route({getGraphType(), isKeyboard(), m_leftymode.b(), menuOpen(), event.source.type,
+		event.nav, to_underlying(event.button.id), event.value}, time);
+}
+
+void InstrumentGraph::applyMenu(instrument::Route const& route) {
+	using instrument::Action;
+	switch (route.action) {
+		case Action::Open: m_menu.open(); break;
+		case Action::Close: m_menu.close(); break;
+		case Action::Previous: m_menu.move(-1); break;
+		case Action::Next: m_menu.move(1); break;
+		case Action::Increase: m_menu.action(m_game, 1); break;
+		case Action::Decrease: m_menu.action(m_game, -1); break;
+		case Action::Idle: break;
+	}
+	if (route.fret_action) m_menu.action(m_game, route.fret_action);
+}
+
 void InstrumentGraph::drawMenu() {
 	auto& window = m_game.getWindow();
 	ViewTrans view(window, static_cast<float>(m_cx.get()), 0.0f, 0.75f);  // Apply a per-player local perspective

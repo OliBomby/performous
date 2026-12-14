@@ -1,4 +1,5 @@
 //! Shared participation, countdown and menu presentation for dance and band players.
+mod controls;
 use crate::input::ffi::DevType;
 use ffi::{Menu, Participation, Popup};
 
@@ -9,6 +10,10 @@ pub mod ffi {
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+        #[namespace = "input"]
+        type SourceType = crate::input::ffi::SourceType;
     }
     #[derive(Debug)]
     struct Participation {
@@ -44,7 +49,46 @@ pub mod ffi {
         y: f32,
         widest: f32,
     }
+    #[derive(Debug, Clone, Copy)]
+    struct Control {
+        device: DevType,
+        keyboard: bool,
+        lefty: bool,
+        menu: bool,
+        source: SourceType,
+        nav: NavButton,
+        button: u32,
+        value: f64,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Action {
+        Idle,
+        Open,
+        Close,
+        Previous,
+        Next,
+        Decrease,
+        Increase,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Dispatch {
+        Play,
+        Skip,
+        Reopen,
+        Adjust,
+    }
+    #[derive(Debug)]
+    struct Route {
+        button: u32,
+        panel: u32,
+        hold: bool,
+        flash: bool,
+        action: Action,
+        fret_action: i32,
+        dispatch: Dispatch,
+    }
     extern "Rust" {
+        fn route(self: &mut Participation, event: Control, time: f64) -> Route;
         fn participate(time: f64) -> Participation;
         fn dead(self: &Participation) -> bool;
         fn joining(self: &Participation, time: f64) -> bool;
@@ -157,7 +201,12 @@ pub fn menu(
     let left = x - margin;
     let right = end + margin;
     Menu {
-        scale: (available.min(0.5) / f64::from(width)) as f32,
+        // The first draw measures the text before we have a menu width.
+        scale: if width > 0.0 {
+            (available.min(0.5) / f64::from(width)) as f32
+        } else {
+            0.0
+        },
         height,
         step,
         margin,

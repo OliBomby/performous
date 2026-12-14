@@ -168,14 +168,9 @@ void DanceGraph::engine() {
 	bool difficulty_changed = false;
 	// Handle all events
 	for (input::Event ev; m_dev->getEvent(ev); ) {
-		m_player.active(); // Keep alive
-		// Menu keys
-		if (menuOpen() && ev.value != 0.0) {
-			if (ev.nav == input::NavButton::START || ev.nav == input::NavButton::CANCEL) m_menu.close();
-			else if (ev.nav == input::NavButton::RIGHT) m_menu.action(m_game, 1);
-			else if (ev.nav == input::NavButton::LEFT) m_menu.action(m_game, -1);
-			else if (ev.nav == input::NavButton::UP) m_menu.move(-1);
-			else if (ev.nav == input::NavButton::DOWN) m_menu.move(1);
+		auto control = route(ev, time);
+		applyMenu(control);
+		if (control.dispatch == instrument::Dispatch::Adjust) {
 			difficulty_changed = true;
 			// See if anything changed
 			if (m_selectedTrack.so() != m_gamingMode) setTrack(m_selectedTrack.so());
@@ -184,17 +179,10 @@ void DanceGraph::engine() {
 			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder->rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK? */ }
 			// Sync dynamic stuff
 			updateJoinMenu();
-			continue;  // Menu navigation must not also hit notes or mines
-		// Open Menu
-		} else if (!menuOpen() && ev.value != 0.0) {
-			if (ev.nav == input::NavButton::CANCEL || ev.nav == input::NavButton::START) m_menu.open();
-		}
-		auto buttonId = to_underlying(ev.button.id);
-		if (static_cast<unsigned>(buttonId) < max_panels) {
-			// Gaming controls
-			m_recorder->input(buttonId, ev.value, 0.0);
-			m_engine.input(time, static_cast<unsigned>(buttonId), ev.value != 0.0);
-			m_view->light(static_cast<unsigned>(buttonId), ev.value != 0.0);
+		} else if (control.dispatch == instrument::Dispatch::Play) {
+			m_recorder->input(control.button, ev.value, 0.0);
+			m_engine.input(time, control.panel, ev.pressed());
+			m_view->light(control.panel, ev.pressed());
 		}
 	}
 

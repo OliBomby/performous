@@ -122,6 +122,8 @@ public:
 
 	// Shared functions for derived classes
 	void drawPopups();
+	instrument::Route route(input::Event const& event, double time);
+	void applyMenu(instrument::Route const& route);
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.
 	void writeReport(recording::Recorder const& recorder, fs::path const& notesFile,

@@ -1,0 +1,103 @@
+//! Map a device event before passing it on to the menu or scoring engine.
+use super::ffi::{Action, Control, Dispatch, Participation, Route};
+use crate::input::{
+    GENERIC_CANCEL, GENERIC_START, GUITAR_GODMODE, GUITAR_GREEN, GUITAR_PICK_DOWN, GUITAR_PICK_UP,
+    GUITAR_RED, GUITAR_WHAMMY,
+    ffi::{DevType, NavButton, SourceType},
+};
+
+const PANELS: u32 = 10;
+
+fn navigation(nav: NavButton, dance: bool) -> Action {
+    match nav {
+        NavButton::START if dance => Action::Close,
+        NavButton::START | NavButton::RIGHT => Action::Increase,
+        NavButton::CANCEL => Action::Close,
+        NavButton::UP => Action::Previous,
+        NavButton::DOWN => Action::Next,
+        NavButton::LEFT => Action::Decrease,
+        _ => Action::Idle,
+    }
+}
+
+impl Participation {
+    pub fn route(&mut self, event: Control, time: f64) -> Route {
+        self.active();
+        let pressed = event.value != 0.0;
+        let mut route = Route {
+            button: event.button,
+            panel: event.button,
+            hold: false,
+            flash: false,
+            action: Action::Idle,
+            fret_action: 0,
+            dispatch: Dispatch::Play,
+        };
+        if event.device == DevType::DANCEPAD {
+            // Releases still finish holds while a menu is open.
+            if event.menu && pressed {
+                route.action = navigation(event.nav, true);
+                route.dispatch = Dispatch::Adjust;
+            } else {
+                if pressed && matches!(event.nav, NavButton::CANCEL | NavButton::START) {
+                    route.action = Action::Open;
+                }
+                if route.button >= PANELS {
+                    route.dispatch = Dispatch::Skip;
+                }
+            }
+            return route;
+        }
+
+        let drums = event.device == DevType::DRUMS;
+        let layer = event.button >> 8;
+        let number = event.button & 255;
+        if drums {
+            // The kick and green cymbal keep their positions. MIDI is already mapped.
+            if event.lefty
+                && event.source != SourceType::MIDI
+                && matches!((layer, number), (0..=1, 1..=4) | (2, 2..=3))
+            {
+                route.button = layer << 8 | (5 - number);
+            }
+            route.panel = route.button & 255;
+        } else {
+            route.panel = match event.button {
+                GUITAR_PICK_UP | GUITAR_PICK_DOWN => 0,
+                _ => number + 1,
+            };
+        }
+        if layer < 8 && route.panel < PANELS {
+            route.hold = !drums && route.panel > 0;
+            route.flash = pressed;
+        }
+
+        if event.menu {
+            route.dispatch = Dispatch::Adjust;
+            if pressed {
+                route.action = navigation(event.nav, false);
+                if !drums {
+                    // Fret actions run after any regular navigation on the same event.
+                    route.fret_action = match event.button {
+                        GUITAR_GREEN => -1,
+                        GUITAR_RED => 1,
+                        _ => 0,
+                    };
+                }
+            }
+        } else if time < -2.0 && pressed && !matches!(route.button, GUITAR_WHAMMY | GUITAR_GODMODE)
+        {
+            route.dispatch = Dispatch::Reopen;
+        } else if !event.keyboard {
+            match route.button {
+                GENERIC_CANCEL => route.button = GUITAR_GODMODE,
+                GENERIC_START => {
+                    route.action = Action::Open;
+                    route.dispatch = Dispatch::Skip;
+                }
+                _ => (),
+            }
+        }
+        route
+    }
+}

@@ -282,45 +282,15 @@ void GuitarGraph::engine() {
 	handleCountdown(time, notesBegin);
 	// Handle all events
 	for (input::Event ev; m_dev->getEvent(ev); ) {
-		// Lefty mode flip of buttons
-		if (m_leftymode.b() && m_drums && ev.source.type != input::SourceType::MIDI) {
-			unsigned layer = ev.button.layer(), num = ev.button.num();
-			// Layers 0-1: reverse all but kick; layer 2: swap yellow and blue cymbals
-			if ((layer < 2 && num >= 1 && num <= 4) || (layer == 2 && num >= 2 && num <= 3)) ev.button = input::Button(layer, 5 - num);
+		auto control = route(ev, time);
+		ev.button = input::ButtonId(control.button);
+		if (control.hold) {
+			m_engine.setPressed(control.panel, ev.pressed());
+			m_recorder->pressed(control.panel, m_engine.pressed(control.panel));
 		}
-		// Keypress anims
-		{
-			unsigned layer = ev.button.layer(), num = ev.button.num();
-			// Guitar numbering hack
-			if (!m_drums) {
-				if (ev.button == input::ButtonId::GUITAR_PICK_DOWN || ev.button == input::ButtonId::GUITAR_PICK_UP) { layer = 0; num = 0; }
-				else ++num;
-			}
-			// Update key pressed status
-			if (layer < 8 && num < max_panels) {
-				if (!m_drums && num > 0) { // Only guitar frets can be held
-					m_engine.setPressed(num, static_cast<bool>(ev.value));
-					m_recorder->pressed(num, m_engine.pressed(num));
-				}
-				if (ev.pressed()) m_effects->flash_button(num); // Hit flash
-			}
-		}
-		m_player.active(); // Keep alive
-		// Menu keys
-		if (menuOpen()) {
-			// Check first regular keys
-			if (ev.pressed()) {
-				if (ev.nav == input::NavButton::START) m_menu.action(m_game);
-				else if (ev.nav == input::NavButton::LEFT) m_menu.action(m_game, -1);
-				else if (ev.nav == input::NavButton::UP) m_menu.move(-1);
-				else if (ev.nav == input::NavButton::DOWN) m_menu.move(1);
-				else if (ev.nav == input::NavButton::RIGHT) m_menu.action(m_game, 1);
-				else if (ev.nav == input::NavButton::CANCEL) m_menu.close();
-				if (!m_drums) {
-					if (ev.button == input::ButtonId::GUITAR_GREEN) m_menu.action(m_game, -1);
-					else if (ev.button == input::ButtonId::GUITAR_RED) m_menu.action(m_game, 1);
-				}
-			}
+		if (control.flash) m_effects->flash_button(control.panel);
+		applyMenu(control);
+		if (control.dispatch == instrument::Dispatch::Adjust) {
 			// See if anything changed
 			if (!m_drums && m_selectedTrack.so() != m_track_index->first) setTrack(m_selectedTrack.so());
 			else if (std::stoi(m_selectedDifficulty.so()) != to_underlying(level()))
@@ -329,21 +299,13 @@ void GuitarGraph::engine() {
 			// Sync menu items & captions
 			updateJoinMenu();
 			break;
-
-		// If the songs hasn't yet started, we want key presses to bring join menu back (not pause menu)
-		} else if (time < -2 && ev.pressed() && ev.button != input::ButtonId::GUITAR_WHAMMY && ev.button != input::ButtonId::GUITAR_GODMODE) {
+		}
+		if (control.dispatch == instrument::Dispatch::Reopen) {
 			setupJoinMenu();
 			m_menu.open();
 			break;
-		// Handle Start/Select keypresses
-		} else if (!isKeyboard()) {
-			if (ev.button == input::ButtonId::GENERIC_CANCEL) ev.button = input::ButtonId::GUITAR_GODMODE; // Select = GodMode
-			if (ev.button == input::ButtonId::GENERIC_START) { m_menu.open(); continue; }
 		}
-
-		// Disable gameplay when game is paused
-		if (m_audio.isPaused()) continue;
-
+		if (control.dispatch != instrument::Dispatch::Play || m_audio.isPaused()) continue;
 		m_engine.input(time, ev);
 		m_recorder->input(to_underlying(ev.button.id), ev.value, m_engine.whammy());
 	}

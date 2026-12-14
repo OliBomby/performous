@@ -79,3 +79,120 @@ fn menu_key_hints_and_arrow_placement_follow_the_instrument() {
     assert_eq!(right.y, y + right.step + right.step);
     assert_eq!(right.widest, 0.31 + 2. * right.step + 0.2);
 }
+
+use performous_core::{
+    input::{
+        GENERIC_CANCEL, GENERIC_START, GUITAR_GODMODE, GUITAR_GREEN, GUITAR_PICK_UP, GUITAR_RED,
+        GUITAR_WHAMMY,
+        ffi::{NavButton, SourceType},
+    },
+    instrument::ffi::{Action, Control, Dispatch},
+};
+
+fn press(device: DevType, button: u32) -> Control {
+    Control {
+        device,
+        keyboard: false,
+        lefty: false,
+        menu: false,
+        source: SourceType::JOYSTICK,
+        nav: NavButton::NONE,
+        button,
+        value: 1.0,
+    }
+}
+
+#[test]
+fn dance_releases_finish_holds_in_the_menu_and_menu_presses_never_hit_mines() {
+    let mut player = participate(-5.);
+    let mut event = press(DevType::DANCEPAD, 3);
+    event.menu = true;
+    event.nav = NavButton::START;
+    let close = player.route(event, 0.);
+    assert_eq!(
+        (close.action, close.dispatch),
+        (Action::Close, Dispatch::Adjust)
+    );
+    event.value = -0.0;
+    let release = player.route(event, 0.);
+    assert_eq!(
+        (release.action, release.dispatch),
+        (Action::Idle, Dispatch::Play)
+    );
+    event.value = 0.1;
+    event.menu = false;
+    let open = player.route(event, 0.);
+    assert_eq!((open.action, open.dispatch), (Action::Open, Dispatch::Play));
+    for button in [10, GENERIC_CANCEL, u32::MAX] {
+        assert_eq!(
+            player.route(Control { button, ..event }, 0.).dispatch,
+            Dispatch::Skip
+        );
+    }
+}
+
+#[test]
+fn drum_layers_mirror_only_specific_pads_and_keep_the_original_navigation() {
+    let mut player = participate(-5.);
+    for layer in 0..=8 {
+        for pad in 0..=10 {
+            let code = layer << 8 | pad;
+            let mut event = press(DevType::DRUMS, code);
+            event.lefty = true;
+            event.menu = true;
+            event.nav = NavButton::LEFT;
+            let route = player.route(event, 0.);
+            let expected = match layer {
+                0 | 1 if (1..=4).contains(&pad) => 5 - pad,
+                2 if pad == 2 || pad == 3 => 5 - pad,
+                _ => pad,
+            };
+            assert_eq!(route.button, layer << 8 | expected);
+            assert_eq!(route.panel, expected);
+            assert_eq!(route.flash, layer < 8 && pad < 10);
+            assert!(!route.hold);
+            assert_eq!(route.action, Action::Decrease);
+            assert_eq!(route.fret_action, 0);
+            event.source = SourceType::MIDI;
+            assert_eq!(player.route(event, 0.).button, code);
+        }
+    }
+}
+
+#[test]
+fn guitar_animations_and_menu_actions_precede_gameplay() {
+    let mut player = participate(0.);
+    player.passed = 20;
+    let mut event = press(DevType::GUITAR, GUITAR_PICK_UP);
+    let pick = player.route(event, -2.01);
+    assert!(!player.dead());
+    assert_eq!(pick.dispatch, Dispatch::Reopen);
+    assert!(pick.flash && !pick.hold && pick.panel == 0);
+    assert_eq!(player.route(event, -2.).dispatch, Dispatch::Play);
+    for button in [GUITAR_WHAMMY, GUITAR_GODMODE] {
+        let special = player.route(Control { button, ..event }, -3.);
+        assert_eq!(special.dispatch, Dispatch::Play);
+        assert!(!special.flash && !special.hold);
+    }
+    event.menu = true;
+    event.nav = NavButton::DOWN;
+    event.button = GUITAR_GREEN;
+    let green = player.route(event, 0.);
+    assert_eq!((green.action, green.fret_action), (Action::Next, -1));
+    assert!(green.flash && green.hold && green.panel == 1);
+    event.button = GUITAR_RED;
+    assert_eq!(player.route(event, 0.).fret_action, 1);
+    event.value = 0.;
+    let release = player.route(event, 0.);
+    assert_eq!(release.dispatch, Dispatch::Adjust);
+    assert!(release.hold && !release.flash);
+    assert_eq!((release.action, release.fret_action), (Action::Idle, 0));
+    event.menu = false;
+    event.button = GENERIC_START;
+    let open = player.route(event, 0.);
+    assert_eq!((open.action, open.dispatch), (Action::Open, Dispatch::Skip));
+    event.button = GENERIC_CANCEL;
+    assert_eq!(player.route(event, 0.).button, GUITAR_GODMODE);
+    event.keyboard = true;
+    assert_eq!(player.route(event, 0.).button, GENERIC_CANCEL);
+}
