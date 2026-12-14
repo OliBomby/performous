@@ -26,12 +26,12 @@ namespace {
 	}
 
 	void drawStrip(rust::Vec<textures::Vertex> const& vertices) {
-		glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
+		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 
 	void drawQuads(rust::Vec<textures::Vertex> const& vertices) {
 		for (std::size_t i = 0; i + 4 <= vertices.size(); i += 4)
-			glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + i, 4);
+			glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + i, 4);
 	}
 }
 

@@ -1224,6 +1224,28 @@ differed from the single-microphone control. The 28 single-mic, 28 silent,
 desktop tests passed on Linux release, ASan/UBSan and MinGW under Wine.
 Wine passed 262 Rust tests and a song run. Both macOS archive slices matched.
 
+### Interleaved vertices
+
+The remaining loading markers, instrument icons, solid fills, note bars
+and pitch waves use Rust `textures::Vertex` records. The C++ vertex
+builder is gone. The host still calls OpenGL and applies transforms.
+A wave starts a strip at the center vertex and skips strips of three
+vertices or less. Buffers retain capacity between draws.
+
+In the two-microphone replay a temporary probe recorded the mode, count
+and each 48-byte vertex just before the staff's OpenGL uploads.
+All 6,336 draws and 267,562 vertices matched the reference byte for byte
+(12,893,664 bytes). All four loading frames, 76 browser and search
+frames, 66 staff frames, 132 single-mic, silent, two-mic and results
+frames and 414 instrument frames also matched. Instrument replay state
+matched on guitar, drums and dance.
+
+Linux passed 268 Rust tests on stable, release and 1.88, 61 library
+tests without default features and Clippy. Linux release, ASan/UBSan
+and MinGW under Wine each passed 301 desktop tests. The sanitizer
+build completed 1,000 reload cycles. Wine passed 263 Rust tests and a
+song run. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

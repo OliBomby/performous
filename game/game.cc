@@ -75,14 +75,9 @@ void Game::drawLoading() {
 	UseShader shader(getShader(m_window, "color"));
 	for (std::size_t i = 0; i < bar.count; ++i) {
 		float cx = bar.centers[i];
-		float cy = 0;
 		float r = bar.radius;
-		glutil::VertexArray va;
-		va.vertex(cx - r, cy + r);
-		va.vertex(cx + r, cy + r);
-		va.vertex(cx - r, cy - r);
-		va.vertex(cx + r, cy - r);
-		va.draw(GL_TRIANGLE_STRIP);
+		auto marker = textures::solid(cx - r, r, cx + r, -r);
+		glutil::drawVertices(GL_TRIANGLE_STRIP, marker.vertices.data(), 4);
 	}
 }
 

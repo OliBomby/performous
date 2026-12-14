@@ -49,12 +49,16 @@ fn caps_crop_on_short_notes_and_interpolate_on_slides() {
         ..Default::default()
     };
     let short = view.bar(&n, 1.0).vertices;
-    assert_eq!(short[2].x, short[4].x);
-    assert_eq!((short[2].u, short[4].u), (0.25, 0.75));
+    assert_eq!(short[2].position[0], short[4].position[0]);
+    assert_eq!((short[2].uv[0], short[4].uv[0]), (0.25, 0.75));
     n.end = 1.0;
     let slide = view.bar(&n, 1.0).vertices;
-    assert_eq!((slide[2].u, slide[4].u), (0.5, 0.5));
-    assert!(slide[0].y > slide[2].y && slide[2].y > slide[4].y && slide[4].y > slide[6].y);
+    assert_eq!((slide[2].uv[0], slide[4].uv[0]), (0.5, 0.5));
+    assert!(
+        slide[0].position[1] > slide[2].position[1]
+            && slide[2].position[1] > slide[4].position[1]
+            && slide[4].position[1] > slide[6].position[1]
+    );
     let star = view.star(&n, 0.0, false);
     assert_eq!(star.zoom, 0.03125);
     assert_eq!(star.rotation, 0.0);
@@ -84,14 +88,28 @@ fn held_pitch_after_last_note_uses_last_valid_pitch() {
         db: -20.,
     }; 6];
     pitch[2].frequency = f64::NAN;
-    let mut vertices = Vec::new();
-    view.wave(&notes, &pitch, 440., 0.5, &mut vertices);
+    let mut mesh = graph::ffi::WaveMesh::default();
+    let color = performous_core::vocals::ffi::StarColor {
+        r: 0.1,
+        g: 0.2,
+        b: 0.3,
+        a: 0.4,
+    };
+    view.wave(&notes, &pitch, 440., 0.5, color, &mut mesh);
+    let vertices = &mesh.vertices;
     assert_eq!(vertices.len(), 8);
-    assert_eq!(vertices[3].v, 0.5);
-    assert_eq!(vertices[0].y, vertices[3].y);
-    assert!(vertices.iter().all(|v| v.x.is_finite() && v.y.is_finite()));
-    view.wave(&[], &pitch, 440., 0.5, &mut vertices);
-    assert!(vertices.is_empty());
+    assert_eq!(vertices[3].uv[1], 0.5);
+    assert_eq!(vertices[0].position[1], vertices[3].position[1]);
+    assert!(
+        vertices
+            .iter()
+            .all(|v| v.position[0].is_finite() && v.position[1].is_finite())
+    );
+    assert_eq!(vertices[3].color, [0.1, 0.2, 0.3, 1.]);
+    assert_eq!(mesh.strips.len(), 1);
+    assert_eq!((mesh.strips[0].first, mesh.strips[0].count), (3, 5));
+    view.wave(&[], &pitch, 440., 0.5, color, &mut mesh);
+    assert!(mesh.vertices.is_empty() && mesh.strips.is_empty());
 }
 
 #[test]

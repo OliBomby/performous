@@ -113,12 +113,19 @@ pub mod ffi {
         min: f32,
         max: f32,
     }
-    #[derive(Copy, Clone, Default)]
-    struct Vertex {
-        x: f32,
-        y: f32,
-        u: f32,
-        v: f32,
+    extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
+    }
+    struct Strip {
+        first: usize,
+        count: usize,
+    }
+    #[derive(Default)]
+    struct WaveMesh {
+        vertices: Vec<Vertex>,
+        strips: Vec<Strip>,
     }
     struct Star {
         x: f32,
@@ -275,13 +282,15 @@ pub mod ffi {
             pitch: &[Pitch],
             tuning: f64,
             width: f32,
-            vertices: &mut Vec<Vertex>,
+            color: StarColor,
+            mesh: &mut WaveMesh,
         );
     }
 }
 
 use crate::charts::ffi::SungNote;
-use ffi::{Bar, Color, Pitch, Range, Star, Vertex, View};
+use crate::textures::ffi::Vertex;
+use ffi::{Bar, Color, Pitch, Range, Star, View, WaveMesh};
 
 const PIXELS: f32 = 0.2;
 const STEP: f64 = 0.01;
@@ -420,13 +429,8 @@ impl View {
         let h = cap * height;
         let mut vertices = [Vertex::default(); 8];
         let mut column = |i: usize, x: f32, y: f32, u: f32| {
-            vertices[2 * i] = Vertex { x, y, u, v: 0.0 };
-            vertices[2 * i + 1] = Vertex {
-                x,
-                y: y + h,
-                u,
-                v: 1.0,
-            };
+            vertices[2 * i] = Vertex::flat(x, y, u, 0.);
+            vertices[2 * i + 1] = Vertex::flat(x, y + h, u, 1.);
         };
         column(0, x, y0, 0.0);
         if w >= 2.0 * cap {
@@ -450,9 +454,16 @@ impl View {
         pitch: &[Pitch],
         tuning: f64,
         width: f32,
-        vertices: &mut Vec<Vertex>,
+        color: crate::vocals::ffi::StarColor,
+        mesh: &mut WaveMesh,
     ) {
-        vertices.clear();
+        mesh.vertices.clear();
+        mesh.strips.clear();
+        let mut strip = 0;
+        let vertex = |x, y, u, v| Vertex {
+            color: [color.r, color.g, color.b, 1.],
+            ..Vertex::flat(x, y, u, v)
+        };
         if notes.is_empty() {
             return;
         }
@@ -502,26 +513,28 @@ impl View {
             let value = target + pitch_difference(target, frequency_to_note(s.frequency, tuning));
             let y = (f64::from(self.base_y) + value * f64::from(self.unit)) as f32;
             if last.is_nan() || (last - value).abs() > 1.0 {
-                vertices.push(Vertex { x, y, u, v: 0.5 });
+                mesh.finish_strip(strip);
+                strip = mesh.vertices.len();
+                mesh.vertices.push(vertex(x, y, u, 0.5));
             } else {
                 let mut h = (1.0 + s.db / 60.0).clamp(0.0, 1.0) + 0.5;
                 h *=
                     f64::from(width) * (1.0 + 0.2 * (f64::from(u) - 2.0 * f64::from(offset)).sin());
                 h *= f64::from(-self.unit);
-                vertices.push(Vertex {
-                    x,
-                    y: y - h as f32,
-                    u,
-                    v: 0.0,
-                });
-                vertices.push(Vertex {
-                    x,
-                    y: y + h as f32,
-                    u,
-                    v: 1.0,
-                });
+                mesh.vertices.push(vertex(x, y - h as f32, u, 0.));
+                mesh.vertices.push(vertex(x, y + h as f32, u, 1.));
             }
             last = value;
+        }
+        mesh.finish_strip(strip);
+    }
+}
+
+impl WaveMesh {
+    fn finish_strip(&mut self, first: usize) {
+        let count = self.vertices.len() - first;
+        if count > 3 {
+            self.strips.push(ffi::Strip { first, count });
         }
     }
 }

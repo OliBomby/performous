@@ -2,6 +2,7 @@
 //! deliver its pixels to a later texture, including one with the same filename.
 mod camera;
 mod geometry;
+pub use geometry::{solid, song_icon};
 mod mesh;
 pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
@@ -65,7 +66,7 @@ pub mod ffi {
         y: f32,
         uv: Uv,
     }
-    #[derive(Debug, Copy, Clone)]
+    #[derive(Debug, Copy, Clone, Default)]
     struct Vertex {
         position: [f32; 3],
         uv: [f32; 2],
@@ -73,7 +74,6 @@ pub mod ffi {
         color: [f32; 4],
     }
     #[derive(Debug)]
-
     struct Quad {
         vertices: [Vertex; 4],
         repeating: bool,
@@ -111,6 +111,8 @@ pub mod ffi {
         fn resize(self: &mut Layout, sizing: Sizing, width: f32, height: f32);
         fn left(self: &Layout) -> f32;
         fn top(self: &Layout, virtual_height: f32) -> f32;
+        fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad;
+        fn song_icon(sprite: u8, left: f32, top: f32, right: f32, bottom: f32) -> Quad;
         fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
 
         fn load_obj(filename: &[u8], scale: f32, out: &mut Vec<Vertex>) -> Result<()>;

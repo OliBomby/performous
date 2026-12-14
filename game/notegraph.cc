@@ -16,10 +16,8 @@ NoteGraph::NoteGraph(VocalTrack& vocal):
 
 namespace {
 	void drawNotebar(Window& window, Texture const& texture, notegraph::Bar const& bar) {
-		glutil::VertexArray va;
 		UseTexture tblock(window, texture);
-		for (auto const& p: bar.vertices) va.texCoord(p.u, p.v).vertex(p.x, p.y);
-		va.draw();
+		glutil::drawVertices(GL_TRIANGLE_STRIP, bar.vertices.data(), 8);
 	}
 }
 
@@ -70,13 +68,6 @@ void NoteGraph::drawNotes(Window& window, notegraph::StaffFrame const& frame) {
 	}
 }
 
-namespace {
-	void strip(glutil::VertexArray& va) {
-		if (va.size() > 3) va.draw();
-		va.clear();
-	}
-}
-
 void NoteGraph::drawWaves(Window& window, Database const& database, notegraph::StaffFrame const& frame) {
 	if (m_vocal.line.notes.empty()) return; // Cannot draw without notes
 	UseTexture tblock(window, m_wave);
@@ -84,13 +75,8 @@ void NoteGraph::drawWaves(Window& window, Database const& database, notegraph::S
 		auto const& wave = database.cur->wave(index);
 		if (wave.name != m_vocal.name) continue;
 		auto const& pitch = wave.pitch;
-		frame.view.wave(chart(), {pitch.data(), pitch.size()}, m_vocal.tuning, frame.wave_width, m_waveVertices);
-		glutil::VertexArray va;
-		glmath::vec4 color(wave.color.r, wave.color.g, wave.color.b, 1.0f);
-		for (auto const& p: m_waveVertices) {
-			if (p.v == 0.5f) strip(va);
-			va.texCoord(p.u, p.v).color(color).vertex(p.x, p.y);
-		}
-		strip(va);
+		frame.view.wave(chart(), {pitch.data(), pitch.size()}, m_vocal.tuning, frame.wave_width, wave.color, m_mesh);
+		for (auto const& strip: m_mesh.strips)
+			glutil::drawVertices(GL_TRIANGLE_STRIP, m_mesh.vertices.data() + strip.first, static_cast<GLsizei>(strip.count));
 	}
 }

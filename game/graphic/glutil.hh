@@ -70,64 +70,8 @@ namespace glutil {
 	}; // 32 bytes
 	// Total 368 bytes
 
-	/// Handy vertex array capable of drawing itself
-	class VertexArray {
-	private:
-		std::vector<VertexInfo> m_vertices;
-		static constexpr VertexInfo defaultVertex() {
-			return {{}, {}, {}, {1.0f, 1.0f, 1.0f, 1.0f}};
-		}
-		VertexInfo m_vert = defaultVertex();
-	public:
-		VertexArray& vertex(float x, float y, float z = 0.0f) {
-			return vertex(glmath::vec3(x, y, z));
-		}
-
-		VertexArray& vertex(glmath::vec3 const& v) {
-			m_vert.position = {v.x, v.y, v.z};
-			m_vertices.push_back(m_vert);
-			m_vert = defaultVertex();
-			return *this;
-		}
-
-		VertexArray& normal(float x, float y, float z) {
-			return normal(glmath::vec3(x, y, z));
-		}
-
-		VertexArray& normal(glmath::vec3 const& v) {
-			m_vert.normal = {v.x, v.y, v.z};
-			return *this;
-		}
-
-		VertexArray& texCoord(float s, float t) {
-			return texCoord(glmath::vec2(s, t));
-		}
-
-		VertexArray& texCoord(glmath::vec2 const& v) {
-			m_vert.uv = {v.x, v.y};
-			return *this;
-		}
-
-		VertexArray& color(glmath::vec4 const& v) {
-			m_vert.color = {v.x, v.y, v.z, v.w};
-			return *this;
-		}
-
-		void draw(GLint mode = GL_TRIANGLE_STRIP);
-		static void drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count);
-
-		bool empty() const {
-			return m_vertices.empty();
-		}
-
-		GLsizei size() const {
-			return static_cast<int>(m_vertices.size());
-		}
-		
-		static GLsizei stride() { return sizeof(VertexInfo); }
-		
-		void clear();
-	};
+	// Rust produces the interleaved vertices for every draw.
+	void drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count);
 
 	/// Wrapper struct for RAII
 	struct UseDepthTest {

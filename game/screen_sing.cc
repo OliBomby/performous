@@ -427,13 +427,9 @@ namespace {
 	void fillBG(Window& window, float aspect) {
 		Dimensions dim(aspect);
 		dim.fixedWidth(1.0f);
-		glutil::VertexArray va;
-		va.texCoord(0,0).vertex(dim.x1(), dim.y1());
-		va.texCoord(0,0).vertex(dim.x2(), dim.y1());
-		va.texCoord(0,0).vertex(dim.x1(), dim.y2());
-		va.texCoord(0,0).vertex(dim.x2(), dim.y2());
+		auto quad = textures::solid(dim.x1(), dim.y1(), dim.x2(), dim.y2());
 		getShader(window, "texture").bind();
-		va.draw();
+		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 	}
 }
 

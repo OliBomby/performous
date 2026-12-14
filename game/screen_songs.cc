@@ -302,21 +302,6 @@ void ScreenSongs::drawCovers() {
 	}
 }
 
-namespace {
-	float getIconTex(int i) {
-		static int iconcount = 8;
-		return static_cast<float>(i-1)/float(iconcount);
-	}
-	void drawIcon(int i, Dimensions const& dim) {
-		glutil::VertexArray va;
-		va.texCoord(getIconTex(i), 0.0f).vertex(dim.x1(), dim.y1());
-		va.texCoord(getIconTex(i), 1.0f).vertex(dim.x1(), dim.y2());
-		va.texCoord(getIconTex(i + 1), 0.0f).vertex(dim.x2(), dim.y1());
-		va.texCoord(getIconTex(i + 1), 1.0f).vertex(dim.x2(), dim.y2());
-		va.draw();
-	}
-}
-
 void ScreenSongs::drawInstruments(Dimensions dim) const {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
@@ -328,6 +313,8 @@ void ScreenSongs::drawInstruments(Dimensions dim) const {
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
 	for (std::size_t i = 0; i < layout.count; ++i) {
 		auto const& icon = layout.entries[i];
-		drawIcon(icon.sprite, dim.left(icon.x));
+		dim.left(icon.x);
+		auto quad = textures::song_icon(icon.sprite, dim.x1(), dim.y1(), dim.x2(), dim.y2());
+		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 	}
 }

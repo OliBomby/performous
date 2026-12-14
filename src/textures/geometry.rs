@@ -2,6 +2,46 @@
 //! textured triangle strip. Preserve the order of the original f32 operations.
 use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex};
 
+impl Vertex {
+    pub(crate) fn flat(x: f32, y: f32, u: f32, v: f32) -> Self {
+        Self {
+            position: [x, y, 0.],
+            uv: [u, v],
+            normal: [0.; 3],
+            color: [1.; 4],
+        }
+    }
+}
+
+/// Solid fills sample a single texel. The loading bar passes its lower
+/// edge first, which also preserves the winding of the original strip.
+pub fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad {
+    Quad {
+        vertices: [
+            Vertex::flat(left, top, 0., 0.),
+            Vertex::flat(right, top, 0., 0.),
+            Vertex::flat(left, bottom, 0., 0.),
+            Vertex::flat(right, bottom, 0., 0.),
+        ],
+        repeating: false,
+    }
+}
+
+/// The eight song icons share a horizontal atlas and use column-first strips.
+pub fn song_icon(sprite: u8, left: f32, top: f32, right: f32, bottom: f32) -> Quad {
+    let u = (f32::from(sprite) - 1.) / 8.;
+    let end = f32::from(sprite) / 8.;
+    Quad {
+        vertices: [
+            Vertex::flat(left, top, u, 0.),
+            Vertex::flat(left, bottom, u, 1.),
+            Vertex::flat(right, top, end, 0.),
+            Vertex::flat(right, bottom, end, 1.),
+        ],
+        repeating: false,
+    }
+}
+
 impl Layout {
     pub fn resize(&mut self, sizing: Sizing, width: f32, height: f32) {
         let by_height = match sizing {

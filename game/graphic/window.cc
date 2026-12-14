@@ -215,7 +215,7 @@ void Window::initBuffers() {
 	glBindBuffer(GL_UNIFORM_BUFFER, Window::m_ubo);
 	glBufferData(GL_UNIFORM_BUFFER, glutil::danceNoteUniforms::offset() + glutil::danceNoteUniforms::size(), nullptr, GL_DYNAMIC_DRAW);
 
-	GLsizei stride = glutil::VertexArray::stride();
+	GLsizei stride = sizeof(glutil::VertexInfo);
 	glBindBuffer(GL_ARRAY_BUFFER, Window::m_vbo);
 
 	glEnableVertexAttribArray(vertPos);

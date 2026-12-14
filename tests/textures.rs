@@ -206,3 +206,23 @@ fn progress_and_level_meters_keep_anchored_and_sliding_end_caps() {
     bar.direction = Direction::Circular;
     assert!(bar.fill(1., 8., 16.).is_err());
 }
+
+#[test]
+fn fills_and_song_icons_keep_distinct_strip_orders() {
+    use performous_core::textures::{solid, song_icon};
+    let loading = solid(2., 1., 4., -1.).vertices;
+    assert_eq!(loading[1].position, [4., 1., 0.]);
+    assert_eq!(loading[2].position, [2., -1., 0.]);
+    assert!(
+        loading
+            .iter()
+            .all(|v| v.uv == [0.; 2] && v.normal == [0.; 3] && v.color == [1.; 4])
+    );
+    for sprite in 1..=8 {
+        let icon = song_icon(sprite, 2., -1., 4., 1.).vertices;
+        assert_eq!(icon[1].position, [2., 1., 0.]);
+        assert_eq!(icon[2].position, [4., -1., 0.]);
+        assert_eq!(icon[1].uv, [f32::from(sprite - 1) / 8., 1.]);
+        assert_eq!(icon[2].uv, [f32::from(sprite) / 8., 0.]);
+    }
+}

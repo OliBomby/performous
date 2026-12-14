@@ -15,19 +15,11 @@ namespace glutil {
 		return static_cast<GLintptr>(result);
 	}
 
-	void VertexArray::clear() {
-		m_vertices.clear();
-	}
-
-	void VertexArray::draw(GLint mode) {
-		drawVertices(mode, m_vertices.data(), size());
-	}
-
-	void VertexArray::drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count) {
+	void drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count) {
 		GLErrorChecker glerror("VertexArray::draw");
 		if (!count) return;
 
-		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stride()) * count, vertices, GL_DYNAMIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(sizeof(VertexInfo)) * count, vertices, GL_DYNAMIC_DRAW);
 
 		glerror.check("draw arrays");
 		glDrawArrays(mode, 0, count);

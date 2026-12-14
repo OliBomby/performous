@@ -36,6 +36,6 @@ class NoteGraph {
 	Texture m_notebargold;
 	Texture m_notebargold_hl;
 	rust::Box<notegraph::Graph> m_graph;
-	rust::Vec<notegraph::Vertex> m_waveVertices;
+	notegraph::WaveMesh m_mesh;
 };
 

@@ -13,9 +13,9 @@ void Object3d::draw(Window& window) {
 	UseShader us(getShader(window, "3dobject"));
 	if (m_texture) {
 		UseTexture tex(window, *m_texture);
-		glutil::VertexArray::drawVertices(GL_TRIANGLES, m_vertices.data(), static_cast<GLsizei>(m_vertices.size()));
+		glutil::drawVertices(GL_TRIANGLES, m_vertices.data(), static_cast<GLsizei>(m_vertices.size()));
 	} else {
-		glutil::VertexArray::drawVertices(GL_TRIANGLES, m_vertices.data(), static_cast<GLsizei>(m_vertices.size()));
+		glutil::drawVertices(GL_TRIANGLES, m_vertices.data(), static_cast<GLsizei>(m_vertices.size()));
 	}
 }
 

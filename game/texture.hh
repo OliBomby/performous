@@ -117,7 +117,7 @@ template <GLenum Type> void OpenGLTexture<Type>::drawQuad(Window& window, textur
 	glTexParameterf(type(), GL_TEXTURE_WRAP_S, wrap);
 	glTexParameterf(type(), GL_TEXTURE_WRAP_T, wrap);
 	glerror.check("repeat mode");
-	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
+	glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 }
 
 template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex) const {

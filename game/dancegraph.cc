@@ -114,7 +114,7 @@ void DanceGraph::drawArrow(int panel, Texture& tex, bool hold) {
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(tex.type(), tex.id());
 	auto icon = dance::icon(panel, hold);
-	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, icon.vertices.data(), 4);
+	glutil::drawVertices(GL_TRIANGLE_STRIP, icon.vertices.data(), 4);
 }
 
 /// Draws the dance graph
@@ -159,7 +159,7 @@ void DanceGraph::drawBeats(double time) {
 	auto& window = m_game.getWindow();
 	UseTexture tex(window, m_beat);
 	dance::beat_strip(time, {m_song.timeline.beats.data(), m_song.timeline.beats.size()}, m_layout, m_beats);
-	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
+	glutil::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
 }
 
 void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, double time) {
@@ -178,7 +178,7 @@ void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, do
 			drawArrow(panel, m_arrows_hold, true);
 			if (arrow.length > 0) {
 				auto tail = dance::tail(panel, arrow);
-				glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
+				glutil::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
 			}
 		} else {
 			drawArrow(note.mine ? -1 : panel, note.mine ? m_mine : m_arrows);
