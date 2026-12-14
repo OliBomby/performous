@@ -7,7 +7,7 @@
 #include "graphic/color_trans.hh"
 #include "log.hh"
 #include "screen.hh"
-#include "util.hh"
+#include "rust/cxx.h"
 
 #include <thread>
 #include <stdexcept>
@@ -15,33 +15,41 @@
 
 Game::Game(Window& window):
   m_window(window),
-  m_messagePopup(0.0, 1.0), m_textMessage(findFile("message_text.svg"), config["graphic/text_lod"].f()),
-  m_loadingProgress(0.0f), m_logo(findFile("logo.svg")), m_logoAnim(0.0, 0.5)
+  m_textMessage(findFile("message_text.svg"), config["graphic/text_lod"].f()),
+  m_logo(findFile("logo.svg"))
 {
 	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
 	m_textMessage.dimensions.middle().center(-0.05f);
 }
 
+void Game::addScreen(std::unique_ptr<Screen> screen) {
+	auto name = screen->getName();
+	screens.push_back(std::move(screen));
+	if (!m_state->register_screen(rust::String(name))) screens.pop_back();
+}
+
 void Game::activateScreen(std::string const& name) {
-	newScreen = getScreen(name);
+	try { m_state->activate(name); }
+	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
 }
 
 void Game::updateScreen() {
-	if (!newScreen) return;
-	Screen* s = newScreen;  // A local copy in case exit() or enter() want to change screens again
-	newScreen = nullptr;
-	if (currentScreen) currentScreen->exit();
-	currentScreen = nullptr;  // Exception safety, do not remove
-	s->enter();
-	currentScreen = s;
+	auto next = m_state->next_screen();
+	if (!next.present) return;
+	if (auto screen = getCurrentScreen()) screen->exit();
+	m_state->entered({});  // A failed enter must leave no active screen.
+	screens.at(next.index)->enter();
+	m_state->entered(next);
+}
+
+Screen* Game::getCurrentScreen() {
+	auto current = m_state->current();
+	return current.present ? screens.at(current.index).get() : nullptr;
 }
 
 Screen* Game::getScreen(std::string const& name) {
-	auto it = screens.find(name);
-	if (it != screens.end()){
-		return it->second.get();
-	}
-	throw std::invalid_argument("Screen " + name + " does not exist");
+	try { return screens.at(m_state->find(name)).get(); }
+	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
 }
 
 void Game::prepareScreen() {
@@ -55,9 +63,7 @@ void Game::drawScreen() {
 }
 
 void Game::loading(std::string const& message, float progress) {
-	// TODO: Create a better one, this is quite ugly
-	flashMessage(message + " " + std::to_string(int(round(progress*100))) + "%", 0.0f, 0.5f, 0.2f);
-	m_loadingProgress = progress;
+	flashMessage(std::string(m_state->loading(message, progress)), 0.0f, 0.5f, 0.2f);
 	m_window.blank();
 	m_window.render(*this, [this] { drawLoading(); });
 	m_window.swap();
@@ -66,16 +72,13 @@ void Game::loading(std::string const& message, float progress) {
 void Game::drawLoading() {
 	drawLogo();
 	drawNotifications();
-	const int maxi = 20;
-	const float x = 0.3f;
-	const float spacing = 0.01f;
-	const float sq_size = (2*x - (maxi-1)*spacing) / maxi;
-	for (float f = 0.0f; f <= m_loadingProgress * maxi; ++f) {
-		ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, (m_loadingProgress + 1.0f)*0.5f));
-		UseShader shader(getShader(m_window, "color"));
-		float cx = -x + f * (sq_size + spacing);
+	auto bar = m_state->loading_bar();
+	ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, bar.alpha));
+	UseShader shader(getShader(m_window, "color"));
+	for (std::size_t i = 0; i < bar.count; ++i) {
+		float cx = bar.centers[i];
 		float cy = 0;
-		float r = sq_size/2;
+		float r = bar.radius;
 		glutil::VertexArray va;
 		va.vertex(cx - r, cy + r);
 		va.vertex(cx + r, cy + r);
@@ -95,15 +98,11 @@ void Game::fatalError(std::string const& message) {
 
 void Game::flashMessage(std::string const& message, float fadeIn, float hold, float fadeOut) {
 	m_message = message;
-	m_timeToFadeIn = fadeIn;
-	m_timeToShow = hold;
-	m_timeToFadeOut = fadeOut;
-	m_messagePopup.setTarget(fadeIn + hold + fadeOut);
-	m_messagePopup.setValue(0.0);
+	m_state->flash(fadeIn, hold, fadeOut);
 }
 
 void Game::dialog(std::string const& text) {
-	m_dialogTimeOut.setValue(10);
+	m_state->dialog();
 	m_dialog = std::make_unique<Dialog>(text);
 }
 
@@ -114,42 +113,31 @@ bool Game::closeDialog() {
 }
 
 void Game::drawLogo() {
-	m_logo.dimensions.fixedHeight(0.1f).left(-0.45f).screenTop(-0.1f + 0.11f * static_cast<float>(smoothstep(m_logoAnim.get())));
+	m_logo.dimensions.fixedHeight(0.1f).left(-0.45f).screenTop(m_state->logo_y());
 	m_logo.draw(m_window);
 }
 
 void Game::drawNotifications() {
-	double time = m_messagePopup.get();
-	if (time != 0.0) {
-		bool haveToFadeIn = time <= (m_timeToFadeIn); // Is this fade in?
-		bool haveToFadeOut = time >= (m_messagePopup.getTarget() - m_timeToFadeOut); // Is this fade out?
-		float fadeValue = 1.0f;
-
-		if (haveToFadeIn) { // Fade in
-			fadeValue = float(time / m_timeToFadeIn); // Calculate animation value
-		} else if (haveToFadeOut) { // Fade out
-			fadeValue = float((m_messagePopup.getTarget() - time) / m_timeToFadeOut); // Calculate animation value
-			if (time >= m_messagePopup.getTarget()) m_messagePopup.setTarget(0.0, true); // Reset if fade out finished
-		}
-
-		ColorTrans c(m_window, Color::alpha(fadeValue));
-		m_textMessage.draw(m_window, m_message); // Draw the message
+	auto flash = m_state->message();
+	if (flash.visible) {
+		ColorTrans c(m_window, Color::alpha(flash.alpha));
+		m_textMessage.draw(m_window, m_message);
 	}
 	// Dialog
 	if (m_dialog) {
 		m_dialog->draw(m_window);
-		if(m_dialogTimeOut.get() == 0) closeDialog();
+		if (m_state->dialog_expired()) closeDialog();
 	}
 }
 
 void Game::finished() {
-	m_finished = true;
+	m_state->finish();
 }
 
 Game::~Game() {
-	if (currentScreen) currentScreen->exit();
+	if (auto screen = getCurrentScreen()) screen->exit();
 }
 
 bool Game::isFinished() {
-	return m_finished;
+	return m_state->finished();
 }

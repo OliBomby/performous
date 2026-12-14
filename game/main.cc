@@ -43,7 +43,9 @@
 #include <thread>
 #include <vector>
 
-bool g_take_screenshot = false;
+static std::int64_t frameTime() {
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+}
 
 static void checkEvents(Game& gm, Time eventTime) {
 	Window& window = gm.window();
@@ -55,39 +57,25 @@ static void checkEvents(Game& gm, Time eventTime) {
 		if (type == SDL_WINDOWEVENT) window.event(event.window.event, event.window.data1, event.window.data2);
 		if (type == SDL_QUIT) gm.finished();
 		if (type == SDL_KEYDOWN) {
-			SDL_Scancode key  = event.key.keysym.scancode;
-			std::uint16_t mod = event.key.keysym.mod;
-			bool altEnter = (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) && mod & KMOD_ALT;  // Alt+Enter
-			bool modF = key == SDL_SCANCODE_F && mod & KMOD_CTRL && mod & KMOD_GUI;  // MacOS Ctrl+Cmd+F
-			if (altEnter || modF || key == SDL_SCANCODE_F11) {
-				config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
-				continue; // Already handled here...
-			}
-			if (key == SDL_SCANCODE_PRINTSCREEN || (key == SDL_SCANCODE_F12 && (mod & Platform::shortcutModifier()))) {
-				g_take_screenshot = true;
-				continue; // Already handled here...
-			}
-			if (key == SDL_SCANCODE_F4 && mod & KMOD_ALT) {
-				gm.finished();
-				continue; // Already handled here...
+			auto const& sym = event.key.keysym;
+			switch (gm.runtime().key(sym.scancode, sym.mod, Platform::shortcutModifier())) {
+				case desktop::Key::Fullscreen:
+					config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
+					continue;
+				case desktop::Key::Handled: continue;
+				case desktop::Key::Forward: break;
 			}
 		}
 		// Screens always receive SDL events that were not already handled here
 		gm.getCurrentScreen()->manageEvent(event);
 	}
 	for (input::NavEvent event; gm.controllers.getNav(event); ) {
-		input::NavButton nav = event.button;
-		// Volume control
-		if (nav == input::NavButton::VOLUME_UP || nav == input::NavButton::VOLUME_DOWN) {
-			std::string curS = gm.getCurrentScreen()->getName();
-			// Pick proper setting
-			std::string which_vol = (curS == "Sing" || curS == "Practice")
-			  ? "audio/music_volume" : "audio/preview_volume";
-			// Adjust value
-			if (nav == input::NavButton::VOLUME_UP) ++config[which_vol]; else --config[which_vol];
-			// Show message
-			gm.flashMessage(config[which_vol].getShortDesc() + ": " + config[which_vol].getValue());
-			continue; // Already handled here...
+		auto volume = gm.runtime().volume(event.button);
+		if (volume.direction) {
+			auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];
+			if (volume.direction > 0) ++item; else --item;
+			gm.flashMessage(item.getShortDesc() + ": " + item.getValue());
+			continue;
 		}
 		// If a dialog is open, any nav event will close it
 		if (gm.isDialogOpen()) { gm.closeDialog(); }
@@ -116,19 +104,8 @@ void mainLoop(std::string const& songlist) {
 
 	// Load audio samples
 	gm.loading(_("Loading audio samples..."), 0.5f);
-	audio.loadSample("drum bass", findFile("sounds/drum_bass.ogg"));
-	audio.loadSample("drum snare", findFile("sounds/drum_snare.ogg"));
-	audio.loadSample("drum hi-hat", findFile("sounds/drum_hi-hat.ogg"));
-	audio.loadSample("drum tom1", findFile("sounds/drum_tom1.ogg"));
-	audio.loadSample("drum cymbal", findFile("sounds/drum_cymbal.ogg"));
-	//audio.loadSample("drum tom2", findFile("sounds/drum_tom2.ogg"));
-	audio.loadSample("guitar fail1", findFile("sounds/guitar_fail1.ogg"));
-	audio.loadSample("guitar fail2", findFile("sounds/guitar_fail2.ogg"));
-	audio.loadSample("guitar fail3", findFile("sounds/guitar_fail3.ogg"));
-	audio.loadSample("guitar fail4", findFile("sounds/guitar_fail4.ogg"));
-	audio.loadSample("guitar fail5", findFile("sounds/guitar_fail5.ogg"));
-	audio.loadSample("guitar fail6", findFile("sounds/guitar_fail6.ogg"));
-	audio.loadSample("notice.ogg",findFile("notice.ogg"));
+	for (auto const& sample: desktop::samples())
+		audio.loadSample(std::string(sample.name), findFile(std::string(sample.filename)));
 	// Load screens
 	gm.loading(_("Creating screens..."), 0.7f);
 	gm.addScreen(std::make_unique<ScreenIntro>(gm, "Intro", audio));
@@ -145,8 +122,7 @@ void mainLoop(std::string const& songlist) {
 	gm.loading(_("Loading complete!"), 1.0f);
 	WebServer server(gm, songs);
 	// Main loop
-	auto time = Clock::now();
-	unsigned frames = 0;
+	gm.runtime().start_clock(frameTime());
 	SpdLogger::info(LogSystem::LOGGER, "Assets loaded, entering main loop.");
 	while (!gm.isFinished()) {
 		Profiler prof("mainloop");
@@ -158,7 +134,7 @@ void mainLoop(std::string const& songlist) {
 			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
 			songs.displayedAlert = true;
 		}
-		if (g_take_screenshot) {
+		if (gm.runtime().take_screenshot()) {
 			try {
 				window.screenshot();
 				gm.flashMessage(_("Screenshot taken!"));
@@ -166,7 +142,6 @@ void mainLoop(std::string const& songlist) {
 				SpdLogger::error(LogSystem::IMAGE, "Screenshot failed, exception={}", e.what());
 				gm.flashMessage(_("Screenshot failed!"));
 			}
-			g_take_screenshot = false;
 		}
 		gm.updateScreen();  // exit/enter, any exception is fatal error
 		if (benchmarking) prof("misc");
@@ -184,17 +159,12 @@ void mainLoop(std::string const& songlist) {
 			gm.prepareScreen();
 			browserLock.unlock();
 			if (benchmarking) { glFinish(); prof("textures"); }
-			if (benchmarking) {
-				++frames;
-				if (Clock::now() - time > 1s) {
-					gm.flashMessage(fmt::format("{} FPS", frames));
-					time += 1s;
-					frames = 0;
-				}
-			} else {
-				std::this_thread::sleep_until(time + 10ms); // Max 100 FPS
-				time = Clock::now();
-				frames = 0;
+			auto frame = gm.runtime().frame(benchmarking, benchmarking ? frameTime() : 0);
+			if (frame.fps) gm.flashMessage(fmt::format("{} FPS", frame.fps));
+			if (!benchmarking) {
+				auto deadline = std::chrono::nanoseconds(frame.wait_until);
+				std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(deadline)));
+				gm.runtime().start_clock(frameTime());
 			}
 			if (benchmarking) prof("fpsctrl");
 			// Process events for the next frame

@@ -3,6 +3,7 @@ fn main() {
     let bridges = [
         "src/dance.rs",
         "src/database.rs",
+        "src/game.rs",
         "src/animation.rs",
         "src/graph.rs",
         "src/guitar.rs",

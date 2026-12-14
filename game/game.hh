@@ -2,6 +2,8 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+#include "performous-core/src/game.rs.h"
 
 #include "animvalue.hh"
 #include "opengl_text.hh"
@@ -18,9 +20,8 @@ class Game {
 	Game(Window& window);
 	~Game();
 	/// Adds a screen to the manager
-	void addScreen(std::unique_ptr<Screen> s) {
-		screens.insert(std::make_pair(s->getName(), std::move(s)));
-	}
+	void addScreen(std::unique_ptr<Screen> s);
+	desktop::Desktop& runtime() { return *m_state; }
 	/// Switches active screen
 	void activateScreen(std::string const& name);
 	/// Does actual switching of screens (if necessary)
@@ -30,9 +31,9 @@ class Game {
 	/// Draws the current screen and possible transition effects
 	void drawScreen();
 	/// Reload OpenGL resources (after fullscreen toggle etc)
-	void reloadGL() { if (currentScreen) currentScreen->reloadGL(); }
+	void reloadGL() { if (auto screen = getCurrentScreen()) screen->reloadGL(); }
 	/// Returns pointer to current Screen
-	Screen* getCurrentScreen() { return currentScreen; }
+	Screen* getCurrentScreen();
 	/// Returns pointer to Screen for given name
 	Screen* getScreen(std::string const& name);
 	/// Returns a reference to the window
@@ -60,7 +61,7 @@ class Game {
 	/// Returns finished state
 	bool isFinished();
 	/// Show performous logo
-	void showLogo(bool show = true) { m_logoAnim.setTarget(show ? 1.0 : 0.0); }
+	void showLogo(bool show = true) { m_state->show_logo(show); }
 	/// Draw the logo
 	void drawLogo();
 	///global playlist access
@@ -81,23 +82,12 @@ public:
 	input::Controllers controllers;
 
 private:
-	bool m_finished = false;
-	typedef std::map<std::string, std::unique_ptr<Screen>> screenmap_t;
-	screenmap_t screens;
-	Screen* newScreen = nullptr;
-	Screen* currentScreen = nullptr;
+	rust::Box<desktop::Desktop> m_state = desktop::desktop();
+	std::vector<std::unique_ptr<Screen>> screens;
 	PlayList currentPlaylist;
-	// Flash messages members
-	float m_timeToFadeIn;
-	float m_timeToFadeOut;
-	float m_timeToShow;
 	std::string m_message;
-	AnimValue m_messagePopup;
 	SvgTxtTheme m_textMessage;
-	float m_loadingProgress;
 	Texture m_logo;
-	AnimValue m_logoAnim;
-	AnimValue m_dialogTimeOut;
 	// Dialog members
 	std::unique_ptr<Dialog> m_dialog;
 #ifdef USE_WEBSERVER
