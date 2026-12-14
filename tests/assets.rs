@@ -184,7 +184,7 @@ fn unix_resource_names_retain_non_utf8_bytes() {
 
 #[test]
 fn profiler_rotates_five_generations_and_truncates_the_live_file() {
-    use performous_core::assets::open_log;
+    use performous_core::logging::open_log;
     let temp = Temp::new();
     let live = temp.0.join("profiler.txt");
     for id in 0..7 {
@@ -266,7 +266,7 @@ fn song_folders_keep_system_priority_and_repeated_roots() {
 
 #[test]
 fn rotating_desktop_log_keeps_five_backups_and_preserves_binary_messages() {
-    use performous_core::assets::open_log;
+    use performous_core::logging::open_log;
     let temp = Temp::new();
     let live = temp.0.join("é/infolog.txt");
     for id in 0..7 {
@@ -287,7 +287,7 @@ fn rotating_desktop_log_keeps_five_backups_and_preserves_binary_messages() {
 
 #[test]
 fn blocked_log_rotation_leaves_the_live_file_intact() {
-    use performous_core::assets::open_log;
+    use performous_core::logging::open_log;
     let temp = Temp::new();
     let live = temp.put("infolog.txt");
     fs::create_dir(live.with_extension("1.txt")).unwrap();
@@ -297,7 +297,7 @@ fn blocked_log_rotation_leaves_the_live_file_intact() {
 
 #[test]
 fn size_rollover_happens_after_three_mib_only_for_the_main_log() {
-    use performous_core::assets::open_log;
+    use performous_core::logging::open_log;
     let temp = Temp::new();
     for rolling in [true, false] {
         let live = temp.0.join(if rolling {
@@ -321,7 +321,7 @@ fn size_rollover_happens_after_three_mib_only_for_the_main_log() {
 #[cfg(windows)]
 #[test]
 fn windows_reader_without_delete_sharing_keeps_its_log() {
-    use performous_core::assets::open_log;
+    use performous_core::logging::open_log;
     use std::os::windows::fs::OpenOptionsExt;
     let temp = Temp::new();
     let live = temp.put("infolog.txt");

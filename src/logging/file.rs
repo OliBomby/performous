@@ -1,5 +1,5 @@
 //! Buffered desktop logs. The caller serializes access on the logging worker.
-use super::path;
+use crate::library::path;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};

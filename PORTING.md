@@ -1355,7 +1355,7 @@ in the isolated run.
 
 ### Desktop log rotation
 
-`src/assets/log_file.rs` owns the buffered log files, startup rotation,
+`src/logging/file.rs` owns the buffered log files, startup rotation,
 five generations of history and the 3 MiB limit on main log messages.
 The C++ logger still queues and formats messages. Reading the profiler
 filename no longer rotates an open file. If either log cannot be opened
@@ -1368,6 +1368,11 @@ The previous package displayed a fatal rename error and truncated the
 file. The replacement loaded a song and exited normally with exactly the
 same pre-existing log bytes. The Windows Rust test also exercises reopening
 after releasing the handle. Native Windows testing is still needed.
+
+The desktop reads stderr in blocks of up to 4096 bytes. Rust reassembles
+lines, filters the logger's own output and classifies indented error
+continuations. Fragment tests preserve arbitrary bytes and the original
+treatment of an unterminated final line.
 
 ### Chart parsing and replay state
 

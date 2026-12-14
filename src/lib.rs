@@ -21,6 +21,7 @@ pub mod image;
 pub mod input;
 pub mod instrument;
 pub mod library;
+pub mod logging;
 pub mod menu;
 pub mod midi;
 mod number;

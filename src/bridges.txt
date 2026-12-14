@@ -6,6 +6,7 @@ src/display.rs
 src/shader.rs
 src/animation.rs
 src/assets.rs
+src/logging.rs
 src/graph.rs
 src/guitar.rs
 src/input.rs

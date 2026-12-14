@@ -3,6 +3,7 @@
 #include "configuration.hh"
 #include "assets.hh"
 #include "platform.hh"
+#include "performous-core/src/logging.rs.h"
 #include "util.hh"
 
 #include <boost/iostreams/device/file_descriptor.hpp>
@@ -21,6 +22,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstdio>
 #include <ctime>
@@ -35,7 +37,6 @@
 #include <vector>
 
 #if (BOOST_OS_WINDOWS)
-#include <cstdint>
 
 // These values were gotten from wincon.h
 
@@ -120,27 +121,21 @@ struct StderrGrabber {
 		std::cerr.rdbuf(stream.rdbuf());
 		SpdLogger::info(LogSystem::STDERR, "Standard error output redirected here.");
 		logger = std::async(std::launch::async, [fdpipe = fd[0]] {
-			std::string line;
-			unsigned count = 0;
-			bool inError = false;  // The indented lines after an error belong to it (like Xlib's request details)
-			for (char ch; read(fdpipe, &ch, 1) == 1;) {
-				line += ch;
-				if (ch != '\n') continue;
-
-				if ((line.size() < 13 || line.compare(9, 4, "]:::") != 0) && line.find(" / ERROR") == std::string::npos) { // Don't forward our own errors.
-					// Errors of libraries show on the console too (such as Xlib's, just before it exits)
-					inError = line.find("rror") != std::string::npos || (inError && line.front() == ' ');
-					std::string_view const text(line.data(), line.size() - 1);  // Without the newline
-					if (inError) SpdLogger::warn(LogSystem::STDERR, "stderr redirect: {}", text);
+			auto lines = logging::redirect();
+			std::array<std::uint8_t, 4096> block;
+			while (true) {
+				auto n = read(fdpipe, block.data(), block.size());
+				if (n <= 0) break;
+				lines->feed({block.data(), static_cast<std::size_t>(n)});
+				while (lines->advance()) {
+					auto bytes = lines->text();
+					std::string_view text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
+					if (lines->warning()) SpdLogger::warn(LogSystem::STDERR, "stderr redirect: {}", text);
 					else SpdLogger::info(LogSystem::STDERR, "stderr redirect: {}", text);
-					++count;
 				}
-				line.clear();
 			}
-			close(fdpipe);  // Close this end of pipe
-			if (count > 0) {
-				SpdLogger::notice(LogSystem::STDERR, "{} messages redirected to log.", count);
-			}
+			close(fdpipe);
+			if (lines->count()) SpdLogger::notice(LogSystem::STDERR, "{} messages redirected to log.", lines->count());
 		});
 	}
 	~StderrGrabber() {
@@ -160,7 +155,7 @@ namespace {  // Not in SpdLogger, so that log.hh doesn't need the sink headers.
 	std::shared_ptr<spdlog::sinks::dist_sink_mt> m_sink;
 	// spdlog still formats and queues the messages. Rust owns the files.
 	class LogFileSink final : public spdlog::sinks::base_sink<std::mutex> {
-		rust::Box<assets::LogFile> file;
+		rust::Box<logging::LogFile> file;
 		void sink_it_(spdlog::details::log_msg const& message) override {
 			spdlog::memory_buf_t line;
 			formatter_->format(message, line);
@@ -169,7 +164,7 @@ namespace {  // Not in SpdLogger, so that log.hh doesn't need the sink headers.
 		void flush_() override { file->flush(); }
 	  public:
 		LogFileSink(fs::path const& path, std::string const& header, bool rolling)
-			: file(assets::open_log(assets::bytes(path.u8string()), assets::bytes(header), rolling)) {}
+			: file(logging::open_log(assets::bytes(path.u8string()), assets::bytes(header), rolling)) {}
 	};
 	spdlog::sink_ptr m_profilerSink;
 	bool loggingToFile = false;
