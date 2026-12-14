@@ -6,12 +6,11 @@
 #include "song.hh"
 #include "performous-core/src/browser.rs.h"
 
-#include <atomic>
+#include "performous-core/src/library.rs.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 #include <thread>
 #include <vector>
 #include <shared_mutex>
@@ -33,7 +32,7 @@ class Songs {
 	/// reloads songlist
 	void reload();
 	/// array access
-	SongPtr const& operator[](std::size_t pos) const { return m_view.at(m_browser->visible().at(pos)); }
+	SongPtr const& operator[](std::size_t pos) const { return m_view.at(m_browser->visible().at(pos)).song; }
 	/// number of songs
 	size_t size() const { return m_browser->visible().size(); }
 	/// true if empty
@@ -73,30 +72,29 @@ class Songs {
 	/// Change sorting mode (diff is normally -1 or 1)
 	void sortChange(Game&, SortChange diff);
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
-	std::atomic<bool> doneLoading{ false };
-	std::atomic<bool> displayedAlert{ false };
-	size_t loadedSongs() const { std::shared_lock<std::shared_mutex> l(m_mutex); return m_songs.size(); }
+	bool doneLoading() const { return m_progress->done(); }
+	bool takeLoadNotice() { return m_progress->take_notice(); }
+	size_t loadedSongs() const { std::shared_lock lock(m_mutex); return m_store->count(); }
 	/// Keep a UI operation or a web query on a single view of the list.
 	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
 
   private:
-	struct Cache;
-	Cache loadCache();
+	using View = rust::Vec<library::Live>;
+	rust::Box<library::Refresh> loadCache();
 
-	void dumpSongs_internal() const;
+	void dumpSongs_internal();
 	void reload_internal();
-	void reload_internal(fs::path const& p, Cache& cache);
+	void reload_internal(fs::path const& p, library::Refresh& cache);
 	void filter_internal();
-	void arrange(SongCollection const& source, bool refresh, bool descending);
+	void arrange(View const& source, bool refresh, bool descending);
 	void syncTarget();
 
 	std::string m_songlist;
-	// Careful the m_songs needs to be correctly locked when accessed, and
-	// especially, the reload_internal thread expects to be the only thread
-	// to modify this member (any other thread may read it).
-	SongCollection m_songs;
-	// Keep visible songs alive across asynchronous reloads.
-	SongCollection m_view;
+	// The loading thread and browser exchange snapshots under m_mutex.
+	// The old view keeps its songs alive throughout a reload.
+	rust::Box<library::Progress> m_progress = library::progress();
+	rust::Box<library::Store> m_store = library::store();
+	View m_view;
 	rust::Box<browser::Browser> m_browser;
 	std::mutex m_browserMutex;
 	bool m_firstUpdate = true;
@@ -104,8 +102,6 @@ class Songs {
 	AnimAcceleration math_cover;
 	std::string m_filter;
 	Database & m_database;
-	std::atomic<bool> m_dirty{ false };
-	std::atomic<bool> m_loading{ false };
-	std::unique_ptr<std::thread> m_thread;
+	std::thread m_thread;
 	mutable std::shared_mutex m_mutex;
 };

@@ -21,16 +21,6 @@
 #include <fstream>
 #include <stdexcept>
 
-struct Songs::Cache {
-	struct CachedSong {
-		library::Header header;
-		int randomIndex;
-		SongPtr live;
-	};
-	std::unordered_map<std::string, CachedSong> previous;
-	rust::Vec<library::Header> headers;
-};
-
 Songs::Songs(Database& database, std::string const& songlist)
  : m_songlist(songlist), m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database) {
 	m_updateTimer.setTarget(getInf());
@@ -38,28 +28,26 @@ Songs::Songs(Database& database, std::string const& songlist)
 }
 
 Songs::~Songs() {
-	m_loading = false; // Terminate song loading if currently in progress
-	if (m_thread && m_thread->joinable()) m_thread->join();
+	m_progress->cancel();
+	if (m_thread.joinable()) m_thread.join();
 }
 
 void Songs::reload() {
-	if (m_loading) return;
-	if (doneLoading == true) {
-		doneLoading = false;
-		displayedAlert = false;
+	if (!m_progress->start()) return;
+	if (m_thread.joinable()) m_thread.join();
+	try {
+		m_thread = std::thread([this] {
+			try {
+				reload_internal();
+			} catch (std::exception const& e) {
+				SpdLogger::error(LogSystem::SONGS, "Song loader error: {}", e.what());
+			}
+			m_progress->finish();
+		});
+	} catch (...) {
+		m_progress->finish();
+		throw;
 	}
-	// Run loading thread
-	m_loading = true;
-	if (m_thread) m_thread->join();
-	m_thread = std::make_unique<std::thread>([this] {
-		try {
-			reload_internal();
-		} catch (std::exception const& e) {
-			SpdLogger::error(LogSystem::SONGS, "Song loader error: {}", e.what());
-		}
-		doneLoading = true;
-		m_loading = false;
-	});
 }
 
 const std::string SONGS_CACHE_JSON_FILE = "songs.json";
@@ -67,8 +55,7 @@ const std::string SONGS_CACHE_JSON_FILE = "songs.json";
 void Songs::reload_internal() {
 	{
 		std::unique_lock<std::shared_mutex> l(m_mutex);
-		m_songs.clear();
-		m_dirty = true;
+		m_store->clear();
 	}
 	SpdLogger::notice(LogSystem::SONGCACHE, "Reading song cache file...");
 	Profiler prof("songloader");
@@ -82,7 +69,7 @@ void Songs::reload_internal() {
 	Paths paths = PathCache::getPathsConfig("paths/songs");
 	paths.insert(paths.begin(), systemSongs.begin(), systemSongs.end());
 
-	for (auto it = paths.begin(); m_loading && it != paths.end(); ++it) { //loop through stored directories from config
+	for (auto it = paths.begin(); m_progress->running() && it != paths.end(); ++it) { //loop through stored directories from config
 		std::string msg{fmt::format("Scanning directory={}.", *it)};
 		try {
 			if (!fs::is_directory(*it)) {
@@ -90,9 +77,9 @@ void Songs::reload_internal() {
 				continue;
 			}
 			size_t count = loadedSongs();
-			reload_internal(*it, cache);
+			reload_internal(*it, *cache);
 			size_t diff = loadedSongs() - count;
-			if (diff > 0 && m_loading) {
+			if (diff > 0 && m_progress->running()) {
 				fmt::format_to(std::back_inserter(msg), "\n{}Loaded {} songs.", SpdLogger::newLineDec, diff);
 				SpdLogger::info(LogSystem::SONGS, msg);
 			}
@@ -104,38 +91,34 @@ void Songs::reload_internal() {
 	prof("build-list");
 
 	// A cancelled scan must not replace the previous complete cache.
-	if (!m_loading) return;
+	if (!m_progress->running()) return;
 	dumpSongs_internal();
 	SpdLogger::notice(LogSystem::SONGS, "Done. Loaded {} songs.", loadedSongs());
-	library::save_cache((PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE).u8string(), std::move(cache.headers));
+	cache->save((PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE).u8string(), *m_progress);
 	SpdLogger::notice(LogSystem::SONGS, "Done updating cache.");
 }
 
-Songs::Cache Songs::loadCache() {
+rust::Box<library::Refresh> Songs::loadCache() {
 	const fs::path file = PathCache::getCacheDir() / SONGS_CACHE_JSON_FILE;
-	Cache cache;
 	try {
 		auto data = library::read_cache(file.u8string());
 		if (data.skipped) SpdLogger::warn(LogSystem::SONGCACHE, "Ignoring {} invalid entries in {}", data.skipped, file);
-		cache.previous.reserve(data.songs.size());
-		cache.headers.reserve(data.songs.size());
+		auto cache = library::refresh(data.songs.size());
 		for (auto& header: data.songs) {
-			if (!m_loading) break;
-			// Preserve the original random order even for stale entries. Delay
-			// allocating tracks and running ICU until the timestamp matches.
-			auto filename = std::string(header.filename);
-			cache.previous.insert_or_assign(std::move(filename), Cache::CachedSong{std::move(header), std::rand(), {}});
+			if (!m_progress->running()) break;
+			cache->remember(std::move(header), std::rand());
 		}
+		return cache;
 	} catch (rust::Error const& e) {
 		SpdLogger::warn(LogSystem::SONGCACHE, "Cannot read {}. Rebuilding cache: {}", file, e.what());
+		return library::refresh(0);
 	}
-	return cache;
 }
 
-void Songs::reload_internal(fs::path const& parent, Cache& cache) {
+void Songs::reload_internal(fs::path const& parent, library::Refresh& cache) {
 	auto root = parent.u8string();
 	auto scan = library::scan({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()});
-	while (m_loading) {
+	while (m_progress->running()) {
 		auto entry = scan->step();
 		if (entry.event == library::Event::Done) return;
 		if (entry.event == library::Event::Continue) continue;
@@ -155,14 +138,14 @@ void Songs::reload_internal(fs::path const& parent, Cache& cache) {
 			}
 			SongPtr song;
 			std::unique_lock<std::mutex> duplicateLock;
-			auto match = cache.previous.find(p.u8string());
-			if (match != cache.previous.end()) {
-				auto& cached = match->second;
+			auto match = cache.lookup(std::move(entry.path));
+			if (!match.empty()) {
+				auto& cached = match[0];
 				if (cached.header.mtime != 0 && cached.header.mtime == fs::last_write_time(p).time_since_epoch().count()) {
 					// A repeated search path can reference an already published
 					// song. Synchronize its metadata with the screen in that case.
 					if (cached.live) duplicateLock = lockBrowser();
-					else cached.live = std::make_shared<Song>(cached.header, cached.randomIndex);
+					else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
 					song = cached.live;
 				} else {
 					SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
@@ -175,14 +158,13 @@ void Songs::reload_internal(fs::path const& parent, Cache& cache) {
 			// Capture the parsed header before the UI can start filling in notes,
 			// preview timestamps or audio metadata on the live Song.
 			try {
-				cache.headers.push_back(song->cacheHeader());
+				cache.capture(song->cacheHeader());
 			} catch (std::exception const& e) {
 				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
 			}
 			m_database.addSong(song);
 			std::unique_lock lock(m_mutex);
-			m_songs.emplace_back(std::move(song));
-			m_dirty = true;
+			m_store->publish(std::move(song));
 		} catch (SongParserException const& e) {
 			SpdLogger::warn(LogSystem::SONGS, "{}", e);
 		} catch (std::exception const& e) {
@@ -192,7 +174,12 @@ void Songs::reload_internal(fs::path const& parent, Cache& cache) {
 }
 
 void Songs::update() {
-	if (m_dirty && m_updateTimer.get() > 0.5) filter_internal();
+	bool changed;
+	{
+		std::shared_lock lock(m_mutex);
+		changed = m_store->changed();
+	}
+	if (changed && m_updateTimer.get() > 0.5) filter_internal();
 	if (m_firstUpdate) {
 		m_firstUpdate = false;
 		math_cover.reset();
@@ -208,17 +195,17 @@ void Songs::setFilter(std::string const& val) {
 
 void Songs::filter_internal() {
 	m_updateTimer.setValue(0.0);
-	SongCollection filtered;
+	View filtered;
 	{
-		std::shared_lock lock(m_mutex);
-		m_dirty = false;
-		filtered = m_songs;
+		std::unique_lock lock(m_mutex);
+		filtered = m_store->read_changes();
 	}
 	if (!m_filter.empty() || typeNum() != 0) {
 		try {
 			auto filter = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(m_filter));
 			icu::ErrorCode error;
-			auto end = std::remove_if(filtered.begin(), filtered.end(), [&](SongPtr const& s) {
+			auto end = std::remove_if(filtered.begin(), filtered.end(), [&](library::Live const& item) {
+				auto const& s = item.song;
 				if (typeNum() && !m_browser->accepts({s->hasDance(), s->hasVocals(), s->hasDuet(),
 					s->hasGuitars(), s->hasDrums(), s->hasKeyboard()})) return true;
 				if (m_filter.empty()) return false;
@@ -226,63 +213,14 @@ void Songs::filter_internal() {
 				icu::StringSearch search(filter, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 				return search.first(error) == USEARCH_DONE;
 			});
-			filtered.erase(end, filtered.end());
+			filtered.truncate(static_cast<std::size_t>(end - filtered.begin()));
 		} catch (std::exception const&) {
 			std::shared_lock lock(m_mutex);
-			filtered = m_songs;
+			filtered = m_store->snapshot();
 		}
 	}
 	arrange(filtered, true, false);
-	m_view.swap(filtered);
-}
-
-namespace {
-
-	/// A functor that compares songs based on a selected member field of them.
-	template<typename Field> class CmpByField {
-		Field Song::* m_field;
-		bool m_ascending;
-	  public:
-		/** @param field a pointer to the field to use (pointer to member) **/
-		CmpByField(Field Song::* field, bool ascending): m_field(field), m_ascending(ascending) {}
-		/// Compare left < right
-		bool operator()(Song const& left , Song const& right) {
-			return left.*m_field < right.*m_field;
-		}
-		/// Compare *left < *right
-		bool operator()(std::shared_ptr<Song> const& left, std::shared_ptr<Song> const& right) {
-			return operator()(*left, *right);
-		}
-	};
-
-	template<> class CmpByField<std::string> {
-		std::string Song::* m_field;
-		bool m_ascending;
-	  public:
-		/** @param field a pointer to the field to use (pointer to member) **/
-		CmpByField(std::string Song::* field, bool ascending): m_field(field), m_ascending(ascending) {}
-		/// Compare left < right
-		bool operator()(Song const& left , Song const& right) {
-			icu::UnicodeString leftVal = icu::UnicodeString::fromUTF8(left.*m_field);
-			icu::UnicodeString rightVal = icu::UnicodeString::fromUTF8(right.*m_field);
-			icu::ErrorCode sortError;
-			UCollationResult result = UnicodeUtil::m_sortCollator->compare(leftVal, rightVal, sortError);
-			if (sortError.isSuccess()) {
-				return result == UCOL_LESS ? m_ascending : !m_ascending;
-			}
-			else {
-				throw std::runtime_error("unicode/error: Sorting comparison error in CmpByField<std::string> ");
-			}
-		}
-		/// Compare *left < *right
-		bool operator()(std::shared_ptr<Song> const& left, std::shared_ptr<Song> const& right) {
-			return operator()(*left, *right);
-		}
-	};
-
-	/// A helper for easily constructing CmpByField objects
-	template <typename T> CmpByField<T> customComparator(T Song::*field, bool ascending) { return CmpByField<T>(field, ascending); }
-
+	m_view = std::move(filtered);
 }
 
 std::string Songs::typeDesc() const {
@@ -339,7 +277,7 @@ void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
 	arrange(m_view, false, descending);
 }
 
-void Songs::arrange(SongCollection const& source, bool refresh, bool descending) {
+void Songs::arrange(View const& source, bool refresh, bool descending) {
 	using browser::Order;
 	auto order = m_browser->order();
 	auto selected = currentPtr();
@@ -363,7 +301,7 @@ void Songs::arrange(SongCollection const& source, bool refresh, bool descending)
 	auto previous = m_browser->visible();
 	for (std::size_t i = 0; i < source.size(); ++i) {
 		auto index = refresh ? i : previous.at(i);
-		auto const& song = source.at(index);
+		auto const& song = source.at(index).song;
 		browser::Key key{index, song == selected, song->randomIdx, {}};
 		if (field) {
 			auto const& text = (*song).*field;
@@ -385,12 +323,12 @@ void Songs::arrange(SongCollection const& source, bool refresh, bool descending)
 	if (order == Order::FileTime) {
 		// Read timestamps together before waking the asynchronous logger.
 		for (auto const& key: keys) {
-			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", source[key.index]->path, key.number);
+			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", source[key.index].song->path, key.number);
 		}
 	}
 	if (order == Order::Path) {
 		std::stable_sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
-			return source[a.index]->path < source[b.index]->path;
+			return source[a.index].song->path < source[b.index].song->path;
 		});
 	}
 	m_browser->arrange({keys.data(), keys.size()}, descending);
@@ -411,24 +349,43 @@ Song const& Songs::current() const {
 	return *(*this)[m_browser->target()];
 }
 
-void Songs::dumpSongs_internal() const {
+void Songs::dumpSongs_internal() {
 	if (m_songlist.empty()) return;
-	SongCollection svec = [&] { std::shared_lock<std::shared_mutex> l(m_mutex); return m_songs; }();
-	std::sort(svec.begin(), svec.end(), customComparator(&Song::collateByArtist, true));
-	std::vector<library::ExportSong> rows;
-	rows.reserve(svec.size());
-	for (auto const& song: svec) {
+	auto svec = [&] { std::shared_lock lock(m_mutex); return m_store->snapshot(); }();
+	// The UI can replace the collator or update a song while the loader
+	// exports. Keep the sort and file I/O outside the browser lock.
+	std::vector<library::ExportSong> metadata;
+	std::vector<std::pair<icu::UnicodeString, std::size_t>> keys;
+	metadata.reserve(svec.size());
+	keys.reserve(svec.size());
+	auto lock = lockBrowser();
+	std::unique_ptr<icu::Collator> collator(UnicodeUtil::m_sortCollator->clone());
+	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
+	for (auto const& item: svec) {
+		auto const& song = item.song;
 		auto cover = song->cover.u8string();
 		library::ExportSong row{rust::String(song->collateByArtist), rust::String(song->collateByTitle),
 			rust::String(song->artist), rust::String(song->title), {}};
 		row.cover.reserve(cover.size());
 		for (auto c: cover) row.cover.push_back(static_cast<std::uint8_t>(c));
-		rows.push_back(std::move(row));
+		keys.emplace_back(icu::UnicodeString::fromUTF8(song->collateByArtist), metadata.size());
+		metadata.push_back(std::move(row));
 	}
+	lock.unlock();
+	std::sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
+		icu::ErrorCode error;
+		auto result = collator->compare(a.first, b.first, error);
+		if (!error.isSuccess()) throw std::runtime_error("unicode/error: Sorting comparison error in CmpByField<std::string> ");
+		return result == UCOL_LESS;
+	});
+	std::vector<library::ExportSong> rows;
+	rows.reserve(keys.size());
+	for (auto const& key: keys) rows.push_back(std::move(metadata[key.second]));
 	auto errors = library::export_songs({reinterpret_cast<std::uint8_t const*>(m_songlist.data()), m_songlist.size()},
 		{rows.data(), rows.size()});
 	for (auto const& error: errors) {
-		auto const& song = *svec.at(error.index);
+		auto guard = lockBrowser();
+		auto const& song = *svec.at(keys.at(error.index).second).song;
 		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
 			song.str(), song.path, std::string(error.message));
 	}

@@ -212,7 +212,7 @@ diff --git a/game/main.cc b/game/main.cc
  		// but release it before waiting on the display and the frame limiter.
  		auto browserLock = songs.lockBrowser();
  		bool benchmarking = config["graphic/fps"].b();
-+		if (static bool autoStarted = false; !autoStarted && songs.doneLoading && autoplaySpec()) {
++		if (static bool autoStarted = false; !autoStarted && songs.doneLoading() && autoplaySpec()) {
 +			autoStarted = true;
 +			songs.typeChange(Songs::SortChange::RESET);
 +			bool found = false;
@@ -226,9 +226,9 @@ diff --git a/game/main.cc b/game/main.cc
 +			}
 +			if (!found) { SpdLogger::error(LogSystem::LOGGER, "AUTOPLAY: song not found"); std::_Exit(3); }
 +		}
- 		if (songs.doneLoading == true && songs.displayedAlert == false) {
+ 		if (songs.takeLoadNotice()) {
  			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
- 			songs.displayedAlert = true;
+ 		}
 diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 --- a/game/screen_sing.cc
 +++ b/game/screen_sing.cc

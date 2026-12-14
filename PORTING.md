@@ -571,6 +571,22 @@ All 217 Rust and 292 Linux desktop tests passed. Before the high-score
 change the 291-test sanitizer build also completed a changing-resolution
 video session with seeks, restart, reload and shutdown under Xvfb.
 
+### Library reloads
+
+Rust owns the live list, browser snapshots, cache index, reload state and
+one completion notice per scan. The loader still runs on a native thread
+and publishes shared native song objects under the list lock. The browser
+retains a snapshot across reloads. Export copies metadata and the ICU
+collator under the browser lock before sorting and writing the XML. A
+cancelled partial scan leaves the previous complete cache in place.
+
+All 220 Rust tests passed on stable and 1.88 with Clippy clean on stable.
+All 293 desktop tests passed on Linux and Windows x64 under Wine. The
+lifetime test checks that clearing a store with repeated song references
+does not invalidate the visible view, and that releasing the view frees
+its old song. The 38 browser frames, saved scores, cache and separate
+32-song XML export including the cover link matched the original.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

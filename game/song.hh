@@ -163,7 +163,6 @@ private:
 };
 
 using SongPtr = std::shared_ptr<Song>;
-using SongCollection = std::vector<SongPtr>;
 
 template <>
 struct fmt::formatter<SongParserException>: formatter<std::string_view> {

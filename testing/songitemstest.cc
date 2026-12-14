@@ -108,3 +108,30 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	EXPECT_EQ(std::string(copy.music[9]), "cymbal.ogg");
 	EXPECT_EQ(std::string(copy.by_artist), song.collateByArtist);
 }
+
+TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
+	auto store = library::store();
+	auto first = example();
+	std::weak_ptr<Song> old = first;
+	store->publish(first);
+	store->publish(first);
+	first.reset();
+	ASSERT_TRUE(store->changed());
+	auto view = store->read_changes();
+	ASSERT_EQ(view.size(), 2u);
+	EXPECT_EQ(view.at(0).song, view.at(1).song);
+	EXPECT_FALSE(store->changed());
+
+	store->clear();
+	auto replacement = example();
+	replacement->title = "New";
+	store->publish(replacement);
+	auto exported = store->snapshot();
+	ASSERT_EQ(exported.size(), 1u);
+	EXPECT_EQ(exported.at(0).song, replacement);
+	EXPECT_TRUE(store->changed());
+	EXPECT_EQ(view.at(0).song->title, "Title");
+	EXPECT_FALSE(old.expired());
+	view.clear();
+	EXPECT_TRUE(old.expired());
+}

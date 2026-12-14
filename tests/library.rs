@@ -311,3 +311,75 @@ fn songlist_export_keeps_the_xml_layout_and_supplied_sort_keys() {
             .ends_with("<songlist size=\"0\"/>\n")
     );
 }
+
+#[test]
+fn refresh_keeps_last_duplicate_and_does_not_replace_cache_on_shutdown() {
+    use performous_core::library::{progress, refresh};
+    let temp = Temp::new();
+    let path = temp.0.join("songs.json");
+    let file = path.to_str().unwrap();
+    let state = progress();
+    assert!(state.start());
+    let mut scan = refresh(2);
+    for index in [41, 12] {
+        scan.remember(
+            Header {
+                filename: "曲/a.txt".into(),
+                mtime: -42,
+                ..Default::default()
+            },
+            index,
+        );
+    }
+    let cached = &scan.lookup("曲/a.txt".as_bytes().to_vec())[0];
+    assert_eq!(cached.random_index, 12);
+    assert_eq!(cached.header.mtime, -42);
+    assert!(scan.lookup(b"\xff.txt".to_vec()).is_empty());
+    scan.capture(Header {
+        filename: "old.txt".into(),
+        ..Default::default()
+    });
+    scan.save(file, &state).unwrap();
+    state.finish();
+    assert!(state.start());
+    let mut next = refresh(0);
+    next.capture(Header {
+        filename: "partial.txt".into(),
+        ..Default::default()
+    });
+    state.cancel();
+    next.save(file, &state).unwrap();
+    state.finish();
+    assert!(!state.take_notice());
+    assert_eq!(read_cache(file).unwrap().songs[0].filename, "old.txt");
+}
+
+#[test]
+fn overlapping_reloads_and_consuming_completion_from_two_readers() {
+    let state = performous_core::library::progress();
+    assert!(!state.done());
+    for _ in 0..3 {
+        assert!(state.start());
+        assert!(!state.start());
+        assert!(state.running());
+        assert!(!state.take_notice());
+        state.finish();
+        let notices = std::thread::scope(|s| {
+            let other = s.spawn(|| state.take_notice());
+            u8::from(state.take_notice()) + u8::from(other.join().unwrap())
+        });
+        assert_eq!(notices, 1);
+        assert!(state.done());
+    }
+}
+
+#[test]
+fn library_clear_invalidates_view_even_when_the_new_scan_is_empty() {
+    let mut store = performous_core::library::store();
+    store.clear();
+    assert!(store.changed());
+    assert!(store.snapshot().is_empty());
+    assert!(store.changed());
+    assert!(store.read_changes().is_empty());
+    assert!(!store.changed());
+}

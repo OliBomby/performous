@@ -4,14 +4,31 @@ mod export;
 pub use export::export_songs;
 mod media;
 mod scan;
+mod store;
 pub use cache::{read_cache, save_cache};
 pub use media::discover;
 pub(crate) use scan::path;
 pub use scan::{Scan, folders, scan};
+pub use store::{Progress, Refresh, Store, progress, refresh, store};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
+    extern "C++" {
+        include!("song_fwd.hh");
+        #[namespace = ""]
+        type Song = crate::playlist::ffi::Song;
+    }
+    #[derive(Clone)]
+    struct Live {
+        song: SharedPtr<Song>,
+    }
+    struct Cached {
+        header: Header,
+        random_index: i32,
+        live: SharedPtr<Song>,
+    }
+
     #[derive(Debug, Default)]
     struct ExportSong {
         artist_key: String,
@@ -110,7 +127,31 @@ pub mod ffi {
         fn folders(root: &[u8], hidden: bool) -> Result<Vec<Folder>>;
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn read_cache(path: &str) -> Result<Cache>;
-        fn save_cache(path: &str, headers: Vec<Header>) -> Result<()>;
+        type Progress;
+        fn progress() -> Box<Progress>;
+        fn start(self: &Progress) -> bool;
+        fn running(self: &Progress) -> bool;
+        fn finish(self: &Progress);
+        fn cancel(self: &Progress);
+        fn done(self: &Progress) -> bool;
+        fn take_notice(self: &Progress) -> bool;
+
+        type Refresh;
+        fn refresh(capacity: usize) -> Box<Refresh>;
+        fn remember(self: &mut Refresh, header: Header, random_index: i32);
+        fn lookup(self: &mut Refresh, filename: Vec<u8>) -> &mut [Cached];
+        fn capture(self: &mut Refresh, header: Header);
+        fn save(self: &mut Refresh, path: &str, state: &Progress) -> Result<()>;
+
+        type Store;
+        fn store() -> Box<Store>;
+        fn clear(self: &mut Store);
+        fn publish(self: &mut Store, song: SharedPtr<Song>);
+        fn count(self: &Store) -> usize;
+        fn changed(self: &Store) -> bool;
+        fn snapshot(self: &Store) -> Vec<Live>;
+        fn read_changes(self: &mut Store) -> Vec<Live>;
+
         type Scan;
         fn scan(root: &[u8]) -> Result<Box<Scan>>;
         fn step(self: &mut Scan) -> Entry;

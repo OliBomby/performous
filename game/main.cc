@@ -132,9 +132,8 @@ void mainLoop(std::string const& songlist) {
 		// but release it before waiting on the display and the frame limiter.
 		auto browserLock = songs.lockBrowser();
 		bool benchmarking = config["graphic/fps"].b();
-		if (songs.doneLoading == true && songs.displayedAlert == false) {
+		if (songs.takeLoadNotice()) {
 			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
-			songs.displayedAlert = true;
 		}
 		if (gm.runtime().take_screenshot()) {
 			try {
