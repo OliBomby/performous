@@ -201,6 +201,13 @@ The most recent completed changes are as follows.
   batches controller log bursts. `c7113f2c` separates parallel song.ini
   test files after one case read a chart during another case's write.
 
+* `bfe7812d` skips unchanged transform uploads. `cc091c4c` moves
+  performance shortcuts into Rust. `69cf49b2` owns the preview in
+  the browser and passes the chart to both movie constructors.
+* `08c108e1` retires duplicated numeric helpers. `b8fba2ce` moves
+  source detection, parsing and warnings into one Rust operation.
+  Use `bash /tmp/verifychartframes` for the updated video constructor.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -213,9 +220,11 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `43805c4b`. All 725 files matched the staging copy. Linux release
-passed 314 CTest cases. Windows under Wine passed 313 GoogleTests and
-348 Rust tests. Both log files can be held open during launch without
+from `b8fba2ce`. All 725 files matched the staging copy. Linux release
+passed 246 CTest cases. Windows under Wine passed 245 GoogleTests and
+357 selected Rust tests. The desktop count decreased when 70 C++ tests
+were grouped into Rust cases. Both AVI readers returned all 10,212
+frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
@@ -267,7 +276,7 @@ before use and adapt them to changed interfaces.
 * `bash /tmp/introframes` checks 177 intro, folder and playlist frames.
   `bash /tmp/configrecord` checks saving and resetting settings.
   `bash /tmp/testzero` and `bash /tmp/queuepaired` check browser clocks.
-  `bash /tmp/verifyframes` checks video pixels and `bash /tmp/compareorders`
+  `bash /tmp/verifychartframes` checks video pixels and `bash /tmp/compareorders`
   runs the paired sort benchmark. Run benchmarks without background builds.
   `bash /tmp/dlgbuild` checks notifications and `bash /tmp/codecstress`
   runs the sanitizer suite, video playback, repeated decoder tests and

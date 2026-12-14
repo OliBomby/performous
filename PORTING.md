@@ -1964,3 +1964,53 @@ Unicode song paths. Linux passed 314 CTest and 313 sanitizer tests.
 Stable, 1.88 and release each passed 352 Rust tests. Windows under
 Wine passed 313 desktop and 348 Rust tests. The macOS Rust archive
 slices matched individual builds for Intel and Apple silicon.
+
+### Frame uploads, preview ownership and chart diagnostics
+
+`bfe7812d` compares the actual matrix and color bits when restoring
+transform state. Newly created shaders still receive the full state.
+In six alternating runs on the same software renderer, each with 60
+warm-up and 360 measured intro frames, the original median, p95 and
+p99 were 8.97, 10.355 and 11.13 ms. The previous build measured 8.90,
+10.095 and 10.785 ms. The new build measured 7.89, 9.045 and 9.57 ms.
+The comparison matched 177 menu, folder and playlist frames, 164 movie
+frames, 114 instrument menus and 300 gameplay frames and score states.
+
+`cc091c4c` moves shortcut edits to the Rust settings controls. All
+677 measured fields matched the reference, including control limits.
+`69cf49b2` keeps the preview, pending beat results and selection lifetime
+in Rust. Both the browser and the stage open video from the same chart.
+Eight preview starts matched all 368 beat timestamps and 4,096 initial
+samples. In a separate idle run the longest first callback took 1.98 ms.
+
+The Windows build at `69cf49b2` returned all 10,212 AVI frames through the
+chart reader under Wine. In an instrumented idle run both AVIs uploaded
+75 consecutive frames at 31–34 s in the browser and 150 at 1–7 s on
+stage, at the source rate of 25 fps. Parallel compiles still caused skips.
+These samples measure frames uploaded to the renderer. They exclude
+hardware display timing and physical Windows device latency.
+
+`08c108e1` retires the duplicate C++ numeric and chart text helpers.
+Seventy native utility cases are now covered by grouped Rust cases.
+The comparisons check the returned values, including opposite extreme
+values. The old direct check of the floating-point overflow flag is
+absent from the safe Rust suite. All 65,536 joystick axis values, 89,055
+keyboard records and the controller replays with both maps matched.
+
+`b8fba2ce` reads, detects, decodes and parses a chart in a single Rust
+operation. The reader keeps correction records and diagnostics local.
+Only the failure line and warning flag return to the native exception
+adapter. File display, decimal formatting, character conversion and
+translated labels still use native services. The same two TXT loads
+produced byte-identical missing-file, overlap and transposition messages.
+The movie comparison matched all 164 frames across fade and rewind.
+Linux passed 246 desktop tests and 245 with ASan/UBSan, followed by
+playback with format changes and seeks. Rust passed 361 selected tests
+on stable, 1.88 and release, and 357 on Windows under Wine. These runs
+exclude the web and HTTP integration suites. Both macOS archive slices
+matched the corresponding single-target builds.
+
+The Windows 11 x64 package at `b8fba2ce` passed 245 desktop tests under
+Wine. All 725 files matched the extracted copy. Both launches with open
+logs and with Unicode song names reached gameplay and exited normally.
+The Windows reader delivered 6,309 frames in 33.69 s and 3,903 in 9.37 s.
