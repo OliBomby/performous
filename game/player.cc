@@ -6,7 +6,7 @@ Player::Player(VocalTrack& vocal, std::string const& mic, vocals::Session& sessi
   m_vocal(vocal), m_color(getMicrophoneColor(mic)),
   m_score(), m_prevLineScore(-1.0), m_feedbackFader(0.0, 2.0), m_activitytimer() {
 	vocal.highlights.reset_power(vocal.line.notes.size());
-	session.add_voice({vocal.line.notes.data(), vocal.line.notes.size()}, vocal.m_scoreFactor, vocal.endTime);
+	session.add_voice({vocal.line.notes.data(), vocal.line.notes.size()}, vocal.factor, vocal.end);
 }
 
 void Player::apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights) {

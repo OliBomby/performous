@@ -1,6 +1,10 @@
 //! Vocal setup and the pause menu share a cursor. Changing the mode rebuilds
 //! the track selectors at their defaults while leaving the mode selected.
 use super::{Stage, ffi::*, voice_menu, voices};
+use crate::charts::{
+    ffi::VocalParts,
+    parts::{BOTH, LEAD, SECOND},
+};
 use crate::{menu, settings::step_integer};
 
 struct Parts {
@@ -13,17 +17,19 @@ struct Parts {
 }
 
 impl Parts {
-    fn new(players: usize, names: VocalNames, labels: VoiceLabels) -> Self {
-        let track_count = names.tracks.len();
+    fn new(players: usize, tracks: &VocalParts, labels: VoiceLabels) -> Self {
+        let track_count = tracks.tracks.len();
         // ConfigItem::addEnum retained the first instance of a display name.
         let mut unique = Vec::new();
-        for name in names.tracks {
-            if !unique.contains(&name) {
-                unique.push(name);
+        for track in &tracks.tracks {
+            if !unique.contains(&track.name) {
+                unique.push(track.name.clone());
             }
         }
-        let defaults = [names.lead, names.second, names.together]
-            .map(|name| unique.iter().position(|v| *v == name).unwrap_or_default() as u16);
+        let defaults = [LEAD, SECOND, BOTH].map(|id| {
+            let name = &tracks.named(id).name;
+            unique.iter().position(|v| v == name).unwrap_or_default() as u16
+        });
         Self {
             labels,
             names: unique,
@@ -112,8 +118,13 @@ impl Default for StageMenu {
 
 impl Stage {
     /// Returns true for songs which can bypass the selector.
-    pub fn choose_parts(&mut self, players: usize, names: VocalNames, labels: VoiceLabels) -> bool {
-        let mut parts = Parts::new(players, names, labels);
+    pub fn choose_parts(
+        &mut self,
+        players: usize,
+        tracks: &VocalParts,
+        labels: VoiceLabels,
+    ) -> bool {
+        let mut parts = Parts::new(players, tracks, labels);
         let start = parts.track_count <= 1;
         self.menu.nav = menu::state();
         parts.rebuild(&mut self.menu.rows);
@@ -205,23 +216,22 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::charts::{vocal_part, vocal_parts};
     use crate::sing::stage;
 
     #[test]
     fn changing_mode_rebuilds_defaults_and_honors_track_limits() {
         let mut stage = stage();
-        let names = VocalNames {
-            tracks: ["Both", "Moon", "Sun"].map(String::from).into(),
-            lead: "Sun".into(),
-            second: "Moon".into(),
-            together: "Both".into(),
-        };
+        let mut tracks = vocal_parts(0);
+        tracks.insert(vocal_part(BOTH, "Both"));
+        tracks.insert(vocal_part(SECOND, "Moon"));
+        tracks.insert(vocal_part(LEAD, "Sun"));
         let labels = VoiceLabels {
             duet: "Duet".into(),
             normal: "Normal".into(),
             ..Default::default()
         };
-        assert!(!stage.choose_parts(3, names, labels));
+        assert!(!stage.choose_parts(3, &tracks, labels));
         assert_eq!(stage.selected_parts().selected, [2, 1, 2]);
         assert_eq!(stage.rows()[4].player, 2);
         stage.move_menu(Command::Next);
@@ -251,16 +261,16 @@ mod tests {
     #[test]
     fn no_mic_duets_and_duplicate_display_names_keep_the_original_indices() {
         let mut stage = stage();
-        let names = VocalNames {
-            tracks: ["Both", "Moon", "Moon", "Sun"].map(String::from).into(),
-            lead: "Sun".into(),
-            ..Default::default()
-        };
-        assert!(!stage.choose_parts(0, names, VoiceLabels::default()));
+        let mut tracks = vocal_parts(0);
+        tracks.insert(vocal_part(BOTH, "Both"));
+        tracks.insert(vocal_part(SECOND, "Moon"));
+        tracks.insert(vocal_part(LEAD, "Sun"));
+        tracks.insert(vocal_part("Extra", "Moon"));
+        assert!(!stage.choose_parts(0, &tracks, VoiceLabels::default()));
         assert_eq!(stage.rows().len(), 3);
         assert_eq!(stage.selected_parts().selected, [2]);
         stage.reset();
-        assert!(stage.choose_parts(1, VocalNames::default(), VoiceLabels::default()));
+        assert!(stage.choose_parts(1, &vocal_parts(0), VoiceLabels::default()));
         assert!(stage.selected_parts().selected.is_empty());
     }
 

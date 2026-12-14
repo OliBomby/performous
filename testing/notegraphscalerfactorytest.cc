@@ -11,7 +11,7 @@ namespace {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, dynamic) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(0)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 
@@ -20,7 +20,7 @@ TEST(UnitTest_NoteGraphScalerFactory, dynamic) {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, fixed) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(1)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 
@@ -29,7 +29,7 @@ TEST(UnitTest_NoteGraphScalerFactory, fixed) {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_1) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(2)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 
@@ -38,7 +38,7 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_1) {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_2) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(3)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 
@@ -47,7 +47,7 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_2) {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_3) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(4)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 
@@ -56,7 +56,7 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_3) {
 }
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_4) {
-    const auto vocal = VocalTrack("Songname");
+    const auto vocal = charts::vocal_part("Songname", "Songname");
     auto config = Config{ {"game/notegraphscalingmode", makeConfigItem(5)} };
     const auto scaler = NoteGraphScalerFactory(config).create(vocal);
 

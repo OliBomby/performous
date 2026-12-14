@@ -50,14 +50,11 @@ fn menu_and_gameplay_have_distinct_input_priority() {
         playing: true,
         ..Default::default()
     };
-    scene.choose_parts(
-        2,
-        VocalNames {
-            tracks: vec!["Sun".into(), "Moon".into()],
-            ..Default::default()
-        },
-        VoiceLabels::default(),
-    );
+    use performous_core::charts::{vocal_part, vocal_parts};
+    let mut tracks = vocal_parts(0);
+    tracks.insert(vocal_part("Player1", "Sun"));
+    tracks.insert(vocal_part("Player2", "Moon"));
+    scene.choose_parts(2, &tracks, VoiceLabels::default());
     assert_eq!(scene.navigation(p, NavButton::DOWN, false), Command::Next);
     assert_eq!(scene.cursor(), 1);
     assert_eq!(

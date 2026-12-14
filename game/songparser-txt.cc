@@ -11,7 +11,7 @@ TxtSongParser::TxtSongParser(std::string content) : m_content(std::move(content)
 namespace {
 	void importVoice(Song& song, std::string const& name, charts::Voice& voice) {
 		if (voice.notes.empty()) {
-			song.eraseVocalTrack(name);
+			song.vocalTracks.erase(name);
 			return;
 		}
 		SongParserUtil::importNotes(song, song.getVocalTrack(name), voice);
@@ -25,10 +25,7 @@ void TxtSongParser::parse(Song& song) {
 	try {
 		auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
 		auto meta = charts::txt_header(m_content, line, full, language == "tr" || language == "az");
-		if (full) song.vocalTracks.clear();
-		song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(meta.first.empty() ? TrackName::VOCAL_LEAD : std::string(meta.first)));
-		if (full || !meta.second.empty())
-			song.insertVocalTrack(DUET_P2, VocalTrack(meta.second.empty() ? DUET_P2 : std::string(meta.second)));
+		song.vocalTracks.txt_singers(meta, full);
 
 		if (!full) {
 			importMetadata(song, meta);
@@ -62,8 +59,7 @@ void TxtSongParser::parse(Song& song) {
 		importVoice(song, TrackName::VOCAL_LEAD, parsed.lead);
 		importVoice(song, DUET_P2, parsed.second);
 		if (song.hasDuet()) {
-			auto name = song.getVocalTrack(TrackName::VOCAL_LEAD).name + " & " + song.getVocalTrack(DUET_P2).name;
-			song.insertVocalTrack(DUET_BOTH, name);
+			song.vocalTracks.duet();
 			importVoice(song, DUET_BOTH, parsed.duet);
 		}
 		song.loadStatus = Song::LoadStatus::FULL;

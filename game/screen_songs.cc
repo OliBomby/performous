@@ -321,7 +321,7 @@ void ScreenSongs::drawInstruments(Dimensions dim) const {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
 	auto const& tracks = song->instrumentTracks;
-	auto layout = browser::icons({song->vocalTracks.size(),
+	auto layout = browser::icons({song->vocalTracks.tracks.size(),
 		tracks.has(TrackName::GUITAR), tracks.has(TrackName::GUITAR_COOP),
 		tracks.has(TrackName::GUITAR_RHYTHM), tracks.has(TrackName::BASS),
 		song->hasDrums(), song->hasDance()}, dim.x1(), dim.w());

@@ -21,10 +21,10 @@ namespace {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_0) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 0.f;
+    vocal.low = 0.f;
+    vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
 
     auto scaler = FixedNoteGraphScaler();
@@ -40,10 +40,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_0) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_1) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 0.f;
+    vocal.low = 0.f;
+    vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
 
     auto scaler = FixedNoteGraphScaler();
@@ -59,10 +59,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_1) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_0) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 0.f;
+    vocal.low = 0.f;
+    vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
     vocal.line.append(make(1.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
@@ -80,10 +80,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_0) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_1) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 0.f;
+    vocal.low = 0.f;
+    vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
     vocal.line.append(make(1.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
@@ -101,10 +101,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_1) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_min) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 2.f;
+    vocal.low = 0.f;
+    vocal.high = 2.f;
     vocal.line.append(make(1.f, "A"));
     vocal.line.append(make(2.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
@@ -122,10 +122,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_min) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_max) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 2.f;
-    vocal.noteMax = 5.f;
+    vocal.low = 2.f;
+    vocal.high = 5.f;
     vocal.line.append(make(0.f, "A"));
     vocal.line.append(make(2.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
@@ -143,10 +143,10 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_max) {
 }
 
 TEST(UnitTest_FixedNoteGraphScaler, calculate_ignore_SLEEP) {
-    auto vocal = VocalTrack("Songname");
+    auto vocal = charts::vocal_part("Songname", "Songname");
 
-    vocal.noteMin = 0.f;
-    vocal.noteMax = 3.f;
+    vocal.low = 0.f;
+    vocal.high = 3.f;
     vocal.line.append(make(0.f, "A", 0., 1.));
     vocal.line.append(make(3.f, "A", 1., 2., Note::Type::SLEEP));
     vocal.line.append(make(1.f, "A", 2., 3.));

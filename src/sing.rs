@@ -17,6 +17,8 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type SungNote = crate::charts::ffi::SungNote;
+        #[namespace = "charts"]
+        type VocalParts = crate::charts::ffi::VocalParts;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -188,13 +190,6 @@ pub mod ffi {
         abort: MenuCaption,
         quit: MenuCaption,
     }
-    #[derive(Debug, Default)]
-    struct VocalNames {
-        tracks: Vec<String>,
-        lead: String,
-        second: String,
-        together: String,
-    }
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum MenuAction {
         Idle,
@@ -241,7 +236,7 @@ pub mod ffi {
         fn choose_parts(
             self: &mut Stage,
             players: usize,
-            names: VocalNames,
+            tracks: &VocalParts,
             labels: VoiceLabels,
         ) -> bool;
         fn selected_parts(self: &Stage) -> Voices;

@@ -1166,6 +1166,21 @@ under Wine. Linux passed 264 Rust tests on stable, release and 1.88,
 59 library tests without default features and Clippy. Wine passed 259
 Rust tests and a song run. The two macOS archive slices matched.
 
+### Vocal track selection and ownership
+
+The live song uses a sorted Rust vector of singer parts in place of
+the C++ map. IDs define the order. The menu still keeps the first
+instance of each display name. Lookups by name fall back to the lead,
+then the first track, then a placeholder. An out-of-range numeric
+selection goes straight to the placeholder. The header cache restores
+the same placeholder order, including two-digit indices. All track
+insertions and removals finish before the player and layout borrow them.
+
+On Linux, 265 Rust tests passed on stable, release and 1.88, Clippy
+passed with warnings denied and the release desktop passed 301 tests.
+All 26,449 chart records and 52 duet frames and selection states matched
+the C++ reference.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

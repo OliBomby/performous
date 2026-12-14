@@ -36,7 +36,7 @@ void IniSongParser::parse(Song& song) {
 
 /// Parse header data for Songs screen
 void IniSongParser::iniParseHeader(Song& song) {
-	song.vocalTracks.clear();
+	song.vocalTracks.tracks.clear();
 	song.instrumentTracks.parts.clear();
 	importMetadata(song, charts::ini_header(m_content, m_linenum));
 	if (song.title.empty() || song.artist.empty()) {

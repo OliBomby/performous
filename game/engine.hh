@@ -1,12 +1,11 @@
 #pragma once
 
-#include "performous-core/src/vocals.rs.h"
+#include "notes.hh"
 #include "performous-core/src/playback.rs.h"
 #include <vector>
 
 class Audio;
 class Database;
-class VocalTrack;
 struct Player;
 
 /// performous engine

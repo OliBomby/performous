@@ -13,7 +13,7 @@ namespace {
 	}
 
 	void addVocals(Song& song, midi::File const& file, midi::Track const& track, std::string const& name) {
-		VocalTrack vocal(name);
+		auto vocal = charts::vocal_part(name, name);
 		rust::Vec<rust::String> text;
 		text.reserve(track.lyrics.size());
 		for (auto const& lyric: track.lyrics)
@@ -24,18 +24,18 @@ namespace {
 		} catch (rust::Error const& e) {
 			throw SongParserException(song, e.what());
 		}
-		song.insertVocalTrack(name, std::move(vocal));
+		song.vocalTracks.insert(std::move(vocal));
 	}
 }
 
 void MidiParser::parseHeader(Song& song) {
-	song.vocalTracks.clear();
+	song.vocalTracks.tracks.clear();
 	song.instrumentTracks.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	for (auto const& track: midi.tracks) {
 		std::string name(track.name);
 		if (name.empty() || !track.playable()) continue;
-		if (track.vocal) song.insertVocalTrack(name, VocalTrack(name));
+		if (track.vocal) song.vocalTracks.insert(charts::vocal_part(name, name));
 		else
 			song.instrumentTracks.add_header(name);
 	}
@@ -45,7 +45,7 @@ void MidiParser::parseHeader(Song& song) {
 }
 
 void MidiParser::parseNotes(Song& song) {
-	song.vocalTracks.clear();
+	song.vocalTracks.tracks.clear();
 	song.instrumentTracks.parts.clear();
 	MidiFileParser midi(song.midifilename);
 	auto const& file = midi.file;

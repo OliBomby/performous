@@ -3,6 +3,8 @@ mod dance;
 pub use dance::{cached_dance, dance_tracks};
 mod finalize;
 pub use finalize::together;
+pub(crate) mod parts;
+pub use parts::{vocal_part, vocal_parts};
 mod metadata;
 mod singstar;
 mod xml;
@@ -134,6 +136,30 @@ pub mod ffi {
         text: String,
     }
 
+    extern "C++" {
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type Highlights = crate::vocals::ffi::Highlights;
+    }
+
+    struct VocalPart {
+        id: String,
+        name: String,
+        line: VocalLine,
+        highlights: Highlights,
+        low: f32,
+        high: f32,
+        begin: f64,
+        end: f64,
+        factor: f64,
+        tuning: f64,
+    }
+
+    struct VocalParts {
+        tracks: Vec<VocalPart>,
+        fallback: VocalPart,
+    }
+
     struct Voice {
         notes: Vec<Syllable>,
         low: f32,
@@ -233,10 +259,24 @@ pub mod ffi {
         fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
         fn clock_text(self: &Timeline, seconds: u32) -> String;
         fn together(tracks: &[Melody]) -> Voice;
-        fn take_line(self: &mut Voice) -> VocalLine;
+        fn vocal_part(id: &str, name: &str) -> VocalPart;
+        fn vocal_parts(count: usize) -> VocalParts;
+        fn txt_singers(self: &mut VocalParts, meta: &Metadata, full: bool);
+        fn duet(self: &mut VocalParts);
+        fn xml_singers(self: &mut VocalParts, singers: Vec<Singer>);
+        fn insert(self: &mut VocalParts, track: VocalPart);
+        fn erase(self: &mut VocalParts, id: &str);
+        fn find(self: &VocalParts, id: &str) -> usize;
+        fn resolve(self: &VocalParts, id: &str) -> usize;
+        fn at_index(self: &mut VocalParts, index: usize) -> &mut VocalPart;
+        fn drop_notes(self: &mut VocalParts);
+        fn import_voice(
+            self: &mut VocalPart,
+            voice: &mut Voice,
+            tempos: &[Tempo],
+        ) -> Result<Summary>;
         fn append(self: &mut VocalLine, syllable: Syllable);
         fn syllable(self: &VocalLine, index: usize) -> &str;
-        fn normalize(self: &mut Voice, tempos: &[Tempo]) -> Result<Summary>;
 
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn format(raw: &[u8], text: &str) -> Result<Format>;

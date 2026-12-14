@@ -83,14 +83,8 @@ void ScreenSing::enter() {
 }
 
 void ScreenSing::prepareVoicesMenu() {
-	sing::VocalNames names;
-	names.tracks.reserve(m_song->vocalTracks.size());
-	for (auto const& track: m_song->vocalTracks) names.tracks.push_back(rust::String(track.second.name));
-	names.lead = m_song->getVocalTrack(TrackName::VOCAL_LEAD).name;
-	names.second = m_song->getVocalTrack(SongParserUtil::DUET_P2).name;
-	names.together = m_song->getVocalTrack(SongParserUtil::DUET_BOTH).name;
 	auto players = std::min<std::size_t>(m_audio.analyzers().size(), AUDIO_MAX_ANALYZERS);
-	if (m_stage->choose_parts(players, std::move(names), {
+	if (m_stage->choose_parts(players, m_song->vocalTracks, {
 		{_("Start"), _("Start performing")}, {_("Quit"), _("Exit to song browser")},
 		_("Duet mode"), _("Normal mode"), _("Switch between duet and regular singing mode"), _("Change vocal track")
 	})) setupVocals();
@@ -106,7 +100,7 @@ void ScreenSing::setupVocals() {
 		for (auto index: voices.visible) {
 			auto& track = m_song->getVocalTrack(index);
 			if (!names.empty()) names += ", ";
-			names += track.name;
+			names += std::string(track.name);
 			auto scaler = NoteGraphScalerFactory(config).create(track);
 			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, scaler, theme));
 		}

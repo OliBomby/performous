@@ -6,7 +6,7 @@
 #include "graphic/color_trans.hh"
 #include "graphic/transform.hh"
 
-NoteGraph::NoteGraph(VocalTrack const& vocal, NoteGraphScalerPtr const& scaler):
+NoteGraph::NoteGraph(VocalTrack& vocal, NoteGraphScalerPtr const& scaler):
   m_vocal(vocal),
   m_notelines(findFile("notelines.svg")), m_wave(findFile("wave.svg")),
   m_star(findFile("star.svg")), m_star_hl(findFile("star_glow.svg")),
@@ -15,9 +15,9 @@ NoteGraph::NoteGraph(VocalTrack const& vocal, NoteGraphScalerPtr const& scaler):
   m_notebargold(findFile("notebargold.svg")), m_notebargold_hl(findFile("notebargold_hi.svg")),
   m_nlTop(0.0, 4.0), m_nlBottom(0.0, 4.0), m_scaler(scaler)
 {
-	m_nlTop.setTarget(m_vocal.noteMax, true);
-	m_nlBottom.setTarget(m_vocal.noteMin, true);
-	m_vocal.highlights.reset_stars(m_vocal.line.notes.size());
+	m_nlTop.setTarget(m_vocal.high, true);
+	m_nlBottom.setTarget(m_vocal.low, true);
+	vocal.highlights.reset_stars(vocal.line.notes.size());
 
 	m_scaler->initialize(vocal);
 }

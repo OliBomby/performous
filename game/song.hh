@@ -62,8 +62,7 @@ public:
 	enum class LoadStatus { NONE = 0, HEADER = 1, FULL = 2, PARSERERROR = -1 } loadStatus = LoadStatus::NONE;
 	/// status of song
 	enum class Type { NONE, TXT, XML, INI, SM } type = Type::NONE;  ///< Set by SongParserFactory once the file format is known.
-	VocalTracks vocalTracks; ///< notes for the sing part
-	VocalTrack dummyVocal; ///< notes for the sing part
+	charts::VocalParts vocalTracks = charts::vocal_parts(0); ///< notes for the sing part
 	instrument::Band instrumentTracks; ///< guitar etc. notes for this song
 	charts::DanceTracks danceTracks; ///< dance tracks
 	fs::path path; ///< path of songfile
@@ -109,21 +108,18 @@ public:
 	void reload(bool errorIgnore = true);  ///< Re-run the parser from scratch (e.g. after the file on disk has changed).
 	void loadNotes(bool errorIgnore = true);  ///< Load note data (called when entering singing screen, headers preloaded).
 	void dropNotes();  ///< Remove note data (when exiting singing screen), to conserve RAM
-	void insertVocalTrack(std::string vocalTrack, VocalTrack track);
-	void eraseVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	std::string str() const;  ///< Return "title by artist" string for UI
 	std::string strFull() const;  ///< Return multi-line full song info (used for searching)
 	// Get a selected track, or VOCAL_LEAD if not found or the first one if not found
 	VocalTrack& getVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	VocalTrack& getVocalTrack(unsigned idx = 0);
-	std::vector<std::string> getVocalTrackNames() const;
 	double getDurationSeconds();
 	bool hasDance() const { return !danceTracks.tracks.empty(); }
 	bool hasDrums() const { return instrumentTracks.has(TrackName::DRUMS); }
 	bool hasKeyboard() const { return instrumentTracks.has(TrackName::KEYBOARD); }
 	bool hasGuitars() const { return instrumentTracks.has_guitars(); }
-	bool hasVocals() const { return !vocalTracks.empty(); }
-	bool hasDuet() const { return vocalTracks.size() > 1; }
+	bool hasVocals() const { return !vocalTracks.tracks.empty(); }
+	bool hasDuet() const { return vocalTracks.tracks.size() > 1; }
 	bool hasControllers() const { return !danceTracks.tracks.empty() || !instrumentTracks.parts.empty(); }
 	double getPreviewStart();
 

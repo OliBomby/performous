@@ -17,21 +17,7 @@ double thresholdForNonzeroScore(); /// Threshold to award nonzero score for a no
 
 using Notes = rust::Vec<charts::SungNote>;
 
-class VocalTrack {
-public:
-	VocalTrack(std::string name);
-	void reload();
-	std::string name;
-	charts::VocalLine line;
-	mutable vocals::Highlights highlights;
-	void dropNotes();
-	float noteMin, noteMax; ///< lowest and highest note
-	double beginTime, endTime; ///< the period where there are notes
-	double m_scoreFactor; ///< normalization factor for the scoring system
-	double tuning = 440.0; ///< A4 frequency in Hz
-};
-
-typedef std::map<std::string, VocalTrack> VocalTracks;
+using VocalTrack = charts::VocalPart;
 
 enum class GameDifficulty {
 	NORMAL,

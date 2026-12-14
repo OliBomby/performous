@@ -33,14 +33,7 @@ namespace SongParserUtil {
 	}
 
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
-		auto result = voice.normalize({song.timeline.tempos.data(), song.timeline.tempos.size()});
-		track.noteMin = voice.low;
-		track.noteMax = voice.high;
-		track.beginTime = result.begin;
-		track.endTime = result.end;
-		track.m_scoreFactor = result.factor;
-		track.line = voice.take_line();
-		track.highlights.notes.clear();
+		auto result = track.import_voice(voice, {song.timeline.tempos.data(), song.timeline.tempos.size()});
 		if (result.corrections.empty() && result.shift == 0.0f) return;
 		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.artist, song.title, song.filename);
 		for (auto const& c: result.corrections) {

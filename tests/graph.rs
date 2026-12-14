@@ -295,3 +295,27 @@ fn split_singers_share_the_left_staff_and_keep_freestyle_texture_motion() {
     assert_eq!(strip.height, -view.unit * 12.);
     assert_eq!(strip.y, 0.);
 }
+
+#[test]
+fn singer_ids_define_order_and_names_only_affect_presentation() {
+    use performous_core::charts::{vocal_part, vocal_parts};
+    let mut parts = vocal_parts(0);
+    assert_eq!(parts.at_index(parts.resolve("missing")).name, "Vocals");
+    assert_eq!(parts.find("missing"), 0);
+    parts.insert(vocal_part("Player2", "Amy"));
+    parts.insert(vocal_part("Player1", "Zoë"));
+    assert_eq!(parts.at_index(parts.resolve("missing")).name, "Zoë");
+    assert_eq!(parts.at_index(1).name, "Amy");
+    parts.insert(vocal_part("Vocals", "Lead singer"));
+    assert_eq!(parts.at_index(parts.resolve("missing")).name, "Lead singer");
+    assert_eq!(parts.at_index(3).name, "Vocals");
+    parts.insert(vocal_part("Player2", "Bob"));
+    assert_eq!(parts.tracks.len(), 3);
+    assert_eq!(parts.at_index(parts.resolve("Player2")).name, "Bob");
+    parts.erase("Vocals");
+    parts.erase("Player1");
+    assert_eq!(parts.at_index(parts.resolve("Vocals")).name, "Bob");
+    let mut cached = vocal_parts(12);
+    assert_eq!(cached.at_index(2).name, "DummyTrack10");
+    assert_eq!(cached.at_index(4).name, "DummyTrack2");
+}

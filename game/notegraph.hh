@@ -13,7 +13,7 @@ class Window;
 class NoteGraph {
   public:
 	/// constructor
-	NoteGraph(VocalTrack const& vocal, NoteGraphScalerPtr const&);
+	NoteGraph(VocalTrack& vocal, NoteGraphScalerPtr const&);
 	rust::Slice<notegraph::Note const> chart() const {
 		return {m_scaler->notes.data(), m_scaler->notes.size()};
 	}

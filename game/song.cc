@@ -49,7 +49,7 @@ library::Header Song::cacheHeader() const {
 	}
 	h.has_bpm = !timeline.tempos.empty();
 	if (h.has_bpm) h.bpm = 15.0 / timeline.tempos.front().step;
-	h.vocals = vocalTracks.size();
+	h.vocals = vocalTracks.tracks.size();
 	h.keyboard = hasKeyboard();
 	h.drums = hasDrums();
 	h.dance = hasDance();
@@ -64,7 +64,7 @@ library::Header Song::cacheHeader() const {
 }
 
 Song::Song(library::Header const& h, int randomIndex):
-  dummyVocal(TrackName::VOCAL_LEAD), randomIdx(randomIndex) {
+  vocalTracks(charts::vocal_parts(h.vocals)), randomIdx(randomIndex) {
 	path = fs::u8path(std::string(h.folder));
 	filename = fs::u8path(std::string(h.filename));
 	mtime = h.mtime;
@@ -91,11 +91,6 @@ Song::Song(library::Header const& h, int randomIndex):
 	for (std::size_t i = 0; i < musicTracks.size(); ++i)
 		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
 	loadStatus = static_cast<LoadStatus>(h.status);
-	for (std::size_t i = 0; i < h.vocals; ++i) {
-		std::string track = "DummyTrack" + std::to_string(i);
-		insertVocalTrack(track, VocalTrack(track));
-	}
-
 	instrumentTracks = instrument::cached_band(h.keyboard, h.drums, h.guitars);
 	if (h.dance) danceTracks = charts::cached_dance();
 	if (h.has_bpm) timeline.cached_bpm(h.bpm);
@@ -107,7 +102,7 @@ Song::Song(library::Header const& h, int randomIndex):
 // then call parse() once. A new parser instance is created every time rather than kept around, so no
 // per-format state (e.g. a TXT song's GAP) can leak between calls or between unrelated songs.
 Song::Song(fs::path const& path, fs::path const& filename):
-  dummyVocal(TrackName::VOCAL_LEAD), path(path), filename(filename), randomIdx(rand())
+  path(path), filename(filename), randomIdx(rand())
 {
 	if (fs::is_regular_file(path)) {
 		mtime = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());  // .count() can return __int128
@@ -117,7 +112,7 @@ Song::Song(fs::path const& path, fs::path const& filename):
 }
 
 Song::Song()
-: dummyVocal(TrackName::VOCAL_LEAD), randomIdx(rand()) {
+: randomIdx(rand()) {
 }
 
 void Song::reload(bool errorIgnore) {
@@ -144,7 +139,7 @@ void Song::loadNotes(bool errorIgnore) {
 }
 
 void Song::dropNotes() {
-	for (auto& trk : vocalTracks) trk.second.dropNotes();
+	vocalTracks.drop_notes();
 	instrumentTracks.drop_notes();
 	danceTracks.drop_steps();
 	b0rked.clear();
@@ -170,37 +165,12 @@ void Song::setBroken(bool broken) {
 	m_broken = broken;
 }
 
-void Song::insertVocalTrack(std::string vocalTrack, VocalTrack track) {
-	eraseVocalTrack(vocalTrack);
-	vocalTracks.emplace(std::move(vocalTrack), std::move(track));
-}
-
-void Song::eraseVocalTrack(std::string vocalTrack) {
-	vocalTracks.erase(vocalTrack);
-}
-
 VocalTrack& Song::getVocalTrack(std::string vocalTrack) {
-	VocalTracks::iterator it = vocalTracks.find(vocalTrack);
-	if (it != vocalTracks.end()) {
-		return it->second;
-	}
-	else {
-		it = vocalTracks.find(TrackName::VOCAL_LEAD);
-		if (it != vocalTracks.end()) return it->second;
-		else if (!vocalTracks.empty()) return vocalTracks.begin()->second;
-		else return dummyVocal;
-	}
+	return vocalTracks.at_index(vocalTracks.resolve(vocalTrack));
 }
 
 VocalTrack& Song::getVocalTrack(unsigned idx) {
-	if (idx >= static_cast<unsigned>(vocalTracks.size())) {
-		return dummyVocal;
-	}
-	else {
-		VocalTracks::iterator it = vocalTracks.begin();
-		std::advance(it, idx);
-		return it->second;
-	}
+	return vocalTracks.at_index(idx);
 }
 
 std::string Song::str() const { return title + "  by  " + artist; }
@@ -214,10 +184,4 @@ std::string Song::strFull() const {
 		"{}",
 		title, artist, genre, edition, path
 	);
-}
-
-std::vector<std::string> Song::getVocalTrackNames() const {
-	std::vector<std::string> result;
-	for (auto const& kv : vocalTracks) result.push_back(kv.first);
-	return result;
 }

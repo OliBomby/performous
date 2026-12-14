@@ -10,7 +10,7 @@ NoteGraphScalerFactory::NoteGraphScalerFactory(Config& configuration)
 
 NoteGraphScalerPtr NoteGraphScalerFactory::create(VocalTrack const& vocal) const {
 	auto mode = _configuration["game/notegraphscalingmode"].ui();
-	if (notegraph::fixed(mode, vocal.noteMax - vocal.noteMin))
+	if (notegraph::fixed(mode, vocal.high - vocal.low))
 		return std::make_shared<FixedNoteGraphScaler>();
 	return std::make_shared<DynamicNoteGraphScaler>();
 }

@@ -82,10 +82,14 @@ The most recent completed changes are as follows.
   In `bbd570dd` Rust takes over profile selection and assignment caching. Keep the
   ECMAScript fallback for custom filters and default expressions.
   In `8a1d1e88` the input router owns keyboard modes and chord state.
-* Vocal tracks retain normalized notes and one UTF-8 string in
+* In `3c0094a8` vocal tracks retain normalized notes and one UTF-8 string in
   `charts::VocalLine`. The duration, pitch, scoring and guide data come
   from that line. Feedback uses `vocals::Highlights`. The staff cursor,
   opacity, placement and freestyle geometry are in `src/graph.rs`.
+
+* `src/charts/parts.rs` owns the singer IDs, display names, ranges,
+  live notes and cached placeholder tracks. The duet menu reads the
+  same collection. Finish parsing before borrowing tracks for gameplay.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -98,7 +102,7 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The vocal track changes passed 264 Rust tests on stable, release and 1.88.
+The vocal track changes passed 265 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
