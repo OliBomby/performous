@@ -19,6 +19,7 @@ pub mod guitar;
 pub mod http;
 pub mod image;
 pub mod input;
+pub mod instrument;
 pub mod library;
 pub mod menu;
 pub mod midi;

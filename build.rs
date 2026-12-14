@@ -12,6 +12,7 @@ fn main() {
         "src/graph.rs",
         "src/guitar.rs",
         "src/input.rs",
+        "src/instrument.rs",
         "src/image.rs",
         "src/midi.rs",
         "src/playback.rs",

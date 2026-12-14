@@ -168,7 +168,7 @@ void DanceGraph::engine() {
 	bool difficulty_changed = false;
 	// Handle all events
 	for (input::Event ev; m_dev->getEvent(ev); ) {
-		m_dead = 0; // Keep alive
+		m_player.active(); // Keep alive
 		// Menu keys
 		if (menuOpen() && ev.value != 0.0) {
 			if (ev.nav == input::NavButton::START || ev.nav == input::NavButton::CANCEL) m_menu.close();
@@ -200,10 +200,10 @@ void DanceGraph::engine() {
 
 	// Countdown to start
 	double const notesBegin = m_engine.getNotesBeginTime();
-	handleCountdown(time, time < notesBegin ? notesBegin : m_jointime+1);
+	handleCountdown(time, notesBegin);
 
 	m_engine.update(time);
-	if (difficulty_changed) m_dead = 0; // if difficulty is changed, m_dead would get incorrect
+	if (difficulty_changed) m_player.active(); // if difficulty is changed, m_dead would get incorrect
 	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
 }
 
@@ -217,7 +217,7 @@ void DanceGraph::onBigStreak(int streak) {
 }
 
 void DanceGraph::onNotePassed(double time) {
-	if (!joining(time)) ++m_dead;  // Increment dead counter (but not while joining)
+	m_player.note_passed(time);
 }
 
 void DanceGraph::saveReport() {

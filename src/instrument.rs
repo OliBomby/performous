@@ -1,0 +1,187 @@
+//! Shared participation, countdown and menu presentation for dance and band players.
+use crate::input::ffi::DevType;
+use ffi::{Menu, Participation, Popup};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "instrument")]
+pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type DevType = crate::input::ffi::DevType;
+    }
+    #[derive(Debug)]
+    struct Participation {
+        join_time: f64,
+        passed: u32,
+        countdown: i32,
+        ready: bool,
+    }
+
+    #[derive(Debug)]
+    struct Popup {
+        alpha: f32,
+        depth: f32,
+        y: f32,
+        reverse: bool,
+    }
+    #[derive(Debug)]
+    struct Menu {
+        scale: f32,
+        height: f32,
+        step: f32,
+        margin: f32,
+        text: f32,
+        left: f32,
+        right: f32,
+        vertical: f32,
+        hint_left: f32,
+        hint_right: f32,
+        left_key: u8,
+        right_key: u8,
+        up_down: bool,
+        drum_keys: bool,
+        y: f32,
+        widest: f32,
+    }
+    extern "Rust" {
+        fn participate(time: f64) -> Participation;
+        fn dead(self: &Participation) -> bool;
+        fn joining(self: &Participation, time: f64) -> bool;
+        fn note_passed(self: &mut Participation, time: f64);
+        fn active(self: &mut Participation);
+        fn show_pause_menu(self: &mut Participation, open: bool) -> bool;
+        fn count(self: &mut Participation, time: f64, first_note: f64) -> &'static str;
+        fn displayed_score(raw: f64, factor: f64) -> u32;
+        fn popup(animation: f64) -> Popup;
+        fn menu(
+            device: DevType,
+            keyboard: bool,
+            lefty: bool,
+            width: f32,
+            available: f64,
+            text_height: f32,
+            count: usize,
+        ) -> Menu;
+        fn advance(self: &mut Menu, text_width: f32);
+    }
+}
+
+pub fn participate(time: f64) -> Participation {
+    Participation {
+        join_time: if time < 0.0 { -1.0 } else { time + 3.0 },
+        passed: 0,
+        countdown: 3,
+        ready: false,
+    }
+}
+
+impl Participation {
+    pub fn dead(&self) -> bool {
+        self.join_time.is_nan() || self.passed >= 20
+    }
+    pub fn joining(&self, time: f64) -> bool {
+        time < self.join_time
+    }
+    pub fn note_passed(&mut self, time: f64) {
+        if !self.joining(time) {
+            self.passed = self.passed.saturating_add(1);
+        }
+    }
+    pub fn active(&mut self) {
+        self.passed = 0;
+    }
+    pub fn show_pause_menu(&mut self, open: bool) -> bool {
+        if self.ready || open {
+            return false;
+        }
+        self.ready = true;
+        true
+    }
+    pub fn count(&mut self, time: f64, first_note: f64) -> &'static str {
+        let start = if time < first_note {
+            first_note
+        } else {
+            self.join_time + 1.0
+        };
+        if !self.dead() && time < start && time >= start - f64::from(self.countdown) - 1.0 {
+            let text = match self.countdown {
+                3 => "- 3 -",
+                2 => "- 2 -",
+                1 => "- 1 -",
+                _ => "Rock On!",
+            };
+            self.countdown -= 1;
+            return text;
+        }
+        ""
+    }
+}
+
+pub fn displayed_score(raw: f64, factor: f64) -> u32 {
+    (raw * factor).clamp(0.0, 10000.0) as u32
+}
+
+pub fn popup(animation: f64) -> Popup {
+    Popup {
+        alpha: (1.0 - animation) as f32,
+        depth: (0.5 * animation) as f32,
+        y: (f64::from(0.1f32) - f64::from(0.03f32) * animation) as f32,
+        reverse: animation > 0.999,
+    }
+}
+
+pub fn menu(
+    device: DevType,
+    keyboard: bool,
+    lefty: bool,
+    width: f32,
+    available: f64,
+    text_height: f32,
+    count: usize,
+) -> Menu {
+    let hints = keyboard && device != DevType::DANCEPAD;
+    let drums = device == DevType::DRUMS;
+    let guitar = device == DevType::GUITAR;
+    let (left_key, right_key) = match (hints, guitar, lefty) {
+        (false, _, _) => (0, 0),
+        (true, true, true) => (b'Z', b'X'),
+        (true, true, false) => (b'1', b'2'),
+        _ => (b'U', b'P'),
+    };
+    let margin = if hints { 0.1 } else { 0.05 };
+    let step = text_height * 0.7;
+    let height = count as f32 * step + step;
+    let x = -width * 0.5 + step + margin;
+    let end = width * 0.5 - step - margin;
+    let left = x - margin;
+    let right = end + margin;
+    Menu {
+        scale: (available.min(0.5) / f64::from(width)) as f32,
+        height,
+        step,
+        margin,
+        text: x,
+        left: if drums { right } else { left },
+        right: if drums { left } else { right },
+        vertical: left,
+        hint_left: x - margin * 0.75,
+        hint_right: end + margin * 0.25,
+        left_key,
+        right_key,
+        up_down: !guitar,
+        drum_keys: hints && drums,
+        y: -height * 0.5 + step,
+        widest: 0.0,
+    }
+}
+
+impl Menu {
+    pub fn advance(&mut self, text_width: f32) {
+        self.widest = self
+            .widest
+            .max(text_width + 2.0 * self.step + self.margin * 2.0);
+        // Repeated addition is visible in the last rows at large viewport sizes.
+        self.y += self.step;
+    }
+}

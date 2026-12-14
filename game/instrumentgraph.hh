@@ -19,6 +19,7 @@
 #include "graphic/transform.hh"
 
 #include "performous-core/src/recording.rs.h"
+#include "performous-core/src/instrument.rs.h"
 
 #include <cstdint>
 
@@ -36,21 +37,21 @@ class Popup {
 	bool draw(Window& window) {
 		double anim = m_anim.get();
 		if (anim <= 0.0 || !m_popupText) return false;
-		float a = static_cast<float>(1.0 - anim);
-		m_color.a = a;
+		auto frame = instrument::popup(anim);
+		m_color.a = frame.alpha;
 		ColorTrans color(window, m_color);
 		m_popupText->render(m_msg);
 		{
 			using namespace glmath;
-			Transform trans(window, translate(vec3(0.0f, 0.0f, 0.5f * anim)));
-			m_popupText->dimensions().center(static_cast<float>(0.1f - 0.03f * anim)).middle().stretch(0.2f, 0.2f);
+			Transform trans(window, translate(vec3(0.0f, 0.0f, frame.depth)));
+			m_popupText->dimensions().center(frame.y).middle().stretch(0.2f, 0.2f);
 			m_popupText->draw(window);
 		}
 		if (m_info != "" && m_infoText) {
 			m_infoText->dimensions.screenBottom(-0.02f).middle(-0.12f);
 			m_infoText->draw(window, m_info);
 		}
-		if (anim > 0.999) m_anim.setTarget(0.0, true);
+		if (frame.reverse) m_anim.setTarget(0.0, true);
 		return true;
 	}
   private:
@@ -86,7 +87,7 @@ public:
 	virtual void changeDifficulty(int dir = 1) = 0;
 
 	// General shared functions
-	bool dead() const;
+	bool dead() const { return m_player.dead(); }
 	void setupPauseMenu();
 	virtual bool canSaveReport() const { return false; } ///< Can this player's game be saved for a bug report?
 	virtual void saveReport() {}
@@ -98,13 +99,12 @@ public:
 	void unjoin();
 
 	// General getters
-	bool joining(double time) const { return time < m_jointime; }
-	bool ready() const { return m_ready; };
+	bool joining(double time) const { return m_player.joining(time); }
+	bool ready() const { return m_player.ready; };
 	bool menuOpen() const { return m_menu.isOpen(); }
 	void position(float cx, float width) { m_cx.setTarget(cx); m_width.setTarget(width); }
-	size_t stream() const { return m_stream; }
-	virtual double correctness() const { return m_correctness.get(); }
-	virtual unsigned getScore() const { return static_cast<unsigned>(clamp(m_score * m_scoreFactor, 0.0, 10000.0)); }
+	virtual double correctness() const { return 1.0; }
+	virtual unsigned getScore() const = 0;
 	input::DevType getGraphType() const { return m_dev->type; }
 	virtual double getWhammy() const { return 0; }
 	bool isKeyboard() const { return m_dev->source.isKeyboard(); }
@@ -114,7 +114,6 @@ public:
 	Game& m_game;
 	Audio& m_audio;
 	Song const& m_song;
-	size_t m_stream; /// audio stream number
 	input::DevicePtr m_dev;
 	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
 	typedef std::vector<Popup> Popups;
@@ -150,15 +149,5 @@ public:
 
 	// Misc counters etc.
 	unsigned m_pads; /// how many panels the current gaming mode uses
-	AnimValue m_correctness;
-	double m_score; /// unnormalized scores
-	double m_scoreFactor; /// normalization factor
-	double m_starmeter; /// when this is high enough, GodMode becomes available
-	int m_streak; /// player's current streak/combo
-	int m_longestStreak; /// player's longest streak/combo
-	int m_bigStreak; /// next limit when a popup appears
-	int m_countdown; /// countdown counter
-	double m_jointime; /// when the player joined
-	unsigned m_dead; /// how many notes has been passed without hitting buttons
-	bool m_ready;
+	instrument::Participation m_player;
 };

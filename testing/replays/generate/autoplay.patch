@@ -76,7 +76,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
  	bool difficulty_changed = false;
 @@ -205,6 +219,21 @@
  	m_engine.update(time);
- 	if (difficulty_changed) m_dead = 0; // if difficulty is changed, m_dead would get incorrect
+ 	if (difficulty_changed) m_player.active(); // if difficulty is changed, m_dead would get incorrect
  	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
 +	if (m_autoEnd > 0.0 && autoTime > m_autoEnd) {
 +		m_autoEnd = -1.0;
@@ -90,7 +90,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +	if (!difficulty(DanceDifficulty(p["level"].get<int>()))) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
-+	m_jointime = -1.0;  // Joined from the start (the audio position is not known yet)
++	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
 +	m_menu.close();
  }
@@ -133,7 +133,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 @@ -280,6 +281,17 @@
  	// Countdown to start
  	double const notesBegin = m_engine.getNotesBeginTime();
- 	handleCountdown(time, time < notesBegin ? notesBegin : m_jointime+1);
+ 	handleCountdown(time, notesBegin);
 +	// AUTOPLAY: feed the scripted events that are due
 +	while (m_autoPos < m_autoEvents.size() && std::get<0>(m_autoEvents[m_autoPos]) <= time) {
 +		input::Event ev;
@@ -165,7 +165,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +	m_leftymode.b() = p.value("lefty", false);
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
-+	m_jointime = -1.0;  // Joined from the start (the audio position is not known yet)
++	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
 +	m_menu.close();
  }

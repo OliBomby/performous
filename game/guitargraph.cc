@@ -279,7 +279,7 @@ void GuitarGraph::engine() {
 	m_engine.beginFrame(time);
 	// Countdown to start
 	double const notesBegin = m_engine.getNotesBeginTime();
-	handleCountdown(time, time < notesBegin ? notesBegin : m_jointime+1);
+	handleCountdown(time, notesBegin);
 	// Handle all events
 	for (input::Event ev; m_dev->getEvent(ev); ) {
 		// Lefty mode flip of buttons
@@ -305,7 +305,7 @@ void GuitarGraph::engine() {
 				if (ev.pressed()) m_effects->flash_button(num); // Hit flash
 			}
 		}
-		m_dead = 0; // Keep alive
+		m_player.active(); // Keep alive
 		// Menu keys
 		if (menuOpen()) {
 			// Check first regular keys
@@ -393,7 +393,7 @@ void GuitarGraph::onBigStreak(int streak) {
 }
 
 void GuitarGraph::onChordPassed(double time) {
-	if (!joining(time)) ++m_dead;  // Increment dead counter (but not while joining)
+	m_player.note_passed(time);
 }
 
 void GuitarGraph::onMiss(int fret) {

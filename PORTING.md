@@ -53,6 +53,8 @@ or packaging procedure for the desktop executable, dependencies and data.
   computes the dance and fretboard geometry and owns decoded RGB buffers,
   the video queue, presentation timing and seek coordination. Singer
   layout, lyric timing, syllable animation and line ranks are in Rust.
+  Rust handles join timing, inactivity, countdowns, pause menu transitions,
+  popup animation, score display and instrument menu layout.
 * Rust computes practice notation, captions and meter positions. It selects
   drum samples, parses device strings, matches and assigns audio devices,
   builds the device grid and verifies opened channels. The host enumerates
@@ -445,6 +447,10 @@ native host and leak detection disabled for GUI runs.
   After matching that rounding, all 599 recorded glow values and all 300
   sampled frames matched. These tests use scripted events, fixed clocks,
   a shared random seed and a wait for texture uploads.
+* The three instrument menus matched all 114 sampled frames, including
+  keyboard hints, changing selections and switching to the pause menu.
+  On replay, 300 gameplay frames and their scores matched. Saved game
+  reports also matched after excluding wall clock measurements.
 * Invalid model indices and invalid SVG dimensions now fail before
   accessing pixel or vertex storage. Without a random background the
   playlist and song screens can continue drawing. On macOS, migration
