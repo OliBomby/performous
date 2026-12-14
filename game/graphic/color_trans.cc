@@ -5,17 +5,14 @@
 
 ColorTrans::ColorTrans(Window& window, display::Matrix const& mat)
 : m_window(window) {
-	window.m_transforms.push(display::Layer::Color, mat);
-	window.updateColor();
+	if (window.m_transforms.push(display::Layer::Color, mat)) window.updateColor();
 }
 
 ColorTrans::ColorTrans(Window& window, Color const& c)
  : m_window(window) {
-	window.m_transforms.tint(c.r, c.g, c.b, c.a);
-	window.updateColor();
+	if (window.m_transforms.tint(c.r, c.g, c.b, c.a)) window.updateColor();
 }
 
 ColorTrans::~ColorTrans() {
-	m_window.m_transforms.pop(display::Layer::Color);
-	m_window.updateColor();
+	if (m_window.m_transforms.pop(display::Layer::Color)) m_window.updateColor();
 }

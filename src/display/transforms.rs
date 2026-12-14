@@ -118,53 +118,58 @@ pub fn transforms() -> Transforms {
     }
 }
 
+impl Matrix {
+    // Match the exact bytes seen by the shader, including signed zeros.
+    fn replace(&mut self, next: Self) -> bool {
+        let changed = self.values.map(f32::to_bits) != next.values.map(f32::to_bits);
+        *self = next;
+        changed
+    }
+}
+
 impl Transforms {
-    pub fn push(&mut self, layer: Layer, transform: &Matrix) {
+    /// Each operation still owns a stack level. The return value tells the
+    /// driver whether that operation changed the contents of the uniform.
+    pub fn push(&mut self, layer: Layer, transform: &Matrix) -> bool {
         let current = &mut self.current;
         match layer {
             Layer::Color => {
                 self.colors.push(current.color);
-                current.color = current.color.product(transform);
+                current.color.replace(current.color.product(transform))
             }
-            Layer::Projection => {
+            Layer::Projection | Layer::Frustum => {
                 self.projections.push(current.projection);
-                current.projection = current.projection.product(transform);
-            }
-            Layer::Frustum => {
-                self.projections.push(current.projection);
-                current.projection = *transform;
+                current.projection.replace(if layer == Layer::Frustum {
+                    *transform
+                } else {
+                    current.projection.product(transform)
+                })
             }
             _ => {
                 self.models.push(current.model_view);
-                current.model_view = current.model_view.product(transform);
-                current.normal = current.model_view;
+                let next = current.model_view.product(transform);
+                current.normal = next;
+                current.model_view.replace(next)
             }
         }
     }
 
-    pub fn tint(&mut self, r: f32, g: f32, b: f32, a: f32) {
-        self.push(Layer::Color, &Matrix::diagonal([a * r, a * g, a * b, a]));
+    pub fn tint(&mut self, r: f32, g: f32, b: f32, a: f32) -> bool {
+        self.push(Layer::Color, &Matrix::diagonal([a * r, a * g, a * b, a]))
     }
 
-    pub fn pop(&mut self, layer: Layer) {
+    pub fn pop(&mut self, layer: Layer) -> bool {
         let current = &mut self.current;
         match layer {
-            Layer::Color => {
-                if let Some(color) = self.colors.pop() {
-                    current.color = color;
-                }
-            }
-            Layer::Projection | Layer::Frustum => {
-                if let Some(projection) = self.projections.pop() {
-                    current.projection = projection;
-                }
-            }
-            _ => {
-                if let Some(model) = self.models.pop() {
-                    current.model_view = model;
-                    current.normal = model;
-                }
-            }
+            Layer::Color => self.colors.pop().is_some_and(|m| current.color.replace(m)),
+            Layer::Projection | Layer::Frustum => self
+                .projections
+                .pop()
+                .is_some_and(|m| current.projection.replace(m)),
+            _ => self.models.pop().is_some_and(|m| {
+                current.normal = m;
+                current.model_view.replace(m)
+            }),
         }
     }
 }
@@ -173,6 +178,44 @@ impl Transforms {
 mod tests {
     use super::*;
     use crate::display::projection;
+
+    #[test]
+    fn upload_only_changed_uniforms_and_preserve_every_stack_level() {
+        let mut scene = transforms();
+        let identity = scene.current.color;
+        assert!(!scene.tint(1., 1., 1., 1.));
+        assert!(scene.tint(1., 1., 1., 0.5));
+        assert!(!scene.push(Layer::Color, &identity));
+        assert!(!scene.pop(Layer::Color));
+        assert_eq!(scene.current.color.values[15], 0.5);
+        assert!(scene.pop(Layer::Color));
+        assert!(!scene.pop(Layer::Color));
+        assert!(scene.colors.is_empty());
+        for layer in [Layer::Model, Layer::Projection] {
+            assert!(scene.push(layer, &translation(0.1, 0.2, 0.)));
+            assert!(!scene.push(layer, &identity));
+            assert!(!scene.pop(layer));
+            assert!(scene.pop(layer));
+            assert!(!scene.pop(layer));
+        }
+    }
+
+    #[test]
+    fn frustum_upload_uses_shader_bits_including_signed_zero_and_nan_payloads() {
+        let mut scene = transforms();
+        let mut view = scene.current.projection;
+        view.values[12] = -0.;
+        assert!(scene.push(Layer::Frustum, &view));
+        view.values[12] = f32::from_bits(0x7fc00001);
+        assert!(scene.push(Layer::Frustum, &view));
+        assert!(!scene.push(Layer::Frustum, &view));
+        view.values[12] = f32::from_bits(0x7fc00002);
+        assert!(scene.push(Layer::Frustum, &view));
+        assert!(scene.pop(Layer::Projection));
+        assert!(!scene.pop(Layer::Projection));
+        assert!(scene.pop(Layer::Frustum));
+        assert!(scene.pop(Layer::Projection));
+    }
 
     #[test]
     fn scene_transforms_keep_scaling_local_and_apply_drum_jump_last() {

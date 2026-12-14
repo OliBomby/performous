@@ -190,7 +190,8 @@ void Window::createShaders() {
 		if (source.stage == shaders::Stage::Fragment) program.link().bindUniformBlocks();
 	}
 
-	updateColor();
+	// Initialize even the identity matrices before skipping redundant uploads.
+	updateTransforms();
 	clearLyricHighlight();  // Nothing is recoloured until LyricColorTrans sets real lyric colours
 	view(0);  // For loading screens
 }

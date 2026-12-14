@@ -136,9 +136,9 @@ pub mod ffi {
         fn premultiply(self: &mut LyricColors);
         fn no_highlight() -> LyricColors;
         fn transforms() -> Transforms;
-        fn push(self: &mut Transforms, layer: Layer, transform: &Matrix);
-        fn pop(self: &mut Transforms, layer: Layer);
-        fn tint(self: &mut Transforms, r: f32, g: f32, b: f32, a: f32);
+        fn push(self: &mut Transforms, layer: Layer, transform: &Matrix) -> bool;
+        fn pop(self: &mut Transforms, layer: Layer) -> bool;
+        fn tint(self: &mut Transforms, r: f32, g: f32, b: f32, a: f32) -> bool;
         fn uniforms(alignment: u32) -> Uniforms;
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
