@@ -1,15 +1,9 @@
 #include "song.hh"
 
 #include "assets.hh"
-#include "log.hh"
-#include "songparserfactory.hh"
 #include "unicode.hh"
-#include "util.hh"
 
-#include <algorithm>
 #include <cstdlib>
-#include <limits>
-#include <optional>
 
 library::Header Song::cacheHeader() const {
 	auto h = chart.cache_header();
@@ -25,17 +19,13 @@ Song::Song(library::Header const& h, int randomIndex):
 	collateUpdate();
 }
 
-// These three call sites all follow the same pattern: build a fresh SongParserFactory, ask it for a
-// parser (it reads/sniffs song.filename and picks TxtSongParser/IniSongParser/XmlSongParser/SmSongParser),
-// then call parse() once. A new parser instance is created every time rather than kept around, so no
-// per-format state (e.g. a TXT song's GAP) can leak between calls or between unrelated songs.
 Song::Song(fs::path const& path, fs::path const& filename):
   chart(library::empty_chart(std::rand())), path(path), filename(filename)
 {
 	if (fs::is_regular_file(path)) {
 		chart.mtime = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());  // .count() can return __int128
 	}
-	SongParserFactory().create(*this)->parse(*this);
+	parseChart();
 	collateUpdate();
 }
 
@@ -46,7 +36,7 @@ Song::Song()
 void Song::reload(bool errorIgnore) {
 	try {
 		*this = Song(path, filename);
-		SongParserFactory().create(*this)->parse(*this);
+		parseChart();
 		collateUpdate();
 	} catch (...) {
 		if (!errorIgnore)
@@ -60,7 +50,7 @@ void Song::loadNotes(bool errorIgnore) {
 	if (chart.status == library::LoadStatus::Full)
 		return;
 	try {
-		SongParserFactory().create(*this)->parse(*this);
+		parseChart();
 	} catch (...) {
 		if (!errorIgnore) throw;
 	}

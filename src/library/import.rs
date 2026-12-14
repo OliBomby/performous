@@ -1,4 +1,4 @@
-//! Two-phase import for the live song. Hosts supply decoded chart text,
+//! Two-phase import for the live song. The reader supplies decoded chart text,
 //! locale-specific labels and file discovery between the two passes.
 use super::ffi::{Adjustment, Chart, LoadStatus};
 use crate::charts::{

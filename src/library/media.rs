@@ -303,7 +303,7 @@ impl super::ffi::Chart {
     pub fn import_metadata(
         &mut self,
         root: &[u8],
-        meta: &mut super::ffi::Metadata,
+        meta: &mut crate::charts::ffi::Metadata,
     ) -> io::Result<()> {
         self.info.take_metadata(meta);
         self.timeline.preview = meta.preview_start;

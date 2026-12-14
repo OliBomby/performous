@@ -1,7 +1,6 @@
 #include "common.hh"
 
 #include "game/song.hh"
-#include "game/songparser-sm.hh"
 
 #include <algorithm>
 
@@ -89,17 +88,15 @@ namespace {
     }
 }
 
-// Mirrors what the factory does across a header pass and a notes pass: each gets a fresh
-// SmSongParser instance, so nothing about the song must depend on parser state surviving between them.
 TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
     Song song = makeSong();
 
-    SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
+    song.parseChart(charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
     ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
     EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
     EXPECT_EQ("Unknown artist", std::string(song.chart.info.artist));
 
-    SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
+    song.parseChart(charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
     ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
@@ -118,8 +115,8 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
 TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes) {
     Song song = makeSong();
 
-    SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
-    SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
+    song.parseChart(charts::Format::Sm, SM_CONTENT_MULTI_BPM);
+    song.parseChart(charts::Format::Sm, SM_CONTENT_MULTI_BPM);
     ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
@@ -143,6 +140,6 @@ TEST(UnitTest_SmSongParser, empty_value_continued_on_next_line) {
     content.insert(pos + 7, "\n");
     Song song = makeSong();
 
-    SmSongParser(content).parse(song);
+    song.parseChart(charts::Format::Sm, content);
     EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
 }

@@ -269,9 +269,7 @@ pub mod ffi {
 
     extern "Rust" {
         fn timeline() -> Timeline;
-        fn initial_bpm(self: &mut Timeline, bpm: f32, gap: f64) -> Result<()>;
         fn cached_bpm(self: &mut Timeline, bpm: f64);
-        fn prepare_tempos(self: &mut Timeline) -> Result<()>;
         fn append_beats(self: &mut Timeline, beats: Vec<f64>);
         fn needs_duration(self: &Timeline) -> bool;
         fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
@@ -282,15 +280,9 @@ pub mod ffi {
         fn resolve(self: &VocalParts, id: &str) -> usize;
         fn at_index(self: &mut VocalParts, index: usize) -> &mut VocalPart;
         fn drop_notes(self: &mut VocalParts);
-        fn import_voice(
-            self: &mut VocalPart,
-            voice: &mut Voice,
-            tempos: &[Tempo],
-        ) -> Result<Summary>;
         fn append(self: &mut VocalLine, syllable: Syllable);
         fn syllable(self: &VocalLine, index: usize) -> &str;
 
-        fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn description(self: &SongInfo) -> String;
         fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;
         fn xml_encoding(bytes: &[u8]) -> String;

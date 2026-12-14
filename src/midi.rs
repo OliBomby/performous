@@ -80,11 +80,7 @@ pub mod ffi {
 
     extern "Rust" {
         fn load(filename: &[u8]) -> Result<File>;
-        fn read_header(chart: &mut Chart) -> Result<f64>;
-        fn read_notes(chart: &mut Chart) -> Result<Notes>;
-        fn finish_instruments(self: &mut Notes, chart: &mut Chart) -> u32;
         fn seconds(self: &File, tick: u32) -> f64;
-        fn voice(self: &File, track: &Track, text: Vec<String>, start: f64) -> Result<Voice>;
     }
 }
 

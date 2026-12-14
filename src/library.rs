@@ -2,6 +2,7 @@
 mod cache;
 mod chart;
 mod import;
+mod parser;
 pub use chart::empty_chart;
 mod directory;
 mod export;
@@ -28,11 +29,7 @@ pub mod ffi {
         type Name = crate::assets::ffi::Name;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
-        type Metadata = crate::charts::ffi::Metadata;
-        #[namespace = "charts"]
         type Summary = crate::charts::ffi::Summary;
-        #[namespace = "charts"]
-        type Lyrics = crate::charts::ffi::Lyrics;
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
         #[namespace = "charts"]
@@ -54,6 +51,13 @@ pub mod ffi {
     // It may retain shared song handles, but no borrowed slices or references.
     unsafe extern "C++" {
         include!("songloader.hh");
+        type ChartText;
+        fn decode(self: &ChartText, bytes: &[u8], filename: &[u8]) -> Result<String>;
+        fn transcode(self: &ChartText, bytes: &[u8], encoding: &str) -> Result<String>;
+        fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
+        fn together(self: &ChartText) -> Result<String>;
+        fn turkic(self: &ChartText) -> Result<bool>;
+
         type Visitor;
         fn song_random_index() -> i32;
         fn visit(
@@ -224,31 +228,37 @@ pub mod ffi {
         missing: Vec<Asset>,
     }
 
+    struct Source {
+        format: Format,
+        bytes: Vec<u8>,
+    }
+    #[derive(Default)]
+    struct ParseReport {
+        line: u32,
+        warn: bool,
+        audio_missing: bool,
+        audio_path: Vec<u8>,
+        files: Discovery,
+        read_midi: bool,
+        bpm: f64,
+        reversed: u32,
+        short_notes: Vec<u32>,
+        warnings: Vec<String>,
+        skipped_breaks: u32,
+        overlaps: u32,
+        changes: Vec<Adjustment>,
+    }
+
     extern "Rust" {
-        fn read_ini(self: &mut Chart, text: &str, root: &[u8], line: &mut u32) -> Result<()>;
-        fn read_sm(self: &mut Chart, text: &str, root: &[u8], line: &mut u32) -> Result<()>;
-        fn read_xml_header(self: &mut Chart, xml: &str, together: &str) -> Result<()>;
-        fn read_xml_notes(self: &mut Chart, xml: &str, changes: &mut Vec<Adjustment>)
-        -> Result<()>;
-        fn read_txt_header(
+        fn read_source(self: &mut Chart, host: &ChartText, filename: &[u8]) -> Result<Source>;
+        fn parse_song(
             self: &mut Chart,
-            text: &str,
+            host: &ChartText,
             root: &[u8],
-            line: &mut u32,
-            turkic: bool,
-        ) -> Result<Metadata>;
-        fn read_txt_notes(
-            self: &mut Chart,
-            text: &str,
-            meta: &Metadata,
-            line: &mut u32,
-        ) -> Result<Lyrics>;
-        fn install_lyrics(
-            self: &mut Chart,
-            lyrics: Lyrics,
-            changes: &mut Vec<Adjustment>,
+            format: Format,
+            bytes: &[u8],
+            report: &mut ParseReport,
         ) -> Result<()>;
-        fn discover_media(self: &mut Chart, root: &[u8]) -> Result<Discovery>;
         fn has_controllers(self: &Chart) -> bool;
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];
@@ -264,8 +274,6 @@ pub mod ffi {
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn empty_chart(random_index: i32) -> Chart;
         fn restore(self: &Header, random_index: i32) -> Chart;
-        fn detect(self: &mut Chart, raw: &[u8], text: &str) -> Result<Format>;
-        fn finish_header(self: &mut Chart);
         fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
         fn cache_header(self: &Chart) -> Result<Header>;

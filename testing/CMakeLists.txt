@@ -55,12 +55,7 @@ set(GAME_SOURCES
 	"../game/i18n.cc"
 	"../game/song.cc"
 	"../game/songitems.cc"
-	"../game/songparser-ini.cc"
-	"../game/songparser-sm.cc"
-	"../game/songparser-txt.cc"
-	"../game/songparser-xml.cc"
-	"../game/songparserfactory.cc"
-	"../game/songparserutil.cc"
+	"../game/songparser.cc"
 	"../game/unicode.cc"
 )
 

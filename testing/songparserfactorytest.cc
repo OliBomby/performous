@@ -2,11 +2,6 @@
 
 #include "game/assets.hh"
 #include "game/song.hh"
-#include "game/songparser-ini.hh"
-#include "game/songparser-sm.hh"
-#include "game/songparser-txt.hh"
-#include "game/songparser-xml.hh"
-#include "game/songparserfactory.hh"
 
 #include <fstream>
 
@@ -79,18 +74,20 @@ namespace {
 
 TEST(UnitTest_SongParserFactory, detects_txt) {
     Song song = makeSong("holiday.txt", TXT_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Txt, song.chart.format);
-    EXPECT_NE(nullptr, dynamic_cast<TxtSongParser*>(parser.get()));
+    EXPECT_EQ(charts::Format::Txt, source.format);
+    EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_ini) {
     Song song = makeSong("song.ini", INI_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Ini, song.chart.format);
-    EXPECT_NE(nullptr, dynamic_cast<IniSongParser*>(parser.get()));
+    EXPECT_EQ(charts::Format::Ini, source.format);
+    EXPECT_FALSE(source.bytes.empty());
 }
 
 // iniCheck() matches [song] against the whole multi-line file buffer, so it can't lean on regex
@@ -100,60 +97,62 @@ TEST(UnitTest_SongParserFactory, detects_ini) {
 // comment line, with real content both before and after it, to pin that down on every platform.
 TEST(UnitTest_SongParserFactory, detects_ini_with_song_header_not_at_start_or_end_of_file) {
     Song song = makeSong("song.ini", "; exported by some editor\n" + INI_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Ini, song.chart.format);
-    EXPECT_NE(nullptr, dynamic_cast<IniSongParser*>(parser.get()));
+    EXPECT_EQ(charts::Format::Ini, source.format);
+    EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_sm) {
     Song song = makeSong("test.sm", SM_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Sm, song.chart.format);
-    EXPECT_NE(nullptr, dynamic_cast<SmSongParser*>(parser.get()));
+    EXPECT_EQ(charts::Format::Sm, source.format);
+    EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_xml) {
     Song song = makeSong("notes.xml", XML_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Xml, song.chart.format);
-    EXPECT_NE(nullptr, dynamic_cast<XmlSongParser*>(parser.get()));
+    EXPECT_EQ(charts::Format::Xml, source.format);
+    EXPECT_FALSE(source.bytes.empty());
 }
 
-// SM songs look extremely similar to TXT songs structurally; the factory must sniff SM first
+// SM songs look extremely similar to TXT songs structurally. Identify SM first
 // or every SM song in the wild would silently get mis-parsed as TXT.
 TEST(UnitTest_SongParserFactory, prefers_sm_over_txt_for_ambiguous_content) {
     Song song = makeSong("ambiguous.sm", SM_CONTENT);
-    auto parser = SongParserFactory().create(song);
+    auto source = song.readChart();
 
     EXPECT_EQ(charts::Format::Sm, song.chart.format);
+    EXPECT_EQ(charts::Format::Sm, source.format);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_content_too_small) {
     Song song = makeSong("tiny.txt", "#T:x\n");
-    EXPECT_THROW(SongParserFactory().create(song), SongParserException);
+    EXPECT_THROW(song.readChart(), SongParserException);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_unrecognized_content) {
     Song song = makeSong("garbage.txt", "This is just some plain prose, not a song file at all.\n");
-    EXPECT_THROW(SongParserFactory().create(song), SongParserException);
+    EXPECT_THROW(song.readChart(), SongParserException);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_missing_file) {
     Song song;
     song.path = fs::temp_directory_path();
     song.filename = song.path / "does-not-exist.txt";
-    EXPECT_THROW(SongParserFactory().create(song), SongParserException);
+    EXPECT_THROW(song.readChart(), SongParserException);
 }
 
-// End-to-end: the factory-selected parser must actually extract real header fields correctly,
-// not just pick the right format.
+// Verify the full path from format detection to populated header fields.
 TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     Song song = makeSong("song.ini", INI_CONTENT);
-    auto parser = SongParserFactory().create(song);
-    parser->parse(song);
+    song.parseChart();
 
     EXPECT_EQ("Pinball Wizard", std::string(song.chart.info.title));
     EXPECT_EQ("The Who", std::string(song.chart.info.artist));

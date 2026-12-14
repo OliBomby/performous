@@ -38,6 +38,7 @@ namespace TrackName {
 	const std::string DRUMS_CYMBALS = "Drums cymbals";
 	const std::string DRUMS_TOMS = "Drums toms";
 	const std::string VOCAL_LEAD = "Vocals";
+	const std::string DUET_BOTH = "Both singers";
 	const std::string VOCAL_BACKING = "Vocals backing";
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
 	_("Guitar") _("Coop guitar") _("Rhythm guitar") _("Bass") _("Drums") _("Vocals")  _("Harmonic 1") _("Harmonic 2") _("Harmonic 3")
@@ -56,10 +57,8 @@ namespace TrackName {
 * ParserError marks a song whose header failed some late validation (e.g. its audio file is missing)
 * but that should still show up in the browser (as broken) rather than be silently dropped.
 *
-* Rust reads and detects the chart, parses the metadata and tracks, resolves
-* companion files and normalizes vocal notes. SongParserFactory and ISongParser
-* adapters handle character conversion, translation and importing these values
-* into the shared song object. INI songs use the companion MIDI reader.
+* Rust identifies the source, runs both passes and imports the notes.
+* The native adapter supplies localized labels, charset conversion and logging.
 *
 * Duration probing lives in song_playback.cc so parser tests can link song.cc
 * without the FFmpeg stack.
@@ -73,9 +72,12 @@ public:
 	// Functions only below this line
 	Song(library::Header const& cached, int randomIndex);
 	library::Header cacheHeader() const;
-	Song(fs::path const& path, fs::path const& filename);  ///< Parse a song file's header from disk via SongParserFactory.
+	Song(fs::path const& path, fs::path const& filename);  ///< Parse a song file's header from disk.
 	Song();  ///< Empty, unparsed song; callers populate fields directly (used by tests).
 
+	library::Source readChart();
+	void parseChart(charts::Format format, std::string_view bytes);
+	void parseChart();
 	void reload(bool errorIgnore = true);  ///< Re-run the parser from scratch (e.g. after the file on disk has changed).
 	void loadNotes(bool errorIgnore = true);  ///< Load note data (called when entering singing screen, headers preloaded).
 	void dropNotes();  ///< Remove note data (when exiting singing screen), to conserve RAM

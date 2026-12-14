@@ -1,7 +1,6 @@
 #include "common.hh"
 
 #include "game/song.hh"
-#include "game/songparser-xml.hh"
 
 TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_crash) {
 	// Used to dereference the null result of get_attribute("Tempo") during the library scan.
@@ -11,7 +10,7 @@ TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_cra
 		"<!--Title: b-->\n"
 		"<MELODY Resolution=\"Semiquaver\"/>\n";
 	Song song;
-	EXPECT_THROW(XmlSongParser(xml).parse(song), SongParserException);
+	EXPECT_THROW(song.parseChart(charts::Format::Xml, xml), SongParserException);
 }
 
 TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
@@ -29,8 +28,8 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 </MELODY>)";
 	Song song;
 	song.path = fs::temp_directory_path();
-	XmlSongParser(xml).parse(song);
-	XmlSongParser(xml).parse(song);
+	song.parseChart(charts::Format::Xml, xml);
+	song.parseChart(charts::Format::Xml, xml);
 	auto const& a = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
 	auto const& b = song.chart.vocals.tracks.at(song.chart.vocals.find("Player2")).line;
 	ASSERT_GE(a.notes.size(), 1u);
@@ -51,9 +50,9 @@ TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
 		"<SENTENCE><NOTE MidiNote='61' Duration='1' Lyric='ol\xe9'/></SENTENCE></MELODY>";
 	Song song;
 	song.path = fs::temp_directory_path();
-	XmlSongParser(xml).parse(song);
+	song.parseChart(charts::Format::Xml, xml);
 	EXPECT_EQ(song.chart.info.artist, "Caf\xc3\xa9");
-	XmlSongParser(xml).parse(song);
+	song.parseChart(charts::Format::Xml, xml);
 	auto const& line = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
 	ASSERT_EQ(line.notes.size(), 1u);
 	EXPECT_EQ(std::string(line.syllable(0)), "ol\xc3\xa9 ");

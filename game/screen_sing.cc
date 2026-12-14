@@ -15,7 +15,6 @@
 #include "microphones.hh"
 #include "platform.hh"
 #include "screen_players.hh"
-#include "songparserutil.hh"
 #include "util.hh"
 #include "video.hh"
 #include "webcam.hh"
@@ -111,7 +110,7 @@ void ScreenSing::setupVocals() {
 	}
 	createPauseMenu();
 	if (!voices.selected.empty()) {
-		auto const& track = voices.combined ? m_song->getVocalTrack(SongParserUtil::DUET_BOTH)
+		auto const& track = voices.combined ? m_song->getVocalTrack(TrackName::DUET_BOTH)
 			: m_song->getVocalTrack(voices.selected[0]);
 		m_stage->set_voice({track.line.notes.data(), track.line.notes.size()});
 	}

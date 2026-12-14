@@ -1,8 +1,6 @@
 #include "common.hh"
 
 #include "game/song.hh"
-#include "game/songparser-txt.hh"
-#include "game/songparserutil.hh"
 
 #include <cmath>
 #include <fstream>
@@ -43,7 +41,7 @@ namespace {
         "- 40\n"
         "E\n";
 
-    // Makes a Song whose referenced BGMUSIC file actually exists on disk, since TxtSongParser
+    // Makes a Song whose referenced BGMUSIC file actually exists on disk, since the TXT reader
     // flags PARSERERROR when it doesn't (see missing_audio_file_flags_parser_error below).
     Song makeSongWithAudio(std::string const& mp3Name) {
         auto dir = fs::temp_directory_path() / "performous_txtsongparser_test";
@@ -57,19 +55,16 @@ namespace {
     }
 }
 
-// This is the scenario the SongParserFactory redesign has to get right: the header pass and the
-// notes pass each get a fresh TxtSongParser instance (mirroring what the factory does on reload),
-// so the second pass can't rely on any state left over in the first pass's parser object.
+// Each pass needs to recover GAP from the source independently.
 TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) {
     Song song = makeSongWithAudio("Weezer - Holiday.m4a");
 
-    TxtSongParser(TXT_CONTENT).parse(song);
+    song.parseChart(charts::Format::Txt, TXT_CONTENT);
     ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
     EXPECT_EQ("Holiday", std::string(song.chart.info.title));
     EXPECT_EQ("Weezer", std::string(song.chart.info.artist));
 
-    // Simulate the factory creating a brand new parser instance for the notes pass.
-    TxtSongParser(TXT_CONTENT).parse(song);
+    song.parseChart(charts::Format::Txt, TXT_CONTENT);
     ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const& notes = song.getVocalTrack(TrackName::VOCAL_LEAD).line.notes;
@@ -84,7 +79,7 @@ TEST(UnitTest_TxtSongParser, missing_audio_file_flags_parser_error) {
     song.path = fs::temp_directory_path();
     song.filename = song.path / "song.txt"; // music file below is never created on disk
 
-    TxtSongParser(TXT_CONTENT).parse(song);
+    song.parseChart(charts::Format::Txt, TXT_CONTENT);
 
     EXPECT_EQ(library::LoadStatus::ParserError, song.chart.status);
 }
@@ -92,21 +87,21 @@ TEST(UnitTest_TxtSongParser, missing_audio_file_flags_parser_error) {
 TEST(UnitTest_TxtSongParser, duet_singers_are_merged_into_together_track) {
     Song song = makeSongWithAudio("Prisoner.mp3");
 
-    TxtSongParser(DUET_TXT_CONTENT).parse(song);
-    TxtSongParser(DUET_TXT_CONTENT).parse(song);
+    song.parseChart(charts::Format::Txt, DUET_TXT_CONTENT);
+    song.parseChart(charts::Format::Txt, DUET_TXT_CONTENT);
     ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     ASSERT_TRUE(song.hasDuet());
-    auto const& duet = song.getVocalTrack(SongParserUtil::DUET_BOTH);
+    auto const& duet = song.getVocalTrack(TrackName::DUET_BOTH);
     // Notes from both P1 and P2 blocks should have been merged into the combined track.
     EXPECT_GE(duet.line.notes.size(), 4u);
 }
 
 TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_take) {
     auto song = makeSongWithAudio("Weezer - Holiday.m4a");
-    TxtSongParser(TXT_CONTENT).parse(song);
+    song.parseChart(charts::Format::Txt, TXT_CONTENT);
     for (unsigned take = 0; take < 3; ++take) {
-        TxtSongParser(TXT_CONTENT).parse(song);
+        song.parseChart(charts::Format::Txt, TXT_CONTENT);
         ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
         auto& track = song.getVocalTrack(TrackName::VOCAL_LEAD);
         ASSERT_FALSE(track.line.notes.empty());
