@@ -116,7 +116,6 @@ namespace input {
 		Hardware(const Hardware&) = delete;
   		const Hardware& operator=(const Hardware&) = delete;
 		static bool midiEnabled();
-		static void enableKeyboardInstruments(bool state);
 		Hardware() {}
 		virtual ~Hardware() {}
 		/// Get the name of a specific device of this type
@@ -129,7 +128,6 @@ namespace input {
 		typedef std::shared_ptr<Hardware> ptr;
 	};
 	
-	Hardware::ptr constructKeyboard();
 	Hardware::ptr constructJoysticks();
 	Hardware::ptr constructMidi();
 }

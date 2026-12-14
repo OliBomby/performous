@@ -5,7 +5,7 @@ pub use assignments::{Bindings, bindings};
 mod devices;
 pub use devices::{EventQueue, queue};
 mod keyboard;
-pub use keyboard::{Keyboard, keyboard};
+pub use keyboard::{Key, Keyboard, keyboard};
 mod profiles;
 pub use profiles::parse_profiles;
 
@@ -70,7 +70,7 @@ pub mod ffi {
         device: u32,
         channel: u32,
     }
-    #[derive(Debug, Copy, Clone)]
+    #[derive(Debug, Copy, Clone, Default)]
     struct Modes {
         enabled: bool,
         guitar: bool,
@@ -78,11 +78,18 @@ pub mod ffi {
         drumkit: bool,
         dancepad: bool,
     }
-    #[derive(Debug)]
-    struct Key {
-        device: DevType,
-        button: u32,
+    #[derive(Debug, Copy, Clone)]
+    struct KeyPress {
+        scancode: u32,
+        down: bool,
+        modifiers: u16,
+        shortcut: u16,
+        time: i64,
+    }
+    struct KeyResult {
+        event: InputEvent,
         message: String,
+        changed: bool,
     }
     #[derive(Debug, Default)]
     struct MidiNote {
@@ -163,17 +170,6 @@ pub mod ffi {
         mapped: bool,
     }
     extern "Rust" {
-        type Keyboard;
-        fn keyboard() -> Box<Keyboard>;
-        fn idle(self: &Keyboard) -> bool;
-        fn key(
-            self: &mut Keyboard,
-            scancode: u32,
-            down: bool,
-            modifiers: u16,
-            shortcut: u16,
-            modes: Modes,
-        ) -> Key;
         fn button_debug(device: DevType, id: u32) -> &'static str;
         fn joystick_axis(raw: i16) -> f64;
         fn midi_note(message: u32) -> MidiNote;
@@ -187,7 +183,8 @@ pub mod ffi {
         type Router;
         fn router() -> Box<Router>;
         fn route_device(self: &mut Router, event: InputEvent, bindings: &Bindings) -> Batch;
-        fn direct(self: &mut Router, event: &mut InputEvent) -> bool;
+        fn needs_modes(self: &Router) -> bool;
+        fn key_event(self: &mut Router, key: KeyPress, modes: Modes) -> KeyResult;
         fn process(self: &mut Router, now: i64);
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
         fn enable_devices(self: &mut Router, enabled: bool);
@@ -245,6 +242,7 @@ fn menu(device: DevType, nav: NavButton) -> NavMenu {
 
 #[derive(Default)]
 pub struct Router {
+    keyboard: Keyboard,
     devices: devices::Devices,
     values: BTreeMap<(u32, u32), f64>,
     actions: VecDeque<Action>,

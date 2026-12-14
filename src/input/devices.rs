@@ -31,7 +31,7 @@ impl EventQueue {
 
 #[derive(Default)]
 pub(super) struct Devices {
-    enabled: bool,
+    pub(super) enabled: bool,
     sources: BTreeMap<u32, Weak<Events>>,
     // Usually empty. Only sources waiting for their first join are searched.
     pending: Vec<Claim>,

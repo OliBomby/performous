@@ -399,3 +399,57 @@ fn profile_overrides_retain_filter_priority_and_cache_even_misses() {
         SourceState::Missing
     );
 }
+
+#[test]
+fn keyboard_delivery_consumes_repeats_and_preserves_a_chord_until_release() {
+    let mut router = router();
+    let press = KeyPress {
+        scancode: 29,
+        down: true,
+        modifiers: 0,
+        shortcut: 192,
+        time: RAW.time,
+    };
+    assert!(!router.needs_modes());
+    let unavailable = router.key_event(press, MODES);
+    assert!(!unavailable.changed);
+    assert_eq!(unavailable.event.button, GENERIC_UNASSIGNED);
+    router.enable_devices(true);
+    assert!(router.needs_modes());
+    let fret = router.key_event(press, MODES);
+    assert!(fret.changed);
+    assert_eq!(fret.event.source.kind, SourceType::KEYBOARD);
+    assert_eq!(fret.event.source.channel, DevType::GUITAR.repr);
+    assert!(!router.needs_modes());
+    let repeated = router.key_event(press, Modes::default());
+    assert!(!repeated.changed);
+    assert_eq!(repeated.event.button, GUITAR_GREEN);
+    let mut player = router.claim(fret.event.source).unwrap();
+    let mut event = RAW;
+    assert!(player.events.pop(&mut event));
+    assert_eq!(event.time, press.time);
+    assert_eq!(event.hw, press.scancode);
+    assert!(!player.events.pop(&mut event));
+    router.enable_devices(false);
+    let release = router.key_event(
+        KeyPress {
+            down: false,
+            modifiers: 192,
+            ..press
+        },
+        Modes::default(),
+    );
+    assert!(release.changed);
+    assert_eq!(release.event.button, GUITAR_GREEN);
+    assert_eq!(release.event.value, 0.0);
+    assert!(!player.events.pop(&mut event));
+    let nav = router.key_event(
+        KeyPress {
+            scancode: 82,
+            ..press
+        },
+        MODES,
+    );
+    assert_eq!(nav.event.button, GENERIC_UP);
+    assert_eq!(nav.message, " all instruments disabled.");
+}

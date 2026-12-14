@@ -1103,6 +1103,28 @@ of device queries, events and navigation, plus 8,887 log lines from the
 original. All 300 Linux desktop tests, nine Rust input tests and Clippy
 passed.
 
+### Keyboard routing
+
+The router owns keyboard state, selects the logical source for a key
+and dispatches changed values directly. A repeat is consumed even when
+the value filter suppresses its duplicate event. The native keyboard
+backend and global mode flag are gone.
+
+The SDL replay used all sixteen instrument mode combinations, disabled
+delivery, seven modifier masks, repeats and chords spanning mode changes.
+All 85,748 events, 89,055 return values and output records, and 2,317
+diagnostic lines matched. In six alternating pairs on CPUs 4 and 5,
+overall median event time went from 240 to 180 ns, p95 from 270 to 205 ns
+and p99 from 1,005 to 2,720 ns. Timing of the 3,425 consumed events varied
+with asynchronous logging. In another six pairs pinned to one CPU the
+consumed-event median went from 4.32 to 4.25 µs and p95 from 5.89 to
+4.91 µs. Physical input latency remains unmeasured.
+
+Linux passed 260 Rust tests on stable, release and 1.88, 59 library
+tests without default features and Clippy. All 300 desktop tests passed
+on Linux release, ASan/UBSan and MinGW under Wine. Wine also ran 255
+Rust tests and a song. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

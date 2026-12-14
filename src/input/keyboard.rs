@@ -1,6 +1,52 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[derive(Debug)]
+pub struct Key {
+    pub device: DevType,
+    pub button: u32,
+    pub message: String,
+}
+
+impl Router {
+    pub fn needs_modes(&self) -> bool {
+        self.devices.enabled && self.keyboard.idle()
+    }
+
+    pub fn key_event(&mut self, press: KeyPress, mut modes: Modes) -> KeyResult {
+        if !self.devices.enabled {
+            modes = Modes::default();
+        }
+        let key = self.keyboard.key(
+            press.scancode,
+            press.down,
+            press.modifiers,
+            press.shortcut,
+            modes,
+        );
+        let mut event = InputEvent {
+            source: Source {
+                kind: SourceType::KEYBOARD,
+                device: 0,
+                channel: key.device.repr,
+            },
+            device: key.device,
+            hw: press.scancode,
+            button: key.button,
+            nav: NavButton::NONE,
+            value: f64::from(press.down),
+            time: press.time,
+        };
+        // A held SDL key is still consumed even if no value changed.
+        let changed = self.direct(&mut event);
+        KeyResult {
+            event,
+            message: key.message,
+            changed,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Keyboard {
     pressed: BTreeSet<u32>,

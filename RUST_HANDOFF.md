@@ -79,8 +79,9 @@ The most recent completed changes are as follows.
 * In `22f3876e` instrument event delivery and device claims now happen in the Rust
   input router. Keep queue producers and consumers on the desktop event
   thread. Releasing the last handle lets the next event start a fresh queue.
-  Rust also owns profile selection and assignment caching. Keep the
+  In `bbd570dd` Rust takes over profile selection and assignment caching. Keep the
   ECMAScript fallback for custom filters and default expressions.
+  The input router owns keyboard modes and chord state.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -93,11 +94,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The controller changes passed 257 Rust tests on stable, release and 1.88.
+The controller changes passed 260 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 300 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 252 tests under Wine. A full desktop run of the
+Windows Rust suite passed 255 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms
@@ -144,8 +145,10 @@ before use and adapt them to changed interfaces.
   runs the sanitizer suite, video playback, repeated decoder tests and
   concurrent local song queries during reloading. The desktop tests
   require the factory linked by CMake.
-* `bash /tmp/inputcompare` compares instrument queues, navigation and
-  device lifetimes. `bash /tmp/compareDevices` times the same workload.
+* `bash /tmp/checkkeys` compares SDL keyboard delivery and device queues.
+  Copy /tmp/keyframes0/devices to /tmp/keyreference before running
+  `bash /tmp/keytiming` or `bash /tmp/keysingle`. The earlier direct
+  keyboard injection scripts predate removal of the native keyboard class.
   `bash /tmp/instreplay` checks guitar, drum and dance screens.
   `bash /tmp/checkmapped` injects hardware names and compares assignments
   with and without a custom controllers.xml.

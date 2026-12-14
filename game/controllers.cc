@@ -2,6 +2,7 @@
 
 #include "chrono.hh"
 #include "fs.hh"
+#include "platform.hh"
 #include "xmlreader.hh"
 #include "rust/cxx.h"
 
@@ -98,7 +99,6 @@ namespace input {
 		Impl() {
 			readControllers(PathCache::getShareDir() / "config/controllers.xml");
 			readControllers(PathCache::getConfigDir() / "controllers.xml");
-			m_hw[SourceType::KEYBOARD] = constructKeyboard();
 			m_hw[SourceType::JOYSTICK] = constructJoysticks();
 			if (Hardware::midiEnabled()) m_hw[SourceType::MIDI] = constructMidi();
 		}
@@ -153,7 +153,6 @@ namespace input {
 
 		void enableEvents(bool state) {
 			m_router->enable_devices(state);
-			Hardware::enableKeyboardInstruments(state);
 		}
 
 		void process(Time now) {
@@ -169,6 +168,20 @@ namespace input {
 		}
 
 		bool pushEvent(SDL_Event const& sdlEv, Time t) {
+			if (sdlEv.type == SDL_KEYDOWN || sdlEv.type == SDL_KEYUP) {
+				Modes modes{};
+				if (m_router->needs_modes()) {
+					modes = {true, config["game/keyboard_guitar"].b(), config["game/keyboard_keytar"].b(),
+						config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
+				}
+				auto const& sym = sdlEv.key.keysym;
+				auto key = m_router->key_event({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
+					sym.mod, static_cast<std::uint16_t>(Platform::shortcutModifier()), ticks(t)}, modes);
+				if (!key.message.empty())
+					SpdLogger::info(LogSystem::CONTROLLERS, "Keyboard mode change: {}.", std::string(key.message));
+				if (key.changed) logInput(key.event);
+				return key.event.button != to_underlying(ButtonId::GENERIC_UNASSIGNED);
+			}
 			for (auto& typehw: m_hw) {
 				Event event;
 				event.time = t;
@@ -195,10 +208,6 @@ namespace input {
 
 		void pushHWEvent(Event const& event) {
 			auto input = toInput(event);
-			if (event.source.isKeyboard()) {
-				if (m_router->direct(input)) logInput(input);
-				return;
-			}
 			auto batch = m_router->route_device(input, *m_bindings);
 			if (batch.state == SourceState::Unknown) {
 				assign(event.source);
