@@ -17,6 +17,29 @@ use std::{
 
 const HOP: usize = 768;
 
+struct Snapshot {
+    stereo: Vec<i16>,
+    volume: f32,
+}
+
+impl Snapshot {
+    fn new(frames: usize) -> Self {
+        // Touch each page on the loader, before handing it to the realtime
+        // callback. The first snapshot replaces every sample below.
+        let mut stereo = vec![0; 2 * frames];
+        for page in stereo.chunks_mut(2048) {
+            page[0] = 1;
+        }
+        Self { stereo, volume: 0. }
+    }
+}
+
+pub(super) fn downmix(stereo: &[i16], out: &mut [f32], volume: f32) {
+    for (frame, dest) in stereo.as_chunks::<2>().0.iter().zip(out) {
+        *dest = ((super::sample(frame[0]) + super::sample(frame[1])) / 2.0) / volume;
+    }
+}
+
 fn report(error: impl std::fmt::Display) {
     logging::record(
         System::AUDIO,
@@ -26,23 +49,20 @@ fn report(error: impl std::fmt::Display) {
 }
 
 impl Preview {
-    fn analyze(
-        &self,
-        rate: u32,
-        mut pcm: Vec<f32>,
-        cancel: &AtomicBool,
-    ) -> Result<(), cxx::Exception> {
+    fn analyze(&self, rate: u32, pcm: Snapshot, cancel: &AtomicBool) -> Result<(), cxx::Exception> {
         let mut tempo = ffi::make_tempo(rate, HOP as u32)?;
         let Some(mut tempo) = tempo.as_mut() else {
             return Ok(());
         };
         let mut detected = Vec::new();
         let mut first_period = 0.;
-        for block in pcm.as_chunks_mut::<HOP>().0 {
+        let mut block = [0.; HOP];
+        for stereo in pcm.stereo.as_chunks::<{ 2 * HOP }>().0 {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            let beat = tempo.as_mut().detect(block)?;
+            downmix(stereo, &mut block, pcm.volume);
+            let beat = tempo.as_mut().detect(&mut block)?;
             if beat.hit {
                 if detected.is_empty() {
                     first_period = beat.period;
@@ -56,7 +76,7 @@ impl Preview {
 }
 
 pub(super) struct Detector {
-    pending: Option<(SyncSender<Vec<f32>>, Vec<f32>)>,
+    pending: Option<(SyncSender<Snapshot>, Snapshot)>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -75,7 +95,7 @@ impl Detector {
 
     fn start(
         size: usize,
-        analyze: impl FnOnce(Vec<f32>, &AtomicBool) + Send + 'static,
+        analyze: impl FnOnce(Snapshot, &AtomicBool) + Send + 'static,
     ) -> io::Result<Self> {
         let (send, receive) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
@@ -88,7 +108,7 @@ impl Detector {
             }
         })?;
         Ok(Self {
-            pending: Some((send, vec![0.; size])),
+            pending: Some((send, Snapshot::new(size))),
             stop,
             worker: Some(worker),
         })
@@ -98,7 +118,9 @@ impl Detector {
         // A later stem may still be loading when the queue polls this one
         // again. Never analyze the same preview twice.
         if let Some((send, mut pcm)) = self.pending.take() {
-            stream.preview(&mut pcm, volume);
+            pcm.volume = volume;
+            let size = pcm.stereo.len();
+            pcm.stereo.copy_from_slice(&stream.lock().data[..size]);
             let _ = send.try_send(pcm);
         }
     }
@@ -128,7 +150,9 @@ mod tests {
         audio.preview(&mut reference, 0.5);
         let (send, receive) = mpsc::channel();
         let mut detector = Detector::start(4, move |pcm, _| {
-            send.send((pcm, thread::current().id())).unwrap();
+            let mut mono = vec![0.; pcm.stereo.len() / 2];
+            downmix(&pcm.stereo, &mut mono, pcm.volume);
+            send.send((mono, thread::current().id())).unwrap();
         })
         .unwrap();
         detector.submit(&audio, 0.5);
@@ -136,6 +160,15 @@ mod tests {
         let (snapshot, worker) = receive.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_ne!(thread::current().id(), worker);
         assert_eq!(snapshot, reference);
+        assert_eq!(
+            snapshot,
+            [
+                12000.0_f32 / 32767.0 + 3000.0 / 32767.0,
+                -9000.0 / 32767.0,
+                5000.0 / 32767.0 + 7500.0 / 32767.0,
+                0.0,
+            ]
+        );
         drop(detector);
         assert!(receive.try_recv().is_err());
     }

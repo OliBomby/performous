@@ -536,9 +536,7 @@ impl Stream {
 
     pub fn preview(&self, output: &mut [f32], volume: f32) {
         let b = self.lock();
-        for (frame, dest) in b.data.as_chunks::<2>().0.iter().zip(output) {
-            *dest = ((sample(frame[0]) + sample(frame[1])) / 2.0) / volume;
-        }
+        tempo::downmix(&b.data, output, volume);
     }
 }
 
