@@ -55,7 +55,7 @@ void MidiParser::parseNotes(Song& song) {
 		if (track.vocal && !track.name.empty()) addVocals(song, file, track, std::string(track.name));
 	}
 	song.chart.band.parts = std::move(arrangement.instruments);
-	if (file.has_bre) song.hasBRE = true;
+	if (file.has_bre) song.chart.has_bre = true;
 	if (arrangement.reversed > 0)
 		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", arrangement.reversed, song.midifilename.string());
 	for (auto const& section: file.sections) {

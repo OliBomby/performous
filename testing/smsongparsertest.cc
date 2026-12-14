@@ -95,12 +95,12 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
     Song song = makeSong();
 
     SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
-    ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
     EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
     EXPECT_EQ("Unknown artist", std::string(song.chart.info.artist));
 
     SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
-    ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
     ASSERT_LT(index, song.chart.dance.tracks.size());
@@ -120,7 +120,7 @@ TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes
 
     SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
     SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
-    ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
     ASSERT_LT(index, song.chart.dance.tracks.size());

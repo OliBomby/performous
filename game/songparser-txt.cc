@@ -21,7 +21,7 @@ namespace {
 void TxtSongParser::parse(Song& song) {
 	unsigned line = 0;
 	bool readingNotes = false;
-	bool const full = song.loadStatus == Song::LoadStatus::HEADER;
+	bool const full = song.chart.status == library::LoadStatus::Header;
 	try {
 		auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
 		auto meta = charts::txt_header(m_content, line, full, language == "tr" || language == "az");
@@ -31,7 +31,7 @@ void TxtSongParser::parse(Song& song) {
 			importMetadata(song, meta);
 			if (song.chart.info.title.empty() || song.chart.info.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
 			if (!fs::exists(song.music[TrackName::BGMUSIC])) {
-				song.loadStatus = Song::LoadStatus::PARSERERROR;
+				song.chart.status = library::LoadStatus::ParserError;
 				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
 			}
 			if (meta.bpm != 0.0f) song.chart.timeline.initial_bpm(meta.bpm, meta.gap);
@@ -48,9 +48,8 @@ void TxtSongParser::parse(Song& song) {
 		for (auto n: parsed.short_notes)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
 		for (auto const& warning: parsed.warnings) {
-			if (!song.b0rked.empty()) song.b0rked += "\n";
-			song.b0rked += std::string(warning);
-			SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, std::string(warning));
+			song.chart.add_warning(warning);
+			SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, warning);
 		}
 		for (unsigned i = 0; i < parsed.skipped_breaks; ++i)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.", song.filename);
@@ -62,7 +61,7 @@ void TxtSongParser::parse(Song& song) {
 			song.chart.vocals.duet();
 			importVoice(song, DUET_BOTH, parsed.duet);
 		}
-		song.loadStatus = Song::LoadStatus::FULL;
+		song.chart.status = library::LoadStatus::Full;
 	} catch (SongParserException const&) {
 		throw;
 	} catch (rust::Error const& e) {

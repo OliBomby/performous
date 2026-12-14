@@ -17,10 +17,10 @@ IniSongParser::IniSongParser(std::string content) : m_content(std::move(content)
 
 void IniSongParser::parse(Song& song) {
 	try {
-		if (song.loadStatus == Song::LoadStatus::HEADER) {
+		if (song.chart.status == library::LoadStatus::Header) {
 			prepareNotes(song);
 			MidiParser::parseNotes(song);
-			song.loadStatus = Song::LoadStatus::FULL;
+			song.chart.status = library::LoadStatus::Full;
 		} else {
 			iniParseHeader(song);
 			finishHeader(song);

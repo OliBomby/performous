@@ -7,7 +7,7 @@
 
 namespace {
 	bool isBroken(catalog::Record const& record) {
-		return record.song ? record.song->isBroken() : record.broken;
+		return record.song ? record.song->chart.broken : record.broken;
 	}
 
 	SongId insert(catalog::Catalog& songs, std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
@@ -59,7 +59,7 @@ void SongItems::addSong(SongPtr song) {
 	auto id = match(*m_catalog, *song);
 	if (!id) id = insert(*m_catalog, std::string(song->chart.info.artist), std::string(song->chart.info.title), false, {});
 	bool broken = isBroken(m_catalog->find(*id).at(0));
-	song->setBroken(broken);
+	song->chart.broken = broken;
 	if (!m_catalog->attach(*id, std::move(song), broken)) throw SongItemsException("Failed to link song");
 }
 

@@ -1369,6 +1369,17 @@ file. The replacement loaded a song and exited normally with exactly the
 same pre-existing log bytes. The Windows Rust test also exercises reopening
 after releasing the handle. Native Windows testing is still needed.
 
+### Chart parsing and replay state
+
+The Rust chart keeps the last successfully detected source format. Cached
+headers have unknown format until parsing, which matters for INI preview
+timing. Loading a header preserves parser errors. Dropping notes resets
+status and per-play warnings without losing the broken-song flag, Big
+Rock Ending, original random index or timestamp. The host still supplies
+the native random draws and file clock values. On Linux, 280 Rust tests
+passed on stable, release and 1.88. Both Linux and MinGW under Wine passed
+301 desktop tests. All 26,449 chart records and 204 tempos matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

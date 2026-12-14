@@ -64,13 +64,13 @@ TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) 
     Song song = makeSongWithAudio("Weezer - Holiday.m4a");
 
     TxtSongParser(TXT_CONTENT).parse(song);
-    ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
     EXPECT_EQ("Holiday", std::string(song.chart.info.title));
     EXPECT_EQ("Weezer", std::string(song.chart.info.artist));
 
     // Simulate the factory creating a brand new parser instance for the notes pass.
     TxtSongParser(TXT_CONTENT).parse(song);
-    ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     auto const& notes = song.getVocalTrack(TrackName::VOCAL_LEAD).line.notes;
     ASSERT_FALSE(notes.empty());
@@ -86,7 +86,7 @@ TEST(UnitTest_TxtSongParser, missing_audio_file_flags_parser_error) {
 
     TxtSongParser(TXT_CONTENT).parse(song);
 
-    EXPECT_EQ(Song::LoadStatus::PARSERERROR, song.loadStatus);
+    EXPECT_EQ(library::LoadStatus::ParserError, song.chart.status);
 }
 
 TEST(UnitTest_TxtSongParser, duet_singers_are_merged_into_together_track) {
@@ -94,7 +94,7 @@ TEST(UnitTest_TxtSongParser, duet_singers_are_merged_into_together_track) {
 
     TxtSongParser(DUET_TXT_CONTENT).parse(song);
     TxtSongParser(DUET_TXT_CONTENT).parse(song);
-    ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
 
     ASSERT_TRUE(song.hasDuet());
     auto const& duet = song.getVocalTrack(SongParserUtil::DUET_BOTH);
@@ -107,7 +107,7 @@ TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_
     TxtSongParser(TXT_CONTENT).parse(song);
     for (unsigned take = 0; take < 3; ++take) {
         TxtSongParser(TXT_CONTENT).parse(song);
-        ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+        ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
         auto& track = song.getVocalTrack(TrackName::VOCAL_LEAD);
         ASSERT_FALSE(track.line.notes.empty());
         EXPECT_EQ(std::string(track.line.syllable(0)), "Let's ");
@@ -118,7 +118,7 @@ TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_
         ASSERT_EQ(track.highlights.notes.front().stars.size(), 1u);
 
         song.dropNotes();
-        ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
+        ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
         EXPECT_TRUE(track.line.notes.empty());
         EXPECT_TRUE(track.line.text.empty());
         EXPECT_TRUE(track.highlights.notes.empty());

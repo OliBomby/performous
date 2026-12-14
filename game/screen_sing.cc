@@ -66,10 +66,10 @@ void ScreenSing::enter() {
 	catch (std::exception const& e) {
 		SpdLogger::warning(LogSystem::SINGING, "Aborting Song: {}", e.what());
 		getGame().activateScreen("Songs");
-		if (!m_song->b0rked.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + m_song->b0rked);
+		if (!m_song->chart.warnings.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
 		return;
 	}
-	if (!m_song->b0rked.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + m_song->b0rked);
+	if (!m_song->chart.warnings.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
 	// Startup delay for instruments is longer than for singing only
 	double setup_delay = sing::setup_delay(m_song->hasControllers());
 	m_audio.pause();
@@ -162,7 +162,7 @@ void ScreenSing::activateMenu(bool decrease) {
 			getGame().activateScreen("Songs");
 			break;
 		case Action::Abort:
-			m_song->setBroken();
+			m_song->chart.broken = true;
 			[[fallthrough]];
 		case Action::Quit: getGame().activateScreen("Songs"); break;
 		default: break;

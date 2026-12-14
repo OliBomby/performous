@@ -6,6 +6,7 @@
 #include "util.hh"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 
@@ -20,7 +21,7 @@ namespace {
 }
 
 library::Header Song::cacheHeader() const {
-	auto h = chart.cache_header(static_cast<int>(loadStatus), mtime);
+	auto h = chart.cache_header();
 	h.folder = path.u8string();
 	h.filename = filename.u8string();
 	h.cover = cover.u8string();
@@ -39,17 +40,15 @@ library::Header Song::cacheHeader() const {
 }
 
 Song::Song(library::Header const& h, int randomIndex):
-  chart(h.restore()), randomIdx(randomIndex) {
+  chart(h.restore(randomIndex)) {
 	path = fs::u8path(std::string(h.folder));
 	filename = fs::u8path(std::string(h.filename));
-	mtime = h.mtime;
 	cover = fs::u8path(std::string(h.cover));
 	background = fs::u8path(std::string(h.background));
 	video = fs::u8path(std::string(h.video));
 	midifilename = fs::u8path(std::string(h.midi));
 	for (std::size_t i = 0; i < musicTracks.size(); ++i)
 		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
-	loadStatus = static_cast<LoadStatus>(h.status);
 	collateUpdate();
 }
 
@@ -58,17 +57,17 @@ Song::Song(library::Header const& h, int randomIndex):
 // then call parse() once. A new parser instance is created every time rather than kept around, so no
 // per-format state (e.g. a TXT song's GAP) can leak between calls or between unrelated songs.
 Song::Song(fs::path const& path, fs::path const& filename):
-  path(path), filename(filename), randomIdx(rand())
+  chart(library::empty_chart(std::rand())), path(path), filename(filename)
 {
 	if (fs::is_regular_file(path)) {
-		mtime = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());  // .count() can return __int128
+		chart.mtime = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());  // .count() can return __int128
 	}
 	SongParserFactory().create(*this)->parse(*this);
 	collateUpdate();
 }
 
 Song::Song()
-: randomIdx(rand()) {
+: chart(library::empty_chart(std::rand())) {
 }
 
 void Song::reload(bool errorIgnore) {
@@ -82,10 +81,10 @@ void Song::reload(bool errorIgnore) {
 	}
 }
 
-// Parses the notes on top of an already-loaded header (loadStatus == HEADER); a no-op if they're
+// Parses the notes on top of an already-loaded header; a no-op if they're
 // already loaded. Called when entering the sing screen, since notes aren't needed just to browse songs.
 void Song::loadNotes(bool errorIgnore) {
-	if (loadStatus == LoadStatus::FULL)
+	if (chart.status == library::LoadStatus::Full)
 		return;
 	try {
 		SongParserFactory().create(*this)->parse(*this);
@@ -96,8 +95,6 @@ void Song::loadNotes(bool errorIgnore) {
 
 void Song::dropNotes() {
 	chart.drop_notes();
-	b0rked.clear();
-	loadStatus = LoadStatus::HEADER;
 }
 
 void Song::collateUpdate() {
@@ -109,14 +106,6 @@ void Song::collateUpdate() {
 
 	collateByArtist = collateInfo["artist"] + "__" + collateInfo["title"] + "__" + filename.string();
 	collateByArtistOnly = collateInfo["artist"];
-}
-
-bool Song::isBroken() const {
-	return m_broken;
-}
-
-void Song::setBroken(bool broken) {
-	m_broken = broken;
 }
 
 VocalTrack& Song::getVocalTrack(std::string vocalTrack) {

@@ -45,7 +45,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
   m_drums(m_dev.type == input::DevType::DRUMS),
-  m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
+  m_engine(*this, m_drums, config["game/drum_promode"].b(), song.chart.has_bre)
 {
 	m_tracks->add_band(song.chart.band);
 	if (!m_tracks->start(static_cast<std::size_t>(number)))
@@ -136,7 +136,7 @@ void GuitarGraph::saveReport() {
 	options.settings = readSettings();
 	options.lefty = m_menu.lefty;
 	options.pro = m_engine.proMode();
-	options.bre = m_song.hasBRE;
+	options.bre = m_song.chart.has_bre;
 	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options);
 }
 
@@ -177,7 +177,7 @@ void GuitarGraph::drawNotes(double time) {
 	if (drumfill) {
 		drawDrumfill(dfIt->begin - time, dfIt->end - time);
 		// If it is a drum fill (not BRE), draw the final note
-		if (m_drums && (!m_song.hasBRE || (dfIt != (--drumfills.end())))) {
+		if (m_drums && (!m_song.chart.has_bre || (dfIt != (--drumfills.end())))) {
 			Color c(0.7f, 0.7f, 0.7f);
 			if (m_engine.drumfillHits() >= drumfill_min_rate * (dfIt->end - dfIt->begin))
 				c = toColor(m_engine.core().fret_tint(4, dfIt->end));

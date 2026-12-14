@@ -14,7 +14,7 @@ void XmlSongParser::parse(Song& song) {
 			Converter(std::string(encoding)).convertToUTF16(m_content).toUTF8String(converted);
 		}
 		auto const& xml = encoding.empty() ? m_content : converted;
-		if (song.loadStatus != Song::LoadStatus::HEADER) {
+		if (song.chart.status != library::LoadStatus::Header) {
 			auto header = charts::xml_header(xml, _("Together"));
 			song.chart.info.artist = std::move(header.artist);
 			song.chart.info.title = std::move(header.title);
@@ -43,7 +43,7 @@ void XmlSongParser::parse(Song& song) {
 				song.chart.timeline.sections.push_back(std::move(part));
 			++vocal;
 		}
-		song.loadStatus = Song::LoadStatus::FULL;
+		song.chart.status = library::LoadStatus::Full;
 	} catch (SongParserException const&) {
 		throw;
 	} catch (std::exception const& e) {

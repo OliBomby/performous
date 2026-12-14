@@ -158,7 +158,7 @@ bool ScreenSongs::addSong() {
 	auto& pl = getGame().getCurrentPlayList();
 	auto song = m_songs.currentPtr();
 	if (!song) return false;
-	if (song->loadStatus != Song::LoadStatus::PARSERERROR) {
+	if (song->chart.status != library::LoadStatus::ParserError) {
 		pl.addSong(song);
 	}
 	else {

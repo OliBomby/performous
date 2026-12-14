@@ -44,12 +44,12 @@ TEST_F(SongCatalog, LiveSongAndBrokenStateSurviveRescan) {
 	auto first = example();
 	items.addSong(first);
 	EXPECT_EQ(items.getSongId(first), 0u);
-	first->setBroken(true);
+	first->chart.broken = true;
 	auto second = example();
 	items.addSong(second);
 	EXPECT_EQ(items.size(), 1u);
 	EXPECT_EQ(items.getSong(0), second);
-	EXPECT_TRUE(second->isBroken());
+	EXPECT_TRUE(second->chart.broken);
 	EXPECT_THROW(items.getSongId(first), std::logic_error);
 	EXPECT_EQ(items.lookup(0u), "The Band - Title");
 }
@@ -60,7 +60,7 @@ TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
 	items.addSongItem("The Band", "Title", false, 7);
 	auto song = example();
 	items.addSong(song);
-	song->setBroken(true);
+	song->chart.broken = true;
 	saved::Records records;
 	items.save(records);
 	auto decoded = saved::decode(records.xml());
@@ -70,7 +70,7 @@ TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
 	loaded.load(decoded);
 	auto replacement = example();
 	loaded.addSong(replacement);
-	EXPECT_TRUE(replacement->isBroken());
+	EXPECT_TRUE(replacement->chart.broken);
 	EXPECT_EQ(loaded.getSongId(replacement), 7u);
 	EXPECT_EQ(loaded.size(), 2u);
 }
@@ -93,8 +93,8 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	header.has_bpm = true;
 	header.bpm = 120.0;
 	Song song(header, 35);
-	EXPECT_EQ(song.randomIdx, 35);
-	EXPECT_EQ(song.loadStatus, Song::LoadStatus::HEADER);
+	EXPECT_EQ(song.chart.random_index, 35);
+	EXPECT_EQ(song.chart.status, library::LoadStatus::Header);
 	EXPECT_EQ(song.collateByArtistOnly, "Band,The");
 	EXPECT_EQ(song.music.at(TrackName::BGMUSIC), fs::path("song.ogg"));
 	EXPECT_EQ(song.music.at(TrackName::DRUMS_CYMBALS), fs::path("cymbal.ogg"));

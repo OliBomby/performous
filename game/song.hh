@@ -48,12 +48,12 @@ namespace TrackName {
 /**
 * Represents one song: its metadata (title, artist, BPM, file paths, ...) and, once loaded, its notes.
 *
-* Loading happens in two phases, tracked by loadStatus:
-*   - HEADER: metadata only. Cheap enough to do for every song in the library on startup (see Songs),
+* Loading happens in two phases, tracked by chart.status:
+*   - Header: metadata only. Cheap enough to do for every song in the library on startup (see Songs),
 *     which is why the constructors and reload() only ever load up to this point.
-*   - FULL: metadata + notes, loaded on demand via loadNotes() right before a song is actually sung,
+*   - Full: metadata + notes, loaded on demand via loadNotes() right before a song is actually sung,
 *     since notes can be large and aren't needed just to list a song in the browser.
-* PARSERERROR marks a song whose header failed some late validation (e.g. its audio file is missing)
+* ParserError marks a song whose header failed some late validation (e.g. its audio file is missing)
 * but that should still show up in the browser (as broken) rather than be silently dropped.
 *
 * Rust reads and detects the chart, parses the metadata and tracks, resolves
@@ -66,11 +66,7 @@ namespace TrackName {
 */
 class Song {
 public:
-	/// Is the song parsed from the file yet?
-	enum class LoadStatus { NONE = 0, HEADER = 1, FULL = 2, PARSERERROR = -1 } loadStatus = LoadStatus::NONE;
-	/// status of song
-	enum class Type { NONE, TXT, XML, INI, SM } type = Type::NONE;  ///< Set by SongParserFactory once the file format is known.
-	library::Chart chart = library::empty_chart();
+	library::Chart chart;
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
 	fs::path midifilename; ///< name of midi file in FoF format
@@ -83,10 +79,6 @@ public:
 	std::string collateByTitleOnly;  ///< String for sorting by title only
 	std::string collateByArtist;  ///< String for sorting by artist, title
 	std::string collateByArtistOnly;  ///< String for sorting by artist only
-	bool hasBRE = false; ///< is there a Big Rock Ending? (used for drums only)
-	std::string b0rked; ///< Is something broken? (so that user can be notified)
-	int randomIdx = 0; ///< sorting index used for random order
-	std::int64_t mtime = 0; ///< modification time of song file (for cache invalidation)
 
 	// Functions only below this line
 	Song(library::Header const& cached, int randomIndex);
@@ -111,22 +103,15 @@ public:
 	bool hasControllers() const { return !chart.dance.tracks.empty() || !chart.band.parts.empty(); }
 	double getPreviewStart();
 
-	bool isBroken() const;
-	void setBroken(bool broken = true);
-
 private:
 	void collateUpdate();   ///< Rebuild collate variables (used for sorting) from other strings
-
-	bool m_broken = false;
 };
 
 /// Thrown by song parsers when there is an error
 struct SongParserException: public std::runtime_error {
 	/// constructor
 	SongParserException(Song& s, std::string const& msg, unsigned int linenum = 1, bool showInGUI = true): runtime_error(msg), m_filename(s.filename), m_linenum(linenum) {
-		if (showInGUI) {
-			fmt::format_to(std::back_inserter(s.b0rked), fmt::runtime("{}{}"), !s.b0rked.empty() ? "\n" : "", msg);
-		}
+		if (showInGUI) s.chart.add_warning(msg);
 	}
 	~SongParserException() noexcept = default;
 	fs::path const& file() const { return m_filename; } ///< file in which the error occured

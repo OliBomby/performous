@@ -472,13 +472,14 @@ fn dropping_live_notes_keeps_the_header_and_tempo_for_the_next_take() {
         bpm: 142.6251,
         ..Default::default()
     };
-    let mut chart = source.restore();
+    let mut chart = source.restore(17);
+    chart.mtime = -185;
     chart.info.title = "Folk".into();
     chart.timeline.beats = vec![2., 4.];
     chart.drop_notes();
     assert_eq!(chart.timeline.duration, 123.5);
     assert_eq!(chart.timeline.beats, [2., 4.]);
-    let header = chart.cache_header(1, -185);
+    let header = chart.cache_header();
     assert_eq!(header.duration, 0.);
     assert_eq!(header.info.title, "Folk");
     assert_eq!(header.mtime, -185);
@@ -489,4 +490,40 @@ fn dropping_live_notes_keeps_the_header_and_tempo_for_the_next_take() {
     assert!(header.has_bpm);
     assert_eq!(header.bpm, 15. / (15. / f64::from(source.bpm as f32)));
     assert_eq!(header.preview_start, source.preview_start);
+}
+
+#[test]
+fn chart_state_survives_detection_errors_and_repeated_play() {
+    use performous_core::{
+        charts::ffi::Format,
+        library::{empty_chart, ffi::LoadStatus},
+    };
+    let mut chart = empty_chart(23);
+    assert_eq!(chart.status, LoadStatus::Unloaded);
+    assert_eq!(chart.format, Format::Unknown);
+    assert_eq!(chart.detect(b"#TITLE:A", "#TITLE:A").unwrap(), Format::Txt);
+    assert!(chart.detect(b"bad", "bad").is_err());
+    assert_eq!(chart.format, Format::Txt);
+    chart.finish_header();
+    assert_eq!(chart.status, LoadStatus::Header);
+    chart.has_bre = true;
+    chart.broken = true;
+    for _ in 0..2 {
+        chart.status = LoadStatus::Full;
+        chart.add_warning("first");
+        chart.add_warning("second");
+        assert_eq!(chart.warnings, "first\nsecond");
+        chart.drop_notes();
+        assert_eq!(chart.status, LoadStatus::Header);
+        assert!(chart.warnings.is_empty());
+        assert!(chart.broken && chart.has_bre);
+        assert_eq!(chart.random_index, 23);
+    }
+    chart.status = LoadStatus::ParserError;
+    chart.finish_header();
+    let cached = chart.cache_header();
+    assert_eq!(cached.status, -1);
+    let restored = cached.restore(42);
+    assert_eq!(restored.status, LoadStatus::ParserError);
+    assert_eq!(restored.random_index, 42);
 }

@@ -80,7 +80,7 @@ TEST(UnitTest_SongParserFactory, detects_txt) {
     Song song = makeSong("holiday.txt", TXT_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::TXT, song.type);
+    EXPECT_EQ(charts::Format::Txt, song.chart.format);
     EXPECT_NE(nullptr, dynamic_cast<TxtSongParser*>(parser.get()));
 }
 
@@ -88,7 +88,7 @@ TEST(UnitTest_SongParserFactory, detects_ini) {
     Song song = makeSong("song.ini", INI_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::INI, song.type);
+    EXPECT_EQ(charts::Format::Ini, song.chart.format);
     EXPECT_NE(nullptr, dynamic_cast<IniSongParser*>(parser.get()));
 }
 
@@ -101,7 +101,7 @@ TEST(UnitTest_SongParserFactory, detects_ini_with_song_header_not_at_start_or_en
     Song song = makeSong("song.ini", "; exported by some editor\n" + INI_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::INI, song.type);
+    EXPECT_EQ(charts::Format::Ini, song.chart.format);
     EXPECT_NE(nullptr, dynamic_cast<IniSongParser*>(parser.get()));
 }
 
@@ -109,7 +109,7 @@ TEST(UnitTest_SongParserFactory, detects_sm) {
     Song song = makeSong("test.sm", SM_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::SM, song.type);
+    EXPECT_EQ(charts::Format::Sm, song.chart.format);
     EXPECT_NE(nullptr, dynamic_cast<SmSongParser*>(parser.get()));
 }
 
@@ -117,7 +117,7 @@ TEST(UnitTest_SongParserFactory, detects_xml) {
     Song song = makeSong("notes.xml", XML_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::XML, song.type);
+    EXPECT_EQ(charts::Format::Xml, song.chart.format);
     EXPECT_NE(nullptr, dynamic_cast<XmlSongParser*>(parser.get()));
 }
 
@@ -127,7 +127,7 @@ TEST(UnitTest_SongParserFactory, prefers_sm_over_txt_for_ambiguous_content) {
     Song song = makeSong("ambiguous.sm", SM_CONTENT);
     auto parser = SongParserFactory().create(song);
 
-    EXPECT_EQ(Song::Type::SM, song.type);
+    EXPECT_EQ(charts::Format::Sm, song.chart.format);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_content_too_small) {

@@ -8,7 +8,7 @@ SmSongParser::SmSongParser(std::string content) : m_content(std::move(content)) 
 
 void SmSongParser::parse(Song& song) {
 	unsigned line = 0;
-	bool const full = song.loadStatus == Song::LoadStatus::HEADER;
+	bool const full = song.chart.status == library::LoadStatus::Header;
 	try {
 		if (full) prepareNotes(song);
 		auto const& tempos = song.chart.timeline.tempos;
@@ -19,7 +19,7 @@ void SmSongParser::parse(Song& song) {
 		song.chart.dance = charts::dance_tracks(std::move(chart.tracks), std::move(chart.stops));
 		if (full) {
 			song.chart.timeline.append_beats(std::move(chart.beats));
-			song.loadStatus = Song::LoadStatus::FULL;
+			song.chart.status = library::LoadStatus::Full;
 		} else {
 			song.dropNotes();
 			finishHeader(song);

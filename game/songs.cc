@@ -265,7 +265,7 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 	for (std::size_t i = 0; i < source.size(); ++i) {
 		auto index = refresh ? i : previous.at(i);
 		auto const& song = source.at(index).song;
-		browser::Key key{index, song == selected, song->randomIdx, {}};
+		browser::Key key{index, song == selected, song->chart.random_index, {}};
 		if (field) {
 			auto const& text = (*song).*field;
 			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};

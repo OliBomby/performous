@@ -25,6 +25,7 @@ pub use ultrastar::ultrastar;
 pub mod ffi {
     #[derive(Debug, PartialEq, Eq)]
     enum Format {
+        Unknown,
         Xml,
         Sm,
         Txt,
@@ -298,7 +299,6 @@ pub mod ffi {
         fn syllable(self: &VocalLine, index: usize) -> &str;
 
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
-        fn format(raw: &[u8], text: &str) -> Result<Format>;
         fn take_metadata(self: &mut SongInfo, source: &mut Metadata);
         fn description(self: &SongInfo) -> String;
         fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;

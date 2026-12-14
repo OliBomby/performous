@@ -116,11 +116,21 @@ The most recent completed changes are as follows.
   The desktop and its packages no longer require GLM. Keep the two
   normalizations of the RGB diagonal for the main menu's color rotation.
 
-* `src/library/chart.rs` holds the live chart, cache restoration and
+* In `dd4cfe90` `src/library/chart.rs` holds the live chart, cache restoration and
   note teardown. Use `/tmp/infotimeline` and `/tmp/infoorders` for the
   updated desktop probes. The chart change passed 276 Rust tests on
   Linux, 271 on Wine and all 301 desktop tests on Linux, Linux with
   sanitizers and Wine. Both macOS Rust slices built.
+
+* `9fa6ce7f` moved file logging to Rust. A denied Windows rename no longer
+  aborts launch. `1e945490` added the missing Windows package dependencies
+  and enabled MIDI, webcam and web support in the Linux cross preset.
+  The portable folder and ZIP in the project root are build products.
+  Keep them out of source control.
+* Live charts also carry format, status, random order, timestamp,
+  warning text and flags for broken tracks and Big Rock Endings.
+  Rebuild the sort probe with `python /tmp/statebench.py ''` before
+  using `/tmp/bs5`.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects

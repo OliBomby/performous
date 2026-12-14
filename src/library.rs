@@ -21,6 +21,8 @@ pub mod ffi {
     extern "C++" {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
+        type Format = crate::charts::ffi::Format;
+        #[namespace = "charts"]
         type SongInfo = crate::charts::ffi::SongInfo;
         #[namespace = "charts"]
         type Timeline = crate::charts::ffi::Timeline;
@@ -58,7 +60,22 @@ pub mod ffi {
         index: usize,
         message: String,
     }
+    #[repr(i32)]
+    #[derive(Debug, PartialEq, Eq)]
+    enum LoadStatus {
+        ParserError = -1,
+        Unloaded = 0,
+        Header = 1,
+        Full = 2,
+    }
     struct Chart {
+        status: LoadStatus,
+        format: Format,
+        random_index: i32,
+        mtime: i64,
+        has_bre: bool,
+        broken: bool,
+        warnings: String,
         info: SongInfo,
         timeline: Timeline,
         vocals: VocalParts,
@@ -159,9 +176,12 @@ pub mod ffi {
         fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
         fn activation(self: &Directory, index: usize, configured: bool) -> FolderAction;
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
-        fn empty_chart() -> Chart;
-        fn restore(self: &Header) -> Chart;
-        fn cache_header(self: &Chart, status: i32, mtime: i64) -> Header;
+        fn empty_chart(random_index: i32) -> Chart;
+        fn restore(self: &Header, random_index: i32) -> Chart;
+        fn detect(self: &mut Chart, raw: &[u8], text: &str) -> Result<Format>;
+        fn finish_header(self: &mut Chart);
+        fn add_warning(self: &mut Chart, message: &str);
+        fn cache_header(self: &Chart) -> Header;
         fn drop_notes(self: &mut Chart);
         fn read_cache(path: &str) -> Result<Cache>;
         type Progress;

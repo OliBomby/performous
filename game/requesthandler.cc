@@ -9,7 +9,7 @@
 
 namespace {
 	remote::Song snapshot(Song const& song, double duration = 0.0) {
-		return remote::snapshot(song.chart.info, song.loadStatus == Song::LoadStatus::PARSERERROR, duration);
+		return remote::snapshot(song.chart.info, song.chart.status == library::LoadStatus::ParserError, duration);
 	}
 }
 
@@ -89,7 +89,7 @@ void WebServer::post(remote::Event& event) {
 		case Op::Add: {
 			auto lock = m_songs.lockBrowser();
 			auto song = findSong(command.song);
-			if (!song || song->loadStatus == Song::LoadStatus::PARSERERROR) {
+			if (!song || song->chart.status == library::LoadStatus::ParserError) {
 				event.reply->text(404, command.song.unavailable(bool(song)));
 				return;
 			}

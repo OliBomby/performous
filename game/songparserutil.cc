@@ -87,6 +87,6 @@ namespace SongParserUtil {
 	void finishHeader(Song& song) {
 		guessFiles(song);
 		if (!song.midifilename.empty()) MidiParser::parseHeader(song);
-		if (song.loadStatus != Song::LoadStatus::PARSERERROR) song.loadStatus = Song::LoadStatus::HEADER;
+		song.chart.finish_header();
 	}
 }
