@@ -1,8 +1,12 @@
 use performous_core::browser::{
-    ffi::{Key, Order, Tracks},
+    ffi::{Key, Order},
     new_browser,
 };
 use performous_core::input::ffi::{NavButton, NavMenu};
+use performous_core::{
+    charts::{cached_dance, vocal_parts},
+    library::empty_chart,
+};
 
 fn rows() -> [Key<'static>; 4] {
     let data: [(&[u8], i64); 4] = [(b"z", 20), (b"B", 10), (b"z", 10), ("é".as_bytes(), -1)];
@@ -101,24 +105,35 @@ fn wrap_navigation_and_reset_on_missing_selection() {
 fn all_track_combinations_and_function_key_cycles() {
     let mut browser = new_browser(0);
     for mask in 0..64 {
-        let t = Tracks {
-            dance: mask & 1 != 0,
-            vocals: mask & 2 != 0,
-            duet: mask & 4 != 0,
-            guitars: mask & 8 != 0,
-            drums: mask & 16 != 0,
-            keyboard: mask & 32 != 0,
-        };
+        let mut chart = empty_chart(0);
+        let dance = mask & 1 != 0;
+        let voices = (mask >> 1) & 3;
+        let guitars = mask & 8 != 0;
+        let drums = mask & 16 != 0;
+        let keyboard = mask & 32 != 0;
+        chart.vocals = vocal_parts(voices);
+        if dance {
+            chart.dance = cached_dance();
+        }
+        if guitars {
+            chart.band.add_header("Guitar");
+        }
+        if drums {
+            chart.band.add_header("Drums");
+        }
+        if keyboard {
+            chart.band.add_header("Keyboard");
+        }
         for flag in [
             true,
-            t.dance,
-            t.vocals,
-            t.duet,
-            t.guitars,
-            t.drums || t.keyboard,
-            t.vocals && t.guitars && (t.drums || t.keyboard),
+            dance,
+            voices > 0,
+            voices > 1,
+            guitars,
+            drums || keyboard,
+            voices > 0 && guitars && (drums || keyboard),
         ] {
-            assert_eq!(browser.accepts(t), flag);
+            assert_eq!(browser.accepts(&chart), flag);
             browser.change_kind(1);
         }
     }
@@ -259,7 +274,7 @@ fn playlist_and_controller_input_priority() {
 
 #[test]
 fn covers_and_overlapping_instrument_sprites() {
-    use performous_core::browser::{covers, ffi::Instruments, icons, jukebox_title, pulse};
+    use performous_core::browser::{covers, icons, jukebox_title, pulse};
     let frame = covers(3.0, 3, 10, 0.6, 1.8);
     assert_eq!(frame.count, 8);
     assert_eq!(frame.entries[2].index, 3);
@@ -267,19 +282,13 @@ fn covers_and_overlapping_instrument_sprites() {
     assert_eq!(frame.entries[2].y, 0.3);
     assert_eq!(covers(0.0, 0, 1, 1.0, 1.0).count, 1);
     assert_eq!(covers(0.0, 0, 0, 1.0, 1.0).count, 0);
-    let full = icons(
-        Instruments {
-            vocals: 3,
-            dance: true,
-            drums: true,
-            guitar: true,
-            coop: true,
-            rhythm: true,
-            bass: true,
-        },
-        0.4,
-        0.1,
-    );
+    let mut chart = empty_chart(0);
+    chart.dance = cached_dance();
+    chart.vocals = vocal_parts(3);
+    for name in ["Guitar", "Coop guitar", "Rhythm guitar", "Bass", "Drums"] {
+        chart.band.add_header(name);
+    }
+    let full = icons(&chart, 0.4, 0.1);
     assert_eq!(full.count, 8);
     assert_eq!(full.entries.map(|i| i.sprite), [6, 4, 2, 2, 2, 3, 1, 1]);
     assert_eq!(pulse(0.0, 0.5, &[0.0, 0.5], true, 0.0), 2.0);
@@ -309,21 +318,18 @@ fn jukebox_keeps_backspace_and_blocks_filter_shortcuts() {
 #[test]
 fn cover_priority_and_background_animation_match_the_texture_thresholds() {
     use performous_core::browser::{background, cover_art, ffi::CoverArt};
-    assert_eq!(cover_art(true, true, true, true, true), CoverArt::Cover);
-    assert_eq!(
-        cover_art(false, true, true, true, true),
-        CoverArt::Background
-    );
-    assert_eq!(cover_art(false, false, true, true, true), CoverArt::Dance);
-    assert_eq!(cover_art(false, false, false, true, true), CoverArt::Band);
-    assert_eq!(
-        cover_art(false, false, false, false, true),
-        CoverArt::Instrument
-    );
-    assert_eq!(
-        cover_art(false, false, false, false, false),
-        CoverArt::Singing
-    );
+    let mut chart = empty_chart(0);
+    assert_eq!(cover_art(&chart), CoverArt::Singing);
+    chart.band.add_header("Keyboard");
+    assert_eq!(cover_art(&chart), CoverArt::Instrument);
+    chart.band.add_header("Drums");
+    assert_eq!(cover_art(&chart), CoverArt::Band);
+    chart.dance = cached_dance();
+    assert_eq!(cover_art(&chart), CoverArt::Dance);
+    chart.background.bytes = b"stage.png".to_vec();
+    assert_eq!(cover_art(&chart), CoverArt::Background);
+    chart.cover.bytes = b"album.png".to_vec();
+    assert_eq!(cover_art(&chart), CoverArt::Cover);
     let tile = background(512.0, 1.8, 25.0);
     assert!(!tile.zoom);
     assert_eq!((tile.left, tile.right), (1.25, 6.25));
@@ -518,4 +524,18 @@ fn artwork_slots_are_shared_by_native_path_and_reset_per_screen() {
     assert_eq!(art.slot(br"songs\album.jpg").unwrap(), 0);
     art.clear();
     assert_eq!(art.slot("songs/夜.jpg".as_bytes()).unwrap(), 0);
+}
+
+#[test]
+fn cached_drum_subtracks_count_as_guitars_for_search_but_have_no_guitar_sprite() {
+    let mut chart = empty_chart(0);
+    chart.band = performous_core::guitar::cached_band(false, true, false);
+    let mut browser = new_browser(0);
+    for _ in 0..4 {
+        browser.change_kind(1);
+    }
+    assert!(browser.accepts(&chart));
+    let icons = performous_core::browser::icons(&chart, 0.4, 0.1);
+    assert_eq!(icons.count, 1);
+    assert_eq!(icons.entries[0].sprite, 4);
 }

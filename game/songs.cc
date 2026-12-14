@@ -137,8 +137,7 @@ void Songs::filter_internal() {
 			icu::ErrorCode error;
 			auto end = std::remove_if(filtered.begin(), filtered.end(), [&](library::Live const& item) {
 				auto const& s = item.song;
-				if (typeNum() && !m_browser->accepts({s->hasDance(), s->hasVocals(), s->hasDuet(),
-					s->hasGuitars(), s->hasDrums(), s->hasKeyboard()})) return true;
+				if (typeNum() && !m_browser->accepts(s->chart)) return true;
 				if (query.empty()) return false;
 				auto bytes = s->chart.info.search_text(assets::bytes(formatPath(s->path)));
 				auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});

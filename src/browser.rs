@@ -5,7 +5,7 @@ mod layout;
 mod preview;
 mod prompts;
 use crate::animation::Animation;
-use ffi::{Key, Order, Tracks};
+use ffi::{Chart, Key, Order};
 pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
 pub use preview::{Artwork, artwork, background, cover_art, poll_library};
 pub use prompts::{Screen, screen};
@@ -28,15 +28,6 @@ pub mod ffi {
         MostSung,
         FileTime,
         Creator,
-    }
-    #[derive(Copy, Clone, Default)]
-    struct Tracks {
-        dance: bool,
-        vocals: bool,
-        duet: bool,
-        guitars: bool,
-        drums: bool,
-        keyboard: bool,
     }
     struct WebOrder {
         valid: bool,
@@ -82,16 +73,6 @@ pub mod ffi {
     struct Icons {
         entries: [Icon; 8],
         count: usize,
-    }
-    #[derive(Default)]
-    struct Instruments {
-        vocals: usize,
-        guitar: bool,
-        coop: bool,
-        rhythm: bool,
-        bass: bool,
-        drums: bool,
-        dance: bool,
     }
     #[derive(Default, Debug)]
     struct Labels {
@@ -228,16 +209,10 @@ pub mod ffi {
         fn preview_due(self: &Screen, paused: bool) -> bool;
         fn step_preview(self: &Screen, ended: bool) -> Preview;
         fn backdrop(self: &Screen, width: f32, aspect: f32) -> Background;
-        fn cover_art(
-            cover: bool,
-            background: bool,
-            dance: bool,
-            drums: bool,
-            instruments: bool,
-        ) -> CoverArt;
+        fn cover_art(chart: &Chart) -> CoverArt;
         fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
         fn queued_cover(index: usize, count: usize) -> Cover;
-        fn icons(tracks: Instruments, x: f32, width: f32) -> Icons;
+        fn icons(chart: &Chart, x: f32, width: f32) -> Icons;
         fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
 
         type Browser;
@@ -253,7 +228,7 @@ pub mod ffi {
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
         fn cycle(self: &mut Browser, category: u16);
-        fn accepts(self: &Browser, tracks: Tracks) -> bool;
+        fn accepts(self: &Browser, chart: &Chart) -> bool;
         fn arrange(self: &mut Browser, keys: &mut [Key], descending: bool);
         fn visible(self: &Browser) -> &[usize];
         fn target(self: &Browser) -> usize;
@@ -363,15 +338,16 @@ impl Browser {
             .unwrap_or(0) as u16;
     }
 
-    pub fn accepts(&self, tracks: Tracks) -> bool {
-        let rhythm = tracks.drums || tracks.keyboard;
+    pub fn accepts(&self, chart: &Chart) -> bool {
+        let rhythm = || chart.band.has("Drums") || chart.band.has("Keyboard");
+        let vocals = chart.vocals.tracks.len();
         match self.kind {
-            1 => tracks.dance,
-            2 => tracks.vocals,
-            3 => tracks.duet,
-            4 => tracks.guitars,
-            5 => rhythm,
-            6 => tracks.vocals && tracks.guitars && rhythm,
+            1 => !chart.dance.tracks.is_empty(),
+            2 => vocals > 0,
+            3 => vocals > 1,
+            4 => chart.band.has_guitars(),
+            5 => rhythm(),
+            6 => vocals > 0 && chart.band.has_guitars() && rhythm(),
             _ => true,
         }
     }

@@ -1,8 +1,8 @@
 //! Geometry for the song carousel and its instrument sprites. All offsets
 //! after the animated position are in the renderer's single precision.
 use super::{
-    Screen,
-    ffi::{Carousel, Cover, Covers, Icon, Icons, Instruments},
+    Chart, Screen,
+    ffi::{Carousel, Cover, Covers, Icon, Icons},
 };
 use std::f64::consts::PI;
 
@@ -116,28 +116,30 @@ pub fn queued_cover(index: usize, count: usize) -> Cover {
     }
 }
 
-pub fn icons(tracks: Instruments, mut x: f32, width: f32) -> Icons {
+pub fn icons(chart: &Chart, mut x: f32, width: f32) -> Icons {
     let mut out = Icons::default();
     let mut push = |sprite, overlap| {
         out.entries[out.count] = Icon { sprite, x };
         out.count += 1;
         x -= if overlap { 0.3 * width } else { width };
     };
-    if tracks.dance {
+    if !chart.dance.tracks.is_empty() {
         push(6, false);
     }
-    if tracks.drums {
+    if chart.band.has("Drums") {
         push(4, false);
     }
-    let guitars = [tracks.guitar, tracks.coop, tracks.rhythm, tracks.bass]
+    let bass = chart.band.has("Bass");
+    let guitars = ["Guitar", "Coop guitar", "Rhythm guitar"]
         .into_iter()
-        .filter(|&v| v)
-        .count();
+        .filter(|name| chart.band.has(name))
+        .count()
+        + usize::from(bass);
     for i in (0..guitars).rev() {
-        push(if i == 0 && tracks.bass { 3 } else { 2 }, i > 0);
+        push(if i == 0 && bass { 3 } else { 2 }, i > 0);
     }
     // A generated combined duet track does not get a third microphone.
-    for i in (0..tracks.vocals.min(2)).rev() {
+    for i in (0..chart.vocals.tracks.len().min(2)).rev() {
         push(1, i > 0);
     }
     out

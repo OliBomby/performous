@@ -169,22 +169,16 @@ pub fn background(width: f32, aspect: f32, clock: f64) -> Background {
     }
 }
 
-pub fn cover_art(
-    cover: bool,
-    background: bool,
-    dance: bool,
-    drums: bool,
-    instruments: bool,
-) -> CoverArt {
-    if cover {
+pub fn cover_art(chart: &Chart) -> CoverArt {
+    if !chart.cover.bytes.is_empty() {
         CoverArt::Cover
-    } else if background {
+    } else if !chart.background.bytes.is_empty() {
         CoverArt::Background
-    } else if dance {
+    } else if !chart.dance.tracks.is_empty() {
         CoverArt::Dance
-    } else if drums {
+    } else if chart.band.has("Drums") {
         CoverArt::Band
-    } else if instruments {
+    } else if !chart.band.parts.is_empty() {
         CoverArt::Instrument
     } else {
         CoverArt::Singing

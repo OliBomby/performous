@@ -292,11 +292,7 @@ void ScreenSongs::drawCovers() {
 void ScreenSongs::drawInstruments(Dimensions dim) const {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
-	auto const& tracks = song->chart.band;
-	auto layout = browser::icons({song->chart.vocals.tracks.size(),
-		tracks.has(TrackName::GUITAR), tracks.has(TrackName::GUITAR_COOP),
-		tracks.has(TrackName::GUITAR_RHYTHM), tracks.has(TrackName::BASS),
-		song->hasDrums(), song->hasDance()}, dim.x1(), dim.w());
+	auto layout = browser::icons(song->chart, dim.x1(), dim.w());
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
 	for (std::size_t i = 0; i < layout.count; ++i) {
 		auto const& icon = layout.entries[i];
