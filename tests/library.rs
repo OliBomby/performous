@@ -383,3 +383,40 @@ fn library_clear_invalidates_view_even_when_the_new_scan_is_empty() {
     assert!(store.read_changes().is_empty());
     assert!(!store.changed());
 }
+
+#[test]
+fn folder_menu_keeps_parent_and_settings_when_the_directory_disappears() {
+    use performous_core::library::{directory, ffi::FolderAction as A};
+    let temp = Temp::new();
+    let base = temp.0.as_os_str().as_encoded_bytes();
+    let path = temp.0.join("Sub");
+    fs::create_dir(&path).unwrap();
+    fs::create_dir(path.join("Music")).unwrap();
+    fs::create_dir(path.join(".Hidden")).unwrap();
+    let name = path.as_os_str().as_encoded_bytes();
+    let menu = directory(name, base, false, false);
+    assert!(menu.warning.is_empty());
+    assert_eq!(
+        menu.rows.iter().map(|r| r.action).collect::<Vec<_>>(),
+        [A::Show, A::Add, A::Parent, A::Child]
+    );
+    assert_eq!(menu.rows[2].path, base);
+    assert_eq!(
+        menu.rows[3].path,
+        path.join("Music").as_os_str().as_encoded_bytes()
+    );
+    assert_eq!(menu.activation(1, true), A::Refresh);
+    assert_eq!(menu.activation(1, false), A::Add);
+    let menu = directory(name, base, true, true);
+    assert_eq!(menu.rows.len(), 5);
+    assert_eq!(menu.rows[0].action, A::Hide);
+    assert_eq!(menu.activation(1, false), A::Refresh);
+    assert_eq!(menu.activation(1, true), A::Remove);
+    fs::remove_dir_all(&path).unwrap();
+    let missing = directory(name, base, true, true);
+    assert!(!missing.warning.is_empty());
+    assert_eq!(missing.rows.len(), 3);
+    assert_eq!(missing.rows[2].path, base);
+    assert_eq!(directory(name, b"", false, false).rows.len(), 2);
+    assert_eq!(directory(name, name, false, false).rows.len(), 2);
+}

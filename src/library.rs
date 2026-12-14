@@ -1,6 +1,8 @@
 //! Discovery and header caching for the song library.
 mod cache;
+mod directory;
 mod export;
+pub use directory::directory;
 pub use export::export_songs;
 mod media;
 mod scan;
@@ -104,6 +106,27 @@ pub mod ffi {
         message: String,
     }
 
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum FolderAction {
+        Show,
+        Hide,
+        Add,
+        Remove,
+        Parent,
+        Child,
+        Refresh,
+    }
+
+    struct FolderRow {
+        action: FolderAction,
+        path: Vec<u8>,
+    }
+    #[derive(Default)]
+    struct Directory {
+        rows: Vec<FolderRow>,
+        warning: String,
+    }
+
     struct Folder {
         name: Vec<u8>,
     }
@@ -124,7 +147,8 @@ pub mod ffi {
 
     extern "Rust" {
         fn discover(root: &[u8], fields: &[MediaPath]) -> Result<Discovery>;
-        fn folders(root: &[u8], hidden: bool) -> Result<Vec<Folder>>;
+        fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
+        fn activation(self: &Directory, index: usize, configured: bool) -> FolderAction;
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn read_cache(path: &str) -> Result<Cache>;
         type Progress;

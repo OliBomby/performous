@@ -1,5 +1,4 @@
 #include "screen_paths.hh"
-#include "performous-core/src/library.rs.h"
 #include "log.hh"
 #include <algorithm>
 
@@ -33,54 +32,61 @@ void ScreenPaths::manageEvent(input::NavEvent const& ev) {
 	m_menu.navigate(getGame(), m_audio, menus::Style::Paths, ev.button);
 }
 
-void ScreenPaths::generateMenuFromPath(fs::path path) {
-	m_menu.clear();
-	auto const& folders = config["paths/songs"].sl();
-	auto const name = path.string();
-	bool const configured = std::find(folders.begin(), folders.end(), name) != folders.end();
-	bool const hidden = config["paths/showhiddenfolders"].b();
-	auto const visibility = hidden ? _("Hide hidden folders") : _("Show hidden folders");
-	m_menu.add(MenuOption(visibility, visibility)).call([this, path, hidden]() {
-		config["paths/showhiddenfolders"].b() = !hidden;
-		generateMenuFromPath(path);
-	});
+namespace {
+	using Action = library::FolderAction;
 
-	auto label = configured ? _("Remove this folder") : _("Add this folder");
-	auto comment = configured ? _("Remove current folder from song folders") : _("Add current folder to song folders");
-	m_menu.add(MenuOption(label, comment)).call([this, path, configured]() {
-		// Ctrl+R can replace the vector while the menu stays open.
-		auto& list = config["paths/songs"].sl();
-		auto it = std::find(list.begin(), list.end(), path.string());
-		if (configured) {
-			if (it != list.end()) list.erase(it);
-		} else if (it == list.end()) {
-			list.push_back(path.string());
-		}
-		generateMenuFromPath(path);
-	});
-	auto parent = path.parent_path();
-	if (!parent.empty() && parent != path) {
-		m_menu.add(MenuOption(_(".."), _("Go to parent folder"))).call([this, parent]() {
-			generateMenuFromPath(parent);
-		});
+	fs::path target(library::FolderRow const& row) {
+		return fs::u8path(std::string(reinterpret_cast<char const*>(row.path.data()), row.path.size()));
 	}
 
-	try {
-		auto root = path.u8string();
-		auto entries = library::folders({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()}, hidden);
-		for (auto const& entry: entries) {
-			auto filename = std::string(reinterpret_cast<char const*>(entry.name.data()), entry.name.size());
-			auto child = path / fs::u8path(filename);
-			m_menu.add(MenuOption(child.string(), _("Open folder"))).call([this, child]() {
-				generateMenuFromPath(child);
-			});
+	MenuOption folderOption(library::FolderRow const& row) {
+		switch (row.action) {
+			case Action::Hide: return {_("Hide hidden folders"), _("Hide hidden folders")};
+			case Action::Show: return {_("Show hidden folders"), _("Show hidden folders")};
+			case Action::Add: return {_("Add this folder"), _("Add current folder to song folders")};
+			case Action::Remove: return {_("Remove this folder"), _("Remove current folder from song folders")};
+			case Action::Parent: return {_(".."), _("Go to parent folder")};
+			case Action::Child: return {target(row).string(), _("Open folder")};
+			case Action::Refresh: break;
 		}
-	} catch (std::exception const& e) {
-		// The folder may disappear between listing it and opening it.
-		SpdLogger::warn(LogSystem::FILESYSTEM, "Cannot list folders in {}: {}", path, e.what());
+		throw std::logic_error("Unknown folder option");
 	}
 }
 
+void ScreenPaths::chooseFolder(std::size_t index) {
+	auto path = target(m_directory.rows.at(index));
+	auto& folders = config["paths/songs"].sl();
+	auto it = std::find(folders.begin(), folders.end(), path.string());
+	switch (m_directory.activation(index, it != folders.end())) {
+		case Action::Show: config["paths/showhiddenfolders"].b() = true; break;
+		case Action::Hide: config["paths/showhiddenfolders"].b() = false; break;
+		case Action::Add: folders.push_back(path.string()); break;
+		case Action::Remove: folders.erase(it); break;
+		default: break;
+	}
+	generateMenuFromPath(std::move(path));
+}
+
+void ScreenPaths::generateMenuFromPath(fs::path path) {
+	m_menu.clear();
+	auto const& folders = config["paths/songs"].sl();
+	bool configured = std::find(folders.begin(), folders.end(), path.string()) != folders.end();
+	auto root = path.u8string();
+	auto parent = path.parent_path().u8string();
+	m_directory = library::directory({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()},
+		{reinterpret_cast<std::uint8_t const*>(parent.data()), parent.size()}, config["paths/showhiddenfolders"].b(), configured);
+	if (!m_directory.warning.empty())
+		SpdLogger::warn(LogSystem::FILESYSTEM, "Cannot list folders in {}: {}", path, std::string(m_directory.warning));
+	try {
+		std::size_t index = 0;
+		for (auto const& row: m_directory.rows) {
+			m_menu.add(folderOption(row)).call([this, index] { chooseFolder(index); });
+			++index;
+		}
+	} catch (std::exception const& e) {
+		SpdLogger::warn(LogSystem::FILESYSTEM, "Cannot display folders in {}: {}", path, e.what());
+	}
+}
 
 void ScreenPaths::draw() {
 	auto& window = getGame().getWindow();

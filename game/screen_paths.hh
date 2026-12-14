@@ -6,8 +6,7 @@
 #include "songs.hh"
 #include "theme.hh"
 #include "fs.hh"
-#include <iostream>
-#include <map>
+#include "performous-core/src/library.rs.h"
 #include <string>
 
 class Audio;
@@ -26,6 +25,8 @@ class ScreenPaths: public Screen {
 	void generateMenuFromPath(fs::path path);
 
   private:
+	void chooseFolder(std::size_t index);
+	library::Directory m_directory;
 	Audio& m_audio;
 	Songs& m_songs;
 	std::unique_ptr<ThemeAudioDevices> m_theme;

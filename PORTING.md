@@ -643,6 +643,16 @@ including replacement during entry and manual dismissal. Pixels and
 open states matched the reference. All 228 Rust tests passed on stable
 and 1.88, Clippy passed, and the 293 Linux desktop tests passed.
 
+### Folder selection
+
+Rust builds the folder rows, keeps settings and parent navigation when a
+directory disappears and ignores a stale Add or Remove after a settings
+reset. The host still translates labels and supplies the native parent
+path for Windows drive and share roots. All 215 intro, browser, playlist
+and folder frames and their selected rows matched the original. All 229
+Rust tests passed on stable and 1.88, Clippy passed and all 293 Linux
+desktop tests passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
