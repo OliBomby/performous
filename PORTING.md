@@ -674,6 +674,28 @@ chart lines matched. The video playback run and a second 360-request
 browser stress run with two reloads exited normally. The Windows desktop
 loaded the test song and exited normally under Wine.
 
+### Video uploads
+
+The Rust frame queue hands an owned RGB raster directly to the renderer.
+Rust tracks the last successful upload and advances the fade on render.
+A local Linux driver used a generated 318 × 178 FFV1 clip at 25 fps, a
+125 ms video gap and a 50 ms animation step. All 164 offscreen RGBA frames
+(92 distinct images) matched the original at 640 × 360 through EOF and a
+backward seek. The changing-resolution playback run and 360 concurrent
+browser requests with reloads also completed under the instrumented build.
+
+The Rust suites passed 230 tests on stable and 1.88, 228 without default
+features and 226 on Windows x64 under Wine. Clippy passed. Linux release,
+ASan/UBSan and Windows under Wine passed all 294 desktop tests each.
+The 620 audio blocks matched. In this pair of runs with concurrent builds,
+median callback time increased from 3.43 to 25.87 microseconds and p95
+from 28.39 to 37.66. Repeat without build load before drawing conclusions.
+
+Changing the frame type exposed stale C++ objects on an incremental Ninja
+build. Cargo and CMake now share the bridge list in src/bridges.txt.
+CMake declares the generated headers as byproducts so Ninja rechecks the
+affected objects in the same build. The next invocation did no work.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

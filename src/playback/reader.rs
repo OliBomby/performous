@@ -2,8 +2,10 @@
 //! producers before joining them, including readers waiting at EOF.
 use super::{
     Stream, Video,
-    ffi::{Action, Codec, Packet, Request, Status, Timeline, VideoFrame},
-    seek_timestamp, stream, timeline, video_queue,
+    ffi::{Action, Codec, Packet, Request, Status, Timeline},
+    seek_timestamp, stream, timeline,
+    video::Picture,
+    video_queue,
 };
 use std::io;
 use std::pin::Pin;
@@ -61,7 +63,7 @@ impl Sink for Video {
         self.stop();
     }
     fn end(&self) {
-        self.push(VideoFrame::default());
+        self.push(Default::default());
     }
 }
 
@@ -131,7 +133,10 @@ impl<Q: Sink> Reader<Q> {
 }
 
 pub struct AudioReader(Reader<Stream>);
-pub struct VideoReader(Reader<Video>);
+pub struct VideoReader {
+    reader: Reader<Video>,
+    picture: Picture,
+}
 
 pub(super) fn audio_reader(
     filename: &[u8],
@@ -152,7 +157,10 @@ pub(super) fn audio_reader(
 
 pub(super) fn video_reader(filename: &[u8], gap: f64) -> io::Result<Box<VideoReader>> {
     let reader = Reader::start(filename, move |_| Ok(video_queue(gap)))?;
-    Ok(Box::new(VideoReader(reader)))
+    Ok(Box::new(VideoReader {
+        reader,
+        picture: Picture::new(),
+    }))
 }
 
 impl AudioReader {
@@ -163,7 +171,15 @@ impl AudioReader {
 
 impl VideoReader {
     pub fn frames(&self) -> &Video {
-        &self.0.queue
+        &self.reader.queue
+    }
+
+    pub fn uploaded(&mut self, timestamp: f64) {
+        self.picture.timestamp = timestamp;
+    }
+
+    pub fn opacity(&mut self, time: f64) -> f32 {
+        self.picture.opacity(&self.reader.queue, time)
     }
 }
 

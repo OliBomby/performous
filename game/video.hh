@@ -1,9 +1,7 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "texture.hh"
 #include "performous-core/src/playback.rs.h"
-#include <string>
 
 /// class for playing videos
 class Video {
@@ -18,6 +16,4 @@ class Video {
   private:
 	rust::Box<playback::VideoReader> m_reader;
 	Texture m_texture;
-	double m_textureTime = 0.0;
-	AnimValue m_alpha;
 };

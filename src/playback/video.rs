@@ -1,6 +1,10 @@
 //! Single decoder, single renderer. A seek or shutdown cancels a blocked
 //! producer, including a decoder that is sleeping at the end of the stream.
-use super::ffi::{Action, Request, VideoFrame};
+use super::ffi::{Action, Request};
+use crate::{
+    animation::Animation,
+    textures::ffi::{Format, Raster},
+};
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
@@ -8,7 +12,7 @@ const MAX_FRAMES: usize = 20;
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 const MAX_DIMENSION: i32 = 16384; // Bitmap::maxDimension
 
-pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame, &'static str> {
+pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster, &'static str> {
     if !(1..=MAX_DIMENSION).contains(&width) || !(1..=MAX_DIMENSION).contains(&height) {
         return Err("Invalid video dimensions");
     }
@@ -28,7 +32,10 @@ pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame, 
         .try_reserve_exact(size + 64)
         .map_err(|_| "Cannot allocate video frame")?;
     pixels.resize(size + 64, 0);
-    Ok(VideoFrame {
+    Ok(Raster {
+        ticket: 0,
+        format: Format::Rgb,
+        aspect: width as f32 / height as f32,
         timestamp,
         width,
         height,
@@ -38,7 +45,7 @@ pub fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame, 
 
 #[derive(Default)]
 struct State {
-    frames: VecDeque<VideoFrame>,
+    frames: VecDeque<Raster>,
     bytes: usize,
     position: f64,
     seek: bool,
@@ -46,7 +53,7 @@ struct State {
 }
 
 impl State {
-    fn pop(&mut self) -> Option<VideoFrame> {
+    fn pop(&mut self) -> Option<Raster> {
         let frame = self.frames.pop_front()?;
         self.bytes -= frame.pixels.len();
         Some(frame)
@@ -101,7 +108,7 @@ impl Video {
         }
     }
 
-    pub fn push(&self, frame: VideoFrame) {
+    pub fn push(&self, frame: Raster) {
         let size = frame.pixels.len();
         let mut state = self
             .changed
@@ -118,10 +125,10 @@ impl Video {
         }
     }
 
-    pub fn take(&self, time: f64) -> VideoFrame {
+    pub fn take(&self, time: f64) -> Raster {
         let position = time + self.gap;
         if !position.is_finite() {
-            return VideoFrame::default();
+            return Raster::default();
         }
         let mut s = self.lock();
         s.seek |= position > s.position + 4.0 || position < s.position;
@@ -130,7 +137,7 @@ impl Video {
             self.changed.notify_one();
         }
         if s.seek {
-            return VideoFrame::default();
+            return Raster::default();
         }
         // At an exact timestamp the previous frame is still eligible. Keep
         // the strict comparison used by the desktop renderer, including EOF.
@@ -144,7 +151,7 @@ impl Video {
         if s.frames.front().is_some_and(|f| f.timestamp <= position) {
             return s.pop().unwrap_or_default();
         }
-        VideoFrame::default()
+        Raster::default()
     }
 
     pub fn fade_target(&self, time: f64, texture_time: f64) -> f32 {
@@ -153,5 +160,54 @@ impl Video {
         } else {
             -0.5
         }
+    }
+}
+
+/// Render-thread state. Only a successful texture upload replaces the
+/// timestamp used for fading. Seeking may leave the old texture visible.
+pub(super) struct Picture {
+    pub timestamp: f64,
+    alpha: Animation,
+}
+
+impl Picture {
+    pub fn new() -> Self {
+        Self {
+            timestamp: 0.0,
+            alpha: Animation::new(-0.5, 1.5),
+        }
+    }
+
+    pub fn opacity(&mut self, frames: &Video, time: f64) -> f32 {
+        self.alpha.target = f64::from(frames.fade_target(time, self.timestamp));
+        self.alpha.get().clamp(0.0, 1.0) as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+
+    #[test]
+    fn only_uploaded_frames_change_the_video_fade() {
+        WALL.set(0);
+        let queue = video_queue(0.25);
+        let mut picture = Picture::new();
+        queue.push(rgb_frame(17, 9, 2.0).unwrap());
+        let next = queue.take(1.75);
+        assert_eq!(next.format, Format::Rgb);
+        assert_eq!(next.aspect, 32.0 / 9.0);
+        WALL.set(1_000_000_000);
+        assert_eq!(picture.opacity(&queue, 1.75), 0.0);
+        picture.timestamp = next.timestamp;
+        WALL.set(1_500_000_000);
+        assert_eq!(picture.opacity(&queue, 1.75), 0.25);
+        WALL.set(2_000_000_000);
+        assert_eq!(picture.opacity(&queue, 1.75), 1.0);
+        WALL.set(2_500_000_000);
+        assert_eq!(picture.opacity(&queue, 2.25), 0.25);
+        WALL.set(3_000_000_000);
+        assert_eq!(picture.opacity(&queue, 2.25), 0.0);
     }
 }

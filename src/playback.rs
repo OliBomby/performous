@@ -103,14 +103,10 @@ pub mod ffi {
         note: f32,
         sleep: bool,
     }
-    #[derive(Default)]
-    struct VideoFrame {
-        timestamp: f64,
-        width: u32,
-        height: u32,
-        pixels: Vec<u8>,
-    }
     extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Raster = crate::textures::ffi::Raster;
         include!("performous-core/src/audio.rs.h");
         #[namespace = "microphone"]
         type Practice = crate::audio::ffi::Practice;
@@ -216,10 +212,11 @@ pub mod ffi {
         fn take_beats(self: &Preview) -> Vec<f64>;
 
         type Video;
-        fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame>;
-        fn push(self: &Video, frame: VideoFrame);
-        fn take(self: &Video, time: f64) -> VideoFrame;
-        fn fade_target(self: &Video, time: f64, texture_time: f64) -> f32;
+        fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<Raster>;
+        fn push(self: &Video, frame: Raster);
+        fn take(self: &Video, time: f64) -> Raster;
+        fn uploaded(self: &mut VideoReader, timestamp: f64);
+        fn opacity(self: &mut VideoReader, time: f64) -> f32;
 
         type Stream;
         fn format_changed(self: &Stream);
