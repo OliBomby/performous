@@ -1658,3 +1658,43 @@ mock exercised the fallback, a failed frame, a disabled writer, pause
 and a higher resolution in 100 consecutive repetitions. Linux passed
 305 CTest cases. Physical camera and writer behavior on each supported
 platform remain open.
+
+### Desktop startup and settings
+
+In `c32c7f38` the Rust CLI owns early exits, log messages, configuration
+overrides and mode selection. PortAudio still starts before configuration
+because the backend list depends on it. The audio help path returns before
+applying folder or device overrides. The joystick utility emitted the same
+14 keyboard records as the reference. The nine early-exit cases matched
+the preceding desktop including stderr. Unlike the pre-port executable,
+the current desktop can print help and version without initializing audio.
+For guitar, drums and dance, each set of 38 menu frames, 100 gameplay
+frames and 100 gameplay states matched the reference.
+
+In `42fa88f6` live text, list and option settings and both default layers
+remain in Rust. Keep raw native path bytes until XML serialization.
+The folder picker uses the host's narrow path for the configuration
+and the filesystem spelling for browsing. Recheck the live list before
+adding or removing a directory because a reset can invalidate menu rows.
+The replay matched all 59 frames in each of the intro, folder, playlist
+and settings screens and all four saved XML files. The 32-song library
+produced identical cache, database and song list output.
+
+### Audio device startup
+
+In `a4f2ad86`, Rust interprets each device rule, selects the backend
+and device, checks channel counts, and decides which microphones and
+output to connect. The host opens and starts PortAudio streams. If opening
+fails, a fallback rule can claim the channels. If starting fails, keep the
+device and its assignments until shutdown, as in the original host.
+The desktop tests exercise both cases, unsupported options, missing
+devices and insufficient outputs. The two-stem audio comparison matched
+317,440 samples in 620 blocks. At nine console log levels, audio help
+output, stderr, infolog and profiler logs matched after normalizing clocks
+and temporary folders. Physical device behavior still needs native tests.
+
+Linux passed 314 Rust tests on stable, release and Rust 1.88 and 310 CTest
+cases. Clippy passed with warnings denied. The Windows Rust suite passed
+310 tests under Wine. The Linux sanitizer host passed 309 cases and a
+format-changing video with seeks and reloads. Both macOS Rust archive
+slices matched their individual builds.

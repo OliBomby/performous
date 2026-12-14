@@ -55,7 +55,7 @@ The most recent completed changes are as follows.
   Keep the replay generation patch in sync with instrument and stage changes.
 * In `fa813a9a` Rust owns live scalar values, both defaults, enum
   names and option selection. The C++ adapter still exposes mutable typed
-  references and holds native strings, lists and UI descriptions.
+  references and UI descriptions. Live strings moved in `42fa88f6`.
 
 * `467d077a` snapshots both song folder lists before starting the loader.
   `685f84d8` prepares literal articles for sorting in Rust. Keep the
@@ -166,6 +166,12 @@ The most recent completed changes are as follows.
   `51a40181` creates and uses the OpenCV source on the webcam worker.
   Check device behavior on native systems before claiming hardware parity.
 
+* `c32c7f38` dispatches the desktop and command-line modes from Rust.
+  `42fa88f6` keeps native path bytes and option lists in the Rust control,
+  and applies folder picker edits against the live list. At `a4f2ad86`
+  Rust selects devices and starts streams through a PortAudio adapter.
+  Keep assignments after a failed start. A failed open leaves them free.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -178,9 +184,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `b1893bba`. All 725 files matched the staging copy. Linux release
-passed 303 CTest cases. Windows under Wine passed 302 GoogleTests and
-303 Rust tests. Both log files can be held open during launch without
+from `c32c7f38`. All 725 files matched the staging copy. Linux release
+passed 307 CTest cases. Windows under Wine passed 306 GoogleTests and
+306 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
