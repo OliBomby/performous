@@ -5,7 +5,6 @@
 #include "performous-core/src/playback.rs.h"
 #include "notes.hh"
 #include "libda/portaudio.hpp"
-#include "aubio/aubio.h"
 #include "performous-core/src/library.rs.h"
 #include <cstddef>
 #include <cstdint>
@@ -48,18 +47,6 @@ struct Device {
 extern int getBackend();
 class ConfigItem;
 
-/// The detector belongs to one preview stream. Only the audio callback
-/// uses aubio, and only the UI drains the resulting Rust timeline.
-class PreviewBeats {
-public:
-	PreviewBeats(double start, bool hasBeats);
-	void analyze(rust::Vec<float> samples);
-	rust::Vec<double> take() const { return m_timeline->take_beats(); }
-private:
-	std::unique_ptr<aubio_tempo_t, decltype(&del_aubio_tempo)> m_tempo;
-	rust::Box<playback::Preview> m_timeline;
-};
-
 /** @short High level audio playback API **/
 class Audio {
 	friend int getBackend();
@@ -85,7 +72,7 @@ class Audio {
 	 */
 	void playMusic(Game&, fs::path const& filename, bool preview = false, double fadeTime = 0.5, double startPos = 0.0);
 	/** Plays a list of songs **/
-	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0, std::shared_ptr<PreviewBeats> beats = {});
+	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0, playback::Preview const* beats = nullptr);
 	/** Loads/plays/unloads a sample **/
 	void loadSample(std::string const& streamId, fs::path const& filename);
 	void playSample(std::string const& streamId);

@@ -1,10 +1,11 @@
 //! One beat timeline per preview. The audio callback never reads the UI's
 //! selection or mutates a live chart. The UI drains completed batches.
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+#[derive(Clone)]
 pub struct Preview {
     start: f64,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
 }
 
 struct State {
@@ -15,10 +16,10 @@ struct State {
 pub fn preview_beats(start: f64, has_beats: bool) -> Box<Preview> {
     Box::new(Preview {
         start: if start.is_finite() { start } else { 0.0 },
-        state: Mutex::new(State {
+        state: Arc::new(Mutex::new(State {
             has_beats,
             pending: Vec::new(),
-        }),
+        })),
     })
 }
 

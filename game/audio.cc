@@ -11,8 +11,6 @@
 #include "assets.hh"
 #include "util.hh"
 
-#include "aubio/aubio.h"
-
 #include <algorithm>
 #include <atomic>
 #include <unordered_map>
@@ -42,73 +40,18 @@ namespace {
 		for (auto& [name, reader]: tracks) song->attach(rust::String(name), std::move(reader));
 		return song;
 	}
-
-	constexpr uint_t previewHop = 768;
-	constexpr uint_t previewWindow = 1536;
-}
-
-PreviewBeats::PreviewBeats(double start, bool hasBeats)
-: m_tempo(new_aubio_tempo("default", previewWindow, previewHop, static_cast<uint_t>(Audio::getSR())), &del_aubio_tempo),
-  m_timeline(playback::preview_beats(start, hasBeats)) {}
-
-void PreviewBeats::analyze(rust::Vec<float> samples) {
-	if (!m_tempo) return;
-	smpl_t value = 0.0f;
-	fvec_t result{1, &value};
-	std::vector<double> detected;
-	double firstPeriod = 0.0;
-	for (std::size_t offset = 0; offset + previewHop <= samples.size(); offset += previewHop) {
-		fvec_t input{previewHop, samples.data() + offset};
-		aubio_tempo_do(m_tempo.get(), &input, &result);
-		if (value == 0) continue;
-		if (detected.empty()) firstPeriod = aubio_tempo_get_period_s(m_tempo.get());
-		detected.push_back(aubio_tempo_get_last_s(m_tempo.get()));
-	}
-	m_timeline->publish({detected.data(), detected.size()}, firstPeriod);
 }
 
 struct Output {
-	std::mutex mutex;
-	std::shared_ptr<PreviewBeats> detector;
-	std::string pending;
-	rust::Box<playback::Queue> queue = playback::queue();
 	std::vector<Analyzer*> mics;
 	std::atomic<bool> monitorsReady{false};
 	// Only the iteration order of the native hash table is needed here.
 	std::unordered_set<std::string> sampleOrder;
 	rust::Box<playback::Output> bus = playback::output();
 
-	void enqueue(rust::Box<playback::Music> song, std::shared_ptr<PreviewBeats> beats) {
-		auto label = fmt::format("{}", fmt::ptr(&*song));
-		std::lock_guard<std::mutex> lock(mutex);
-		if (!pending.empty()) SpdLogger::debug(LogSystem::AUDIO, "earlier music still preloading, disposing {}", pending);
-		queue->enqueue(*bus, std::move(song));
-		detector = std::move(beats);
-		pending = std::move(label);
-	}
-
-	void callbackUpdate() {
-		std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
-		if (!lock.owns_lock()) return;
-		auto status = queue->poll(*bus, !!detector);
-		while (status == playback::Poll::Preview) {
-			try {
-				detector->analyze(queue->preview_pcm());
-			} catch (std::exception const& e) {
-				SpdLogger::warn(LogSystem::AUDIO, "Preview analysis failed: {}", e.what());
-			}
-			status = queue->poll(*bus, true);
-		}
-		if (status == playback::Poll::Started) {
-			SpdLogger::debug(LogSystem::AUDIO, "preload done -> playing: {}", pending);
-			pending.clear();
-		}
-	}
-
 	void callback(float* begin, float* end, double rate) {
-		callbackUpdate();
 		rust::Slice<float> block{begin, static_cast<std::size_t>(end - begin)};
-		if (!bus->music(block)) return;
+		if (!bus->begin_block(block)) return;
 		if (monitorsReady.load(std::memory_order_acquire) && settings::attenuate(block)) {
 			for (auto* mic: mics) if (mic) mic->output(begin, end, rate);
 		}
@@ -251,7 +194,7 @@ void Audio::unloadSample(std::string const& streamId) {
 	self->output.sampleOrder.erase(streamId);
 }
 
-void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, std::shared_ptr<PreviewBeats> beats) {
+void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, playback::Preview const* beats) {
 	Output& o = self->output;
 	auto m = loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos);
 	// Format debug message
@@ -262,7 +205,8 @@ void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double
 	}
 	fmt::format_to(std::back_inserter(logmsg), ") -> {}", fmt::ptr(&*m));
 	SpdLogger::debug(LogSystem::AUDIO, logmsg);
-	o.enqueue(std::move(m), std::move(beats));
+	if (beats) m->analyze_preview(*beats, static_cast<unsigned>(getSR()));
+	o.bus->play_music(std::move(m));
 }
 
 void Audio::playMusic(Game& game, fs::path const& filename, bool preview, double fadeTime, double startPos) {

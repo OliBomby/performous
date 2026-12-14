@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <aubio/aubio.h>
+#include "performous-core/src/settings.rs.h"
 #include <future>
 #include <mutex>
 #include <stdexcept>
@@ -14,6 +17,12 @@
 namespace {
 	using playback::Packet;
 	using playback::Status;
+
+	// One complete snapshot delivered by a single simulated audio packet.
+	constexpr unsigned clickFrames = 12 * 48000;
+	std::int16_t click(unsigned frame) {
+		return frame % 24000 < 1200 ? static_cast<std::int16_t>(19000 * std::sin(frame * 0.1)) : 0;
+	}
 
 	struct Trace {
 		std::promise<void> ready;
@@ -24,7 +33,7 @@ namespace {
 		std::int64_t timestamp = -1;
 	};
 
-	enum class Scenario { Reject, Retry, Seek, Corrupt, Full, OtherStream, OpenError };
+	enum class Scenario { Clicks, Reject, Retry, Seek, Corrupt, Full, OtherStream, OpenError };
 
 	// Only the desktop test executable links this factory. Hand a trace to
 	// the next simulated decoder without sharing a native decoder instance.
@@ -60,6 +69,9 @@ namespace {
 		playback::EncodedPacket read_packet() override {
 			++m_packets;
 			switch (m_scenario) {
+				case Scenario::Clicks:
+					if (m_packets == 1) return {Packet::Keyframe, 0};
+					break;
 				case Scenario::Reject:
 					if (m_packets > 2) return {Packet::End, 0};
 					return {Packet::Keyframe, m_packets == 1 ? 0 : 50};
@@ -100,6 +112,11 @@ namespace {
 			return {++m_frames % 2 ? Status::Ready : Status::Again, 1, 0, 0, 1. / 48000, 48000};
 		}
 		playback::AudioBlock convert_audio(bool retry) override {
+			if (m_scenario == Scenario::Clicks) {
+				m_pulse.resize(2 * clickFrames);
+				for (unsigned i = 0; i < clickFrames; ++i) m_pulse[2*i] = m_pulse[2*i+1] = click(i);
+				return {playback::Conversion::Ready, {m_pulse.data(), m_pulse.size()}};
+			}
 			m_trace->calls += retry ? 'R' : 'c';
 			if (m_frames == 3 && !retry) return {playback::Conversion::Changed, {}};
 			m_pair[0] = retry ? 32767 : -32767;
@@ -128,6 +145,7 @@ namespace {
 		unsigned m_packets = 0;
 		unsigned m_frames = 0;
 		std::int16_t m_pair[2]{};
+		std::vector<std::int16_t> m_pulse;
 	};
 }
 
@@ -315,4 +333,45 @@ TEST(DecoderReader, rejectedAviPacketDoesNotShiftDelayedPictures) {
 		EXPECT_DOUBLE_EQ(picture.timestamp, 2.);
 	}
 	EXPECT_THAT(trace->errors, ElementsAre("invalid packet"));
+}
+
+TEST(DecoderReader, backgroundPreviewPublishesTheOriginalAubioBeatsOnce) {
+	auto output = playback::output();
+	auto timeline = playback::preview_beats(0.001, true);
+	auto song = playback::music(48000, true, false, 0.1, 0.001);
+	auto trace = prepare(Scenario::Clicks);
+	song->attach("background", playback::audio_reader({}, 2 * clickFrames, 48000));
+	ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+	song->analyze_preview(*timeline, 48000);
+	output->play_music(std::move(song));
+	auto volume = settings::music_volume(true);
+	settings::publish("audio/preview_volume", 100.);
+	float block[512]{};
+	for (unsigned i = 0; i < 3; ++i) {
+		if (output->begin_block({block, 512})) output->finish_block({block, 512});
+	}
+	settings::publish("audio/preview_volume", volume);
+	auto deadline = std::chrono::steady_clock::now() + 5s;
+	auto beats = timeline->take_beats();
+	while (beats.empty() && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(1ms);
+		beats = timeline->take_beats();
+	}
+	ASSERT_FALSE(beats.empty());
+	// Compare with the original fixed-hop loop on the same aubio version.
+	auto tempo = std::unique_ptr<aubio_tempo_t, decltype(&del_aubio_tempo)>(
+		new_aubio_tempo("default", 1536, 768, 48000), &del_aubio_tempo);
+	ASSERT_TRUE(tempo);
+	float samples[768], value{};
+	fvec_t input{768, samples}, detected{1, &value};
+	std::size_t count = 0;
+	for (unsigned i = 0; i + 768 <= clickFrames; i += 768) {
+		for (unsigned j = 0; j < 768; ++j) samples[j] = click(i+j) / 32767.f;
+		aubio_tempo_do(tempo.get(), &input, &detected);
+		if (value == 0.f) continue;
+		ASSERT_LT(count, beats.size());
+		EXPECT_EQ(beats[count++], aubio_tempo_get_last_s(tempo.get()) + 0.001);
+	}
+	EXPECT_EQ(count, beats.size());
+	EXPECT_TRUE(timeline->take_beats().empty());
 }

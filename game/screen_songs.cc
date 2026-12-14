@@ -125,7 +125,7 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker->jukebox());
 	if (m_previewBeats) {
-		m_previewSong->chart.timeline.append_beats(m_previewBeats->take());
+		m_previewSong->chart.timeline.append_beats((*m_previewBeats)->take_beats());
 	}
 	if (!m_picker->ready()) return;
 	m_songs.update();
@@ -146,9 +146,9 @@ void ScreenSongs::update() {
 	m_previewSong = song;
 	m_previewBeats.reset();
 	if (start.analyze) {
-		m_previewBeats = std::make_shared<PreviewBeats>(start.seconds, !song->chart.timeline.beats.empty());
+		m_previewBeats = playback::preview_beats(start.seconds, !song->chart.timeline.beats.empty());
 	}
-	m_audio.playMusic(getGame(), m_picker->playing(), true, 1.0, start.seconds, m_previewBeats);
+	m_audio.playMusic(getGame(), m_picker->playing(), true, 1.0, start.seconds, m_previewBeats ? &**m_previewBeats : nullptr);
 	if (song) {
 		auto background = song->chart.preview_background();
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}

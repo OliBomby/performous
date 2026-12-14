@@ -9,9 +9,10 @@
 #include "playlist.hh"
 #include "menu.hh"
 #include "song_covers.hh"
+#include "performous-core/src/playback.rs.h"
+#include <optional>
 
 class Audio;
-class PreviewBeats;
 class Database;
 class Song;
 class Texture;
@@ -49,7 +50,7 @@ private:
 	std::unique_ptr<Video> m_video;
 	std::unique_ptr<ThemeSongs> theme;
 	SongPtr m_previewSong;
-	std::shared_ptr<PreviewBeats> m_previewBeats;
+	std::optional<rust::Box<playback::Preview>> m_previewBeats;
 	std::unique_ptr<Texture> m_instrumentList;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;

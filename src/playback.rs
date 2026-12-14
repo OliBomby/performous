@@ -8,6 +8,7 @@ mod output;
 mod preview;
 mod queue;
 mod singers;
+mod tempo;
 use queue::{Music, Queue, music, queue};
 pub use singers::{Singers, singers};
 mod video;
@@ -83,6 +84,21 @@ pub mod ffi {
         duration: f64,
         gain: f32,
     }
+    struct Beat {
+        hit: bool,
+        time: f64,
+        period: f64,
+    }
+
+    // SAFETY: The worker creates and drops its own tempo detector. detect
+    // borrows exactly one hop and never retains the sample slice.
+    unsafe extern "C++" {
+        include!("tempo.hh");
+        type Tempo;
+        fn make_tempo(rate: u32, hop: u32) -> Result<UniquePtr<Tempo>>;
+        fn detect(self: Pin<&mut Tempo>, samples: &mut [f32]) -> Result<Beat>;
+    }
+
     // SAFETY: make_codec copies the filename into an owned decoder. Native
     // conversion returns only initialized stereo samples backed by the
     // decoder until the next mutation. No decoder or frame pointer leaves
@@ -245,6 +261,9 @@ pub mod ffi {
         type Music;
         fn music(rate: u32, preview: bool, suppress: bool, fade: f64, start: f64) -> Box<Music>;
         fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
+        fn analyze_preview(self: &mut Music, preview: &Preview, rate: u32);
+        fn play_music(self: &Output, song: Box<Music>);
+        fn begin_block(self: &Output, output: &mut [f32]) -> bool;
         type Queue;
         fn queue() -> Box<Queue>;
         fn enqueue(self: &mut Queue, output: &Output, song: Box<Music>);

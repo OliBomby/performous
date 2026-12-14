@@ -36,6 +36,7 @@ set(SOURCE_FILES
 	"stubs.cc"
 )
 set(GAME_SOURCES
+	"../game/tempo.cc"
 	"../game/analyzer.cc"
 	"../game/color.cc"
 	"../game/configitem.cc"

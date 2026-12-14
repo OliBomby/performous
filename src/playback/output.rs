@@ -74,6 +74,7 @@ struct Synth {
 
 #[derive(Default)]
 pub struct Output {
+    preload: Mutex<super::Queue>,
     controls: Arc<Mutex<Controls>>,
     renderer: Mutex<Renderer>,
     samples: Mutex<Vec<Sample>>,
@@ -86,6 +87,20 @@ pub fn output() -> Box<Output> {
 }
 
 impl Output {
+    pub(super) fn play_music(&self, song: Box<super::Music>) {
+        self.preload
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .enqueue(self, song);
+    }
+
+    pub fn begin_block(&self, output: &mut [f32]) -> bool {
+        if let Ok(mut queue) = self.preload.try_lock() {
+            queue.update(self);
+        }
+        self.music(output)
+    }
+
     fn controls(&self) -> MutexGuard<'_, Controls> {
         self.controls.lock().unwrap_or_else(|e| e.into_inner())
     }
