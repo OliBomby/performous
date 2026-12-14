@@ -120,7 +120,7 @@ pub mod ffi {
         text: String,
     }
 
-    #[derive(Debug, Copy, Clone)]
+    #[derive(Debug, Copy, Clone, Default)]
     struct SungNote {
         begin: f64,
         end: f64,

@@ -1,9 +1,8 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "texture.hh"
 #include "notes.hh"
-#include "dynamicnotegraphscaler.hh"
+#include "performous-core/src/graph.rs.h"
 
 class Song;
 class Database;
@@ -13,19 +12,17 @@ class Window;
 class NoteGraph {
   public:
 	/// constructor
-	NoteGraph(VocalTrack& vocal, NoteGraphScalerPtr const&);
-	rust::Slice<notegraph::Note const> chart() const {
-		return {m_scaler->notes.data(), m_scaler->notes.size()};
+	explicit NoteGraph(VocalTrack& vocal);
+	rust::Slice<charts::SungNote const> chart() const {
+		return {m_vocal.line.notes.data(), m_vocal.line.notes.size()};
 	}
 	void draw(Window&, double time, Database const& database, notegraph::SingerPosition position);
 
   private:
 	/// draw notebars
-	void drawNotes(Window&, notegraph::Placement const&);
+	void drawNotes(Window&, notegraph::StaffFrame const&);
 	/// draw waves (what players are singing)
-	void drawWaves(Window&, Database const& database);
-	float barHeight();
-	float waveThickness();
+	void drawWaves(Window&, Database const& database, notegraph::StaffFrame const&);
 
 	VocalTrack const& m_vocal;
 	Texture m_notelines;
@@ -38,10 +35,7 @@ class NoteGraph {
 	Texture m_notebarfs_hl;
 	Texture m_notebargold;
 	Texture m_notebargold_hl;
-	notegraph::Staff m_staff{};
-	AnimValue m_nlTop, m_nlBottom;
-	notegraph::View m_view{};
+	rust::Box<notegraph::Graph> m_graph;
 	rust::Vec<notegraph::Vertex> m_waveVertices;
-	const NoteGraphScalerPtr m_scaler;
 };
 

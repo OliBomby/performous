@@ -1181,6 +1181,30 @@ passed with warnings denied and the release desktop passed 301 tests.
 All 26,449 chart records and 52 duet frames and selection states matched
 the C++ reference.
 
+### Vocal staff projection
+
+The scorer, lyrics and staff now use the same normalized song notes.
+The Rust graph caches the fixed pitch range, scrolls the dynamic range
+and animates its two edges independently. It prepares the texture
+coordinates, bars, stars and pitch wave thickness. The native adapter
+submits the layers to OpenGL and takes the freestyle highlight offset
+from the shared random sequence.
+
+The Linux offscreen check cycled through all five singer positions,
+including backward jumps and a jump past the end. With a 20-semitone
+span, modes 0, 2 and 3 selected dynamic scaling. Modes 1, 4 and 5
+selected fixed scaling. The two groups differed on every sampled frame.
+All 396 frames matched the reference in their respective modes. The
+original 66 staff frames, 52 duet frames, 28 voiced and 28 silent
+frames, and 48 frames through results also matched. The mixed audio
+comparison matched all 317,440 samples, including the guide synth.
+
+Linux passed 266 Rust tests on stable, release and 1.88, 60 library
+tests without default features and Clippy. Linux release, ASan/UBSan
+and MinGW under Wine each passed 301 desktop tests. The sanitizer
+build completed 1,000 reload cycles. Wine passed 261 Rust tests and a
+song run. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

@@ -1,8 +1,6 @@
-#include "game/fixednotegraphscaler.hh"
-
 #include "game/notes.hh"
-#include "game/dynamicnotegraphscaler.hh"
-#include "game/fixednotegraphscaler.hh"
+#include "game/configuration.hh"
+#include "performous-core/src/graph.rs.h"
 
 #include "common.hh"
 
@@ -27,11 +25,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_0) {
     vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 0);
+    const auto dimension = scaler->range(vocal, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(0.f, dimension.max1);
@@ -46,11 +42,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_1) {
     vocal.high = 0.f;
     vocal.line.append(make(0.f, "A"));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 1);
+    const auto dimension = scaler->range(vocal, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(0.f, dimension.max1);
@@ -67,11 +61,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_0) {
     vocal.line.append(make(1.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 0);
+    const auto dimension = scaler->range(vocal, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -88,11 +80,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_1) {
     vocal.line.append(make(1.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 1);
+    const auto dimension = scaler->range(vocal, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -109,11 +99,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_min) {
     vocal.line.append(make(2.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 1);
+    const auto dimension = scaler->range(vocal, 1);
 
     EXPECT_EQ(1.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -130,11 +118,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_max) {
     vocal.line.append(make(2.f, "A", 1., 2.));
     vocal.line.append(make(3.f, "A", 2., 3.));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 1);
+    const auto dimension = scaler->range(vocal, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -151,11 +137,9 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_ignore_SLEEP) {
     vocal.line.append(make(3.f, "A", 1., 2., Note::Type::SLEEP));
     vocal.line.append(make(1.f, "A", 2., 3.));
 
-    auto scaler = FixedNoteGraphScaler();
+    auto scaler = notegraph::graph(vocal, 1);
 
-    scaler.initialize(vocal);
-
-    const auto dimension = scaler.calculate(vocal, 0, 0);
+    const auto dimension = scaler->range(vocal, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(1.f, dimension.max1);

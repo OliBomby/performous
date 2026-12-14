@@ -70,12 +70,9 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn reset_stars(self: &mut Highlights, count: usize);
         fn reset_power(self: &mut Highlights, count: usize);
         fn apply(self: &mut Highlights, lights: &[Light], color: StarColor);
         fn pitch_difference(target: f64, pitch: f64) -> f64;
-        fn full(difficulty: u32) -> f64;
-        fn nonzero(difficulty: u32) -> f64;
         fn maximum(self: &Note) -> f64;
         fn overlap(self: &Note, begin: f64, end: f64) -> f64;
         fn power(self: &Note, pitch: f64, difficulty: u32) -> f32;

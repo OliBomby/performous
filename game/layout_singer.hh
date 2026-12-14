@@ -14,7 +14,7 @@ class LayoutSinger {
   public:
 	using PositionMode = notegraph::SingerPosition;
 	/// ThemeSing is optional if you want to use drawScore only
-	LayoutSinger(VocalTrack& vocal, Database& database, NoteGraphScalerPtr const&, std::shared_ptr<ThemeSing> theme = std::make_shared<ThemeSing>());
+	LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme = std::make_shared<ThemeSing>());
 	~LayoutSinger();
 	void reset();
 	void draw(Window&, double time, PositionMode position = LayoutSinger::PositionMode::FULL);

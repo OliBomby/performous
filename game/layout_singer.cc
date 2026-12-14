@@ -9,8 +9,8 @@
 #include <list>
 #include <fmt/format.h>
 
-LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, NoteGraphScalerPtr const& scaler, std::shared_ptr<ThemeSing> theme):
-  m_vocal(vocal), m_noteGraph(vocal, scaler), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
+LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme):
+  m_vocal(vocal), m_noteGraph(vocal), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
 	m_score_text[0] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_score_text[1] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_score_text[2] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());

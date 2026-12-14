@@ -11,7 +11,6 @@
 #include "theme.hh"
 #include "i18n.hh"
 #include "controllers.hh"
-#include "notegraphscalerfactory.hh"
 
 #include <fmt/format.h>
 
@@ -21,8 +20,7 @@ ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, 
   Screen(game, name), m_audio(audio), m_database(database), m_players(database.m_players) {}
 
 void ScreenPlayers::enter() {
-	const auto scaler = NoteGraphScalerFactory(config).create(m_song->getVocalTrack(0u));
-	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database, scaler);
+	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database);
 	theme = std::make_unique<ThemeSongs>();
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
 	m_players.setFilter("");

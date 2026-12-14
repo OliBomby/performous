@@ -1,6 +1,8 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
 mod lyrics;
+mod staff;
+pub use staff::{Graph, graph};
 mod text;
 pub use text::{cells, font, tab_stops};
 mod theme;
@@ -67,14 +69,7 @@ pub mod ffi {
         stroke: [f32; 4],
         unknown_colors: Vec<String>,
     }
-    #[derive(Copy, Clone, Default)]
-    struct Note {
-        begin: f64,
-        end: f64,
-        pitch: f32,
-        previous: f32,
-        sleep: bool,
-    }
+    #[derive(Copy, Clone)]
     struct Range {
         min1: f32,
         min2: f32,
@@ -101,6 +96,7 @@ pub mod ffi {
         height: f32,
         small_stars: bool,
     }
+    #[derive(Default)]
     struct Freestyle {
         x: f32,
         y: f32,
@@ -108,6 +104,7 @@ pub mod ffi {
         height: f32,
         offset: f32,
     }
+    #[derive(Default)]
     struct View {
         time: f64,
         unit: f32,
@@ -129,8 +126,39 @@ pub mod ffi {
         rotation: f32,
         zoom: f32,
     }
+    #[derive(Default)]
     struct Bar {
         vertices: [Vertex; 8],
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Style {
+        Normal,
+        Golden,
+        Freestyle,
+    }
+    struct PaintedBar {
+        style: Style,
+        power: f32,
+        bar: Bar,
+        strip: Freestyle,
+    }
+    struct Award {
+        star: Star,
+        color: StarColor,
+    }
+    #[derive(Default)]
+    struct StaffFrame {
+        view: View,
+        alpha: f32,
+        wave_width: f32,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        texture_top: f32,
+        texture_bottom: f32,
+        bars: Vec<PaintedBar>,
+        stars: Vec<Award>,
     }
     struct Color {
         channels: [f32; 4],
@@ -193,16 +221,20 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type SungNote = crate::charts::ffi::SungNote;
+        #[namespace = "charts"]
+        type VocalPart = crate::charts::ffi::VocalPart;
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type StarColor = crate::vocals::ffi::StarColor;
     }
     extern "Rust" {
-        fn chart(syllables: &[SungNote]) -> Vec<Note>;
         type Lyrics;
         fn lyrics() -> Box<Lyrics>;
         fn reset(self: &mut Lyrics);
-        fn next_begin(self: &Lyrics, notes: &[Note]) -> f64;
-        fn advance(self: &mut Lyrics, notes: &[Note], time: f64);
+        fn next_begin(self: &Lyrics, notes: &[SungNote]) -> f64;
+        fn advance(self: &mut Lyrics, notes: &[SungNote], time: f64);
         fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout;
-        fn lines(self: &mut Lyrics, notes: &[Note], time: f64, spacing: f32, progressive: bool);
+        fn lines(self: &mut Lyrics, notes: &[SungNote], time: f64, spacing: f32, progressive: bool);
         fn visible(self: &Lyrics) -> &[Line];
         fn score_layout(
             position: SingerPosition,
@@ -230,17 +262,22 @@ pub mod ffi {
         ) -> TextSize;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
-        fn fixed(mode: u32, span: f32) -> bool;
-        fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range;
-        fn scroll(self: &mut Staff, notes: &[Note], time: f64);
-        fn placement(position: SingerPosition) -> Placement;
-        fn freestyle(self: &View, note: &Note, aspect: f32) -> Freestyle;
-        fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) -> View;
-        fn star(self: &View, note: &Note, offset: f32, small: bool) -> Star;
-        fn bar(self: &View, note: &Note, height: f32) -> Bar;
+        type Graph;
+        fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;
+        fn is_fixed(self: &Graph) -> bool;
+        fn range(self: &Graph, vocal: &VocalPart, time: f64) -> Range;
+        fn prepare(
+            self: &mut Graph,
+            vocal: &VocalPart,
+            time: f64,
+            position: SingerPosition,
+            difficulty: u32,
+            aspect: f32,
+        ) -> Result<()>;
+        fn frame(self: &Graph) -> &StaffFrame;
         fn wave(
             self: &View,
-            notes: &[Note],
+            notes: &[SungNote],
             pitch: &[Pitch],
             tuning: f64,
             width: f32,
@@ -249,20 +286,8 @@ pub mod ffi {
     }
 }
 
-use ffi::{Bar, Color, Note, Pitch, Range, Star, Vertex, View};
-
-pub fn chart(syllables: &[crate::charts::ffi::SungNote]) -> Vec<Note> {
-    syllables
-        .iter()
-        .map(|n| Note {
-            begin: n.begin,
-            end: n.end,
-            pitch: n.pitch,
-            previous: n.previous,
-            sleep: n.kind == b'-',
-        })
-        .collect()
-}
+use crate::charts::ffi::SungNote;
+use ffi::{Bar, Color, Pitch, Range, Star, Vertex, View};
 
 const PIXELS: f32 = 0.2;
 const STEP: f64 = 0.01;
@@ -275,7 +300,7 @@ pub fn fixed(mode: u32, span: f32) -> bool {
     }
 }
 
-pub fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range {
+pub fn scale(notes: &[SungNote], low: f32, high: f32, time: f64, dynamic: bool) -> Range {
     let mut result = Range {
         min1: high,
         min2: high,
@@ -286,7 +311,7 @@ pub fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> R
         if dynamic && (n.begin >= time + 15.0 || time.is_nan() || n.begin.is_nan()) {
             break;
         }
-        if n.sleep {
+        if n.kind == b'-' {
             continue;
         }
         result.min1 = result.min1.min(n.pitch);
@@ -314,7 +339,7 @@ pub fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) ->
 }
 
 impl ffi::Staff {
-    pub fn scroll(&mut self, notes: &[Note], time: f64) {
+    pub fn scroll(&mut self, notes: &[SungNote], time: f64) {
         // Compute the cutoffs in the original single precision before
         // applying them to the double precision song clock.
         let left = time - f64::from((-PIXELS + 0.5) / PIXELS);
@@ -325,7 +350,7 @@ impl ffi::Staff {
         self.time = time;
         while self.first < notes.len() {
             let note = notes[self.first];
-            if note.sleep || note.end < left {
+            if note.kind == b'-' || note.end < left {
                 self.first += 1;
             } else {
                 break;
@@ -365,7 +390,7 @@ pub fn placement(position: ffi::SingerPosition) -> ffi::Placement {
 }
 
 impl View {
-    pub fn freestyle(&self, n: &Note, aspect: f32) -> ffi::Freestyle {
+    pub fn freestyle(&self, n: &SungNote, aspect: f32) -> ffi::Freestyle {
         ffi::Freestyle {
             x: (f64::from(self.base_x) + 0.5 * (n.begin + n.end) * f64::from(PIXELS)) as f32,
             y: self.base_y + n.pitch * self.unit,
@@ -375,11 +400,11 @@ impl View {
         }
     }
 
-    fn left(&self, n: &Note) -> f32 {
+    fn left(&self, n: &SungNote) -> f32 {
         (f64::from(self.base_x) + n.begin * f64::from(PIXELS) + f64::from(self.unit)) as f32
     }
 
-    pub fn star(&self, n: &Note, offset: f32, small: bool) -> Star {
+    pub fn star(&self, n: &SungNote, offset: f32, small: bool) -> Star {
         let w = ((n.end - n.begin) * f64::from(PIXELS) - f64::from(self.unit * 2.0)) as f32;
         let rotation = remainder(self.time * 5.0, TAU) as f32;
         Star {
@@ -392,7 +417,7 @@ impl View {
         }
     }
 
-    pub fn bar(&self, n: &Note, height: f32) -> Bar {
+    pub fn bar(&self, n: &SungNote, height: f32) -> Bar {
         let x = self.left(n);
         let y0 = self.base_y + (n.previous + height) * self.unit;
         let y1 = self.base_y + (n.pitch + height) * self.unit;
@@ -427,7 +452,7 @@ impl View {
 
     pub fn wave(
         &self,
-        notes: &[Note],
+        notes: &[SungNote],
         pitch: &[Pitch],
         tuning: f64,
         width: f32,
@@ -464,17 +489,17 @@ impl View {
                 continue;
             }
             let x = (f64::from(-PIXELS) + (t - self.time) * f64::from(PIXELS)) as f32;
-            while notes.get(next).is_some_and(|n| n.sleep || t > n.end) {
+            while notes.get(next).is_some_and(|n| n.kind == b'-' || t > n.end) {
                 next += 1;
             }
             // After the last note the old renderer dereferenced the end iterator.
             let mut prev = next.min(notes.len() - 1);
-            while prev > 0 && (notes[prev].sleep || t < notes[prev].begin) {
+            while prev > 0 && (notes[prev].kind == b'-' || t < notes[prev].begin) {
                 prev -= 1;
             }
             let previous = &notes[prev];
             let target = match notes.get(next) {
-                Some(n) if !previous.sleep && t >= previous.begin => {
+                Some(n) if previous.kind != b'-' && t >= previous.begin => {
                     0.5 * f64::from(n.pitch + previous.pitch)
                 }
                 Some(n) => f64::from(n.pitch),

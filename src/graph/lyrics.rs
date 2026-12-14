@@ -1,7 +1,8 @@
 //! Karaoke row selection, scrolling and syllable animation. Text stays in
 //! the host's track so the font renderer can use the original UTF-8 bytes.
-use super::ffi::{Line, LyricLayout, Note, Rank, ScoreLayout, SingerPosition};
+use super::ffi::{Line, LyricLayout, Rank, ScoreLayout, SingerPosition};
 use crate::animation::Animation;
+use crate::charts::ffi::SungNote as Note;
 use std::collections::VecDeque;
 
 struct Row {
@@ -52,7 +53,7 @@ impl Lyrics {
             let Some(note) = notes.get(self.next) else {
                 break;
             };
-            if note.sleep {
+            if note.kind == b'-' {
                 // Consecutive separators have no drawable syllables.
                 self.next += 1;
                 continue;
@@ -61,7 +62,7 @@ impl Lyrics {
                 break;
             }
             let start = self.next;
-            while self.next < notes.len() && !notes[self.next].sleep {
+            while self.next < notes.len() && notes[self.next].kind != b'-' {
                 self.next += 1;
             }
             let end = self.next;
@@ -216,7 +217,7 @@ mod tests {
 
     fn rest() -> Note {
         Note {
-            sleep: true,
+            kind: b'-',
             ..Note::default()
         }
     }

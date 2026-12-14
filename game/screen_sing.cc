@@ -19,7 +19,6 @@
 #include "video.hh"
 #include "webcam.hh"
 #include "screen_songs.hh"
-#include "notegraphscalerfactory.hh"
 #include "graphic/video_driver.hh"
 
 #include <fmt/format.h>
@@ -101,8 +100,7 @@ void ScreenSing::setupVocals() {
 			auto& track = m_song->getVocalTrack(index);
 			if (!names.empty()) names += ", ";
 			names += std::string(track.name);
-			auto scaler = NoteGraphScalerFactory(config).create(track);
-			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, scaler, theme));
+			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, theme));
 		}
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
 		if (!m_audio.analyzers().empty()) {

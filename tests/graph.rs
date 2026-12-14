@@ -1,7 +1,5 @@
-use performous_core::graph::{
-    self,
-    ffi::{Note, Pitch},
-};
+use performous_core::charts::ffi::SungNote as Note;
+use performous_core::graph::{self, ffi::Pitch};
 
 #[test]
 fn dynamic_zoom_has_two_distinct_horizons() {
@@ -14,7 +12,7 @@ fn dynamic_zoom_has_two_distinct_horizons() {
         Note {
             begin: 6.0,
             pitch: 0.0,
-            sleep: true,
+            kind: b'-',
             ..Default::default()
         },
         Note {
@@ -47,7 +45,8 @@ fn caps_crop_on_short_notes_and_interpolate_on_slides() {
         end: 0.,
         pitch: 54.,
         previous: 48.,
-        sleep: false,
+        kind: b':',
+        ..Default::default()
     };
     let short = view.bar(&n, 1.0).vertices;
     assert_eq!(short[2].x, short[4].x);
@@ -70,12 +69,13 @@ fn held_pitch_after_last_note_uses_last_valid_pitch() {
             end: 0.01,
             pitch: 69.,
             previous: 69.,
-            sleep: false,
+            kind: b':',
+            ..Default::default()
         },
         Note {
             begin: 0.01,
             end: 0.01,
-            sleep: true,
+            kind: b'-',
             ..Default::default()
         },
     ];
@@ -197,11 +197,11 @@ fn normalized_syllables_share_text_and_feed_the_display_and_scorer() {
         ..Default::default()
     });
     assert_eq!(line.syllable(2), "世界 ");
-    let graph = graph::chart(&line.notes);
-    assert!(!graph[0].sleep);
+    let graph = &line.notes;
+    assert_ne!(graph[0].kind, b'-');
     assert_eq!(graph[0].previous, 59.);
     assert_eq!(graph[0].pitch, 60.);
-    assert!(graph[1].sleep);
+    assert_eq!(graph[1].kind, b'-');
     let mut session = new_session();
     session.add_voice(&line.notes, 1., 2.);
     assert_eq!(line.syllable(0), "é");
@@ -225,7 +225,7 @@ fn normalized_syllables_share_text_and_feed_the_display_and_scorer() {
 fn scrolling_obeys_strict_edges_and_rewinds_without_resetting_opacity() {
     let line = [
         Note {
-            sleep: true,
+            kind: b'-',
             ..Note::default()
         },
         Note {

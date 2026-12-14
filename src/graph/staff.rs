@@ -1,0 +1,192 @@
+//! A singer's staff follows the visible pitch range at four semitones per
+//! second. The chart stays on the song. Only draw data survives between frames.
+use super::ffi::{Award, PaintedBar, Range, SingerPosition, Staff, StaffFrame, Style};
+use super::{fixed, placement, project, scale};
+use crate::{animation::Animation, charts::ffi::VocalPart, vocals};
+
+pub struct Graph {
+    fixed: Option<Range>,
+    top: Animation,
+    bottom: Animation,
+    staff: Staff,
+    frame: StaffFrame,
+}
+
+pub fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph> {
+    let notes = &vocal.line.notes;
+    let top = Animation::new(f64::from(vocal.high), 4.0);
+    let bottom = Animation::new(f64::from(vocal.low), 4.0);
+    vocal.highlights.reset_stars(notes.len());
+    Box::new(Graph {
+        fixed: fixed(mode, vocal.high - vocal.low)
+            .then(|| scale(notes, vocal.low, vocal.high, 0.0, false)),
+        top,
+        bottom,
+        staff: Staff::default(),
+        frame: StaffFrame::default(),
+    })
+}
+
+impl Graph {
+    pub fn is_fixed(&self) -> bool {
+        self.fixed.is_some()
+    }
+
+    pub fn range(&self, vocal: &VocalPart, time: f64) -> Range {
+        self.fixed.unwrap_or_else(|| {
+            let notes = vocal.line.notes.get(self.staff.first..).unwrap_or_default();
+            scale(notes, vocal.low, vocal.high, time, true)
+        })
+    }
+
+    pub fn frame(&self) -> &StaffFrame {
+        &self.frame
+    }
+
+    pub fn prepare(
+        &mut self,
+        vocal: &VocalPart,
+        time: f64,
+        position: SingerPosition,
+        difficulty: u32,
+        aspect: f32,
+    ) -> Result<(), &'static str> {
+        let notes = &vocal.line.notes;
+        self.staff.scroll(notes, time);
+        let range = self.range(vocal, time);
+        if range.min2 <= range.max2 {
+            self.top.target = self.top.target.clamp(range.max2.into(), range.max1.into());
+            self.bottom.target = self
+                .bottom
+                .target
+                .clamp(range.min1.into(), range.min2.into());
+        }
+        let layout = placement(position);
+        let frame = &mut self.frame;
+        frame.view = project(
+            time,
+            self.top.get(),
+            self.bottom.get(),
+            layout.height,
+            layout.x,
+            layout.y,
+        );
+        frame.alpha = self.staff.alpha;
+        frame.bars.clear();
+        frame.stars.clear();
+        if frame.alpha == 0.0 {
+            return Ok(());
+        }
+        let view = &frame.view;
+        frame.x = layout.x;
+        frame.y = layout.y;
+        frame.width = layout.width;
+        frame.height = (view.max - view.min - 13.0) * view.unit;
+        frame.texture_top = (-view.min - 7.0) / 12.0;
+        frame.texture_bottom = (-view.max + 6.0) / 12.0;
+        let full = vocals::full(difficulty);
+        let height = (2.0 * full) as f32;
+        frame.wave_width = (vocals::nonzero(difficulty) - full) as f32;
+
+        // Preserve note order within both layers. The pitch wave is drawn
+        // between the last bar and the first star.
+        for (index, note) in notes
+            .iter()
+            .enumerate()
+            .take(self.staff.end)
+            .skip(self.staff.first)
+        {
+            let light = vocal
+                .highlights
+                .notes
+                .get(index)
+                .ok_or("Missing note highlight")?;
+            let mut offset = 0.0;
+            for &color in &light.stars {
+                frame.stars.push(Award {
+                    star: view.star(note, offset, layout.small_stars),
+                    color,
+                });
+                offset += 0.8;
+            }
+
+            let style = match note.kind {
+                b'-' => continue,
+                b':' | b'+' => Style::Normal,
+                b'*' | b'G' => Style::Golden,
+                b'F' | b'R' => Style::Freestyle,
+                _ => return Err("Unknown note type: don't know how to render"),
+            };
+            let (bar, strip) = if style == Style::Freestyle {
+                (Default::default(), view.freestyle(note, aspect))
+            } else {
+                (view.bar(note, height), Default::default())
+            };
+            frame.bars.push(PaintedBar {
+                style,
+                power: light.power,
+                bar,
+                strip,
+            });
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        animation::WALL,
+        charts::{ffi::SungNote, vocal_part},
+        vocals::ffi::StarColor,
+    };
+
+    #[test]
+    fn projection_follows_pitch_and_keeps_stars_above_the_wave() {
+        let mut vocal = vocal_part("Vocals", "Vocals");
+        vocal.low = 50.;
+        vocal.high = 80.;
+        for (i, &kind) in b":+-*GFR".iter().enumerate() {
+            vocal.line.notes.push(SungNote {
+                begin: i as f64 * 0.25,
+                end: (i + 1) as f64 * 0.25,
+                kind,
+                pitch: 60.,
+                previous: 60.,
+                ..Default::default()
+            });
+        }
+        let mut graph = graph(&mut vocal, 2);
+        let light = &mut vocal.highlights.notes[3];
+        light.power = 0.75;
+        light.stars = vec![
+            StarColor {
+                r: 1.,
+                g: 0.,
+                b: 0.,
+                a: 1.
+            };
+            2
+        ];
+        WALL.with(|clock| clock.set(clock.get() + 500_000_000));
+        graph
+            .prepare(&vocal, 0., SingerPosition::Full, 1, 2.)
+            .unwrap();
+        let frame = graph.frame();
+        assert_eq!((frame.view.min, frame.view.max), (45., 85.));
+        assert_eq!(frame.wave_width, 0.5);
+        assert_eq!(frame.bars.len(), 6);
+        assert_eq!(frame.bars[1].style, Style::Normal);
+        assert_eq!(frame.bars[2].power, 0.75);
+        assert_eq!(frame.bars[3].style, Style::Golden);
+        assert_eq!(frame.bars[5].style, Style::Freestyle);
+        assert_eq!(frame.stars.len(), 2);
+        assert!(frame.stars[1].star.x < frame.stars[0].star.x);
+        graph
+            .prepare(&vocal, 20., SingerPosition::Full, 1, 2.)
+            .unwrap();
+        assert_eq!(graph.frame().alpha, 0.);
+        assert!(graph.frame().bars.is_empty() && graph.frame().stars.is_empty());
+    }
+}

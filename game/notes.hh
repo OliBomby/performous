@@ -11,10 +11,6 @@ namespace Note {
 	  TAP = '1', HOLDBEGIN = '2', HOLDEND = '3', ROLL = '4', MINE = 'M', LIFT = 'L'};
 }
 
-double thresholdForFullScore(); /// Threshold to award perfect score for a note
-double thresholdForNonzeroScore(); /// Threshold to award nonzero score for a note
-
-
 using Notes = rust::Vec<charts::SungNote>;
 
 using VocalTrack = charts::VocalPart;
