@@ -399,6 +399,12 @@ native host and leak detection disabled for GUI runs.
 
 ### Image and instrument checks
 
+* The progress and level meter crops are calculated in Rust. Two silent
+  singing frames diverged when audio preloading delayed the song length.
+  A forced preload comparison isolated ten extra pixels in each frame
+  from drawing the sliding end cap at zero. Suppressing that cap until
+  the length is known matched all 28 forced-preload frames. The regular
+  56 singing and 79 practice frames also matched.
 * In two scripted sessions the exported guitar and drum reports matched
   the original JSON values, including all 3,103 events, after excluding
   elapsed wall times. Both clocks were monotonic. A new dance report

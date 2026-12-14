@@ -98,6 +98,7 @@ pub mod ffi {
     struct Timer {
         seconds: u32,
         progress: f32,
+        ready: bool,
     }
     struct Lane {
         center: f32,
@@ -401,6 +402,7 @@ pub fn timer(time: f64, length: f64) -> Timer {
     let progress = (time / length).clamp(0.0, 1.0);
     Timer {
         seconds: seconds as u32,
+        ready: !progress.is_nan(),
         progress: if progress.is_nan() {
             0.0
         } else {

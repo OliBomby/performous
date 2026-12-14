@@ -6,7 +6,7 @@
 class ProgressBar {
   public:
 	/// type of progressbar
-	enum class Mode { HORIZONTAL, VERTICAL, CIRCULAR };
+	using Mode = textures::Direction;
 	/**
 	* Construct a new progress bar.
 	* @param bg filename of background image
@@ -18,12 +18,10 @@ class ProgressBar {
 	**/
 	ProgressBar(fs::path const& bg, fs::path const& bar, Mode mode = Mode::HORIZONTAL, float begin = 0.0f, float end = 0.0f, bool sliding = false);
 	/** Draw a progress bar with the given percentage [0, 1] **/
-	void draw(Window& window, float value);
+	void draw(Window& window, float value, bool ready = true);
   private:
 	Texture m_bg, m_bar;
-	Mode m_mode;
-	float m_begin, m_end;
-	bool m_sliding;
+	textures::Gauge m_gauge;
   public:
 	/// dimensions of progressbar
 	Dimensions dimensions;

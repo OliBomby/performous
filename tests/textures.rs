@@ -176,3 +176,33 @@ fn texture_strips_match_the_glm_reference_for_all_layout_modes() {
     // d7ed6e21 Dimensions and GLM matrix * vec3 with the same input sequence.
     assert_eq!(hash, 0x26fb8f92b2c1f4e6);
 }
+
+#[test]
+fn progress_and_level_meters_keep_anchored_and_sliding_end_caps() {
+    use performous_core::textures::ffi::{Direction, Gauge};
+    let mut bar = Gauge {
+        direction: Direction::Horizontal,
+        begin: 0.125,
+        end: 0.25,
+        sliding: false,
+    };
+    let horizontal = bar.fill(0.5, 8., 16.).unwrap();
+    assert_eq!(
+        (horizontal.x, horizontal.uv.left, horizontal.uv.right),
+        (0., 0.125, 0.4375)
+    );
+    bar.sliding = true;
+    let empty = bar.fill(-1., 8., 16.).unwrap();
+    assert_eq!((empty.x, empty.uv.left, empty.uv.right), (-5., 0.75, 1.));
+    bar.direction = Direction::Vertical;
+    let vertical = bar.fill(0.5, 8., 16.).unwrap();
+    assert_eq!(
+        (vertical.y, vertical.uv.top, vertical.uv.bottom),
+        (5., 0., 0.5625)
+    );
+    bar.sliding = false;
+    let full = bar.fill(2., 8., 16.).unwrap();
+    assert_eq!((full.y, full.uv.top, full.uv.bottom), (0., 0.25, 0.875));
+    bar.direction = Direction::Circular;
+    assert!(bar.fill(1., 8., 16.).is_err());
+}

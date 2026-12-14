@@ -1,6 +1,6 @@
 //! Layout in virtual screen units and the four vertices uploaded for each
 //! textured triangle strip. Preserve the order of the original f32 operations.
-use super::ffi::{Anchor, Layout, Quad, Sizing, Uv, Vertex};
+use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex};
 
 impl Layout {
     pub fn resize(&mut self, sizing: Sizing, width: f32, height: f32) {
@@ -86,5 +86,44 @@ impl Layout {
                 .iter()
                 .any(|&v| v < 0. || v > 1.),
         }
+    }
+}
+
+impl Gauge {
+    pub fn fill(&self, value: f32, width: f32, height: f32) -> Result<Fill, &'static str> {
+        let value = value.clamp(0.0, 1.0);
+        let scale = 1.0 - self.begin - self.end;
+        let offset = (1.0 - value) * scale;
+        let mut fill = Fill {
+            x: 0.,
+            y: 0.,
+            uv: Uv {
+                left: 0.,
+                top: 0.,
+                right: 1.,
+                bottom: 1.,
+            },
+        };
+        match self.direction {
+            Direction::Horizontal if self.sliding => {
+                fill.x = -offset * width;
+                fill.uv.left = self.begin + offset;
+            }
+            Direction::Horizontal => {
+                fill.uv.left = self.begin;
+                fill.uv.right = self.begin + value * scale;
+            }
+            Direction::Vertical if self.sliding => {
+                fill.y = offset * height;
+                fill.uv.bottom = 1.0 - self.begin - offset;
+            }
+            Direction::Vertical => {
+                fill.uv.bottom = 1.0 - self.begin;
+                fill.uv.top = fill.uv.bottom - value * scale;
+            }
+            Direction::Circular => return Err("ProgressBar::draw(): CIRCULAR not implemented yet"),
+            _ => return Err("ProgressBar::draw(): unknown m_mode value"),
+        }
+        Ok(fill)
     }
 }

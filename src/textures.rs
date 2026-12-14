@@ -44,6 +44,27 @@ pub mod ffi {
         right: f32,
         bottom: f32,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Direction {
+        #[cxx_name = "HORIZONTAL"]
+        Horizontal,
+        #[cxx_name = "VERTICAL"]
+        Vertical,
+        #[cxx_name = "CIRCULAR"]
+        Circular,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Gauge {
+        direction: Direction,
+        begin: f32,
+        end: f32,
+        sliding: bool,
+    }
+    struct Fill {
+        x: f32,
+        y: f32,
+        uv: Uv,
+    }
     #[derive(Debug, Copy, Clone)]
     struct Vertex {
         position: [f32; 3],
@@ -86,6 +107,7 @@ pub mod ffi {
         format: Format,
     }
     extern "Rust" {
+        fn fill(self: &Gauge, value: f32, width: f32, height: f32) -> Result<Fill>;
         fn resize(self: &mut Layout, sizing: Sizing, width: f32, height: f32);
         fn left(self: &Layout) -> f32;
         fn top(self: &Layout, virtual_height: f32) -> f32;

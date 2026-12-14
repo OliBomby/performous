@@ -549,7 +549,7 @@ void ScreenSing::draw() {
 		m_progress->dimensions.fixedWidth(0.4f).left(-0.5f).screenTop();
 		theme->timer.dimensions.screenTop(0.5f * m_progress->dimensions.h());
 		theme->songinfo.dimensions.screenBottom(-0.01f);
-		m_progress->draw(window, timer.progress);
+		m_progress->draw(window, timer.progress, timer.ready);
 
 		Song::SongSection section("error", 0);
 		std::string statustxt;

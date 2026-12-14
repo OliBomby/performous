@@ -169,6 +169,9 @@ fn join_rules_distinguish_hints_modifiers_and_dance_seeking() {
 fn timer_handles_loading_and_prompts_switch_after_display() {
     let loading = timer(f64::NAN, f64::NAN);
     assert_eq!((loading.seconds, loading.progress), (0, 0.0));
+    assert!(!loading.ready);
+    assert!(!timer(1.0, f64::NAN).ready);
+    assert!(timer(0.0, 30.0).ready);
     assert_eq!(timer(2.99, 15.0).seconds, 2);
     assert_eq!(timer(11.0, 10.0).progress, 1.0);
     let mut scene = stage();
