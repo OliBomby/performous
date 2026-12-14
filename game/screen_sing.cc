@@ -303,9 +303,9 @@ void ScreenSing::tryJoin(input::SourceId source) {
 		getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
 	} else if (result == sing::Join::Accept) {
 		if (dev->type == input::DevType::DANCEPAD)
-			m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, dev));
+			m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(*dev)));
 		else
-			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, dev, m_instruments.size()));
+			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(*dev), m_instruments.size()));
 	}
 }
 

@@ -86,9 +86,10 @@ lipo -archs build-mac/cargo/universal/libperformous_core.a
   mixer share a bounded PCM buffer. The render and scoring threads can
   seek or query the clock without borrowing the mixer's working buffers.
   Rust handles the playback queue, crossfade order, command batches, pause,
-  effect triggers, guides and retirement. The host checks pending native
-  decoders, runs aubio and drops expired decoder groups on the loading
-  thread. The callback never joins an FFmpeg worker. Rust owns the audio
+  effect triggers, guides and retirement. Rust checks pending decoders,
+  produces mono preview buffers for aubio and drops expired reader groups
+  on the loading thread. The native adapter runs aubio. The callback
+  never joins an FFmpeg worker. Rust owns the audio
   and video reader threads, selects packets, drains frames, retries sends
   and handles seeks, cancellation, errors and EOF. FFmpeg calls and frame
   conversion remain in the native adapter.
@@ -127,9 +128,10 @@ lipo -archs build-mac/cargo/universal/libperformous_core.a
   the event list into numbered reports. The host supplies the original
   notes and live options. Only the native test suite needs nlohmann/json.
 * Rust translates keyboard, MIDI and joystick events, parses controller
-  definitions, maps axes and hats, filters duplicate values, queues device
-  events and handles navigation and repeat timing. The host opens devices,
-  applies ECMAScript regular expressions and manages device handles.
+  definitions, maps axes and hats, filters duplicate values, owns player
+  event queues and handles device claims, navigation and repeat timing.
+  The host opens hardware, applies ECMAScript regular expressions and
+  passes the claimed queue to the appropriate instrument graph.
 * Rust controls singing-screen navigation, participation rules, breaks,
   shortcuts, results and outro timing, track levels and lane placement.
   It assigns duet parts to microphones, chooses the visible vocal lines and
@@ -1062,6 +1064,26 @@ All 300 desktop tests passed on Linux release, ASan/UBSan and MinGW under
 Wine. The nine decoder tests passed 100 sanitizer repetitions. All 255
 Linux Rust tests passed on stable, release and 1.88. Clippy, Windows
 playback, 360 reload queries and the macOS slice comparisons passed.
+
+### Instrument input and device ownership
+
+The Rust router retains join events, transfers the queue to the first
+claimant and starts a fresh queue after the instrument releases its
+handle. Disabling delivery preserves both pending and claimed queues.
+The graph holds the device by value. Navigation and diagnostic labels
+use a common generated match on device and button.
+
+A Linux release harness injected six keyboard sources across 3,200 cycles
+of button changes, analog values, repeats, enable changes and rejoins.
+All 20,464 records and 13,868 mapped-event diagnostics matched the
+original. Six alternating runs on CPUs 4 and 5 timed 19,200 dispatches
+and 3,200 registration attempts per run, including failed claims.
+Median dispatch time went from 515 to 490 ns and median registration
+time stayed at 20 ns. Median p95 registration time went from 65 to 50 ns.
+Dispatch includes logging. Its p95 varied from 4.3 to 11.6 µs across
+runs for both builds, so this does not establish a tail latency advantage.
+The instrument replay matched 414 sampled menu and gameplay frames and
+their states. All 300 Linux release desktop tests passed.
 
 ### Remaining checks
 

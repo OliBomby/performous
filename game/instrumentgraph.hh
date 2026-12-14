@@ -71,7 +71,7 @@ class ThemeInstrumentMenu;
 class InstrumentGraph {
 public:
 	/// Constructor
-	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev);
+	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Device dev);
 	/// Virtual destructor
 	virtual ~InstrumentGraph();
 
@@ -104,16 +104,16 @@ public:
 	void position(float cx, float width) { m_cx.setTarget(cx); m_width.setTarget(width); }
 	virtual double correctness() const { return 1.0; }
 	virtual unsigned getScore() const = 0;
-	input::DevType getGraphType() const { return m_dev->type; }
+	input::DevType getGraphType() const { return m_dev.type; }
 	virtual double getWhammy() const { return 0; }
-	bool isKeyboard() const { return m_dev->source.isKeyboard(); }
+	bool isKeyboard() const { return m_dev.source.isKeyboard(); }
 
   protected:
 	// Core stuff
 	Game& m_game;
 	Audio& m_audio;
 	Song const& m_song;
-	input::DevicePtr m_dev;
+	input::Device m_dev;
 	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
 	typedef std::vector<Popup> Popups;
 	Popups m_popups;

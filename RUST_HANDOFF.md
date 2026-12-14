@@ -71,16 +71,18 @@ The most recent completed changes are as follows.
   song tempos and beat arrays move to `song.timeline` alongside section and
   preview data. Keep the tempo conversion through f32 for cache entries.
 
-* In `9a3e912b` the music preload queue, decoder lifetimes and mono preview buffers
-  are in `src/playback/queue.rs`. Keep worker shutdown off the audio
+* In `9a3e912b` the music preload queue, decoder lifetimes and mono
+  preview buffers move to `src/playback/queue.rs`. Keep worker shutdown off the audio
   callback. The host still determines the native hash iteration order
-  and runs aubio on the resulting mono buffer. The effect bank owns
-  its readers and releases the bank lock before joining a removed reader.
+  and runs aubio on the resulting mono buffer. In `83be57b5` the effect
+  bank owns its readers. It releases the bank lock before joining a reader.
+* Instrument event delivery and device claims now happen in the Rust
+  input router. Keep queue producers and consumers on the desktop event
+  thread. Releasing the last handle lets the next event start a fresh queue.
 
 Continue moving screen logic, media and host ownership to Rust. Important
-areas include game startup and main loop, screen
-drawing, the song objects and loading thread,
-live configuration, localization, logging, controller and device access,
+areas include game startup and main loop, screen drawing, song objects
+and the loading thread, live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server dispatcher also remains. Preserve the web frontend. Finish the Rust
 desktop entry point, replace temporary bridges and build dependencies, and
@@ -89,19 +91,21 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The music queue changes passed 255 Rust tests on stable, release and 1.88.
+The controller changes passed 257 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 300 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite runs under Wine. A full desktop run of the
+Windows Rust suite passed 252 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms
 on the original, with p95 at 7.14 versus 6.97 ms. Miri was unavailable.
 Wine is partial coverage. The later 512-song benchmark improved all eleven sort
 orders at the median and p95. Live preview beats can differ when the
-audio callback receives different amounts of preloaded data. Native Windows
-and macOS, long sessions, all visuals and action latency remain open. No absolute stability or parity claims.
+audio callback receives different amounts of preloaded data. Rapid
+effect retriggers matched when paced. Unpaced retriggers differed even
+between two reference runs. Native Windows and macOS, long sessions,
+all visuals and end-to-end action latency remain open.
 
 The CMake module cross-built the Rust desktop archive for Apple Silicon,
 Intel and universal macOS using Rust 1.88. Both extracted slices matched.
@@ -138,6 +142,9 @@ before use and adapt them to changed interfaces.
   runs the sanitizer suite, video playback, repeated decoder tests and
   concurrent local song queries during reloading. The desktop tests
   require the factory linked by CMake.
+* `bash /tmp/inputcompare` compares instrument queues, navigation and
+  device lifetimes. `bash /tmp/compareDevices` times the same workload.
+  `bash /tmp/instreplay` checks guitar, drum and dance screens.
 * Keep `git apply --check testing/replays/generate/autoplay.patch` passing
   when changing audio, screens and instrument code. Check formatting,
   test the final desktop and commit coherent increments on this branch.

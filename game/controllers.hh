@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace input {
@@ -77,17 +78,15 @@ namespace input {
 	
 	/// A handle for receiving device events
 	class Device {
-		rust::Box<EventQueue> m_events = queue();
+		rust::Box<EventQueue> m_events;
 	public:
-		Device(const Device&) = delete;
-  		const Device& operator=(const Device&) = delete;
-		const SourceId source;
-		const DevType type;
-		Device(SourceId const& source, DevType type): source(source), type(type) {}
+		SourceId source;
+		DevType type;
+		Device(SourceId const& source, DevType type, rust::Box<EventQueue> events = queue()):
+			m_events(std::move(events)), source(source), type(type) {}
 		bool getEvent(Event&);
 		void pushEvent(Event const&);
 	};
-	typedef std::shared_ptr<Device> DevicePtr;
 
 	/// The main controller class that contains everything
 	class Controllers {
@@ -98,10 +97,10 @@ namespace input {
 		~Controllers();
 		/// Return true and a nav event if there are any in queue. Otherwise return false.
 		bool getNav(NavEvent& ev);
-		/// Enable or disable event processing (pending events will be cleared).
+		/// Enable or disable instrument delivery. Queued events are preserved.
 		void enableEvents(bool state);
 		/// Adopt a specific orphan device (for receiving Events).
-		DevicePtr registerDevice(SourceId const& source);
+		std::optional<Device> registerDevice(SourceId const& source);
 		/// Internally poll for new events. The current time is passed for reference.
 		void process(Time now);
 		/// Push an SDL event for processing. Returns true if the event was taken (recognized and accepted).

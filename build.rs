@@ -29,6 +29,7 @@ fn generate_buttons() {
     println!("cargo:rerun-if-changed=game/controllers-buttons.ii");
     let mut constants = String::new();
     let mut table = String::new();
+    let mut bindings = String::new();
     for line in include_str!("game/controllers-buttons.ii").lines() {
         let Some(row) = line.strip_prefix("DEFINE_BUTTON(") else {
             continue;
@@ -44,16 +45,27 @@ fn generate_buttons() {
             panic!("Invalid button row {line}")
         };
         writeln!(constants, "pub const {device}_{name}: u32 = {id};").unwrap();
+        writeln!(table, "(DevType::{device}, \"{name}\", {device}_{name}),").unwrap();
+        let kind = if *device == "GENERIC" {
+            "_".to_owned()
+        } else {
+            format!("DevType::{device}")
+        };
         writeln!(
-            table,
-            "(DevType::{device}, \"{name}\", {device}_{name}, NavButton::{nav}),"
+            bindings,
+            r#"({kind}, {device}_{name}) => (NavButton::{nav}, "{device} {name} (NavButton::{nav})"),"#
         )
         .unwrap();
     }
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("buttons.rs");
     fs::write(
         path,
-        format!("{constants}static BUTTONS: &[(DevType, &str, u32, NavButton)] = &[{table}];"),
+        format!(
+            "{constants}static BUTTONS: &[(DevType, &str, u32)] = &[{table}];
+            fn binding(device: DevType, id: u32) -> (NavButton, &'static str) {{
+                match (device, id) {{ {bindings} _ => (NavButton::NONE, \"\") }}
+            }}"
+        ),
     )
     .unwrap();
 }

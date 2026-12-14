@@ -222,3 +222,81 @@ fn guitar_axis_routes_in_order_and_repeats_once_per_frame_after_a_stall() {
     }
     assert!(!router.next_action(&mut nav));
 }
+
+#[test]
+fn instrument_claim_keeps_join_events_and_releases_abandoned_input() {
+    let mut router = router();
+    let mut event = RAW;
+    assert!(router.direct(&mut InputEvent {
+        device: DevType::GUITAR,
+        button: GUITAR_RED,
+        ..RAW
+    }));
+    assert!(!router.can_claim(SOURCE.key()));
+    router.enable_devices(true);
+    let mut first = InputEvent {
+        device: DevType::GUITAR,
+        button: GUITAR_GREEN,
+        ..RAW
+    };
+    let mut second = InputEvent {
+        time: RAW.time + 999,
+        value: 0.0,
+        ..first
+    };
+    assert!(router.direct(&mut first));
+    assert!(router.direct(&mut second));
+    let mut player = router.claim(SOURCE).unwrap();
+    assert_eq!(player.device, DevType::GUITAR);
+    assert_eq!(player.source, SOURCE);
+    assert!(!router.can_claim(SOURCE.key()));
+    assert!(router.claim(SOURCE).is_err());
+    assert!(player.events.pop(&mut event));
+    assert_eq!(event.button, first.button);
+    assert!(player.events.pop(&mut event));
+    assert_eq!(event.time, second.time);
+    assert!(!player.events.pop(&mut event));
+    assert!(router.direct(&mut first));
+    drop(player);
+    assert!(!router.can_claim(SOURCE.key()));
+    assert!(router.direct(&mut second));
+    let mut rejoined = router.claim(SOURCE).unwrap();
+    assert!(rejoined.events.pop(&mut event));
+    assert_eq!(event.value, 0.0);
+    assert!(!rejoined.events.pop(&mut event));
+}
+
+#[test]
+fn disabling_devices_preserves_claims_and_queued_events_on_distinct_channels() {
+    let mut router = router();
+    router.enable_devices(true);
+    let other = Source {
+        channel: 1,
+        ..SOURCE
+    };
+    let mut press = InputEvent {
+        device: DevType::GUITAR,
+        button: GUITAR_WHAMMY,
+        ..RAW
+    };
+    assert!(router.direct(&mut press));
+    assert!(router.direct(&mut InputEvent {
+        source: other,
+        ..press
+    }));
+    let mut player = router.claim(SOURCE).unwrap();
+    router.enable_devices(false);
+    assert!(router.direct(&mut InputEvent {
+        value: 0.0,
+        ..press
+    }));
+    let mut event = RAW;
+    assert!(player.events.pop(&mut event));
+    assert!(!player.events.pop(&mut event));
+    assert!(router.can_claim(other.key()));
+    router.enable_devices(true);
+    assert!(router.direct(&mut InputEvent { time: 500, ..press }));
+    assert!(player.events.pop(&mut event));
+    assert_eq!(event.time, 500);
+    assert_eq!(router.claim(other).unwrap().source, other);
+}

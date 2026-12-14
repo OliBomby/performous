@@ -16,12 +16,6 @@
 #include <string>
 
 namespace input {
-	std::string buttonDebug(DevType type, Button b) {
-		#define DEFINE_BUTTON(dt, btn, num, nav) if ((DevType::dt == DevType::GENERIC || type == DevType::dt) && b == ButtonId::dt##_##btn) \
-		  return #dt " " #btn " (NavButton::" #nav ")";
-		#include "controllers-buttons.ii"
-		throw std::logic_error("Invalid Button value in controllers.cc buttonDebug");
-	}
 	std::string SourceId::toString() const {
 		switch (type) {
 			case SourceType::NONE: return "(None)";
@@ -53,7 +47,10 @@ namespace input {
 			}
 		}
 		else {
-			fmt::format_to(std::back_inserter(ret), "{} value={}", buttonDebug(devType, button), hw, value);
+			auto label = button_debug(devType, to_underlying(button.id));
+			if (label.empty()) throw std::logic_error("Invalid Button value in controllers.cc buttonDebug");
+			// The original mapped-event diagnostic prints the hardware number.
+			fmt::format_to(std::back_inserter(ret), "{} value={}", std::string_view(label.data(), label.size()), hw);
 		}
 		return ret;
 	}
@@ -102,10 +99,7 @@ namespace input {
 		std::map<std::string, Definition> m_controllerDefs;
 		std::map<SourceId, Profile const*> m_assignments;
 		std::map<SourceType, Hardware::ptr> m_hw;
-		std::map<SourceId, DevicePtr> m_orphans;
-		std::map<SourceId, std::weak_ptr<Device>> m_devices;
 		rust::Box<Router> m_router = router();
-		bool m_eventsEnabled = false;
 
 		Impl() {
 			readControllers(PathCache::getShareDir() / "config/controllers.xml");
@@ -150,16 +144,14 @@ namespace input {
 			return true;
 		}
 
-		DevicePtr registerDevice(SourceId const& source) {
-			auto it = m_orphans.find(source);
-			if (it == m_orphans.end()) return {};
-			DevicePtr ret = it->second;
-			m_orphans.erase(it);
-			return ret;
+		std::optional<Device> registerDevice(SourceId const& source) {
+			if (!m_router->can_claim(source)) return {};
+			auto claim = m_router->claim(sourceOf(source));
+			return Device(sourceOf(claim.source), claim.device, std::move(claim.events));
 		}
 
 		void enableEvents(bool state) {
-			m_eventsEnabled = state;
+			m_router->enable_devices(state);
 			Hardware::enableKeyboardInstruments(state);
 		}
 
@@ -202,29 +194,20 @@ namespace input {
 		void pushHWEvent(Event const& event) {
 			auto input = toInput(event);
 			if (event.source.isKeyboard()) {
-				if (m_router->direct(input)) dispatch(input);
+				if (m_router->direct(input)) logInput(input);
 				return;
 			}
 			auto profile = assign(event.source);
 			if (!profile) return;
 			auto batch = m_router->route(input, *profile);
-			for (std::size_t i = 0; i < batch.count; ++i) dispatch(batch.events[i]);
+			for (std::size_t i = 0; i < batch.count; ++i) logInput(batch.events[i]);
 			if (!batch.mapped) SpdLogger::warn(LogSystem::CONTROLLERS, "Controller event {} not mapped.", event);
 			else if (batch.count == 0) SpdLogger::info(LogSystem::CONTROLLERS, "Controller event {} ignored.", event);
 		}
 
-		void dispatch(InputEvent const& input) {
+		static void logInput(InputEvent const& input) {
 			auto ev = fromInput(input);
 			SpdLogger::info(LogSystem::CONTROLLERS, "Processing controller event {}.", ev);
-			if (!m_eventsEnabled) return;
-			auto& weak = m_devices[ev.source];
-			DevicePtr ptr = weak.lock();
-			if (!ptr) {
-				ptr = std::make_shared<Device>(ev.source, ev.devType);
-				m_orphans[ev.source] = ptr;
-				weak = ptr;
-			}
-			ptr->pushEvent(ev);
 		}
 	};
 
@@ -232,7 +215,7 @@ namespace input {
 	Controllers::Controllers(): self(new Controllers::Impl()) {}
 	Controllers::~Controllers() {}
 	bool Controllers::getNav(NavEvent& ev) { return self->getNav(ev); }
-	DevicePtr Controllers::registerDevice(SourceId const& source) { return self->registerDevice(source); }
+	std::optional<Device> Controllers::registerDevice(SourceId const& source) { return self->registerDevice(source); }
 	void Controllers::enableEvents(bool state) { self->enableEvents(state); }
 	void Controllers::process(Time now) { self->process(now); }
 	bool Controllers::pushEvent(SDL_Event const& ev, Time t) { return self->pushEvent(ev, t); }

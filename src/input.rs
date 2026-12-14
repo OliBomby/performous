@@ -1,11 +1,13 @@
 //! Controller translation, gameplay input and menu navigation.
 //! Hardware timestamps are integer steady-clock nanoseconds.
+mod devices;
+pub use devices::{EventQueue, queue};
 mod keyboard;
 pub use keyboard::{Keyboard, keyboard};
 mod profiles;
 pub use profiles::parse_profiles;
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "input")]
@@ -123,6 +125,11 @@ pub mod ffi {
         value: f64,
         time: i64,
     }
+    struct Claim {
+        source: Source,
+        device: DevType,
+        events: Box<EventQueue>,
+    }
     #[derive(Debug, Copy, Clone)]
     struct Action {
         source: Source,
@@ -149,6 +156,7 @@ pub mod ffi {
             shortcut: u16,
             modes: Modes,
         ) -> Key;
+        fn button_debug(device: DevType, id: u32) -> &'static str;
         fn joystick_axis(raw: i16) -> f64;
         fn midi_note(message: u32) -> MidiNote;
         fn parse_profiles(text: &str) -> Result<Profiles>;
@@ -160,6 +168,9 @@ pub mod ffi {
         fn direct(self: &mut Router, event: &mut InputEvent) -> bool;
         fn process(self: &mut Router, now: i64);
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
+        fn enable_devices(self: &mut Router, enabled: bool);
+        fn can_claim(self: &Router, source: u32) -> bool;
+        fn claim(self: &mut Router, source: Source) -> Result<Claim>;
 
         type EventQueue;
         fn queue() -> Box<EventQueue>;
@@ -173,6 +184,10 @@ include!(concat!(env!("OUT_DIR"), "/buttons.rs"));
 
 pub const AXIS: u32 = 0x1000_0000;
 pub const HAT: u32 = 0x1100_0000;
+
+pub fn button_debug(device: DevType, id: u32) -> &'static str {
+    binding(device, id).1
+}
 
 pub fn joystick_axis(raw: i16) -> f64 {
     let v = (f64::from(raw) + 0.5) / 32767.5;
@@ -208,7 +223,8 @@ fn menu(device: DevType, nav: NavButton) -> NavMenu {
 
 #[derive(Default)]
 pub struct Router {
-    values: HashMap<(Source, u32), f64>,
+    devices: devices::Devices,
+    values: BTreeMap<(u32, u32), f64>,
     actions: VecDeque<Action>,
     // All devices share one repeat timer per navigation direction.
     held: BTreeMap<NavButton, Action>,
@@ -267,18 +283,14 @@ impl Router {
         }
         let value = self
             .values
-            .entry((event.source, event.button))
+            .entry((event.source.key(), event.button))
             .or_insert(f64::NAN);
         if *value == event.value {
             return false;
         }
         *value = event.value;
-        event.nav = BUTTONS
-            .iter()
-            .find(|&&(device, _, id, _)| {
-                id == event.button && (device == event.device || device == DevType::GENERIC)
-            })
-            .map_or(NavButton::NONE, |row| row.3);
+        event.nav = binding(event.device, event.button).0;
+        self.dispatch(*event);
         if event.nav == NavButton::NONE {
             return true;
         }
@@ -326,26 +338,6 @@ impl Router {
             return false;
         };
         *action = next;
-        true
-    }
-}
-
-#[derive(Default)]
-pub struct EventQueue(VecDeque<InputEvent>);
-
-pub fn queue() -> Box<EventQueue> {
-    Box::default()
-}
-
-impl EventQueue {
-    pub fn push(&mut self, event: InputEvent) {
-        self.0.push_back(event);
-    }
-    pub fn pop(&mut self, event: &mut InputEvent) -> bool {
-        let Some(next) = self.0.pop_front() else {
-            return false;
-        };
-        *event = next;
         true
     }
 }

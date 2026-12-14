@@ -35,8 +35,8 @@ namespace {
 	}
 }
 
-GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev, int number):
-  InstrumentGraph(game, audio, song, dev),
+GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Device dev, int number):
+  InstrumentGraph(game, audio, song, std::move(dev)),
   m_tail(findFile("tail.svg")),
   m_tail_glow(findFile("tail_glow.svg")),
   m_tail_drumfill(findFile("tail_drumfill.svg")),
@@ -44,7 +44,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_flame_godmode(findFile("flame_godmode.svg")),
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
-  m_drums(dev->type == input::DevType::DRUMS),
+  m_drums(m_dev.type == input::DevType::DRUMS),
   m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
 {
 	m_tracks->add_band(song.instrumentTracks);
@@ -102,7 +102,7 @@ void GuitarGraph::engine() {
 	double const notesBegin = m_engine.getNotesBeginTime();
 	handleCountdown(time, notesBegin);
 	// Handle all events
-	for (input::Event ev; m_dev->getEvent(ev); ) {
+	for (input::Event ev; m_dev.getEvent(ev); ) {
 		auto control = route(ev, time);
 		ev.button = input::ButtonId(control.button);
 		if (control.hold) {

@@ -9,7 +9,7 @@ class Song;
 class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
   public:
 	/// constructor
-	DanceGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev);
+	DanceGraph(Game &game, Audio& audio, Song const& song, input::Device dev);
 	/** draws DanceGraph
 	 * @param time at which time to draw
 	 */

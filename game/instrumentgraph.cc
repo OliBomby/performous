@@ -8,13 +8,13 @@
 #include "assets.hh"
 #include "log.hh"
 
-InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev):
+InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Device dev):
   m_game(game),
   m_audio(audio), m_song(song),
-  m_dev(dev),
+  m_dev(std::move(dev)),
   m_cx(0.0, 0.2), m_width(0.5, 0.4),
   m_menu(instrument::panel()),
-  m_tracks(instrument::tracks(dev->type)),
+  m_tracks(instrument::tracks(m_dev.type)),
   m_button(findFile("button.svg")),
   m_arrow_up(findFile("arrow_button_up.svg")),
   m_arrow_down(findFile("arrow_button_down.svg")),
@@ -90,7 +90,7 @@ void InstrumentGraph::adjustSelection() {
 			unjoin();
 			resetPerformance();
 			setupJoinMenu();
-			m_dev->pushEvent(input::Event());
+			m_dev.pushEvent(input::Event());
 			break;
 		case Choice::Keep: break;
 	}
@@ -246,7 +246,7 @@ void InstrumentGraph::unjoin() {
 void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path const& notesFile,
 	recording::Options options) {
 	try {
-		options.source = m_dev->source.type;
+		options.source = m_dev.source.type;
 		options.delay = config["audio/controller_delay"].f();
 		auto root = PathCache::getDataDir().u8string();
 		auto notes = notesFile.u8string();
