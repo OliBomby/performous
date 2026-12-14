@@ -1,5 +1,7 @@
 //! Discovery and header caching for the song library.
 mod cache;
+mod export;
+pub use export::export_songs;
 mod media;
 mod scan;
 pub use cache::{read_cache, save_cache};
@@ -10,6 +12,19 @@ pub use scan::{Scan, folders, scan};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
+    #[derive(Debug, Default)]
+    struct ExportSong {
+        artist_key: String,
+        title_key: String,
+        artist: String,
+        title: String,
+        cover: Vec<u8>,
+    }
+    #[derive(Debug)]
+    struct CoverError {
+        index: usize,
+        message: String,
+    }
     #[derive(Default, Debug)]
     struct Header {
         folder: String,
@@ -93,6 +108,7 @@ pub mod ffi {
     extern "Rust" {
         fn discover(root: &[u8], fields: &[MediaPath]) -> Result<Discovery>;
         fn folders(root: &[u8], hidden: bool) -> Result<Vec<Folder>>;
+        fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn read_cache(path: &str) -> Result<Cache>;
         fn save_cache(path: &str, headers: Vec<Header>) -> Result<()>;
         type Scan;

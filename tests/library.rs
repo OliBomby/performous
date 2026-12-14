@@ -273,3 +273,41 @@ fn chart_read_size_and_format_precedence() {
     assert_eq!(format(b"", "intro\n[song]\n").unwrap(), Format::Ini);
     assert!(format(b"", "#ARTIST:foo\0").is_err());
 }
+
+#[test]
+fn songlist_export_keeps_the_xml_layout_and_supplied_sort_keys() {
+    use performous_core::library::{export_songs, ffi::ExportSong};
+    let root = Temp::new();
+    let folder = root.0.to_str().unwrap().as_bytes();
+    let song = ExportSong {
+        artist_key: "Band,The__Song".into(),
+        title_key: "Song__Band,The".into(),
+        artist: "The Band".into(),
+        title: "A & B".into(),
+        cover: Vec::new(),
+    };
+    assert!(export_songs(folder, &[song]).unwrap().is_empty());
+    assert!(root.0.join("covers").is_dir());
+    let path = root.0.join("songlist.xml");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<songlist size="1">
+  <song num="1">
+    <collate>
+      <artist>Band,The__Song</artist>
+      <title>Song__Band,The</title>
+    </collate>
+    <artist>The Band</artist>
+    <title>A &amp; B</title>
+  </song>
+</songlist>
+"#
+    );
+    export_songs(folder, &[]).unwrap();
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .ends_with("<songlist size=\"0\"/>\n")
+    );
+}

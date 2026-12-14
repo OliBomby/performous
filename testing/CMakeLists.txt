@@ -44,7 +44,6 @@ set(GAME_SOURCES
 	"../game/gamerecorder.cc"
 	"../game/guitarengine.cc"
 	"../game/hiscore.cc"
-	"../game/libxml++-impl.cc"
 	"../game/image.cc"
 	"../game/log.cc"
 	"../game/microphones.cc"
@@ -102,9 +101,6 @@ if(GTest_FOUND)
 	find_package(ICU 65 REQUIRED uc data i18n io)
 	target_link_libraries(performous_test PRIVATE ICU::uc ICU::data ICU::i18n ICU::io)
 
-	find_package(LibXML++ REQUIRED)
-	target_include_directories(performous_test SYSTEM PRIVATE ${LibXML++_INCLUDE_DIRS})
-	target_link_libraries(performous_test PRIVATE ${LibXML++_LIBRARIES})
 
 	find_package(Ced REQUIRED)
 	target_link_libraries(performous_test PRIVATE ced)

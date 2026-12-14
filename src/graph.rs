@@ -1,14 +1,35 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
 mod lyrics;
+mod theme;
 use crate::animation::remainder;
 use crate::vocals::{frequency_to_note, pitch_difference};
 pub use lyrics::{Lyrics, layout, lyrics, score_layout};
 use std::f64::consts::TAU;
+pub use theme::text_theme;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "notegraph")]
 pub mod ffi {
+    #[derive(Debug)]
+    struct TextTheme {
+        width: f32,
+        height: f32,
+        x: f32,
+        y: f32,
+        font_size: f32,
+        font_family: String,
+        font_style: String,
+        font_weight: String,
+        anchor: String,
+        stroke_width: f32,
+        miter_limit: f32,
+        join: String,
+        cap: String,
+        fill: [f32; 4],
+        stroke: [f32; 4],
+        unknown_colors: Vec<String>,
+    }
     #[derive(Copy, Clone, Default)]
     struct Note {
         begin: f64,
@@ -125,6 +146,7 @@ pub mod ffi {
             previous: f64,
             fade: f64,
         ) -> ScoreLayout;
+        fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         fn fixed(mode: u32, span: f32) -> bool;
         fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range;

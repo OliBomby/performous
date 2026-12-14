@@ -6,7 +6,6 @@
 #include "i18n.hh"
 #include "performous-core/src/library.rs.h"
 #include "rust/cxx.h"
-#include "libxml++.hh"
 #include "log.hh"
 #include "platform.hh"
 #include "profiler.hh"
@@ -412,48 +411,27 @@ Song const& Songs::current() const {
 	return *(*this)[m_browser->target()];
 }
 
-namespace {
-	void dumpCover(xmlpp::Element* song, Song const& s, size_t num) {
-		try {
-			std::string ext = s.cover.extension().string();
-			if (exists(s.cover)) {
-				std::string coverlink = fmt::format("covers/{:04d}{:1}", num, ".jpg");
-				if (fs::is_symlink(coverlink)) fs::remove(coverlink);
-				create_symlink(s.cover, coverlink);
-				xmlpp::set_first_child_text(xmlpp::add_child_element(song, "cover"), coverlink);
-			}
-		} catch (std::exception& e) {
-			SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}", s.str(), s.path, e.what());
-		}
-	}
-
-	template<typename SongCollection>
-	void dumpXML(SongCollection const& svec, std::string const& filename) {
-		xmlpp::Document doc;
-		xmlpp::Element* songlist = doc.create_root_node("songlist");
-		songlist->set_attribute("size", std::to_string(svec.size()));
-		for (size_t i = 0; i < svec.size(); ++i) {
-			Song const& s = *svec[i];
-			xmlpp::Element* song = xmlpp::add_child_element(songlist, "song");
-			song->set_attribute("num", std::to_string(i + 1));
-			xmlpp::Element* collate = xmlpp::add_child_element(song, "collate");
-			xmlpp::set_first_child_text(xmlpp::add_child_element(collate, "artist"), s.collateByArtist);
-			xmlpp::set_first_child_text(xmlpp::add_child_element(collate, "title"), s.collateByTitle);
-			xmlpp::set_first_child_text(xmlpp::add_child_element(song, "artist"), s.artist);
-			xmlpp::set_first_child_text(xmlpp::add_child_element(song, "title"), s.title);
-			if (!s.cover.empty()) dumpCover(song, s, i + 1);
-		}
-		doc.write_to_file_formatted(filename, "UTF-8");
-	}
-}
-
 void Songs::dumpSongs_internal() const {
 	if (m_songlist.empty()) return;
 	SongCollection svec = [&] { std::shared_lock<std::shared_mutex> l(m_mutex); return m_songs; }();
 	std::sort(svec.begin(), svec.end(), customComparator(&Song::collateByArtist, true));
-	fs::path coverpath = fs::path(m_songlist) / "covers";
-	fs::create_directories(coverpath);
-	dumpXML(svec, m_songlist + "/songlist.xml");
+	std::vector<library::ExportSong> rows;
+	rows.reserve(svec.size());
+	for (auto const& song: svec) {
+		auto cover = song->cover.u8string();
+		library::ExportSong row{rust::String(song->collateByArtist), rust::String(song->collateByTitle),
+			rust::String(song->artist), rust::String(song->title), {}};
+		row.cover.reserve(cover.size());
+		for (auto c: cover) row.cover.push_back(static_cast<std::uint8_t>(c));
+		rows.push_back(std::move(row));
+	}
+	auto errors = library::export_songs({reinterpret_cast<std::uint8_t const*>(m_songlist.data()), m_songlist.size()},
+		{rows.data(), rows.size()});
+	for (auto const& error: errors) {
+		auto const& song = *svec.at(error.index);
+		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
+			song.str(), song.path, std::string(error.message));
+	}
 }
 
 void Songs::syncTarget() {

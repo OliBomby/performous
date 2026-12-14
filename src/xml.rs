@@ -2,6 +2,7 @@
 use crate::library::path;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
+use std::path::Path;
 
 pub fn read_xml(filename: &[u8]) -> io::Result<Vec<u8>> {
     let path = path(filename)?;
@@ -40,10 +41,9 @@ pub(crate) fn escape(out: &mut impl Write, text: &str, attribute: bool) -> io::R
 }
 
 pub(crate) fn replace(
-    filename: &[u8],
+    dest: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
-    let dest = path(filename)?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }

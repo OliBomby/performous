@@ -6,7 +6,8 @@
 #include "graphic/lyrics_color_trans.hh"
 #include "graphic/video_driver.hh"
 #include "fontconfig/fontconfig.h"
-#include "libxml++.hh"
+#include "xmlreader.hh"
+#include "performous-core/src/graph.rs.h"
 #include "log.hh"
 #include "util.hh"
 
@@ -78,64 +79,32 @@ void OpenGLText::draw(Window& window, Dimensions &_dim, TexCoords &_tex) {
 
 namespace {
 	void parseTheme(fs::path const& themeFile, TextStyle &_theme, float &_width, float &_height, float &_x, float &_y, SvgTxtTheme::Align& _align) {
-		xmlpp::Node::PrefixNsMap nsmap;
-		nsmap["svg"] = "http://www.w3.org/2000/svg";
-		xmlpp::DomParser dom(themeFile.string());
-		// Parse width attribute
-		auto n = dom.get_document()->get_root_node()->find("/svg:svg/@width",nsmap);
-		if (n.empty()) throw std::runtime_error("Unable to find text theme info width in "+themeFile.string());
-		xmlpp::Attribute& width = dynamic_cast<xmlpp::Attribute&>(*n[0]);
-		_width = sconv<float>(width.get_value());
-		// Parse height attribute
-		n = dom.get_document()->get_root_node()->find("/svg:svg/@height",nsmap);
-		if (n.empty()) throw std::runtime_error("Unable to find text theme info height in "+themeFile.string());
-		xmlpp::Attribute& height = dynamic_cast<xmlpp::Attribute&>(*n[0]);
-		_height = sconv<float>(height.get_value());
-		// Parse text style attribute (CSS rules)
-		n = dom.get_document()->get_root_node()->find("/svg:svg//svg:text/@style",nsmap);
-		if (n.empty()) throw std::runtime_error("Unable to find text theme info style in "+themeFile.string());
-		xmlpp::Attribute& style = dynamic_cast<xmlpp::Attribute&>(*n[0]);
-		std::istringstream iss(style.get_value());
-		std::string token;
-		while (std::getline(iss, token, ';')) {
-			std::istringstream iss2(token);
-			iss2.imbue(std::locale::classic());  // SVG numbers always use '.' as decimal separator
-			std::getline(iss2, token, ':');
-			if (token == "font-size") {
-				// Parse as int because https://llvm.org/bugs/show_bug.cgi?id=17782
-				int value;
-				iss2 >> value;
-				_theme.fontsize = static_cast<float>(value);
-			}
-			else if (token == "font-family") std::getline(iss2, _theme.fontfamily);
-			else if (token == "font-style") std::getline(iss2, _theme.fontstyle);
-			else if (token == "font-weight") std::getline(iss2, _theme.fontweight);
-			else if (token == "stroke-width") iss2 >> _theme.stroke_width;
-			else if (token == "stroke-opacity") iss2 >> _theme.stroke_col.a;
-			else if (token == "stroke-linejoin") iss2 >> _theme.stroke_linejoin;
-			else if (token == "stroke-miterlimit") iss2 >> _theme.stroke_miterlimit;
-			else if (token == "stroke-linecap") iss2 >> _theme.stroke_linecap;
-			else if (token == "fill-opacity") iss2 >> _theme.fill_col.a;
-			else if (token == "fill") iss2 >> _theme.fill_col;
-			else if (token == "stroke") iss2 >> _theme.stroke_col;
-			else if (token == "text-anchor") {
-				std::string value;
-				std::getline(iss2, value);
-				_theme.fontalign = value;
-				if (value == "start") _align = SvgTxtTheme::Align::LEFT;
-				else if (value == "middle") _align = SvgTxtTheme::Align::CENTER;
-				else if (value == "end") _align = SvgTxtTheme::Align::RIGHT;
-			}
+		try {
+			auto style = notegraph::text_theme(readXmlText(themeFile));
+			_width = style.width;
+			_height = style.height;
+			_x = style.x;
+			_y = style.y;
+			_theme.fontsize = style.font_size;
+			_theme.fontfamily = std::string(style.font_family);
+			_theme.fontstyle = std::string(style.font_style);
+			_theme.fontweight = std::string(style.font_weight);
+			_theme.fontalign = std::string(style.anchor);
+			_theme.stroke_width = style.stroke_width;
+			_theme.stroke_miterlimit = style.miter_limit;
+			_theme.stroke_linejoin = std::string(style.join);
+			_theme.stroke_linecap = std::string(style.cap);
+			auto rgba = [](auto const& c) { return Color(c[0], c[1], c[2], c[3]); };
+			_theme.fill_col = rgba(style.fill);
+			_theme.stroke_col = rgba(style.stroke);
+			for (auto const& name: style.unknown_colors)
+				SpdLogger::warn(LogSystem::IMAGE, "Unknown color: {}; using magenta to highlight.", std::string(name));
+			if (_theme.fontalign == "start") _align = SvgTxtTheme::Align::LEFT;
+			else if (_theme.fontalign == "middle") _align = SvgTxtTheme::Align::CENTER;
+			else if (_theme.fontalign == "end") _align = SvgTxtTheme::Align::RIGHT;
+		} catch (rust::Error const& e) {
+			throw std::runtime_error(std::string(e.what()) + " in " + themeFile.string());
 		}
-		// Parse x and y attributes
-		n = dom.get_document()->get_root_node()->find("/svg:svg//svg:text/@x",nsmap);
-		if (n.empty()) throw std::runtime_error("Unable to find text theme info x in "+themeFile.string());
-		xmlpp::Attribute& x = dynamic_cast<xmlpp::Attribute&>(*n[0]);
-		_x = sconv<float>(x.get_value());
-		n = dom.get_document()->get_root_node()->find("/svg:svg//svg:text/@y",nsmap);
-		if (n.empty()) throw std::runtime_error("Unable to find text theme info y in "+themeFile.string());
-		xmlpp::Attribute& y = dynamic_cast<xmlpp::Attribute&>(*n[0]);
-		_y = sconv<float>(y.get_value());
 	}
 }
 

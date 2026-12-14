@@ -413,7 +413,9 @@ pub fn save(path: &[u8], entries: &[Output]) -> io::Result<()> {
         }
         return Ok(());
     }
-    replace(path, |out| write_entries(out, entries))
+    replace(&crate::library::path(path)?, |out| {
+        write_entries(out, entries)
+    })
 }
 
 pub fn language_id(name: &str) -> u16 {

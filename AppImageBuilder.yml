@@ -54,7 +54,6 @@ AppDir:
       - libstdc++6
       - libswresample4
       - libswscale7
-      - libxml++2.6-2v5
       - libcrypt1
       - libnsl2
       - libwebp7
