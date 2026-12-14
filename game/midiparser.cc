@@ -61,6 +61,6 @@ void MidiParser::parseNotes(Song& song) {
 	for (auto const& section: file.sections) {
 		auto name = UnicodeUtil::toTitle(rawText(section.name));
 		std::replace(name.begin(), name.end(), '_', ' ');
-		song.songsections.emplace_back(name, section.begin);
+		song.timeline.sections.push_back({section.begin, rust::String(name)});
 	}
 }

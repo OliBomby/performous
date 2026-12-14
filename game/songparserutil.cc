@@ -22,7 +22,7 @@ namespace SongParserUtil {
 		song.start = meta.start;
 		song.end = meta.end;
 		song.videoGap = meta.video_gap;
-		song.preview_start = meta.preview_start;
+		song.timeline.preview = meta.preview_start;
 		auto file = [&](rust::String const& name) { return absolute(fs::u8path(std::string(name)), song.path); };
 		if (!meta.cover.empty()) song.cover = file(meta.cover);
 		if (!meta.video.empty()) song.video = file(meta.video);

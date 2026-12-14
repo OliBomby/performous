@@ -185,6 +185,7 @@ pub mod ffi {
         fn position(self: &Output) -> f64;
         fn duration(self: &Output) -> f64;
         fn playing(self: &Output) -> bool;
+        fn ended(self: &Output) -> bool;
         fn pause(self: &Output, state: bool);
         fn paused(self: &Output) -> bool;
         fn seek_all(self: &Output, seconds: f64, relative: bool);

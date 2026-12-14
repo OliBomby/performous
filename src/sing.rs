@@ -1,15 +1,21 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+mod presentation;
 use crate::input::{
     self,
     ffi::{DevType, NavButton},
 };
+use presentation::Timers;
+pub use presentation::{backdrop, setup_delay, singer_position, voice_menu, voices};
 use std::collections::HashMap;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type SingerPosition = crate::graph::ffi::SingerPosition;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
@@ -139,7 +145,49 @@ pub mod ffi {
         Restart,
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    enum Voice {
+        Default,
+        Lead,
+        Second,
+        Together,
+    }
+    struct VoiceMenu {
+        choose_mode: bool,
+        start: bool,
+        defaults: Vec<Voice>,
+    }
+    #[derive(Default)]
+    struct Voices {
+        selected: Vec<u16>,
+        visible: Vec<u16>,
+        combined: bool,
+    }
+    struct Backdrop {
+        aspect: f32,
+        fill: bool,
+        fill_aspect: f32,
+    }
+
     extern "Rust" {
+        fn setup_delay(controllers: bool) -> f64;
+        fn voice_menu(players: usize, tracks: usize, duet: bool) -> VoiceMenu;
+        fn voices(choices: &[u16], duet: bool, tracks: usize) -> Voices;
+        fn singer_position(index: usize, count: usize, instruments: bool) -> SingerPosition;
+        fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
+        fn border(self: &Backdrop, video_aspect: f32) -> f32;
+        fn start(self: &mut Stage);
+        fn interact(self: &mut Stage);
+        fn start_default(self: &Stage) -> bool;
+        fn arm_results(self: &mut Stage, seconds: u32);
+        fn results_expired(self: &Stage) -> bool;
+        fn prompt(
+            self: &mut Stage,
+            phase: Phase,
+            karaoke: bool,
+            autoplay: bool,
+            microphones: bool,
+        ) -> Prompt;
         type Stage;
         fn stage() -> Box<Stage>;
         fn reset(self: &mut Stage);
@@ -179,6 +227,8 @@ use ffi::*;
 
 #[derive(Default)]
 pub struct Stage {
+    timers: Timers,
+    interacted: bool,
     notes: Option<Vec<Span>>,
     fading: bool,
     show_autoplay: bool,

@@ -24,6 +24,7 @@
 
 #include <fmt/format.h>
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <stdexcept>
 #include <cmath>
@@ -44,8 +45,7 @@ ScreenSing::ScreenSing(Game &game, std::string const& name, Audio& audio, Databa
 
 void ScreenSing::enter() {
 	m_ready = false;
-	keyPressed = false;
-	m_DuetTimeout.setValue(10);
+	m_stage->start();
 	// Initialize webcam
 	getGame().loading(_("Initializing webcam..."), 0.1f);
 	if (config["graphic/webcam"].b() && Webcam::enabled()) {
@@ -73,7 +73,7 @@ void ScreenSing::enter() {
 	}
 	if (!m_song->b0rked.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + m_song->b0rked);
 	// Startup delay for instruments is longer than for singing only
-	double setup_delay = (!m_song->hasControllers() ? -1.0 : -5.0);
+	double setup_delay = sing::setup_delay(m_song->hasControllers());
 	m_audio.pause();
 	m_audio.playMusic(getGame(), m_song->music, false, 0.0, setup_delay);
 	getGame().loading(_("Loading menu..."), 0.7f);
@@ -91,77 +91,59 @@ void ScreenSing::enter() {
 }
 
 void ScreenSing::prepareVoicesMenu(unsigned moveSelectionTo) {
-		VocalTracks const& tracks = m_song->vocalTracks;
-		m_menu.clear();
-		m_menu.add(MenuOption(_("Start"), _("Start performing"))).call([this]{ setupVocals(); });
-
-		if (players() > 1) { // Duet toggle
-			m_duet.addEnum(_("Duet mode"));
-			m_duet.addEnum(_("Normal mode"));
-			m_menu.add(MenuOption("", _("Switch between duet and regular singing mode"))).changer(m_duet,"song/duet");
+	auto const& tracks = m_song->vocalTracks;
+	auto menu = sing::voice_menu(players(), tracks.size(), m_duet.ui() == 0);
+	m_menu.clear();
+	m_menu.add(MenuOption(_("Start"), _("Start performing"))).call([this]{ setupVocals(); });
+	if (menu.choose_mode) {
+		m_duet.addEnum(_("Duet mode"));
+		m_duet.addEnum(_("Normal mode"));
+		m_menu.add(MenuOption("", _("Switch between duet and regular singing mode"))).changer(m_duet, "song/duet");
+	}
+	for (std::size_t player = 0; player < menu.defaults.size(); ++player) {
+		auto& vocal = m_vocalTracks[player];
+		for (auto const& track: tracks) vocal.addEnum(track.second.name);
+		switch (menu.defaults[player]) {
+			case sing::Voice::Default: break;
+			case sing::Voice::Lead: vocal.selectEnum(m_song->getVocalTrack(TrackName::VOCAL_LEAD).name); break;
+			case sing::Voice::Second: vocal.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_P2).name); break;
+			case sing::Voice::Together: vocal.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_BOTH).name); break;
 		}
-		// Add vocal track selector for each player
-		for (size_t player = 0; player < players(); ++player) {
-			ConfigItem& vocalTrack = m_vocalTracks[player];
-			for (auto const& track: tracks) vocalTrack.addEnum(track.second.name);
-			if (tracks.size() > 1) {
-				if (player % 2) vocalTrack.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_P2).name);  // Every other player gets the second track
-				else vocalTrack.selectEnum(m_song->getVocalTrack(TrackName::VOCAL_LEAD).name);
-			}
-			m_menu.add(MenuOption("", _("Change vocal track"))).changer(vocalTrack);
-			if (m_duet.ui() == 1) {
-				vocalTrack.selectEnum(m_song->getVocalTrack(SongParserUtil::DUET_BOTH).name);
-				break; // If duet mode is disabled, the vocal track selection for players beyond the first is ignored anyway.
-			}
-		}
-		m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
-		m_menu.select(moveSelectionTo);
-		m_menu.open();
-		if (tracks.size() <= 1) setupVocals();  // No duet menu
+		m_menu.add(MenuOption("", _("Change vocal track"))).changer(vocal);
+	}
+	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
+	m_menu.select(moveSelectionTo);
+	m_menu.open();
+	if (menu.start) setupVocals();
 }
 
 void ScreenSing::setupVocals() {
 	m_engine.reset();
 	m_database.cur.clear();
-	if (!m_song->vocalTracks.empty()) {
+	std::array<std::uint16_t, AUDIO_MAX_ANALYZERS> choices{};
+	for (std::size_t i = 0; i < players(); ++i) choices[i] = m_vocalTracks[i].ui();
+	auto voices = sing::voices({choices.data(), players()}, m_duet.ui() == 0, m_song->vocalTracks.size());
+	if (!voices.visible.empty()) {
 		m_layout_singer.clear();
-		Engine::VocalTrackPtrs selectedTracks;
-		auto& analyzers = m_audio.analyzers();
-		//size_t players = (analyzers.empty() ? 1 : analyzers.size());  // Always at least 1; should be number of mics
-		std::vector<VocalTrack*> shownTracks;  // Tracks to be included in layout_singer (preserve player order, merge duplicates)
-		for (size_t player = 0; player < players(); ++player) {
-			VocalTrack* vocal = &m_song->getVocalTrack(m_vocalTracks[(m_duet.ui() == 0u ? player : 0u)].ui());
-			selectedTracks.push_back(vocal);
-			if (std::find(shownTracks.begin(), shownTracks.end(), vocal) == shownTracks.end()) {
-				shownTracks.push_back(vocal);
-			}
+		std::string names;
+		for (auto index: voices.visible) {
+			auto& track = m_song->getVocalTrack(index);
+			if (!names.empty()) names += ", ";
+			names += track.name;
+			auto scaler = NoteGraphScalerFactory(config).create(track);
+			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, scaler, theme));
 		}
-
-		std::string shownTracksStr;
-		for (size_t i = 0; i < shownTracks.size(); ++i) {
-			if (!shownTracksStr.empty()) shownTracksStr += ", ";
-			shownTracksStr += shownTracks[i]->name;
+		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
+		if (!m_audio.analyzers().empty()) {
+			Engine::VocalTrackPtrs tracks;
+			for (auto index: voices.selected) tracks.push_back(&m_song->getVocalTrack(index));
+			m_engine = std::make_unique<Engine>(m_audio, std::move(tracks), m_database);
 		}
-		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", shownTracksStr);
-
-		//if (shownTracks.size() > 2) throw std::runtime_error("Too many tracks chosen. Only two vocal tracks can be used simultaneously.")
-		for (auto const& trk: shownTracks) {
-			const auto scaler = NoteGraphScalerFactory(config).create(*trk);
-			auto layoutSingerPtr = std::unique_ptr<LayoutSinger>(std::make_unique<LayoutSinger>(*trk, m_database, scaler, theme));
-			m_layout_singer.push_back(std::move(layoutSingerPtr));
-		}
-		// Note: Engine maps tracks with analyzers 1:1. If user doesn't have mics, we still want to have singer layout enabled but without engine...
-		if (!analyzers.empty()) m_engine = std::make_unique<Engine>(m_audio, selectedTracks, m_database);
 	}
 	createPauseMenu();
-	if (!m_song->vocalTracks.empty()) {
-		auto selected = m_vocalTracks[0].ui();
-		bool duet = false;
-		if (m_song->hasDuet() && m_duet.ui() == 0) {
-			for (size_t i = 1; i < players(); ++i)
-				if (m_vocalTracks[i].ui() != selected) duet = true;
-		}
-		auto const& track = duet ? m_song->getVocalTrack(SongParserUtil::DUET_BOTH) : m_song->getVocalTrack(selected);
+	if (!voices.selected.empty()) {
+		auto const& track = voices.combined ? m_song->getVocalTrack(SongParserUtil::DUET_BOTH)
+			: m_song->getVocalTrack(voices.selected[0]);
 		rust::Vec<sing::Span> notes;
 		notes.reserve(track.notes.size());
 		for (auto const& note: track.notes) notes.push_back({note.begin, note.end});
@@ -320,8 +302,8 @@ void ScreenSing::tryJoin(input::SourceId source) {
 
 void ScreenSing::manageEvent(input::NavEvent const& event) {
 	if (!m_ready) return;
-	keyPressed = true;
-	m_quitTimer.setValue(config["game/results_timeout"].ui());
+	m_stage->interact();
+	m_stage->arm_results(config["game/results_timeout"].ui());
 	auto state = playback(m_audio.getPosition());
 	sing::Tracks tracks{m_song->hasDance(), m_song->hasGuitars(), m_song->hasDrums()};
 	bool participant = tracks.participates(event.devType);
@@ -367,7 +349,7 @@ void ScreenSing::manageEvent(input::NavEvent const& event) {
 
 void ScreenSing::manageEvent(SDL_Event event) {
 	if (!m_ready) return;
-	keyPressed = true;
+	m_stage->interact();
 	if (m_score_window || m_menu.isOpen() || event.type != SDL_KEYDOWN) return;
 	for (auto& i: m_instruments) if (!i->menuOpen()) return;
 	auto const& key = event.key.keysym;
@@ -425,12 +407,11 @@ void ScreenSing::manageEvent(SDL_Event event) {
 		case Key::Forward:
 		case Key::Backward: {
 			bool forward = cmd == Key::Forward;
-			double pos = m_audio.getPosition();
-			Song::SongSection section("error", 0);
-			if (forward ? m_song->getNextSection(pos, section) : m_song->getPrevSection(pos, section)) {
-				m_audio.seekPos(section.begin);
-				SpdLogger::info(LogSystem::DANCING, "Section={}", section.name);
-			} else m_audio.seek(forward ? 5.0 : -5.0);
+			auto target = m_song->timeline.seek(m_audio.getPosition(), forward);
+			if (target.absolute) {
+				m_audio.seekPos(target.seconds);
+				SpdLogger::info(LogSystem::DANCING, "Section={}", std::string(m_song->timeline.sections.at(target.section).name));
+			} else m_audio.seek(target.seconds);
 			if (forward) return;
 			break;
 		}
@@ -452,11 +433,8 @@ void ScreenSing::manageEvent(SDL_Event event) {
 }
 
 namespace {
-	const float arMin = 1.33f;
-	const float arMax = 2.35f;
-
-	void fillBG(Window& window) {
-		Dimensions dim(arMin);
+	void fillBG(Window& window, float aspect) {
+		Dimensions dim(aspect);
 		dim.fixedWidth(1.0f);
 		glutil::VertexArray va;
 		va.texCoord(0,0).vertex(dim.x1(), dim.y1());
@@ -485,9 +463,7 @@ void ScreenSing::prepare() {
 }
 
 size_t ScreenSing::players() const {
-	auto& analyzers = m_audio.analyzers();
-
-	return (analyzers.empty() ? 1 : analyzers.size());
+	return std::clamp<std::size_t>(m_audio.analyzers().size(), 1, std::size(m_vocalTracks));
 }
 
 void ScreenSing::draw() {
@@ -502,27 +478,17 @@ void ScreenSing::draw() {
 	// Rendering starts
 	{
 		Transform ft(window, farTransform());
-		float ar = arMax;
 		// Background image
 		if (!m_background || m_background->empty()) {
 			auto path = m_backgrounds.getRandom();
 			if (!path.empty()) m_background = std::make_unique<Texture>(path);
 		}
-		if (m_background) ar = m_background->dimensions.ar();
-		if (ar > arMax || (m_video && ar > arMin)) fillBG(window);  // Fill white background to avoid black borders
+		auto bg = sing::backdrop(bool(m_background), m_background ? m_background->dimensions.ar() : 0.0f, bool(m_video));
+		if (bg.fill) fillBG(window, bg.fill_aspect);
 		if (m_background) m_background->draw(window);
-		// Webcam
-		if (m_cam && config["graphic/webcam"].b())
-			m_cam->render();
-		// Video
-		if (m_video) {
-			m_video->render(window, time);
-			float tmp = m_video->dimensions().ar();
-			if (tmp > 0.0f) ar = tmp;
-		}
-		// Top/bottom borders
-		ar = clamp(ar, arMin, arMax);
-		float offset = 0.5f / ar + 0.2f;
+		if (m_cam && config["graphic/webcam"].b()) m_cam->render();
+		if (m_video) m_video->render(window, time);
+		float offset = bg.border(m_video ? m_video->dimensions().ar() : 0.0f);
 		theme->bg_bottom.dimensions.fixedWidth(1.0f).bottom(offset);
 		theme->bg_bottom.draw(window);
 		theme->bg_top.dimensions.fixedWidth(1.0f).top(-offset);
@@ -534,9 +500,9 @@ void ScreenSing::draw() {
 	instrumentLayout(time);
 
 	if (m_engine && !m_score_window) m_engine->present();
-	bool fullSinger = m_instruments.empty() && m_layout_singer.size() <= 1;
-	for (unsigned i = 0; i < m_layout_singer.size(); ++i) {
-		m_layout_singer[i]->draw(window, time, fullSinger ? LayoutSinger::PositionMode::FULL : (i == 0 ? LayoutSinger::PositionMode::TOP : LayoutSinger::PositionMode::BOTTOM));
+	for (std::size_t i = 0; i < m_layout_singer.size(); ++i) {
+		auto position = sing::singer_position(i, m_layout_singer.size(), !m_instruments.empty());
+		m_layout_singer[i]->draw(window, time, position);
 	}
 
 	auto state = playback(time);
@@ -545,24 +511,15 @@ void ScreenSing::draw() {
 
 	// Compute and draw the timer and the progressbar
 	{
-		unsigned t = timer.seconds;
 		m_progress->dimensions.fixedWidth(0.4f).left(-0.5f).screenTop();
 		theme->timer.dimensions.screenTop(0.5f * m_progress->dimensions.h());
 		theme->songinfo.dimensions.screenBottom(-0.01f);
 		m_progress->draw(window, timer.progress, timer.ready);
 
-		Song::SongSection section("error", 0);
-		std::string statustxt;
-		if (m_song->getPrevSection(t - 1.0, section)) {
-			statustxt = fmt::format("{:02d}:{:02d} - {}", (t / 60), (t % 60), (section.name));
-		} else {
-			statustxt = fmt::format("{:02d}:{:02d}", (t / 60), (t % 60));
-		}
+		std::string statustxt(m_song->timeline.clock_text(timer.seconds));
 
 		if (!m_score_window.get() && m_instruments.empty() && !m_layout_singer.empty()) {
-			auto caption = m_stage->caption(status, karaoke, state.autoplay, !m_audio.analyzers().empty(),
-				m_statusTextSwitch.get() == 0);
-			switch (caption.prompt) {
+			switch (m_stage->prompt(status, karaoke, state.autoplay, !m_audio.analyzers().empty())) {
 				case sing::Prompt::None: break;
 				case sing::Prompt::Skip: statustxt += _("   ENTER to skip instrumental break"); break;
 				case sing::Prompt::Autoplay: statustxt += _("   Autoplay enabled"); break;
@@ -570,13 +527,12 @@ void ScreenSing::draw() {
 				case sing::Prompt::Prepare: statustxt += _("   Prepare for the next song!"); break;
 				case sing::Prompt::Choose: statustxt += _("   Choose your next song!"); break;
 			}
-			if (caption.restart_timer) m_statusTextSwitch.setValue(1);
 		}
 		theme->timer.draw(window, statustxt);
 	}
 
 	sing::Grading grading{karaoke, m_song->hasControllers(), m_song->hasControllers(),
-		length, m_score_window && m_score_window->empty(), m_score_window && m_quitTimer.get() == 0.0};
+		length, m_score_window && m_score_window->empty(), m_score_window && m_stage->results_expired()};
 	switch (m_stage->outcome(state, grading, status)) {
 		case sing::Outcome::Continue: break;
 		case sing::Outcome::Playlist: getGame().activateScreen("Playlist"); return;
@@ -584,7 +540,7 @@ void ScreenSing::draw() {
 		case sing::Outcome::Fade: m_audio.fadeoutCurrent(); [[fallthrough]];
 		case sing::Outcome::Draw: m_score_window->draw(); break;
 		case sing::Outcome::Grade:
-			m_quitTimer.setValue(config["game/results_timeout"].ui());
+			m_stage->arm_results(config["game/results_timeout"].ui());
 			grade();
 			break;
 	}
@@ -595,7 +551,7 @@ void ScreenSing::draw() {
 			i->drawMenu();
 	if (m_menu.isOpen())
 		drawMenu();
-	if(!keyPressed && m_DuetTimeout.get() == 0) {
+	if (m_stage->start_default()) {
 		m_menu.action(getGame());
 	}
 	std::string songinfo = m_song->artist + " - " + m_song->title;
@@ -603,49 +559,13 @@ void ScreenSing::draw() {
 }
 
 void ScreenSing::drawMenu() {
-	if (m_menu.empty()) return;
 	auto& window = getGame().getWindow();
-	// Some helper vars
-	ThemeInstrumentMenu& th = *m_menuTheme;
-	const auto cur = &m_menu.current();
-	float w = m_menu.dimensions.w();
-	const float txth = th.option_selected.h();
-	const float step = txth * 0.85f;
-	const float h = static_cast<float>(m_menu.getOptions().size()) * step + step;
-	float y = -h * .5f + step;
-	float x = -w * .5f + step;
-	// Background
-	th.bg.dimensions.middle(0).center(0).stretch(w, h);
-	th.bg.draw(window);
-	// Loop through menu items
-	w = 0;
-	std::size_t player = 0;
 	auto& analyzers = m_audio.analyzers();
-	for (MenuOptions::const_iterator it = m_menu.begin(); it != m_menu.end(); ++it) {
-		// Pick the font object
-		SvgTxtTheme* txt = &th.option_selected;
-		if (cur != &*it)
-			txt = &(th.getCachedOption(it->getName()));
-		// Set dimensions and draw
-		txt->dimensions.middle(x).center(y);
-		txt->draw(window, it->getName());
-		if (it->value == &m_vocalTracks[player]) {
-			if (player < analyzers.size()) {
-				auto const color = getMicrophoneColor(analyzers[player].getId());
-				ColorTrans c(window, color);
-				m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
-				m_player_icon->draw(window);
-			}
-			player++;
-		}
-
-		w = std::max(w, txt->w() + 2 * step); // Calculate the widest entry
-		y += step;
-	}
-	if (cur->getComment() != "") {
-		th.comment.dimensions.middle(0.0f).screenBottom(-0.08f);
-		th.comment.draw(window, cur->getComment());
-	}
-	m_menu.dimensions.stretch(w, h);
+	std::size_t player = 0;
+	m_menu.drawOverlay(window, *m_menuTheme, [&](ConfigItem const* value, float x, float y) {
+		if (player >= analyzers.size() || player >= std::size(m_vocalTracks) || value != &m_vocalTracks[player]) return;
+		ColorTrans color(window, getMicrophoneColor(analyzers[player++].getId()));
+		m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
+		m_player_icon->draw(window);
+	});
 }
-

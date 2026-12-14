@@ -8,6 +8,8 @@ mod singstar;
 mod xml;
 pub use metadata::{ini_header, stepmania, txt_header};
 pub use xml::{xml_encoding, xml_header, xml_notes};
+mod timeline;
+pub use timeline::timeline;
 mod source;
 pub use source::{format, read_chart};
 mod ultrastar;
@@ -189,7 +191,25 @@ pub mod ffi {
         sections: Vec<Section>,
     }
 
+    struct Timeline {
+        sections: Vec<Section>,
+        preview: f64,
+        duration: f64,
+    }
+
+    struct Seek {
+        absolute: bool,
+        seconds: f64,
+        section: usize,
+    }
+
     extern "Rust" {
+        fn timeline() -> Timeline;
+        fn needs_duration(self: &Timeline) -> bool;
+        fn needs_preview_duration(self: &Timeline, band: bool) -> bool;
+        fn preview_start(self: &mut Timeline, band: bool, duration: f64) -> f64;
+        fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
+        fn clock_text(self: &Timeline, seconds: u32) -> String;
         fn together(tracks: &[Melody]) -> Voice;
         fn normalize(self: &mut Voice, tempos: &[Tempo]) -> Result<Summary>;
         fn initial_tempo(bpm: f32, gap: f64) -> Result<Tempo>;

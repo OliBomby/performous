@@ -2,6 +2,7 @@ use performous_core::browser::{
     ffi::{Key, Order, Tracks},
     new_browser,
 };
+use performous_core::input::ffi::{NavButton, NavMenu};
 
 fn rows() -> [Key<'static>; 4] {
     let data: [(&[u8], i64); 4] = [(b"z", 20), (b"B", 10), (b"z", 10), ("é".as_bytes(), -1)];
@@ -167,7 +168,7 @@ fn web_queries_only_change_the_order_for_recognized_pairs() {
 #[test]
 fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
     use performous_core::browser::{
-        ffi::{Action, Axis, Button, Context},
+        ffi::{Action, Context},
         screen,
     };
     let mut picker = screen();
@@ -177,25 +178,27 @@ fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
         ..Default::default()
     };
     for _ in 0..3 {
-        picker.handle(Button::Other, Axis::PrevB, context);
+        picker.handle(NavButton::NONE, NavMenu::B_PREV, context);
     }
     assert_eq!(picker.menu, 4);
-    picker.handle(Button::Start, Axis::Other, context);
+    picker.handle(NavButton::START, NavMenu::NONE, context);
     assert!(picker.jukebox);
     assert_eq!(picker.menu, 1);
-    let seek = picker.handle(Button::Other, Axis::NextB, context);
+    let seek = picker.handle(NavButton::NONE, NavMenu::B_NEXT, context);
     assert_eq!((seek.action, seek.amount), (Action::Seek, -5));
-    let page = picker.handle(Button::PageUp, Axis::Other, context);
+    let page = picker.handle(NavButton::MOREUP, NavMenu::NONE, context);
     assert_eq!((page.action, page.amount), (Action::Advance, -10));
-    picker.handle(Button::Cancel, Axis::Other, context);
+    picker.handle(NavButton::CANCEL, NavMenu::NONE, context);
     assert!(!picker.jukebox);
-    picker.handle(Button::Other, Axis::PrevB, context);
+    picker.handle(NavButton::NONE, NavMenu::B_PREV, context);
     assert_eq!(picker.menu, 2);
-    picker.handle(Button::Cancel, Axis::Other, context);
+    picker.handle(NavButton::CANCEL, NavMenu::NONE, context);
     assert_eq!(picker.menu, 1);
     for expected in [Action::ClearSearch, Action::Filter, Action::Intro] {
         assert_eq!(
-            picker.handle(Button::Cancel, Axis::Other, context).action,
+            picker
+                .handle(NavButton::CANCEL, NavMenu::NONE, context)
+                .action,
             expected
         );
         if context.searching {
@@ -209,44 +212,44 @@ fn cancel_unwinds_jukebox_menu_search_and_filter_before_leaving() {
 #[test]
 fn playlist_and_controller_input_priority() {
     use performous_core::browser::{
-        ffi::{Action, Axis, Button, Context},
+        ffi::{Action, Context},
         screen,
     };
     let mut picker = screen();
     let mut ctx = Context::default();
-    picker.handle(Button::Other, Axis::NextB, ctx);
+    picker.handle(NavButton::NONE, NavMenu::B_NEXT, ctx);
     assert_eq!(picker.menu, 0);
     assert_eq!(
-        picker.handle(Button::Start, Axis::Other, ctx).action,
+        picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
         Action::Playlist
     );
     ctx.menu_open = true;
     assert_eq!(
-        picker.handle(Button::Start, Axis::NextA, ctx).action,
+        picker.handle(NavButton::START, NavMenu::A_NEXT, ctx).action,
         Action::MenuMove
     );
     assert_eq!(
-        picker.handle(Button::Pause, Axis::NextA, ctx).action,
+        picker.handle(NavButton::PAUSE, NavMenu::A_NEXT, ctx).action,
         Action::Pause
     );
     assert_eq!(
-        picker.handle(Button::Start, Axis::Other, ctx).action,
+        picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
         Action::MenuAction
     );
     ctx.menu_open = false;
     ctx.playlist_empty = true;
     assert_eq!(
-        picker.handle(Button::Start, Axis::Other, ctx).action,
+        picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
         Action::Queue
     );
     assert_eq!(picker.menu, 1);
     assert_eq!(
-        picker.handle(Button::Start, Axis::Other, ctx).action,
+        picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
         Action::Play
     );
     ctx.empty = true;
     assert_eq!(
-        picker.handle(Button::Start, Axis::Other, ctx).action,
+        picker.handle(NavButton::START, NavMenu::NONE, ctx).action,
         Action::Idle
     );
 }
@@ -283,4 +286,61 @@ fn covers_and_overlapping_instrument_sprites() {
     assert!(!jukebox_title(3.0, 60.0, true));
     assert!(jukebox_title(58.0, 60.0, true));
     assert!(jukebox_title(10.0, 60.0, false));
+}
+
+#[test]
+fn preview_waits_for_navigation_and_distinguishes_timeout_from_eof() {
+    use performous_core::browser::{ffi::Preview, poll_library, screen};
+    let mut picker = screen();
+    assert!(!poll_library(0.299));
+    assert!(poll_library(0.3));
+    assert_eq!(picker.preview(1.0, false, true), Preview::Keep);
+    assert_eq!(picker.preview(35.0, false, false), Preview::Keep);
+    assert_eq!(picker.preview(35.1, false, false), Preview::Advance);
+    assert_eq!(picker.preview(36.0, true, true), Preview::Keep);
+    picker.jukebox = true;
+    assert_eq!(picker.preview(45.0, false, false), Preview::Keep);
+    assert_eq!(picker.preview(1.01, false, true), Preview::Restart);
+}
+
+#[test]
+fn jukebox_keeps_backspace_and_blocks_filter_shortcuts() {
+    use performous_core::browser::{ffi::Shortcut, screen};
+    let mut picker = screen();
+    assert_eq!(picker.shortcut(21, false), Shortcut::Ignore);
+    assert_eq!(picker.shortcut(21, true), Shortcut::Reload);
+    picker.shortcut(61, false);
+    for code in [21, 43, 62, 63, 64, 65] {
+        assert_eq!(picker.shortcut(code, true), Shortcut::Ignore);
+    }
+    assert_eq!(picker.shortcut(42, true), Shortcut::Backspace);
+    picker.shortcut(61, false);
+    assert_eq!(picker.shortcut(65, false), Shortcut::Dance);
+}
+
+#[test]
+fn cover_priority_and_background_animation_match_the_texture_thresholds() {
+    use performous_core::browser::{background, cover_art, ffi::CoverArt};
+    assert_eq!(cover_art(true, true, true, true, true), CoverArt::Cover);
+    assert_eq!(
+        cover_art(false, true, true, true, true),
+        CoverArt::Background
+    );
+    assert_eq!(cover_art(false, false, true, true, true), CoverArt::Dance);
+    assert_eq!(cover_art(false, false, false, true, true), CoverArt::Band);
+    assert_eq!(
+        cover_art(false, false, false, false, true),
+        CoverArt::Instrument
+    );
+    assert_eq!(
+        cover_art(false, false, false, false, false),
+        CoverArt::Singing
+    );
+    let tile = background(512.0, 1.8, 25.0);
+    assert!(!tile.zoom);
+    assert_eq!((tile.left, tile.right), (1.25, 6.25));
+    assert!(!background(1024.0, 1.1, 0.0).zoom);
+    let wide = background(513.0, 1.1001, std::f64::consts::FRAC_PI_2);
+    assert!(wide.zoom);
+    assert_eq!(wide.scale, 1.3);
 }

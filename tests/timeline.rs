@@ -1,0 +1,48 @@
+use performous_core::charts::{ffi::Section, timeline};
+
+#[test]
+fn preview_probes_only_when_needed_and_remembers_fallbacks() {
+    for (band, preview, duration, probe, expected) in [
+        (true, f64::NAN, 0.0, false, 5.0),
+        (true, 0.0, 100.0, false, 0.0),
+        (false, -1.0, 0.0, false, -1.0),
+        (false, f64::NAN, 0.99, true, 5.0),
+        (false, f64::NAN, 1.0, false, 5.0),
+        (false, f64::NAN, 49.999, false, 5.0),
+        (false, f64::NAN, 50.0, false, 30.0),
+    ] {
+        let mut song = timeline();
+        song.preview = preview;
+        song.duration = duration;
+        assert_eq!(song.needs_preview_duration(band), probe);
+        assert_eq!(song.preview_start(band, duration), expected);
+        assert!(!song.needs_preview_duration(band));
+        assert_eq!(song.preview_start(false, 240.0), expected);
+    }
+}
+
+#[test]
+fn section_seek_keeps_file_order_and_timer_waits_an_extra_second() {
+    let mut song = timeline();
+    for (begin, name) in [(0.0, "Intro"), (58.0, "Refrão"), (10.0, "Solo")] {
+        song.sections.push(Section {
+            begin,
+            name: name.into(),
+        });
+    }
+    for (time, forward, absolute, seconds) in [
+        (0.0, true, true, 58.0),
+        (58.0, true, false, 5.0),
+        (1.0, false, false, -5.0),
+        (11.0, false, true, 0.0),
+        (70.0, false, true, 10.0),
+    ] {
+        let target = song.seek(time, forward);
+        assert_eq!((target.absolute, target.seconds), (absolute, seconds));
+    }
+    song.sections.pop();
+    assert_eq!(song.clock_text(2), "00:02");
+    assert_eq!(song.clock_text(60), "01:00 - Intro");
+    assert_eq!(song.clock_text(61), "01:01 - Refrão");
+    assert_eq!(song.clock_text(6001), "100:01 - Refrão");
+}

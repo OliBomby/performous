@@ -59,7 +59,17 @@ pub mod ffi {
         value_y: f32,
     }
 
+    struct Overlay {
+        x: f32,
+        y: f32,
+        step: f32,
+        height: f32,
+        next_width: f32,
+    }
+
     extern "Rust" {
+        fn overlay(width: f32, text_height: f32, count: usize) -> Overlay;
+        fn measure(self: &mut Overlay, width: f32);
         type Intro;
         fn intro() -> Box<Intro>;
         fn start(self: &mut Intro, playback: bool) -> bool;
@@ -312,6 +322,27 @@ impl State {
             slot += 1 + usize::from(selected && show_value && style != Style::Paths);
         }
         layout
+    }
+}
+
+// The backdrop is drawn before the text is measured. A new widest label
+// affects horizontal centering on the following frame.
+pub fn overlay(width: f32, text_height: f32, count: usize) -> ffi::Overlay {
+    let step = text_height * 0.85;
+    let height = count as f32 * step + step;
+    ffi::Overlay {
+        x: -width * 0.5 + step,
+        y: -height * 0.5 + step,
+        step,
+        height,
+        next_width: 0.0,
+    }
+}
+
+impl ffi::Overlay {
+    pub fn measure(&mut self, width: f32) {
+        self.next_width = self.next_width.max(width + 2.0 * self.step);
+        self.y += self.step;
     }
 }
 

@@ -5,6 +5,11 @@
 #[cxx::bridge(namespace = "playlist")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+        #[namespace = "input"]
+        type NavMenu = crate::input::ffi::NavMenu;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song;
@@ -14,13 +19,6 @@ pub mod ffi {
         song: SharedPtr<Song>,
     }
 
-    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-    enum Button {
-        Cancel,
-        Pause,
-        Start,
-        Other,
-    }
     #[derive(Copy, Clone, PartialEq, Eq, Debug)]
     enum Action {
         Idle,
@@ -46,7 +44,7 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn handle(self: &mut Viewer, button: Button, direction: i32, overlay: bool) -> Action;
+        fn handle(self: &mut Viewer, button: NavButton, axis: NavMenu, overlay: bool) -> Action;
         fn timed_out(self: &Viewer, remaining: f64) -> bool;
         fn caption(
             self: &mut Schedule,
@@ -70,8 +68,9 @@ pub mod ffi {
     }
 }
 
+use crate::input::ffi::{NavButton, NavMenu};
 use cxx::SharedPtr;
-use ffi::{Action, Button, Covers, Entry, Schedule, Song, Viewer};
+use ffi::{Action, Covers, Entry, Schedule, Song, Viewer};
 
 pub struct Queue {
     songs: Vec<Entry>,
@@ -139,16 +138,16 @@ impl Queue {
 }
 
 impl Viewer {
-    pub fn handle(&mut self, button: Button, direction: i32, overlay: bool) -> Action {
+    pub fn handle(&mut self, button: NavButton, axis: NavMenu, overlay: bool) -> Action {
         // Every navigation event cancels auto-advance, even an unmapped button.
         self.interrupted = true;
         match button {
-            Button::Cancel if overlay => Action::Close,
-            Button::Cancel => Action::Options,
-            Button::Pause => Action::Pause,
-            Button::Start => Action::Activate,
-            _ if direction < 0 => Action::Previous,
-            _ if direction > 0 => Action::Next,
+            NavButton::CANCEL if overlay => Action::Close,
+            NavButton::CANCEL => Action::Options,
+            NavButton::PAUSE => Action::Pause,
+            NavButton::START => Action::Activate,
+            _ if matches!(axis, NavMenu::A_PREV | NavMenu::B_PREV) => Action::Previous,
+            _ if matches!(axis, NavMenu::A_NEXT | NavMenu::B_NEXT) => Action::Next,
             _ => Action::Idle,
         }
     }

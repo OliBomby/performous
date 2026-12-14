@@ -13,7 +13,7 @@
 #include "theme.hh"
 #include "configuration.hh"
 #include <vector>
-#include <unordered_map>
+#include "song_covers.hh"
 
 class Audio;
 class Database;
@@ -44,10 +44,8 @@ private:
 	void createSongListMenu();
 	void createEscMenu();
 	void createSongMenu(unsigned songNumber);
-	void drawMenu();
-	Texture* loadTextureFromMap(fs::path path);
 	Backgrounds& m_backgrounds;
-	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;
+	SongCovers m_covers;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	std::unique_ptr<ThemePlaylistScreen> theme;
 	std::unique_ptr<Texture> m_background;
@@ -56,11 +54,6 @@ private:
 	void draw_menu_options();
 	bool playNext();
 	playlist::Viewer m_viewer{};
-	Texture& getCover(Song const& song);
-	std::unique_ptr<Texture> m_singCover;
-	std::unique_ptr<Texture> m_instrumentCover;
-	std::unique_ptr<Texture> m_bandCover;
-	std::unique_ptr<Texture> m_danceCover;
 	std::unique_ptr<Webcam> m_cam;
 };
 

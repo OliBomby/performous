@@ -195,3 +195,44 @@ fn timer_handles_loading_and_prompts_switch_after_display() {
         Prompt::None
     );
 }
+
+#[test]
+fn voice_menu_alternates_and_combined_mode_keeps_one_selector() {
+    assert_eq!(voice_menu(0, 1, true).defaults, [Voice::Default]);
+    let duet = voice_menu(3, 3, true);
+    assert!(duet.choose_mode && !duet.start);
+    assert_eq!(duet.defaults, [Voice::Lead, Voice::Second, Voice::Lead]);
+    let shared = voice_menu(3, 3, false);
+    assert!(shared.choose_mode);
+    assert_eq!(shared.defaults, [Voice::Together]);
+    assert!(voice_menu(1, 0, true).start);
+    assert!(!voice_menu(1, 2, true).choose_mode);
+}
+
+#[test]
+fn each_mic_scores_but_shared_tracks_draw_only_once_in_player_order() {
+    let duet = voices(&[2, 0, 2, 1], true, 3);
+    assert_eq!(duet.selected, [2, 0, 2, 1]);
+    assert_eq!(duet.visible, [2, 0, 1]);
+    assert!(duet.combined);
+    let same = voices(&[2, 1, 1], false, 3);
+    assert_eq!(same.selected, [2, 2, 2]);
+    assert_eq!(same.visible, [2]);
+    assert!(!same.combined);
+    assert!(!voices(&[1, 1], true, 2).combined);
+    assert_eq!(voices(&[], true, 2).visible, [0]);
+    assert!(voices(&[], true, 0).visible.is_empty());
+}
+
+#[test]
+fn backdrop_fill_precedes_video_and_borders_use_the_rendered_aspect() {
+    let background = backdrop(true, 1.33, true);
+    assert!(!background.fill);
+    assert_eq!(background.border(0.0), 0.5 / 1.33 + 0.2);
+    assert_eq!(background.border(1.7), 0.5 / 1.7 + 0.2);
+    assert_eq!(background.border(5.0), 0.5 / 2.35 + 0.2);
+    assert!(backdrop(true, 1.5, true).fill);
+    assert!(!backdrop(true, 2.35, false).fill);
+    assert!(backdrop(true, 2.36, false).fill);
+    assert_eq!(backdrop(false, 0.0, false).border(0.0), 0.5 / 2.35 + 0.2);
+}

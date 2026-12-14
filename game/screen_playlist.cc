@@ -42,10 +42,7 @@ void ScreenPlaylist::prepare() {
 void ScreenPlaylist::reloadGL() {
 	theme = std::make_unique<ThemePlaylistScreen>();
 	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
-	m_singCover = std::make_unique<Texture>(findFile("no_cover.svg"));
-	m_instrumentCover = std::make_unique<Texture>(findFile("instrument_cover.svg"));
-	m_bandCover = std::make_unique<Texture>(findFile("band_cover.svg"));
-	m_danceCover = std::make_unique<Texture>(findFile("dance_cover.svg"));
+	m_covers.reload();
 }
 
 void ScreenPlaylist::exit() {
@@ -60,23 +57,9 @@ void ScreenPlaylist::exit() {
 
 
 void ScreenPlaylist::manageEvent(input::NavEvent const& event) {
-	using namespace input;
 	using playlist::Action;
-	auto button = playlist::Button::Other;
-	switch (event.button) {
-		case NavButton::CANCEL: button = playlist::Button::Cancel; break;
-		case NavButton::START: button = playlist::Button::Start; break;
-		case NavButton::PAUSE: button = playlist::Button::Pause; break;
-		default: break;
-	}
-	int direction = 0;
-	switch (event.menu) {
-		case NavMenu::A_PREV: case NavMenu::B_PREV: direction = -1; break;
-		case NavMenu::A_NEXT: case NavMenu::B_NEXT: direction = 1; break;
-		default: break;
-	}
 	Menu& menu = overlay_menu.isOpen() ? overlay_menu : songlist_menu;
-	switch (m_viewer.handle(button, direction, overlay_menu.isOpen())) {
+	switch (m_viewer.handle(event.button, event.menu, overlay_menu.isOpen())) {
 		case Action::Close: overlay_menu.close(); break;
 		case Action::Options: createEscMenu(); overlay_menu.open(); break;
 		case Action::Pause: m_audio.togglePause(); break;
@@ -120,13 +103,13 @@ void ScreenPlaylist::draw() {
 	draw_menu_options();
 	//menu on top of everything
 	if (overlay_menu.isOpen()) {
-		drawMenu();
+		overlay_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
 	}
 	if (getGame().getCurrentPlayList().takeRemoteEdit()) createSongListMenu();
 	auto snapshot = getGame().getCurrentPlayList().snapshot();
 	auto covers = playlist::covers(snapshot->size());
 	for (std::size_t i = covers.count; i > 0; --i) {
-		Texture& s = getCover(*snapshot->at(i - 1));
+		Texture& s = m_covers.get(*snapshot->at(i - 1));
 		using namespace glmath;
 		Transform trans(window,
 		  translate(vec3(covers.x[i - 1], 0.045f, 0.0f))
@@ -135,37 +118,6 @@ void ScreenPlaylist::draw() {
 		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
 		s.draw(window);
 	}
-}
-
-Texture* ScreenPlaylist::loadTextureFromMap(fs::path path) {
-	if(m_covers.find(path) == m_covers.end()) {
-		m_covers.insert({ path, std::make_unique<Texture>(path) });
-	}
-	try {
-		return m_covers.at(path).get();
-	} catch (std::exception const&) {}
-	return nullptr;
-}
-
-Texture& ScreenPlaylist::getCover(Song const& song) {
-	Texture* cover = nullptr;
-	// Fetch cover image from cache or try loading it
-	if (!song.cover.empty()) cover = loadTextureFromMap(song.cover);
-	// Fallback to background image as cover if needed
-	if (!cover && !song.background.empty()) cover = loadTextureFromMap(song.background);
-	// Use empty cover
-	if (!cover) {
-		if(song.hasDance()) {
-			cover = m_danceCover.get();
-		} else if(song.hasDrums()) {
-			cover = m_bandCover.get();
-		} else {
-			size_t tracks = song.instrumentTracks.parts.size();
-			if (tracks == 0) cover = m_singCover.get();
-			else cover = m_instrumentCover.get();
-		}
-	}
-	return *cover;
 }
 
 void ScreenPlaylist::createEscMenu() {
@@ -187,41 +139,6 @@ void ScreenPlaylist::createEscMenu() {
 	overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))).call([this]() {
 		overlay_menu.close();
 	});
-}
-
-void ScreenPlaylist::drawMenu() {
-	if (overlay_menu.empty()) return;
-	auto& window = getGame().getWindow();
-	// Some helper vars
-	ThemeInstrumentMenu& th = *m_menuTheme;
-	const auto cur = &overlay_menu.current();
-	float w = overlay_menu.dimensions.w();
-	const float txth = th.option_selected.h();
-	const float step = txth * 0.85f;
-	const float h = static_cast<float>(overlay_menu.getOptions().size()) * step + step;
-	float y = -h * .5f + step;
-	float x = -w * .5f + step;
-	// Background
-	th.bg.dimensions.middle(0).center(0).stretch(w, h);
-	th.bg.draw(window);
-	// Loop through menu items
-	w = 0;
-	for (MenuOptions::const_iterator it = overlay_menu.begin(); it != overlay_menu.end(); ++it) {
-		// Pick the font object
-		SvgTxtTheme* txt = &th.option_selected;
-		if (cur != &*it)
-			txt = &(th.getCachedOption(it->getName()));
-		// Set dimensions and draw
-		txt->dimensions.middle(x).center(y);
-		txt->draw(window, it->getName());
-		w = std::max(w, txt->w() + 2 * step); // Calculate the widest entry
-		y += step;
-	}
-	if (cur->getComment() != "") {
-		th.comment.dimensions.middle(0).screenBottom(-0.12f);
-		th.comment.draw(window, cur->getComment());
-	}
-	overlay_menu.dimensions.stretch(w, h);
 }
 
 void ScreenPlaylist::draw_menu_options() {

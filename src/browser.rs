@@ -2,9 +2,11 @@
 //! objects and provides byte slices into their metadata for a single sort.
 mod input;
 mod layout;
+mod preview;
 use ffi::{Key, Order, Tracks};
 pub use input::screen;
 pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
+pub use preview::{background, cover_art, poll_library};
 use std::cmp::Reverse;
 
 #[allow(unsafe_code)]
@@ -85,24 +87,44 @@ pub mod ffi {
         info: i32,
         jukebox: bool,
     }
-    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-    enum Button {
-        Other,
-        Start,
-        Cancel,
-        Pause,
-        Home,
-        End,
-        PageUp,
-        PageDown,
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+        #[namespace = "input"]
+        type NavMenu = crate::input::ffi::NavMenu;
     }
-    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-    enum Axis {
-        Other,
-        PrevA,
-        NextA,
-        PrevB,
-        NextB,
+    #[derive(Debug, PartialEq, Eq)]
+    enum Shortcut {
+        Ignore,
+        Backspace,
+        Reload,
+        Sort,
+        Vocals,
+        Band,
+        FullBand,
+        Dance,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Preview {
+        Keep,
+        Advance,
+        Restart,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum CoverArt {
+        Cover,
+        Background,
+        Dance,
+        Band,
+        Instrument,
+        Singing,
+    }
+    struct Background {
+        zoom: bool,
+        scale: f32,
+        left: f32,
+        right: f32,
     }
     #[derive(Copy, Clone, Debug, Default)]
     struct Context {
@@ -136,7 +158,19 @@ pub mod ffi {
     }
     extern "Rust" {
         fn screen() -> Screen;
-        fn handle(self: &mut Screen, button: Button, axis: Axis, context: Context) -> Command;
+        fn handle(self: &mut Screen, button: NavButton, axis: NavMenu, context: Context)
+        -> Command;
+        fn shortcut(self: &mut Screen, scancode: u32, modifier: bool) -> Shortcut;
+        fn poll_library(idle: f64) -> bool;
+        fn preview(self: &Screen, idle: f64, paused: bool, ended: bool) -> Preview;
+        fn background(width: f32, aspect: f32, clock: f64) -> Background;
+        fn cover_art(
+            cover: bool,
+            background: bool,
+            dance: bool,
+            drums: bool,
+            instruments: bool,
+        ) -> CoverArt;
         fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter: f64) -> f32;
         fn covers(
             position: f64,

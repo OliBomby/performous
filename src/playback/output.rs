@@ -104,6 +104,17 @@ impl Output {
         controls.pending.is_some() || !controls.playing.is_empty()
     }
 
+    // Check both values on the same transport, even across a callback
+    // switching from a pending preview to the next song.
+    pub fn ended(&self) -> bool {
+        let controls = self.controls();
+        controls.pending.is_none()
+            && controls
+                .playing
+                .first()
+                .is_none_or(|t| t.position() > t.duration())
+    }
+
     pub fn pause(&self, state: bool) {
         self.paused.store(state, Ordering::Release);
     }

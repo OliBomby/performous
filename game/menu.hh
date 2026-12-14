@@ -10,6 +10,7 @@
 #include <vector>
 
 class Texture;
+class ThemeInstrumentMenu;
 class MenuOption;
 class Menu;
 
@@ -113,6 +114,8 @@ public:
 	MenuOptions const& getOptions() const { return options(root_options); }
 	menus::Layout layout(menus::Style style, double depth, double selection) const;
 
+	using DrawIcon = std::function<void(ConfigItem const*, float, float)>;
+	void drawOverlay(Window& window, ThemeInstrumentMenu& theme, DrawIcon const& icon = {});
 	Dimensions dimensions;
 
 private:

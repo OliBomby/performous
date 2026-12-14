@@ -1,18 +1,19 @@
 use performous_core::playlist::{
     covers,
-    ffi::{Action, Button, Schedule, Viewer},
+    ffi::{Action, Schedule, Viewer},
 };
 
 #[test]
 fn navigation_cancels_the_countdown_and_button_takes_precedence() {
+    use performous_core::input::ffi::{NavButton, NavMenu};
     for (button, dir, overlay, expected) in [
-        (Button::Cancel, 1, true, Action::Close),
-        (Button::Cancel, -1, false, Action::Options),
-        (Button::Pause, 1, false, Action::Pause),
-        (Button::Start, -1, true, Action::Activate),
-        (Button::Other, -1, true, Action::Previous),
-        (Button::Other, 1, false, Action::Next),
-        (Button::Other, 0, false, Action::Idle),
+        (NavButton::CANCEL, NavMenu::B_NEXT, true, Action::Close),
+        (NavButton::CANCEL, NavMenu::A_PREV, false, Action::Options),
+        (NavButton::PAUSE, NavMenu::B_NEXT, false, Action::Pause),
+        (NavButton::START, NavMenu::A_PREV, true, Action::Activate),
+        (NavButton::NONE, NavMenu::A_PREV, true, Action::Previous),
+        (NavButton::NONE, NavMenu::B_NEXT, false, Action::Next),
+        (NavButton::NONE, NavMenu::NONE, false, Action::Idle),
     ] {
         let mut screen = Viewer::default();
         assert!(!screen.timed_out(0.001));

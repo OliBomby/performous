@@ -10,7 +10,7 @@
 #include "video.hh"
 #include "playlist.hh"
 #include "menu.hh"
-#include <unordered_map>
+#include "song_covers.hh"
 
 class Audio;
 class PreviewBeats;
@@ -36,17 +36,14 @@ public:
 	void prepare();
 	void draw();
 	void drawCovers(); ///< draw the cover browser
-	Texture& getCover(Song const& song); ///< get appropriate cover image for the song (incl. no cover)
 	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
 private:
 	void drawInstruments(Dimensions dim) const;
 	void drawMultimedia();
 	void update();
-	void drawMenu();
 	bool addSong(); ///< Add current song to playlist. Returns true if the playlist was empty.
 	void sing(); ///< Enter singing screen with current playlist.
 	void createPlaylistMenu();
-	Texture* loadTextureFromMap(fs::path path);
 	std::string getHighScoreText() const;
 
 	Audio& m_audio;
@@ -61,13 +58,9 @@ private:
 	AnimValue m_clock;
 	AnimValue m_idleTimer;
 	TextInput m_search;
-	std::unique_ptr<Texture> m_singCover;
-	std::unique_ptr<Texture> m_instrumentCover;
-	std::unique_ptr<Texture> m_bandCover;
-	std::unique_ptr<Texture> m_danceCover;
 	std::unique_ptr<Texture> m_instrumentList;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
-	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;
+	SongCovers m_covers;
 	browser::Screen m_picker = browser::screen();
 	Menu m_menu;
 };

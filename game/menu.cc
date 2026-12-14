@@ -7,6 +7,7 @@
 #include "log.hh"
 #include "screen.hh"
 #include "texture.hh"
+#include "theme.hh"
 
 MenuOption::MenuOption(std::string const& nm, std::string const& comm, MenuImage img):
   type(), value(), newValue(), callback(), image(img), name(nm), comment(comm), namePtr(), commentPtr()
@@ -154,4 +155,26 @@ void Menu::clear(bool save_root) {
 
 void Menu::closeSubmenu() {
 	m_state.back();
+}
+
+void Menu::drawOverlay(Window& window, ThemeInstrumentMenu& theme, DrawIcon const& icon) {
+	if (empty()) return;
+	auto const& selected = current();
+	auto const& items = getOptions();
+	auto panel = menus::overlay(dimensions.w(), theme.option_selected.h(), items.size());
+	theme.bg.dimensions.middle().center().stretch(dimensions.w(), panel.height);
+	theme.bg.draw(window);
+	for (auto const& item: items) {
+		auto name = item.getName();
+		auto& text = &item == &selected ? theme.option_selected : theme.getCachedOption(name);
+		text.dimensions.middle(panel.x).center(panel.y);
+		text.draw(window, name);
+		if (icon) icon(item.value, panel.x, panel.y);
+		panel.measure(text.w());
+	}
+	if (!selected.getComment().empty()) {
+		theme.comment.dimensions.middle().screenBottom(icon ? -0.08f : -0.12f);
+		theme.comment.draw(window, selected.getComment());
+	}
+	dimensions.stretch(panel.next_width, panel.height);
 }

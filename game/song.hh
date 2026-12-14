@@ -102,18 +102,11 @@ public:
 	double start = 0.0; ///< start of song
 	double end = 0.0; ///< end of song
 	int year = 0; ///< year song was released
-	double preview_start = getNaN(); ///< starting time for the preview
-	double m_duration = 0.0;
+	charts::Timeline timeline = charts::timeline();
 	using Beats = std::vector<double>;
 	Beats beats; ///< related to instrument and dance
 	bool hasBRE = false; ///< is there a Big Rock Ending? (used for drums only)
 	std::string b0rked; ///< Is something broken? (so that user can be notified)
-	struct SongSection {
-		std::string name;
-		double begin;
-		SongSection(std::string const& name, const double begin): name(name), begin(begin) {}
-	};
-	std::vector<SongSection> songsections; ///< vector of song sections
 	int randomIdx = 0; ///< sorting index used for random order
 	std::int64_t mtime = 0; ///< modification time of song file (for cache invalidation)
 
@@ -142,8 +135,6 @@ public:
 	bool hasVocals() const { return !vocalTracks.empty(); }
 	bool hasDuet() const { return vocalTracks.size() > 1; }
 	bool hasControllers() const { return !danceTracks.tracks.empty() || !instrumentTracks.parts.empty(); }
-	bool getNextSection(double pos, SongSection &section);
-	bool getPrevSection(double pos, SongSection &section);
 	double getPreviewStart();
 
 	bool isBroken() const;

@@ -25,8 +25,10 @@ fn queue(bus: &Output, frame: [i16; 2], fade: f64) -> Box<Ticket> {
 fn replacing_a_preload_cancels_the_old_song_and_queued_commands() {
     let bus = output();
     assert!(!bus.playing());
+    assert!(bus.ended());
     let first = queue(&bus, [32767, 0], 0.);
     assert!(bus.playing());
+    assert!(!bus.ended());
     assert!(bus.duration().is_nan());
     bus.track_level("guitar".into(), 0.);
     let second = queue(&bus, [0, 32767], 0.);

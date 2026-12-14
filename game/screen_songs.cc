@@ -19,8 +19,6 @@
 #include <mutex>
 #include <sstream>
 
-static const double IDLE_TIMEOUT = 35.0; // seconds
-
 ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
   Screen(game, name), m_audio(audio), m_songs(songs), m_database(database)
 {
@@ -43,10 +41,7 @@ void ScreenSongs::reloadGL() {
 	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
 	m_songbg_default = std::make_unique<Texture>(findFile("songs_bg_default.svg"));
 	m_songbg_ground = std::make_unique<Texture>(findFile("songs_bg_ground.svg"));
-	m_singCover = std::make_unique<Texture>(findFile("no_cover.svg"));
-	m_instrumentCover = std::make_unique<Texture>(findFile("instrument_cover.svg"));
-	m_bandCover = std::make_unique<Texture>(findFile("band_cover.svg"));
-	m_danceCover = std::make_unique<Texture>(findFile("dance_cover.svg"));
+	m_covers.reload();
 	m_instrumentList = std::make_unique<Texture>(findFile("instruments.svg"));
 }
 
@@ -54,10 +49,6 @@ void ScreenSongs::exit() {
 	m_covers.clear();
 	m_menu.clear();
 	m_menuTheme.reset();
-	m_singCover.reset();
-	m_instrumentCover.reset();
-	m_danceCover.reset();
-	m_bandCover.reset();
 	m_instrumentList.reset();
 	theme.reset();
 	m_video.reset();
@@ -69,37 +60,10 @@ void ScreenSongs::exit() {
 	m_previewBeats.reset();
 }
 
-namespace {
-	browser::Button pickerButton(input::NavButton button) {
-		using browser::Button;
-		switch (button) {
-			case input::NavButton::START: return Button::Start;
-			case input::NavButton::CANCEL: return Button::Cancel;
-			case input::NavButton::PAUSE: return Button::Pause;
-			case input::NavButton::HOME: return Button::Home;
-			case input::NavButton::END: return Button::End;
-			case input::NavButton::MOREUP: return Button::PageUp;
-			case input::NavButton::MOREDOWN: return Button::PageDown;
-			default: return Button::Other;
-		}
-	}
-
-	browser::Axis pickerAxis(input::NavMenu menu) {
-		using browser::Axis;
-		switch (menu) {
-			case input::NavMenu::A_PREV: return Axis::PrevA;
-			case input::NavMenu::A_NEXT: return Axis::NextA;
-			case input::NavMenu::B_PREV: return Axis::PrevB;
-			case input::NavMenu::B_NEXT: return Axis::NextB;
-			default: return Axis::Other;
-		}
-	}
-}
-
 void ScreenSongs::manageEvent(input::NavEvent const& event) {
 	using browser::Action;
 	m_idleTimer.setValue(0.0);
-	auto command = m_picker.handle(pickerButton(event.button), pickerAxis(event.menu),
+	auto command = m_picker.handle(event.button, event.menu,
 		{m_menu.isOpen(), m_songs.empty(), !m_search.text.empty(), m_songs.typeNum() != 0,
 		 getGame().getCurrentPlayList().isEmpty()});
 	switch (command.action) {
@@ -127,25 +91,17 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 		m_songs.setFilter(m_search.text);
 	}
 	else if (event.type == SDL_KEYDOWN) {
-		SDL_Keysym keysym = event.key.keysym;
-		int key = keysym.scancode;
-		std::uint16_t mod = event.key.keysym.mod;
-		if (key == SDL_SCANCODE_F4) m_picker.jukebox = !m_picker.jukebox;
-		else if (key == SDL_SCANCODE_BACKSPACE) {
-			m_search.backspace();
-			m_songs.setFilter(m_search.text);
-		}
-		else if (!m_picker.jukebox) {
-			if (key == SDL_SCANCODE_R && mod & Platform::shortcutModifier()) {
-				m_songs.reload();
-				m_songs.setFilter(m_search.text);
-				}
-			// Shortcut keys for accessing different type filter modes.
-			if (key == SDL_SCANCODE_TAB) m_songs.sortChange(getGame(), Songs::SortChange::FORWARD);
-			if (key == SDL_SCANCODE_F5) m_songs.typeCycle(2);
-			if (key == SDL_SCANCODE_F6) m_songs.typeCycle(3);
-			if (key == SDL_SCANCODE_F7) m_songs.typeCycle(4);
-			if (key == SDL_SCANCODE_F8) m_songs.typeCycle(1);
+		auto const& key = event.key.keysym;
+		using browser::Shortcut;
+		switch (m_picker.shortcut(key.scancode, key.mod & Platform::shortcutModifier())) {
+			case Shortcut::Ignore: break;
+			case Shortcut::Backspace: m_search.backspace(); m_songs.setFilter(m_search.text); break;
+			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_search.text); break;
+			case Shortcut::Sort: m_songs.sortChange(getGame(), Songs::SortChange::FORWARD); break;
+			case Shortcut::Vocals: m_songs.typeCycle(2); break;
+			case Shortcut::Band: m_songs.typeCycle(3); break;
+			case Shortcut::FullBand: m_songs.typeCycle(4); break;
+			case Shortcut::Dance: m_songs.typeCycle(1); break;
 		}
 	}
 	if (m_songs.empty()) m_picker.jukebox = false;
@@ -157,30 +113,20 @@ void ScreenSongs::update() {
 		auto beats = m_previewBeats->take();
 		m_previewSong->beats.insert(m_previewSong->beats.end(), beats.begin(), beats.end());
 	}
-	if (m_idleTimer.get() < 0.3) return;  // Only update when the user gives us a break
-	m_songs.update(); // Poll for new songs
-	bool songChange = false;  // Do we need to switch songs?
-	// Automatic song browsing
-	if (!m_audio.isPaused() && m_idleTimer.get() > 1.0) {
-		// If playback has ended or hasn't started
-		if (!m_audio.isPlaying() || m_audio.getPosition() > m_audio.getLength()) {
-			songChange = true;  // Force reload even if the music happens to stay the same
-		}
-		// If the above, or if in regular mode and idle too long, advance to next song
-		if (songChange || (!m_picker.jukebox && m_idleTimer.get() > IDLE_TIMEOUT)) {
-			m_songs.advance(1);
-			m_idleTimer.setValue(0.0);
-		}
+	if (!browser::poll_library(m_idleTimer.get())) return;
+	m_songs.update();
+	auto action = m_picker.preview(m_idleTimer.get(), m_audio.isPaused(), m_audio.output().ended());
+	if (action != browser::Preview::Keep) {
+		m_songs.advance(1);
+		m_idleTimer.setValue(0.0);
 	}
-	// Check out if the music has changed
-	std::shared_ptr<Song> song = m_songs.currentPtr();
-	Song::MusicFiles music;
-	if (song) music = song->music;
-	if (m_playing != music) songChange = true;
-	// Switch songs if needed, only when the user is not browsing for a moment
-	if (!songChange) return;
+	auto song = m_songs.currentPtr();
+	// A finished preview must restart even when the next entry uses the same files.
+	if (action != browser::Preview::Restart && (song ? m_playing == song->music : m_playing.empty())) return;
+	// Loading controller charts may add files. Play the header's set, as before.
+	auto music = song ? song->music : Song::MusicFiles{};
 	if (song && song->hasControllers()) { song->loadNotes(); } // Needed for BPM info.
-	m_playing = music;
+	m_playing = std::move(music);
 	// Clear the old content and load new content if available
 	m_songbg.reset(); m_video.reset();
 	double pstart = (!m_picker.jukebox && song ? song->getPreviewStart() : 0.0);
@@ -189,7 +135,7 @@ void ScreenSongs::update() {
 	if (song && pstart > 0.0 && !song->hasControllers()) {
 		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->beats.empty());
 	}
-	m_audio.playMusic(getGame(), music, true, 1.0, pstart, m_previewBeats);
+	m_audio.playMusic(getGame(), m_playing, true, 1.0, pstart, m_previewBeats);
 	if (song) {
 		fs::path const& background = song->background.empty() ? song->cover : song->background;
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(background); } catch (std::exception const&) {}
@@ -232,7 +178,7 @@ void ScreenSongs::drawJukebox() {
 		Song& song = m_songs.current();
 		// Draw the cover
 		Texture* cover = nullptr;
-		if (!song.cover.empty()) cover = loadTextureFromMap(song.cover);
+		if (!song.cover.empty()) cover = &m_covers.load(song.cover);
 		if (cover && !cover->empty()) {
 			Texture& s = *cover;
 			s.dimensions.left(theme->song.dimensions.x1()).top(theme->song.dimensions.y2() + 0.05f).fitInside(0.15f, 0.15f);
@@ -251,15 +197,12 @@ void ScreenSongs::drawMultimedia() {
 		double time = clamp(m_audio.getPosition() - config["audio/video_delay"].f(), 0.0, length);
 		m_songbg_default->draw(window);   // Default bg
 		if (m_songbg.get() && !m_video.get()) {
-			if (m_songbg->width() > 512 && m_songbg->dimensions.ar() > 1.1f) {
-				// Full screen mode
-				float s = static_cast<float>(sin(m_clock.get()) * 0.15 + 1.15);
-				Transform sc(window, glmath::scale(glmath::vec3(s, s, s)));
+			auto bg = browser::background(m_songbg->width(), m_songbg->dimensions.ar(), m_clock.get());
+			if (bg.zoom) {
+				Transform sc(window, glmath::scale(glmath::vec3(bg.scale, bg.scale, bg.scale)));
 				m_songbg->draw(window);
 			} else {
-				// Low res texture or cover image, render in tiled mode
-				double x = 0.05 * m_clock.get();
-				m_songbg->draw(window, m_songbg->dimensions, TexCoords(static_cast<float>(x), 0.0f, static_cast<float>(x + 5.0), 5.0f));
+				m_songbg->draw(window, m_songbg->dimensions, TexCoords(bg.left, 0.0f, bg.right, 5.0f));
 			}
 		}
 		if (m_video.get()) m_video->render(window, time);
@@ -326,7 +269,7 @@ void ScreenSongs::draw() {
 		theme->hiscores.draw(window, hiscore);
 	}
 	// Menus on top of everything
-	if (m_menu.isOpen()) drawMenu();
+	if (m_menu.isOpen()) m_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
 }
 
 
@@ -400,7 +343,7 @@ void ScreenSongs::drawCovers() {
 	auto covers = browser::covers(position, selected, m_songs.size(), virtH(), beat);
 	for (std::size_t i = 0; i < covers.count; ++i) {
 		auto const& cover = covers.entries[i];
-		Texture& s = getCover(*m_songs[cover.index]);
+		Texture& s = m_covers.get(*m_songs[cover.index]);
 		float c = cover.brightness;
 		using namespace glmath;
 		Transform trans(window, translate(vec3(cover.x, cover.y, cover.z)) * rotate(cover.angle, vec3(0.0f, 1.0f, 0.0f)));
@@ -419,44 +362,13 @@ void ScreenSongs::drawCovers() {
 	float c = static_cast<float>(m_picker.menu == 0 /* Playlist */ ? beat : 1.0);
 	ColorTrans c1(window, Color(c, c, c));
 	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
-		Texture& s = getCover(*playlist[i]);
+		Texture& s = m_covers.get(*playlist[i]);
 		auto cover = browser::queued_cover(i, playlist.size());
 		using namespace glmath;
 		Transform trans(window, translate(vec3(cover.x, cover.y, cover.z)) * rotate(cover.angle, vec3(0.0f, 1.0f, 0.0f)));
 		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
 		s.draw(window);
 	}
-}
-
-Texture* ScreenSongs::loadTextureFromMap(fs::path path) {
-	if(m_covers.find(path) == m_covers.end()) {
-		m_covers.insert({ path, std::make_unique<Texture>(path) });
-	}
-	try {
-		return m_covers.at(path).get();
-	} catch (std::exception const&) {}
-	return nullptr;
-}
-
-Texture& ScreenSongs::getCover(Song const& song) {
-	Texture* cover = nullptr;
-	// Fetch cover image from cache or try loading it
-	if (!song.cover.empty()) cover = loadTextureFromMap(song.cover);
-	// Fallback to background image as cover if needed
-	if (!cover && !song.background.empty()) cover = loadTextureFromMap(song.background);
-	// Use empty cover
-	if (!cover) {
-		if(song.hasDance()) {
-			cover = m_danceCover.get();
-		} else if(song.hasDrums()) {
-			cover = m_bandCover.get();
-		} else {
-			size_t tracks = song.instrumentTracks.parts.size();
-			if (tracks == 0) cover = m_singCover.get();
-			else cover = m_instrumentCover.get();
-		}
-	}
-	return *cover;
 }
 
 namespace {
@@ -487,41 +399,6 @@ void ScreenSongs::drawInstruments(Dimensions dim) const {
 		auto const& icon = layout.entries[i];
 		drawIcon(icon.sprite, dim.left(icon.x));
 	}
-}
-
-void ScreenSongs::drawMenu() {
-	if (m_menu.empty()) return;
-	auto& window = getGame().getWindow();
-	// Some helper vars
-	ThemeInstrumentMenu& th = *m_menuTheme;
-	const auto cur = &m_menu.current();
-	float w = m_menu.dimensions.w();
-	const float txth = th.option_selected.h();
-	const float step = txth * 0.85f;
-	const float h = static_cast<float>(m_menu.getOptions().size()) * step + step;
-	float y = -h * .5f + step;
-	float x = -w * .5f + step;
-	// Background
-	th.bg.dimensions.middle(0).center(0).stretch(w, h);
-	th.bg.draw(window);
-	// Loop through menu items
-	w = 0;
-	for (MenuOptions::const_iterator it = m_menu.begin(); it != m_menu.end(); ++it) {
-		// Pick the font object
-		SvgTxtTheme* txt = &th.option_selected;
-		if (cur != &*it)
-			txt = &(th.getCachedOption(it->getName()));
-		// Set dimensions and draw
-		txt->dimensions.middle(x).center(y);
-		txt->draw(window, it->getName());
-		w = std::max(w, txt->w() + 2 * step); // Calculate the widest entry
-		y += step;
-	}
-	if (cur->getComment() != "") {
-		th.comment.dimensions.middle(0).screenBottom(-0.12f);
-		th.comment.draw(window, cur->getComment());
-	}
-	m_menu.dimensions.stretch(w, h);
 }
 
 void ScreenSongs::createPlaylistMenu() {

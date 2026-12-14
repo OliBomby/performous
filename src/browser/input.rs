@@ -1,5 +1,6 @@
 //! Controller priority and transitions for the song picker and jukebox.
-use super::ffi::{Action, Axis, Button, Command, Context, Screen};
+use super::ffi::{Action, Command, Context, Screen, Shortcut};
+use crate::input::ffi::{NavButton, NavMenu};
 
 pub fn screen() -> Screen {
     Screen {
@@ -14,13 +15,13 @@ fn command(action: Action, amount: i32) -> Command {
 }
 
 impl Screen {
-    pub fn handle(&mut self, button: Button, axis: Axis, context: Context) -> Command {
+    pub fn handle(&mut self, button: NavButton, axis: NavMenu, context: Context) -> Command {
         let idle = command(Action::Idle, 0);
-        if button == Button::Pause {
+        if button == NavButton::PAUSE {
             return command(Action::Pause, 0);
         }
-        if matches!(axis, Axis::PrevA | Axis::NextA) {
-            let dir = if axis == Axis::PrevA { -1 } else { 1 };
+        if matches!(axis, NavMenu::A_PREV | NavMenu::A_NEXT) {
+            let dir = if axis == NavMenu::A_PREV { -1 } else { 1 };
             if context.menu_open {
                 return command(Action::MenuMove, dir);
             }
@@ -37,25 +38,25 @@ impl Screen {
         }
         // These shortcuts precede jukebox controls in the original handler.
         match button {
-            Button::Home => return command(Action::Select, 0),
-            Button::End => return command(Action::Select, -1),
-            Button::PageUp => return command(Action::Advance, -10),
-            Button::PageDown => return command(Action::Advance, 10),
+            NavButton::HOME => return command(Action::Select, 0),
+            NavButton::END => return command(Action::Select, -1),
+            NavButton::MOREUP => return command(Action::Advance, -10),
+            NavButton::MOREDOWN => return command(Action::Advance, 10),
             _ => (),
         }
         if self.jukebox {
             return match (button, axis) {
-                (Button::Cancel, _) => {
+                (NavButton::CANCEL, _) => {
                     self.jukebox = false;
                     idle
                 }
-                (Button::Start, _) => command(Action::Play, 0),
-                (_, Axis::NextB) => command(Action::Seek, -5),
-                (_, Axis::PrevB) => command(Action::Seek, 5),
+                (NavButton::START, _) => command(Action::Play, 0),
+                (_, NavMenu::B_NEXT) => command(Action::Seek, -5),
+                (_, NavMenu::B_PREV) => command(Action::Seek, 5),
                 _ => idle,
             };
         }
-        if button == Button::Cancel {
+        if button == NavButton::CANCEL {
             if self.menu != 1 {
                 self.menu = 1;
                 return idle;
@@ -71,7 +72,7 @@ impl Screen {
         if context.empty {
             return idle;
         }
-        if button == Button::Start {
+        if button == NavButton::START {
             if context.menu_open {
                 return command(Action::MenuAction, 0);
             }
@@ -90,13 +91,33 @@ impl Screen {
                 _ => idle,
             };
         }
-        if matches!(axis, Axis::PrevB | Axis::NextB) {
-            let dir = if axis == Axis::PrevB { -1 } else { 1 };
+        if matches!(axis, NavMenu::B_PREV | NavMenu::B_NEXT) {
+            let dir = if axis == NavMenu::B_PREV { -1 } else { 1 };
             if context.menu_open {
                 return command(Action::MenuMove, dir);
             }
             self.menu = (self.menu as i32 - dir).clamp(0, 4) as u32;
         }
         idle
+    }
+}
+
+impl Screen {
+    pub fn shortcut(&mut self, scancode: u32, modifier: bool) -> Shortcut {
+        match scancode {
+            61 => {
+                self.jukebox = !self.jukebox;
+                Shortcut::Ignore
+            }
+            42 => Shortcut::Backspace,
+            _ if self.jukebox => Shortcut::Ignore,
+            21 if modifier => Shortcut::Reload,
+            43 => Shortcut::Sort,
+            62 => Shortcut::Vocals,
+            63 => Shortcut::Band,
+            64 => Shortcut::FullBand,
+            65 => Shortcut::Dance,
+            _ => Shortcut::Ignore,
+        }
     }
 }

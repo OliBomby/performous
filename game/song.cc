@@ -42,7 +42,7 @@ library::Header Song::cacheHeader() const {
 	h.start = start;
 	h.end = end;
 	h.video_gap = videoGap;
-	h.preview_start = preview_start;
+	h.preview_start = timeline.preview;
 	for (std::size_t i = 0; i < musicTracks.size(); ++i) {
 		auto it = music.find(*musicTracks[i]);
 		if (it != music.end()) h.music[i] = it->second.u8string();
@@ -86,8 +86,8 @@ Song::Song(library::Header const& h, int randomIndex):
 	start = h.start;
 	end = h.end;
 	year = h.year;
-	preview_start = h.preview_start;
-	m_duration = h.duration;
+	timeline.preview = h.preview_start;
+	timeline.duration = h.duration;
 	for (std::size_t i = 0; i < musicTracks.size(); ++i)
 		music[*musicTracks[i]] = fs::u8path(std::string(h.music[i]));
 	loadStatus = static_cast<LoadStatus>(h.status);
@@ -162,29 +162,6 @@ void Song::collateUpdate() {
 
 	collateByArtist = collateInfo["artist"] + "__" + collateInfo["title"] + "__" + filename.string();
 	collateByArtistOnly = collateInfo["artist"];
-}
-
-bool Song::getNextSection(double pos, SongSection& section) {
-	for (auto& sect : songsections) {
-		if (sect.begin > pos) {
-			section = sect;
-			return true;
-		}
-	}
-	// returning false here will jump forward 5s (see screen_sing.cc)
-	return false;
-}
-
-bool Song::getPrevSection(double pos, SongSection& section) {
-	for (auto it = songsections.rbegin(); it != songsections.rend(); ++it) {
-		// subtract 1 second so we can jump across a section
-		if (it->begin < pos - 1.0) {
-			section = *it;
-			return true;
-		}
-	}
-	// returning false here will jump backwards by 5s (see screen_sing.cc)
-	return false;
 }
 
 bool Song::isBroken() const {

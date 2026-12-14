@@ -88,7 +88,9 @@ or packaging procedure for the desktop executable, dependencies and data.
   collation and search, resolves picture paths and draws the results.
 * Rust walks song directories, lists folders, reads and writes the JSON
   header cache and controls browser selection, category filters, sort
-  order, input, jukebox transitions, cover motion and instrument sprites.
+  order, input, jukebox transitions, idle preview changes, cover selection,
+  background animation, cover motion and instrument sprites. The browser
+  and playlist use the Rust navigation events directly.
   The host supplies live metadata and native filesystem path comparisons.
   Each preview publishes detected beats to its own Rust timeline. The
   audio callback no longer accesses the screen or edits the selected song.
@@ -103,7 +105,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   translated options, calls their actions and draws the text and textures.
 * Rust reads chart files, detects formats, parses TXT, INI, SingStar XML,
   StepMania and streamed MIDI data, resolves companion media, builds beat
-  and instrument tracks and normalizes vocals. The host still converts
+  and instrument tracks and normalizes vocals. A Rust timeline keeps XML and
+  MIDI sections in file order, selects section seeks and timer captions,
+  and controls preview offsets and duration caching. The host still probes
+  the media duration with FFmpeg. It converts
   encodings, supplies translated labels and constructs shared song objects.
 * Rust records instrument events and writes version-one game reports.
   It filters note lanes by difficulty, fingerprints note files and streams
@@ -115,6 +120,8 @@ or packaging procedure for the desktop executable, dependencies and data.
   applies ECMAScript regular expressions and manages device handles.
 * Rust controls singing-screen navigation, participation rules, breaks,
   shortcuts, results and outro timing, track levels and lane placement.
+  It assigns duet parts to microphones, chooses the visible vocal lines and
+  timing track, runs stage countdowns and places borders and overlay menus.
   Rust handles configuration layers and XML output, including song lists,
   and parses the text templates used by the SVG themes. Rust calculates
   text placement, zoom, tab stops and font parameters. The build no
@@ -535,6 +542,25 @@ demultiplex, decode, resample and convert images.
   tests passed 100 repetitions under the sanitizer after making the test
   wait for the full measurement window. The ordinary 620-block comparison
   still matched all 317,440 float samples from the reference.
+
+### Song presentation
+
+After moving section navigation and preview timing into Rust, all 26,245
+chart output lines matched the reference and the 291 Linux desktop tests
+passed. Rust tests cover overlapping sections, exact seek and display
+thresholds, missing duration, cached previews and the short-song cutoff.
+
+A Linux offscreen SDL run used a test-only device with silent input and a
+256-frame PortAudio callback, scripted SDL keys and the earlier reference
+captures. All 215 intro, browser, playlist and path frames matched, as did
+56 vocal and 48 synchronized results frames. The guitar, drum and dance
+drivers matched 300 frames, scores and 4,208 recorded events excluding
+wall times. An early test driver exit at frame 145 left a static graph
+alive past renderer shutdown and crashed. Running through its frame 600
+cleanup and exiting at 615 completed all three runs. All 317,440 samples
+from the isolated output callback comparison matched. The virtual device
+does not measure hardware latency. The shared menu renderer bounds the
+microphone icon lookup even when every microphone slot is occupied.
 
 ### Remaining checks
 

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "audio.hh" // for AUDIO_MAX_ANALYZERS
 #include "configuration.hh"
 #include "menu.hh"
@@ -83,14 +82,10 @@ class ScreenSing: public Screen {
 	Menu m_menu;
 	Instruments m_instruments;
 	std::shared_ptr<ThemeSing> theme;
-	AnimValue m_quitTimer;
-	AnimValue m_statusTextSwitch;
-	AnimValue m_DuetTimeout;
 	std::string m_selectedTrack;
 	ConfigItem m_vocalTracks[AUDIO_MAX_ANALYZERS];
 	ConfigItem m_duet;
 	rust::Box<sing::Stage> m_stage = sing::stage();
-	bool keyPressed = false;
 	bool m_ready = false;
 };
 

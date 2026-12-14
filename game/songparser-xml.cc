@@ -43,8 +43,8 @@ void XmlSongParser::parse(Song& song) {
 		auto vocal = song.vocalTracks.begin();
 		for (auto& melody: tracks) {
 			importNotes(song, vocal->second, melody.voice);
-			for (auto const& part: melody.sections)
-				song.songsections.emplace_back(std::string(part.name), part.begin);
+			for (auto& part: melody.sections)
+				song.timeline.sections.push_back(std::move(part));
 			++vocal;
 		}
 		song.loadStatus = Song::LoadStatus::FULL;

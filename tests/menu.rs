@@ -95,3 +95,16 @@ fn selection_is_always_visible_even_at_the_edges() {
         }
     }
 }
+
+#[test]
+fn overlay_uses_last_frames_width_and_advances_by_one_text_step() {
+    let mut panel = performous_core::menu::overlay(2.0, 0.5, 3);
+    assert_eq!(panel.height, 1.7);
+    assert_eq!(panel.x, -0.575);
+    assert_eq!(panel.y, -0.425);
+    panel.measure(0.75);
+    assert_eq!(panel.y, 0.0);
+    panel.measure(0.5);
+    assert_eq!(panel.next_width, 1.6);
+    assert_eq!(panel.x, -0.575);
+}
