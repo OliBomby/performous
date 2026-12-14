@@ -37,8 +37,7 @@ namespace {
 }
 
 ScreenSing::ScreenSing(Game &game, std::string const& name, Audio& audio, Database& database, Backgrounds& bgs):
-	Screen(game, name), m_audio(audio), m_database(database), m_backgrounds(bgs),
-	m_selectedTrack(TrackName::VOCAL_LEAD)
+	Screen(game, name), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
 void ScreenSing::enter() {
@@ -99,7 +98,7 @@ void ScreenSing::prepareVoicesMenu() {
 void ScreenSing::setupVocals() {
 	m_engine.reset();
 	m_database.cur->clear();
-	auto voices = m_stage->selected_parts();
+	auto voices = m_stage->start_parts(m_song->chart.vocals);
 	if (!voices.visible.empty()) {
 		m_layout_singer.clear();
 		std::string names;
@@ -116,11 +115,6 @@ void ScreenSing::setupVocals() {
 		}
 	}
 	createPauseMenu();
-	if (!voices.selected.empty()) {
-		auto const& track = voices.combined ? m_song->getVocalTrack(TrackName::DUET_BOTH)
-			: m_song->getVocalTrack(voices.selected[0]);
-		m_stage->set_voice({track.line.notes.data(), track.line.notes.size()});
-	}
 	m_audio.pause(false);
 }
 
@@ -136,44 +130,10 @@ void ScreenSing::createPauseMenu() {
 }
 
 void ScreenSing::activateMenu(bool decrease) {
-	using Action = sing::MenuAction;
-	auto index = m_stage->cursor();
-	auto rows = m_stage->rows();
-	if (index >= rows.size()) return;
-	auto const& item = rows[index];
-	switch (item.action) {
-		case Action::Mode:
-		case Action::Track:
-			SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", std::string(item.caption.name));
-			break;
-		case Action::Begin:
-		case Action::Abort:
-		case Action::Quit:
-			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(item.caption.name));
-			break;
-		default: break;
-	}
-	// Activation can replace the rows. Only use the returned action below.
-	switch (m_stage->activate(decrease)) {
-		case Action::Begin: setupVocals(); break;
-		case Action::Restart:
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Sing...");
-			getGame().activateScreen("Sing");
-			break;
-		case Action::Skip:
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
-			getGame().activateScreen("Playlist");
-			break;
-		case Action::Leave:
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Songs...");
-			getGame().activateScreen("Songs");
-			break;
-		case Action::Abort:
-			m_database.setBroken(m_song, true);
-			[[fallthrough]];
-		case Action::Quit: getGame().activateScreen("Songs"); break;
-		default: break;
-	}
+	auto next = m_stage->activate_menu(decrease);
+	if (next.begin) setupVocals();
+	if (next.broken) m_database.setBroken(m_song, true);
+	if (!next.screen.empty()) getGame().activateScreen(std::string(next.screen));
 }
 
 void ScreenSing::reloadGL() {
@@ -345,45 +305,28 @@ void ScreenSing::manageEvent(SDL_Event event) {
 				}
 			}
 		}
-		if (cmd == Key::Suppress) m_audio.toggleCenterChannelSuppressor();
+		if (cmd == Key::Suppress) m_audio.output().toggle_center();
 		auto& option = config[std::string(edit.name)];
 		option.apply(edit);
-		if (cmd == Key::Vocals) m_audio.streamFade("Vocals", option.b() ? 0.0 : 1.0);
+		if (cmd == Key::Vocals) m_audio.output().track_level("Vocals", option.b() ? 0.0 : 1.0);
 		dispInFlash(game, option);
 		if (cmd == Key::Webcam) m_cam->pause(!option.b());
 		return;
 	}
-	switch (cmd) {
-		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).line.notes); return;
-		case Key::Home: m_audio.seekPos(0.0); break;
-		case Key::Forward:
-		case Key::Backward: {
-			bool forward = cmd == Key::Forward;
-			auto target = m_song->chart.timeline.seek(m_audio.getPosition(), forward);
-			if (target.absolute) {
-				m_audio.seekPos(target.seconds);
-				SpdLogger::info(LogSystem::DANCING, "Section={}", std::string(m_song->chart.timeline.sections.at(target.section).name));
-			} else m_audio.seek(target.seconds);
-			if (forward) return;
-			break;
+	if (cmd == Key::Reload || cmd == Key::Restart) {
+		double time = m_audio.getPosition();
+		exit();
+		m_song->reload();
+		m_database.setBroken(m_song, m_song->chart.broken);
+		enter();
+		if (m_ready && cmd == Key::Reload) {
+			m_audio.pause();
+			std::this_thread::sleep_for(500ms);
+			m_audio.seekPos(time);
 		}
-		case Key::Reload:
-		case Key::Restart: {
-			double time = m_audio.getPosition();
-			exit();
-			m_song->reload();
-			m_database.setBroken(m_song, m_song->chart.broken);
-			enter();
-			if (m_ready && cmd == Key::Reload) {
-				m_audio.pause();
-				std::this_thread::sleep_for(500ms);
-				m_audio.seekPos(time);
-			}
-			return;
-		}
-		default: return;
+	} else if (m_audio.output().playback_shortcut(m_song->chart, cmd, Audio::getSR())) {
+		for (auto& singer: m_layout_singer) singer->reset();
 	}
-	for (auto& singer: m_layout_singer) singer->reset();
 }
 
 namespace {

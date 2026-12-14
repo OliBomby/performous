@@ -181,3 +181,20 @@ fn mixed_instrument_commands_reach_the_active_song() {
     assert!(bus.music(&mut frame));
     assert_eq!(frame, [0.25, 0.]);
 }
+
+#[test]
+fn only_home_and_backwards_seeks_rewind_the_lyric_layout() {
+    use performous_core::{library::empty_chart, sing::ffi::Shortcut};
+    let bus = output();
+    let song = empty_chart(0);
+    for (key, reset, paused) in [
+        (Shortcut::Forward, false, false),
+        (Shortcut::Backward, true, false),
+        (Shortcut::Home, true, false),
+        (Shortcut::Ignore, false, true),
+    ] {
+        bus.pause(true);
+        assert_eq!(bus.playback_shortcut(&song, key, 48000.), reset);
+        assert_eq!(bus.paused(), paused);
+    }
+}

@@ -1,4 +1,4 @@
-use performous_core::charts::{ffi::Section, timeline};
+use performous_core::charts::{Seek, ffi::Section, timeline};
 
 #[test]
 fn preview_probes_only_when_needed_and_remembers_fallbacks() {
@@ -37,8 +37,11 @@ fn section_seek_keeps_file_order_and_timer_waits_an_extra_second() {
         (11.0, false, true, 0.0),
         (70.0, false, true, 10.0),
     ] {
-        let target = song.seek(time, forward);
-        assert_eq!((target.absolute, target.seconds), (absolute, seconds));
+        let target = match song.seek(time, forward) {
+            Seek::Section(section) => (true, section.begin),
+            Seek::Relative(offset) => (false, offset),
+        };
+        assert_eq!(target, (absolute, seconds));
     }
     song.sections.pop();
     assert_eq!(song.clock_text(2), "00:02");

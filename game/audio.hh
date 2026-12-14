@@ -103,12 +103,6 @@ class Audio {
 	void togglePause() { pause(!isPaused()); }
 	void pause(bool state = true);
 	bool isPaused() const;
-	/** Toggle synth playback **/
-	void toggleSynth(Notes const&);
-	/** Toggle center channel suppressor **/
-	void toggleCenterChannelSuppressor();
-	/** Adjust volume level of a single track (used for muting incorrectly played instruments). Range 0.0 to 1.0. **/
-	void streamFade(std::string track, double volume);
 	/** Get sample rate */
 	static float getSR() { return 48000.0f; }
 };

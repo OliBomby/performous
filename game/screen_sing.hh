@@ -83,7 +83,6 @@ class ScreenSing: public Screen {
 	Dimensions m_menuDimensions;
 	Instruments m_instruments;
 	std::shared_ptr<ThemeSing> theme;
-	std::string m_selectedTrack;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 	bool m_ready = false;
 };

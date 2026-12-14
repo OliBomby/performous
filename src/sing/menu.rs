@@ -132,13 +132,31 @@ impl Stage {
         start
     }
 
-    pub fn selected_parts(&self) -> Voices {
+    fn selected_parts(&self) -> Voices {
         self.menu
             .parts
             .as_ref()
             .map_or_else(Voices::default, |parts| {
                 voices(&parts.choices, parts.duet, parts.track_count)
             })
+    }
+
+    pub fn start_parts(&mut self, tracks: &VocalParts) -> Voices {
+        let voices = self.selected_parts();
+        // One timing track drives the skip prompt and grading, even when
+        // several singers use separate lyric layouts.
+        if let Some(&first) = voices.selected.first() {
+            let timing = if voices.combined {
+                tracks.named(BOTH)
+            } else {
+                tracks
+                    .tracks
+                    .get(usize::from(first))
+                    .unwrap_or(&tracks.fallback)
+            };
+            self.set_voice(&timing.line.notes);
+        }
+        voices
     }
 
     pub fn pause_options(&mut self, skip: bool, labels: PauseLabels) {
@@ -184,7 +202,46 @@ impl Stage {
             .is_some_and(|item| matches!(item.action, MenuAction::Mode | MenuAction::Track))
     }
 
-    pub fn activate(&mut self, decrease: bool) -> MenuAction {
+    pub fn activate_menu(&mut self, decrease: bool) -> Transition {
+        use crate::logging::{
+            self,
+            ffi::{Level, System},
+        };
+        let debug = |line: String| logging::record(System::LOGGER, Level::Debug, line.as_bytes());
+        // Capture the original caption before changing a track rebuilds the menu.
+        if let Some(row) = self.rows().get(self.cursor()) {
+            match row.action {
+                MenuAction::Mode | MenuAction::Track => debug(format!(
+                    "Trying to change value for menu option={}",
+                    row.caption.name
+                )),
+                MenuAction::Begin | MenuAction::Abort | MenuAction::Quit => {
+                    debug(format!("Selected menu option={}", row.caption.name))
+                }
+                _ => {}
+            }
+        }
+        let action = self.activate(decrease);
+        let screen = match action {
+            MenuAction::Restart => "Sing",
+            MenuAction::Skip => "Playlist",
+            MenuAction::Leave | MenuAction::Abort | MenuAction::Quit => "Songs",
+            _ => "",
+        };
+        if matches!(
+            action,
+            MenuAction::Restart | MenuAction::Skip | MenuAction::Leave
+        ) {
+            debug(format!("Entering screen={screen}..."));
+        }
+        Transition {
+            begin: action == MenuAction::Begin,
+            broken: action == MenuAction::Abort,
+            screen: screen.into(),
+        }
+    }
+
+    fn activate(&mut self, decrease: bool) -> MenuAction {
         let cursor = self.cursor();
         let Some(item) = self.menu.rows.get_mut(cursor) else {
             return MenuAction::Idle;
@@ -218,6 +275,64 @@ mod tests {
     use super::*;
     use crate::charts::{vocal_part, vocal_parts};
     use crate::sing::stage;
+
+    #[test]
+    fn song_phase_follows_the_combined_part_only_for_separate_visible_tracks() {
+        use crate::charts::ffi::SungNote;
+        let mut stage = stage();
+        let mut tracks = vocal_parts(0);
+        for (id, end) in [(BOTH, 10.), (LEAD, 2.), (SECOND, 6.)] {
+            let mut voice = vocal_part(id, id);
+            voice.line.notes.push(SungNote {
+                end,
+                ..Default::default()
+            });
+            tracks.insert(voice);
+        }
+        let labels = VoiceLabels {
+            duet: "Duet".into(),
+            normal: "Normal".into(),
+            ..Default::default()
+        };
+        stage.choose_parts(2, &tracks, labels);
+        let duet = stage.start_parts(&tracks);
+        assert!(duet.combined);
+        assert_eq!(stage.phase(8., false), Phase::Normal);
+        assert_eq!(stage.phase(11., false), Phase::Finished);
+        stage.reset();
+        stage.choose_parts(1, &tracks, VoiceLabels::default());
+        let solo = stage.start_parts(&tracks);
+        assert!(!solo.combined);
+        assert_eq!(stage.phase(2., false), Phase::Normal);
+        assert_eq!(stage.phase(3., false), Phase::Finished);
+        stage.reset();
+        let none = vocal_parts(0);
+        stage.choose_parts(0, &none, VoiceLabels::default());
+        assert!(stage.start_parts(&none).visible.is_empty());
+        assert_eq!(stage.phase(12., false), Phase::Normal);
+    }
+
+    #[test]
+    fn pause_selection_preserves_the_destination_and_broken_flag() {
+        for (index, screen, broken) in [
+            (0, "", false),
+            (1, "Sing", false),
+            (2, "Playlist", false),
+            (3, "Songs", true),
+            (4, "Songs", false),
+        ] {
+            let mut stage = stage();
+            stage.pause_options(true, PauseLabels::default());
+            stage.set_menu(true);
+            for _ in 0..index {
+                stage.move_menu(Command::Next);
+            }
+            let next = stage.activate_menu(false);
+            assert_eq!(next.screen, screen);
+            assert_eq!(next.broken, broken);
+            assert!(!next.begin);
+        }
+    }
 
     #[test]
     fn changing_mode_rebuilds_defaults_and_honors_track_limits() {

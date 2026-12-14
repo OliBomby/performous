@@ -241,7 +241,46 @@ impl Output {
     pub fn stop_synth(&self) {
         self.guide.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
-    pub fn toggle_voice(&self, syllables: &[crate::charts::ffi::SungNote], rate: f64) {
+    /// Return whether the singer layouts must discard their forward cursors.
+    pub fn playback_shortcut(
+        &self,
+        chart: &crate::library::ffi::Chart,
+        key: crate::sing::ffi::Shortcut,
+        rate: f64,
+    ) -> bool {
+        use crate::{
+            charts::{Seek, parts::LEAD},
+            logging::{
+                self,
+                ffi::{Level, System},
+            },
+            sing::ffi::Shortcut,
+        };
+        match key {
+            Shortcut::Synth => self.toggle_voice(&chart.vocals.named(LEAD).line.notes, rate),
+            Shortcut::Home => self.seek_all(0., false),
+            Shortcut::Forward | Shortcut::Backward => {
+                match chart
+                    .timeline
+                    .seek(self.position(), key == Shortcut::Forward)
+                {
+                    Seek::Relative(offset) => self.seek_all(offset, true),
+                    Seek::Section(section) => {
+                        self.seek_all(section.begin, false);
+                        logging::record(
+                            System::DANCING,
+                            Level::Info,
+                            format!("Section={}", section.name).as_bytes(),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+        matches!(key, Shortcut::Home | Shortcut::Backward)
+    }
+
+    fn toggle_voice(&self, syllables: &[crate::charts::ffi::SungNote], rate: f64) {
         let guide = syllables
             .iter()
             .map(|n| Guide {
@@ -374,4 +413,54 @@ fn current(controls: &Mutex<Controls>, read: fn(&Transport) -> f64) -> f64 {
         return f64::NAN;
     }
     controls.playing.first().map_or(f64::NAN, |time| read(time))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        charts::{
+            ffi::SungNote,
+            parts::{BOTH, LEAD},
+            vocal_part,
+        },
+        library::empty_chart,
+        sing::ffi::Shortcut,
+    };
+
+    #[test]
+    fn guide_shortcut_always_plays_the_lead_even_with_a_combined_track() {
+        let bus = output();
+        let mut chart = empty_chart(0);
+        for (id, pitch) in [(BOTH, 13.), (LEAD, 7.)] {
+            let mut voice = vocal_part(id, id);
+            voice.line.notes = vec![
+                SungNote {
+                    begin: 2.,
+                    end: 4.,
+                    pitch,
+                    ..Default::default()
+                },
+                SungNote {
+                    begin: 4.,
+                    end: 5.,
+                    kind: b'-',
+                    ..Default::default()
+                },
+            ];
+            chart.vocals.insert(voice);
+        }
+        assert!(!bus.playback_shortcut(&chart, Shortcut::Synth, 48000.));
+        {
+            let lock = bus.guide.lock().unwrap();
+            let guide = lock.as_ref().unwrap();
+            assert_eq!(guide.rate, 48000.);
+            assert_eq!(guide.notes.len(), 2);
+            let note = &guide.notes[0];
+            assert_eq!((note.begin, note.end, note.note), (2., 4., 7.));
+            assert!(guide.notes[1].sleep);
+        }
+        assert!(!bus.playback_shortcut(&chart, Shortcut::Synth, 48000.));
+        assert!(bus.guide.lock().unwrap().is_none());
+    }
 }

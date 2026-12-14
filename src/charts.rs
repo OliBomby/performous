@@ -11,7 +11,7 @@ mod xml;
 pub use metadata::{ini_header, stepmania, txt_header};
 pub use xml::{xml_encoding, xml_header, xml_notes};
 mod timeline;
-pub use timeline::timeline;
+pub use timeline::{Seek, timeline};
 mod source;
 pub(crate) use source::OPEN_ERROR;
 pub use source::{format, read_chart};
@@ -262,18 +262,11 @@ pub mod ffi {
         duration: f64,
     }
 
-    struct Seek {
-        absolute: bool,
-        seconds: f64,
-        section: usize,
-    }
-
     extern "Rust" {
         fn timeline() -> Timeline;
         fn cached_bpm(self: &mut Timeline, bpm: f64);
         fn append_beats(self: &mut Timeline, beats: Vec<f64>);
         fn needs_duration(self: &Timeline) -> bool;
-        fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
         fn vocal_part(id: &str, name: &str) -> VocalPart;
         fn vocal_parts(count: usize) -> VocalParts;
         fn insert(self: &mut VocalParts, track: VocalPart);

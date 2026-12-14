@@ -1,6 +1,11 @@
 //! Song timing shared by chart parsers, the picker and the stage.
-use super::ffi::{Seek, Tempo, Timeline};
+use super::ffi::{Section, Tempo, Timeline};
 use super::initial_tempo;
+
+pub enum Seek<'a> {
+    Section(&'a Section),
+    Relative(f64),
+}
 
 pub fn timeline() -> Timeline {
     Timeline {
@@ -73,23 +78,15 @@ impl Timeline {
         self.sections.iter().rposition(|s| s.begin < position - 1.0)
     }
 
-    pub fn seek(&self, position: f64, forward: bool) -> Seek {
+    pub fn seek(&self, position: f64, forward: bool) -> Seek<'_> {
         let section = if forward {
             self.sections.iter().position(|s| s.begin > position)
         } else {
             self.previous(position)
         };
         match section {
-            Some(i) => Seek {
-                absolute: true,
-                seconds: self.sections[i].begin,
-                section: i,
-            },
-            None => Seek {
-                absolute: false,
-                seconds: if forward { 5.0 } else { -5.0 },
-                section: 0,
-            },
+            Some(i) => Seek::Section(&self.sections[i]),
+            None => Seek::Relative(if forward { 5. } else { -5. }),
         }
     }
 

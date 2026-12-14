@@ -28,8 +28,6 @@ pub mod ffi {
         type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
-        type SungNote = crate::charts::ffi::SungNote;
-        #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
@@ -234,6 +232,11 @@ pub mod ffi {
         Abort,
         Quit,
     }
+    struct Transition {
+        begin: bool,
+        broken: bool,
+        screen: String,
+    }
     struct StageRow {
         caption: MenuCaption,
         action: MenuAction,
@@ -266,15 +269,14 @@ pub mod ffi {
             tracks: &VocalParts,
             labels: VoiceLabels,
         ) -> bool;
-        fn selected_parts(self: &Stage) -> Voices;
+        fn start_parts(self: &mut Stage, tracks: &VocalParts) -> Voices;
         fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
         fn rows(self: &Stage) -> &[StageRow];
         fn cursor(self: &Stage) -> usize;
         fn menu_open(self: &Stage) -> bool;
         fn set_menu(self: &mut Stage, open: bool);
-        fn activate(self: &mut Stage, decrease: bool) -> MenuAction;
+        fn activate_menu(self: &mut Stage, decrease: bool) -> Transition;
         fn reset(self: &mut Stage);
-        fn set_voice(self: &mut Stage, notes: &[SungNote]);
         fn control(
             self: &mut Stage,
             chart: &Chart,
@@ -325,7 +327,7 @@ impl Stage {
         // The alternating autoplay message persists between songs.
     }
 
-    pub fn set_voice(&mut self, syllables: &[crate::charts::ffi::SungNote]) {
+    fn set_voice(&mut self, syllables: &[crate::charts::ffi::SungNote]) {
         self.set_notes(
             syllables
                 .iter()

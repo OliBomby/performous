@@ -247,18 +247,6 @@ void Audio::seekPos(double pos) { self->output.bus->seek_all(pos, false); }
 void Audio::pause(bool state) { self->output.bus->pause(state); }
 bool Audio::isPaused() const { return self->output.bus->paused(); }
 
-void Audio::streamFade(std::string track, double fadeLevel) {
-	self->output.bus->track_level(rust::String(track), fadeLevel);
-}
-
-void Audio::toggleSynth(Notes const& notes) {
-	self->output.bus->toggle_voice({notes.data(), notes.size()}, getSR());
-}
-
-void Audio::toggleCenterChannelSuppressor() {
-	self->output.bus->toggle_center();
-}
-
 std::deque<Analyzer>& Audio::analyzers() {
 	return self->analyzers;
 }
