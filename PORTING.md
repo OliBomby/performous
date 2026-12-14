@@ -65,6 +65,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   clock and mixes the tracks, crossfades and effects. Each decoder and
   mixer share a bounded PCM buffer. The render and scoring threads can
   seek or query the clock without borrowing the mixer's working buffers.
+  Rust handles the playback queue, crossfade order, command batches, pause,
+  effect triggers, guides and retirement. The host checks pending native
+  decoders, runs aubio and drops expired decoder groups on the loading
+  thread. The callback never joins an FFmpeg worker.
 * Rust stores the song catalog, player profiles and score history. It
   handles song ID allocation, live song links, filtered player selection,
   score admission, queries, winner selection, awards and bar placement.
@@ -388,6 +392,18 @@ native host and leak detection disabled for GUI runs.
   returns to the intro. Malformed input counts are rejected before
   allocating channels. Large counts in device strings no longer allocate
   a correspondingly large list of empty microphone names.
+
+### Output callback comparison
+
+A local Linux driver mixed two 12-second clips, 48 kHz stereo WAV and
+44.1 kHz stereo Vorbis, with pauses, replacement during preload, track
+volume changes, center suppression, effects, crossfades and fadeout.
+The entire 620-block output matched the original C++ callback byte for
+byte (317,440 float samples). One paired run measured median callback
+times of 34.8 µs in C++ and 31.7 µs in the mixed build. The 95th percentiles
+were 65.9 and 55.8 µs. The slowest block took 179 and 198 µs respectively.
+These are local observations with background builds running and exclude
+device latency. They do not establish end-to-end performance parity.
 
 ### Web service checks
 

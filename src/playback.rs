@@ -1,11 +1,13 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
 mod clock;
 mod mixer;
+mod output;
 mod preview;
 mod video;
 use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
+pub use output::{Output, Ticket, output};
 pub use preview::{Preview, preview_beats};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 pub use video::{Video, rgb_frame, video_queue};
@@ -49,29 +51,38 @@ pub mod ffi {
         fn dither(length: f64) -> f64;
     }
     extern "Rust" {
+        type Output;
+        type Ticket;
+        fn output() -> Box<Output>;
+        fn enqueue(self: &Output, time: Box<Transport>, mixer: Box<Mixer>) -> Box<Ticket>;
+        fn expired(self: &Ticket) -> bool;
+        fn prepare(self: &Ticket, stream: &Stream, name: &str) -> Preparation;
+        fn position(self: &Output) -> f64;
+        fn duration(self: &Output) -> f64;
+        fn playing(self: &Output) -> bool;
+        fn pause(self: &Output, state: bool);
+        fn paused(self: &Output) -> bool;
+        fn seek_all(self: &Output, seconds: f64, relative: bool);
+        fn toggle_center(self: &Output);
+        fn track_level(self: &Output, track: String, level: f64);
+        fn pitch_bend(self: &Output, track: String, pitch: f64);
+        fn fade_out(self: &Output, rate: f64, duration: f64);
+        fn trigger(self: &Output, name: String);
+        fn add_sample(self: &Output, name: String, stream: &Stream, order: Vec<String>);
+        fn remove_sample(self: &Output, name: &str);
+        fn stop_synth(self: &Output);
+        fn toggle_synth(self: &Output, notes: Vec<Guide>, rate: f64);
+        fn update(self: &Output, ready: bool) -> bool;
+        fn music(self: &Output, output: &mut [f32]) -> bool;
+        fn finish_block(self: &Output, output: &mut [f32]);
+
         type Transport;
         fn transport(rate: u32, preview: bool, suppress: bool) -> Box<Transport>;
         fn seek(self: &Transport, time: f64);
-        fn skip(self: &Transport, offset: f64);
-        fn position(self: &Transport) -> f64;
-        fn duration(self: &Transport) -> f64;
-        fn preview(self: &Transport) -> bool;
-        fn toggle_center(self: &Transport);
-        fn prepare_track(self: &Transport, stream: &Stream, name: &str) -> Preparation;
 
         type Mixer;
         fn mixer(rate: u32, fade_time: f64) -> Box<Mixer>;
         fn attach(self: &mut Mixer, time: &mut Transport, name: String, stream: &Stream);
-        fn track_level(self: &mut Mixer, name: &str, level: f64);
-        fn pitch_bend(self: &mut Mixer, name: &str, pitch: f64);
-        fn crossfade(self: &mut Mixer, next: &Mixer);
-        fn fade_out(self: &mut Mixer, speed: f64);
-        fn render(self: &mut Mixer, time: &Transport, output: &mut [f32], volume: u32) -> bool;
-
-        type Effect;
-        fn effect() -> Box<Effect>;
-        fn trigger(self: &mut Effect);
-        fn render_effect(self: &mut Effect, source: &Stream, output: &mut [f32], volume: u32);
 
         type Preview;
         fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;
@@ -94,7 +105,6 @@ pub mod ffi {
         fn stop(self: &Stream);
         fn write(self: &Stream, samples: &[i16], position: i64) -> i64;
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
-        fn synth(output: &mut [f32], notes: &[Guide], position: f64, phase: &mut f64, rate: f64);
     }
 }
 use ffi::{Action, Guide, Request};

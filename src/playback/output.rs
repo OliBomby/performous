@@ -1,0 +1,274 @@
+//! Shared transport controls and the single output device's mix order.
+//! Only the callback touches the working mixers. The thread loading the
+//! next song drops retired buffers and reclaims their decoder handles.
+use super::{Effect, Guide, Mixer, Stream, Transport, ffi::Preparation, synth};
+use crate::settings::{effect_volume, music_volume};
+use std::sync::{
+    Arc, Mutex, MutexGuard,
+    atomic::{AtomicBool, Ordering},
+};
+
+struct Song {
+    time: Arc<Transport>,
+    mixer: Box<Mixer>,
+}
+
+pub struct Ticket(Arc<Transport>);
+
+impl Ticket {
+    pub fn expired(&self) -> bool {
+        // Each decoder set holds exactly one ticket. While a song is
+        // pending, playing or retired, its mixer holds a second reference.
+        Arc::strong_count(&self.0) == 1
+    }
+    pub fn prepare(&self, stream: &Stream, name: &str) -> Preparation {
+        self.0.prepare_track(stream, name)
+    }
+}
+
+struct Sample {
+    name: String,
+    stream: Stream,
+    effect: Effect,
+}
+
+enum Command {
+    Fade(String, f64),
+    Bend(String, f64),
+    FadeOut(f64),
+    Trigger(String),
+}
+
+#[derive(Default)]
+struct Controls {
+    pending: Option<Song>,
+    playing: Vec<Arc<Transport>>,
+    retired: Vec<Song>,
+    commands: Vec<Command>,
+}
+
+#[derive(Default)]
+struct Renderer {
+    playing: Vec<Song>,
+    phase: f64,
+}
+
+struct Synth {
+    notes: Vec<Guide>,
+    rate: f64,
+}
+
+#[derive(Default)]
+pub struct Output {
+    controls: Mutex<Controls>,
+    renderer: Mutex<Renderer>,
+    samples: Mutex<Vec<Sample>>,
+    guide: Mutex<Option<Synth>>,
+    paused: AtomicBool,
+}
+
+pub fn output() -> Box<Output> {
+    Box::default()
+}
+
+impl Output {
+    fn controls(&self) -> MutexGuard<'_, Controls> {
+        self.controls.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn enqueue(&self, time: Box<Transport>, mixer: Box<Mixer>) -> Box<Ticket> {
+        let time: Arc<Transport> = time.into();
+        let mut controls = self.controls();
+        controls.commands.clear();
+        controls.retired.clear();
+        controls.pending = Some(Song {
+            time: Arc::clone(&time),
+            mixer,
+        });
+        Box::new(Ticket(time))
+    }
+
+    fn current(&self, read: fn(&Transport) -> f64) -> f64 {
+        let controls = self.controls();
+        if controls.pending.is_some() {
+            return f64::NAN;
+        }
+        controls.playing.first().map_or(f64::NAN, |time| read(time))
+    }
+
+    pub fn position(&self) -> f64 {
+        self.current(Transport::position)
+    }
+    pub fn duration(&self) -> f64 {
+        self.current(Transport::duration)
+    }
+    pub fn playing(&self) -> bool {
+        let controls = self.controls();
+        controls.pending.is_some() || !controls.playing.is_empty()
+    }
+
+    pub fn pause(&self, state: bool) {
+        self.paused.store(state, Ordering::Release);
+    }
+    pub fn paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+    pub fn seek_all(&self, seconds: f64, relative: bool) {
+        let controls = self.controls();
+        for time in &controls.playing {
+            if relative {
+                time.skip(seconds);
+            } else {
+                time.seek(seconds);
+            }
+        }
+        self.pause(false);
+    }
+    pub fn toggle_center(&self) {
+        for time in &self.controls().playing {
+            time.toggle_center();
+        }
+    }
+    pub fn track_level(&self, track: String, level: f64) {
+        self.controls().commands.push(Command::Fade(track, level));
+    }
+    pub fn pitch_bend(&self, track: String, pitch: f64) {
+        self.controls().commands.push(Command::Bend(track, pitch));
+    }
+    pub fn fade_out(&self, rate: f64, duration: f64) {
+        self.controls()
+            .commands
+            .push(Command::FadeOut(1.0 / rate / duration));
+    }
+    pub fn trigger(&self, name: String) {
+        self.controls().commands.push(Command::Trigger(name));
+    }
+
+    pub fn add_sample(&self, name: String, stream: &Stream, order: Vec<String>) {
+        let mut samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
+        if samples.iter().any(|s| s.name == name) {
+            return;
+        }
+        samples.push(Sample {
+            name,
+            stream: stream.clone(),
+            effect: Effect::default(),
+        });
+        // Preserve the host's summation order, including a possible rehash.
+        samples.sort_by_key(|s| order.iter().position(|name| name == &s.name));
+    }
+    pub fn remove_sample(&self, name: &str) {
+        self.samples
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|s| s.name != name);
+    }
+
+    pub fn stop_synth(&self) {
+        self.guide.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+    pub fn toggle_synth(&self, notes: Vec<Guide>, rate: f64) {
+        let mut guide = self.guide.lock().unwrap_or_else(|e| e.into_inner());
+        if guide.take().is_none() {
+            *guide = Some(Synth { notes, rate });
+        }
+    }
+
+    /// Called by the device after checking the pending decoder buffers.
+    /// If controls are busy, leave the entire command batch for the next block.
+    pub fn update(&self, ready: bool) -> bool {
+        let (Ok(mut render), Ok(mut controls)) =
+            (self.renderer.try_lock(), self.controls.try_lock())
+        else {
+            return false;
+        };
+        let mut started = false;
+        if ready && let Some(song) = controls.pending.take() {
+            if let Some(old) = render.playing.first_mut() {
+                old.mixer.crossfade(&song.mixer);
+            }
+            controls.playing.insert(0, Arc::clone(&song.time));
+            render.playing.insert(0, song);
+            started = true;
+        }
+
+        let mut samples = if controls
+            .commands
+            .iter()
+            .any(|c| matches!(c, Command::Trigger(_)))
+        {
+            let Ok(samples) = self.samples.try_lock() else {
+                return started;
+            };
+            Some(samples)
+        } else {
+            None
+        };
+        for command in controls.commands.drain(..) {
+            match (command, render.playing.first_mut()) {
+                (Command::Trigger(name), _) => {
+                    if let Some(sample) = samples
+                        .as_mut()
+                        .and_then(|list| list.iter_mut().find(|s| s.name == name))
+                    {
+                        sample.effect.trigger();
+                    }
+                }
+                (Command::Fade(track, level), Some(song)) => song.mixer.track_level(&track, level),
+                (Command::Bend(track, pitch), Some(song)) => song.mixer.pitch_bend(&track, pitch),
+                (Command::FadeOut(speed), Some(song)) => song.mixer.fade_out(speed),
+                (_, None) => (),
+            }
+        }
+        started
+    }
+
+    /// Start a block. Microphone pass-through runs between music and effects.
+    pub fn music(&self, output: &mut [f32]) -> bool {
+        output.fill(0.0);
+        if self.paused() {
+            return false;
+        }
+        let Ok(mut render) = self.renderer.try_lock() else {
+            return false;
+        };
+        let mut index = 0;
+        while index < render.playing.len() {
+            let song = &mut render.playing[index];
+            if !song
+                .mixer
+                .render(&song.time, output, music_volume(song.time.preview()))
+                && let Ok(mut controls) = self.controls.try_lock()
+            {
+                controls.playing.remove(index);
+                controls.retired.push(render.playing.remove(index));
+            } else {
+                index += 1;
+            }
+        }
+        true
+    }
+
+    pub fn finish_block(&self, output: &mut [f32]) {
+        if let Ok(mut samples) = self.samples.try_lock() {
+            let volume = effect_volume();
+            for sample in samples.iter_mut() {
+                sample.effect.render_effect(&sample.stream, output, volume);
+            }
+        }
+        if let Ok(guide) = self.guide.try_lock()
+            && let Some(guide) = guide.as_ref()
+            && let Ok(mut render) = self.renderer.try_lock()
+            && let Some(song) = render.playing.first()
+        {
+            let position = song.time.position();
+            synth(
+                output,
+                &guide.notes,
+                position,
+                &mut render.phase,
+                guide.rate,
+            );
+        }
+    }
+}
