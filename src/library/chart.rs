@@ -1,9 +1,11 @@
 //! Live chart data and the compact metadata retained between plays.
-use super::ffi::{Chart, Format, Header, LoadStatus};
+use super::ffi::{Chart, Collation, ExportSong, Format, Header, LoadStatus};
 use crate::{charts, guitar};
+use std::str::{self, Utf8Error};
 
 pub fn empty_chart(random_index: i32) -> Chart {
     Chart {
+        keys: Default::default(),
         status: LoadStatus::Unloaded,
         format: Format::Unknown,
         random_index,
@@ -28,6 +30,7 @@ impl Header {
             timeline.cached_bpm(self.bpm);
         }
         Chart {
+            keys: Default::default(),
             status: LoadStatus { repr: self.status },
             format: Format::Unknown,
             random_index,
@@ -67,11 +70,53 @@ impl Chart {
         self.warnings.push_str(message);
     }
 
-    /// File paths and locale-specific sort keys are supplied by the host.
+    /// Keep the native filename bytes as the final tie-breaker, even
+    /// on filesystems where names need not be UTF-8. Catalog lookups use
+    /// just the first field. Its length is independent of any "__" in it.
+    pub fn collate(&mut self, artist: &[u8], title: &[u8], filename: &[u8]) {
+        let join = |first: &[u8], second: &[u8]| {
+            let mut key = Vec::with_capacity(first.len() + second.len() + filename.len() + 4);
+            key.extend_from_slice(first);
+            key.extend_from_slice(b"__");
+            key.extend_from_slice(second);
+            key.extend_from_slice(b"__");
+            key.extend_from_slice(filename);
+            key
+        };
+        self.keys = Collation {
+            by_artist: join(artist, title),
+            by_title: join(title, artist),
+            artist_len: artist.len(),
+            title_len: title.len(),
+        };
+    }
+
+    pub fn export_row(&self, cover: &[u8]) -> Result<ExportSong, Utf8Error> {
+        Ok(ExportSong {
+            artist_key: str::from_utf8(&self.keys.by_artist)?.into(),
+            title_key: str::from_utf8(&self.keys.by_title)?.into(),
+            artist: self.info.artist.clone(),
+            title: self.info.title.clone(),
+            cover: cover.into(),
+        })
+    }
+
     /// Probed playback duration was never part of a newly written cache.
-    pub fn cache_header(&self) -> Header {
+    pub fn cache_header(&self) -> Result<Header, Utf8Error> {
         let tempo = self.timeline.tempos.first();
-        Header {
+        let by_artist = str::from_utf8(&self.keys.by_artist)?;
+        let by_title = str::from_utf8(&self.keys.by_title)?;
+        Ok(Header {
+            artist_only: by_artist
+                .get(..self.keys.artist_len)
+                .unwrap_or_default()
+                .into(),
+            title_only: by_title
+                .get(..self.keys.title_len)
+                .unwrap_or_default()
+                .into(),
+            by_artist: by_artist.into(),
+            by_title: by_title.into(),
             info: self.info.clone(),
             preview_start: self.timeline.preview,
             has_bpm: tempo.is_some(),
@@ -84,7 +129,7 @@ impl Chart {
             status: self.status.repr,
             mtime: self.mtime,
             ..Header::default()
-        }
+        })
     }
 
     pub fn drop_notes(&mut self) {

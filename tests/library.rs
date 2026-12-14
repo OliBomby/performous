@@ -479,7 +479,7 @@ fn dropping_live_notes_keeps_the_header_and_tempo_for_the_next_take() {
     chart.drop_notes();
     assert_eq!(chart.timeline.duration, 123.5);
     assert_eq!(chart.timeline.beats, [2., 4.]);
-    let header = chart.cache_header();
+    let header = chart.cache_header().unwrap();
     assert_eq!(header.duration, 0.);
     assert_eq!(header.info.title, "Folk");
     assert_eq!(header.mtime, -185);
@@ -521,9 +521,31 @@ fn chart_state_survives_detection_errors_and_repeated_play() {
     }
     chart.status = LoadStatus::ParserError;
     chart.finish_header();
-    let cached = chart.cache_header();
+    let cached = chart.cache_header().unwrap();
     assert_eq!(cached.status, -1);
     let restored = cached.restore(42);
     assert_eq!(restored.status, LoadStatus::ParserError);
     assert_eq!(restored.random_index, 42);
+}
+
+#[test]
+fn sort_keys_keep_delimiters_and_native_filename_bytes() {
+    let mut chart = performous_core::library::empty_chart(0);
+    chart.info.artist = "The A__B".into();
+    chart.info.title = "Été".into();
+    chart.collate(b"A__B,The", "Été".as_bytes(), "曲/song.ini".as_bytes());
+    let saved = chart.cache_header().unwrap();
+    assert_eq!(saved.artist_only, "A__B,The");
+    assert_eq!(saved.title_only, "Été");
+    assert_eq!(saved.by_artist, "A__B,The__Été__曲/song.ini");
+    assert_eq!(saved.by_title, "Été__A__B,The__曲/song.ini");
+    let row = chart.export_row(b"\xff.jpg").unwrap();
+    assert_eq!(row.artist, "The A__B");
+    assert_eq!(row.artist_key, saved.by_artist);
+    assert_eq!(row.title_key, saved.by_title);
+    assert_eq!(row.cover, b"\xff.jpg");
+    chart.collate(b"A", b"B", b"\xff.txt");
+    assert_eq!(chart.keys.by_title, b"B__A__\xff.txt");
+    assert!(chart.cache_header().is_err());
+    assert!(chart.export_row(&[]).is_err());
 }

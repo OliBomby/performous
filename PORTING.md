@@ -1420,6 +1420,21 @@ bytes. All eleven p95 sort times improved in this run. Ten medians
 improved and one moved from 8.50 to 8.51 µs. Tail latency varies between
 runs, so repeat these comparisons on target hardware.
 
+### Song collation
+
+Rust keeps two byte strings per live chart. The first is ordered by
+artist, title and native filename. The other reverses the first two
+fields. Catalog lookups borrow the first field of each string using
+its original byte length so embedded double underscores stay intact.
+The native adapter still converts encodings and applies the current
+locale and ignored-word rules. Cache and XML export rows are built in
+Rust. Non-UTF-8 filenames remain usable for ordering on Unix.
+
+All 282 Rust tests passed on Linux stable, release and 1.88. The Linux
+desktop passed 302 tests. All 76 search and browser frames matched.
+The 32-song export including a multilingual title, ampersand and cover
+matched the reference XML, database and cache byte for byte.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

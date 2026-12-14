@@ -68,7 +68,15 @@ pub mod ffi {
         Header = 1,
         Full = 2,
     }
+    #[derive(Default)]
+    struct Collation {
+        by_artist: Vec<u8>,
+        by_title: Vec<u8>,
+        artist_len: usize,
+        title_len: usize,
+    }
     struct Chart {
+        keys: Collation,
         status: LoadStatus,
         format: Format,
         random_index: i32,
@@ -181,7 +189,9 @@ pub mod ffi {
         fn detect(self: &mut Chart, raw: &[u8], text: &str) -> Result<Format>;
         fn finish_header(self: &mut Chart);
         fn add_warning(self: &mut Chart, message: &str);
-        fn cache_header(self: &Chart) -> Header;
+        fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
+        fn cache_header(self: &Chart) -> Result<Header>;
+        fn export_row(self: &Chart, cover: &[u8]) -> Result<ExportSong>;
         fn drop_notes(self: &mut Chart);
         fn read_cache(path: &str) -> Result<Cache>;
         type Progress;

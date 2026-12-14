@@ -75,10 +75,6 @@ public:
 	fs::path cover; ///< cd cover
 	fs::path background; ///< background image
 	fs::path video; ///< video
-	std::string collateByTitle;  ///< String for sorting by title, artist
-	std::string collateByTitleOnly;  ///< String for sorting by title only
-	std::string collateByArtist;  ///< String for sorting by artist, title
-	std::string collateByArtistOnly;  ///< String for sorting by artist only
 
 	// Functions only below this line
 	Song(library::Header const& cached, int randomIndex);

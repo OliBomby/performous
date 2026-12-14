@@ -11,10 +11,9 @@ namespace {
 	}
 
 	SongId insert(catalog::Catalog& songs, std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
-		songMetadata metadata{{"artist", artist}, {"title", title}};
-		UnicodeUtil::collate(metadata);
+		auto [artistKey, titleKey] = UnicodeUtil::collate(artist, title);
 		try {
-			return songs.insert(rust::String(metadata["artist"]), rust::String(metadata["title"]), broken, id.has_value(), id.value_or(0));
+			return songs.insert(rust::String(artistKey), rust::String(titleKey), broken, id.has_value(), id.value_or(0));
 		} catch (rust::Error const& e) {
 			throw SongItemsException(e.what());
 		}
@@ -22,8 +21,9 @@ namespace {
 
 	std::optional<SongId> match(catalog::Catalog const& songs, Song const& song) {
 		auto records = songs.records();
-		auto const& artist = song.collateByArtistOnly;
-		auto const& title = song.collateByTitleOnly;
+		auto const& keys = song.chart.keys;
+		std::string_view artist(reinterpret_cast<char const*>(keys.by_artist.data()), keys.artist_len);
+		std::string_view title(reinterpret_cast<char const*>(keys.by_title.data()), keys.title_len);
 		for (auto i: songs.candidates(artist.size(), title.size())) {
 			auto const& r = records.at(i);
 			if (UnicodeUtil::caseEqual(artist, {r.artist.data(), r.artist.size()}, true) &&

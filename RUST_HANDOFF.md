@@ -117,8 +117,7 @@ The most recent completed changes are as follows.
   normalizations of the RGB diagonal for the main menu's color rotation.
 
 * In `dd4cfe90` `src/library/chart.rs` holds the live chart, cache restoration and
-  note teardown. Use `/tmp/infotimeline` and `/tmp/infoorders` for the
-  updated desktop probes. The chart change passed 276 Rust tests on
+  note teardown. Use `/tmp/infotimeline` for the chart probe. The chart change passed 276 Rust tests on
   Linux, 271 on Wine and all 301 desktop tests on Linux, Linux with
   sanitizers and Wine. Both macOS Rust slices built.
 
@@ -137,6 +136,11 @@ The most recent completed changes are as follows.
   queue. Test unavailable log files with the CTest case
   `Logging.StartupWithUnavailableFiles`. Keep the Windows log sharing test
   in `tests/assets.rs` running on a Windows target.
+
+* `src/library/chart.rs` builds sort keys from the two converted fields
+  and the native filename. Preserve native bytes for sorting, including
+  invalid UTF-8. Use `bash /tmp/withdisplay 107 bash /tmp/compareexport`
+  to compare the exported XML, player database and cache.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects

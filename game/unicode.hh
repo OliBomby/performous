@@ -5,13 +5,13 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <unicode/errorcode.h>
 #include <unicode/tblcoll.h>
 #include <unicode/uclean.h>
 #include <unicode/ucnv.h>
 #include <unicode/ucsdet.h>
-
-typedef std::map<std::string, std::string> songMetadata;
 
 class UnicodeString;
 
@@ -44,7 +44,7 @@ class UnicodeUtil {
 	public:
 	UnicodeUtil() = delete;
 	~UnicodeUtil() = delete;
-	static void collate (songMetadata& stringmap);
+	static std::pair<std::string, std::string> collate(std::string_view artist, std::string_view title);
 	static std::string convertToUTF8 (std::string_view str, std::string _filename = std::string(), CaseMapping toCase = CaseMapping::NONE, bool assumeUTF8 = false);
 	static bool caseEqual (std::string_view lhs, std::string_view rhs, bool assumeUTF8 = false);
 	static bool isRTL(std::string_view str); ///< FIXME: This won't be used for now, but it might be useful if we eventually implement RTL translations. As-is, at least on my mac, Performous is refusing to render Arabic text, although it might be a font issue.

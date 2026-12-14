@@ -243,11 +243,11 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 	using browser::Order;
 	auto order = m_browser->order();
 	auto selected = currentPtr();
-	std::string Song::* field = nullptr;
+	rust::Vec<std::uint8_t> library::Collation::* field = nullptr;
 	rust::String charts::SongInfo::* tag = nullptr;
 	switch (order) {
-		case Order::Title: field = &Song::collateByTitle; break;
-		case Order::Artist: field = &Song::collateByArtist; break;
+		case Order::Title: field = &library::Collation::by_title; break;
+		case Order::Artist: field = &library::Collation::by_artist; break;
 		case Order::Edition: tag = &charts::SongInfo::edition; break;
 		case Order::Genre: tag = &charts::SongInfo::genre; break;
 		case Order::Language: tag = &charts::SongInfo::language; break;
@@ -267,8 +267,8 @@ void Songs::arrange(View const& source, bool refresh, bool descending) {
 		auto const& song = source.at(index).song;
 		browser::Key key{index, song == selected, song->chart.random_index, {}};
 		if (field) {
-			auto const& text = (*song).*field;
-			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
+			auto const& text = song->chart.keys.*field;
+			key.text = {text.data(), text.size()};
 		} else if (tag) {
 			auto const& text = song->chart.info.*tag;
 			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
@@ -339,12 +339,9 @@ void Songs::dumpSongs_internal() {
 	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
 	for (auto const& item: svec) {
 		auto const& song = item.song;
-		auto cover = song->cover.u8string();
-		library::ExportSong row{rust::String(song->collateByArtist), rust::String(song->collateByTitle),
-			song->chart.info.artist, song->chart.info.title, {}};
-		row.cover.reserve(cover.size());
-		for (auto c: cover) row.cover.push_back(static_cast<std::uint8_t>(c));
-		keys.emplace_back(icu::UnicodeString::fromUTF8(song->collateByArtist), metadata.size());
+		auto row = song->chart.export_row(assets::bytes(song->cover.u8string()));
+		auto artist = icu::StringPiece(row.artist_key.data(), static_cast<std::int32_t>(row.artist_key.size()));
+		keys.emplace_back(icu::UnicodeString::fromUTF8(artist), metadata.size());
 		metadata.push_back(std::move(row));
 	}
 	lock.unlock();

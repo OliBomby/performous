@@ -1,3 +1,4 @@
+#include "game/assets.hh"
 #include "game/configuration.hh"
 #include "game/songitems.hh"
 #include "game/unicode.hh"
@@ -20,8 +21,7 @@ namespace {
 			auto song = std::make_shared<Song>();
 			song->chart.info.artist = "The Band";
 			song->chart.info.title = "Title";
-			song->collateByArtistOnly = "Band,The";
-			song->collateByTitleOnly = "Title";
+			song->chart.collate(assets::bytes("Band,The"), assets::bytes("Title"), {});
 			return song;
 		}
 	};
@@ -95,7 +95,7 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	Song song(header, 35);
 	EXPECT_EQ(song.chart.random_index, 35);
 	EXPECT_EQ(song.chart.status, library::LoadStatus::Header);
-	EXPECT_EQ(song.collateByArtistOnly, "Band,The");
+	EXPECT_EQ(song.chart.keys.artist_len, 8u);
 	EXPECT_EQ(song.music.at(TrackName::BGMUSIC), fs::path("song.ogg"));
 	EXPECT_EQ(song.music.at(TrackName::DRUMS_CYMBALS), fs::path("cymbal.ogg"));
 	EXPECT_TRUE(song.hasDuet());
@@ -107,7 +107,8 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	EXPECT_DOUBLE_EQ(copy.bpm, 120.0);
 	EXPECT_EQ(copy.vocals, 2u);
 	EXPECT_EQ(std::string(copy.music[9]), "cymbal.ogg");
-	EXPECT_EQ(std::string(copy.by_artist), song.collateByArtist);
+	EXPECT_EQ(copy.artist_only, "Band,The");
+	EXPECT_EQ(copy.by_artist, "Band,The__Title__Music/song.ini");
 }
 
 TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
@@ -139,22 +140,18 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 
 TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 	auto& terms = config["game/sorting_ignore"].sl();
-	auto keys = [] {
-		songMetadata data{{"artist", "The Band"}, {"title", "LA Song"}};
-		UnicodeUtil::collate(data);
-		return data;
-	};
+	auto keys = [] { return UnicodeUtil::collate("The Band", "LA Song"); };
 	auto original = keys();
-	EXPECT_EQ("Band,The", original.at("artist"));
-	EXPECT_EQ("LA Song", original.at("title"));
+	EXPECT_EQ("Band,The", original.first);
+	EXPECT_EQ("LA Song", original.second);
 	terms = {"La"};
 	auto changed = keys();
-	EXPECT_EQ("The Band", changed.at("artist"));
-	EXPECT_EQ("Song,LA", changed.at("title"));
+	EXPECT_EQ("The Band", changed.first);
+	EXPECT_EQ("Song,LA", changed.second);
 	terms = {"T.e", "L[Aa]"};
 	auto expression = keys();
-	EXPECT_EQ("Band,The", expression.at("artist"));
-	EXPECT_EQ("Song,LA", expression.at("title"));
+	EXPECT_EQ("Band,The", expression.first);
+	EXPECT_EQ("Song,LA", expression.second);
 	terms = {"The"};
 	EXPECT_EQ(original, keys());
 }

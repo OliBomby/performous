@@ -1,5 +1,6 @@
 #include "song.hh"
 
+#include "assets.hh"
 #include "log.hh"
 #include "songparserfactory.hh"
 #include "unicode.hh"
@@ -32,10 +33,6 @@ library::Header Song::cacheHeader() const {
 		auto it = music.find(*musicTracks[i]);
 		if (it != music.end()) h.music[i] = it->second.u8string();
 	}
-	h.by_title = collateByTitle;
-	h.title_only = collateByTitleOnly;
-	h.by_artist = collateByArtist;
-	h.artist_only = collateByArtistOnly;
 	return h;
 }
 
@@ -98,14 +95,9 @@ void Song::dropNotes() {
 }
 
 void Song::collateUpdate() {
-	songMetadata collateInfo{ {"artist", std::string(chart.info.artist)}, {"title", std::string(chart.info.title)} };
-	UnicodeUtil::collate(collateInfo);
-
-	collateByTitle = collateInfo["title"] + "__" + collateInfo["artist"] + "__" + filename.string();
-	collateByTitleOnly = collateInfo["title"];
-
-	collateByArtist = collateInfo["artist"] + "__" + collateInfo["title"] + "__" + filename.string();
-	collateByArtistOnly = collateInfo["artist"];
+	auto [artist, title] = UnicodeUtil::collate({chart.info.artist.data(), chart.info.artist.size()},
+		{chart.info.title.data(), chart.info.title.size()});
+	chart.collate(assets::bytes(artist), assets::bytes(title), assets::bytes(filename.string()));
 }
 
 VocalTrack& Song::getVocalTrack(std::string vocalTrack) {

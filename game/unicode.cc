@@ -215,8 +215,7 @@ namespace {
 	};
 }
 
-void UnicodeUtil::collate(songMetadata& metadata) {
-	if (metadata.empty()) return;
+std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist, std::string_view title) {
 	// A scan and a screen can collate concurrently. Keep the previous
 	// rules alive for any readers during a language or configuration change.
 	static std::shared_ptr<SortWords const> cache;
@@ -227,15 +226,13 @@ void UnicodeUtil::collate(songMetadata& metadata) {
 		rules = std::make_shared<SortWords>(current, terms);
 		std::atomic_store(&cache, rules);
 	}
-	for (auto& entry: metadata) {
-		auto text = convertToUTF8(entry.second);
-		if (rules->expression) {
-			entry.second = std::regex_replace(text, *rules->expression, "$3,$2");
-		} else {
-			auto bytes = reinterpret_cast<std::uint8_t const*>(text.data());
-			auto key = rules->prefixes->reorder({bytes, text.size()});
-			if (key.empty()) entry.second = std::move(text);
-			else entry.second.assign(reinterpret_cast<char const*>(key.data()), key.size());
-		}
-	}
+	auto keyFor = [&](std::string_view value) {
+		auto text = convertToUTF8(value);
+		if (rules->expression) return std::regex_replace(text, *rules->expression, "$3,$2");
+		auto bytes = reinterpret_cast<std::uint8_t const*>(text.data());
+		auto key = rules->prefixes->reorder({bytes, text.size()});
+		if (!key.empty()) text.assign(reinterpret_cast<char const*>(key.data()), key.size());
+		return text;
+	};
+	return {keyFor(artist), keyFor(title)};
 }
