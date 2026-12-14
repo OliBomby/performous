@@ -265,7 +265,7 @@ bool GuitarGraph::difficulty(Difficulty level, bool check_only) {
 	if (!GuitarEngine::hasDifficulty(track, level)) return false;
 	if (check_only) return true;
 	if (!m_engine.setDifficulty(track, level)) return false;
-	m_recorder.chart(m_track_index->first, static_cast<unsigned>(to_underlying(level)));
+	m_recorder->chart(m_track_index->first, static_cast<unsigned>(to_underlying(level)));
 	return true;
 }
 
@@ -274,7 +274,7 @@ void GuitarGraph::engine() {
 	double time = m_audio.getPosition();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	m_recorder.frame(time);
+	m_recorder->frame(time);
 	m_engine.settings = readSettings();
 	m_engine.beginFrame(time);
 	// Countdown to start
@@ -300,7 +300,7 @@ void GuitarGraph::engine() {
 			if (layer < 8 && num < max_panels) {
 				if (!m_drums && num > 0) { // Only guitar frets can be held
 					m_engine.setPressed(num, static_cast<bool>(ev.value));
-					m_recorder.pressed(num, m_engine.pressed(num));
+					m_recorder->pressed(num, m_engine.pressed(num));
 				}
 				if (ev.pressed()) m_effects->flash_button(num); // Hit flash
 			}
@@ -325,7 +325,7 @@ void GuitarGraph::engine() {
 			if (!m_drums && m_selectedTrack.so() != m_track_index->first) setTrack(m_selectedTrack.so());
 			else if (std::stoi(m_selectedDifficulty.so()) != to_underlying(level()))
 				difficulty(Difficulty(std::stoi(m_selectedDifficulty.so())));
-			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder.rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK! */ }
+			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder->rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK! */ }
 			// Sync menu items & captions
 			updateJoinMenu();
 			break;
@@ -345,41 +345,36 @@ void GuitarGraph::engine() {
 		if (m_audio.isPaused()) continue;
 
 		m_engine.input(time, ev);
-		m_recorder.input(to_underlying(ev.button.id), ev.value, m_engine.whammy());
+		m_recorder->input(to_underlying(ev.button.id), ev.value, m_engine.whammy());
 	}
 	// Handle fret hold markers
 	if (!m_drums) m_effects->hold_buttons(m_engine.core());
 	m_engine.update(time);
-	m_recorder.state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
+	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
 }
 
 void GuitarGraph::saveReport() {
-	nlohmann::json charts = nlohmann::json::array();
-	for (auto const& c: m_recorder.charts()) {
-		auto it = m_instrumentTracks.find(c.track);
+	std::vector<recording::Chart> charts;
+	for (auto const& c: m_recorder->charts()) {
+		auto it = m_instrumentTracks.find(std::string(c.track));
 		if (it == m_instrumentTracks.end()) continue;
-		charts.push_back({{"track", c.track}, {"difficulty", GuitarEngine::difficultyName(Difficulty(c.level))}, {"level", c.level}, {"notes", chartToJson(*it->second, GuitarEngine::basePitch(Difficulty(c.level)))}});
+		recording::Chart chart;
+		for (auto const& [pitch, notes]: it->second->nm) {
+			if (!c.includes(pitch)) continue;
+			auto lane = instrument::lane(pitch, notes.size());
+			auto* span = lane.notes.data();
+			for (auto const& n: notes) *span++ = {n.begin, n.end};
+			chart.lanes.push_back(std::move(lane));
+		}
+		charts.push_back(std::move(chart));
 	}
-	nlohmann::json report = reportBase(m_song.midifilename.empty() ? m_song.filename : m_song.midifilename);
-	report["song"]["hasBRE"] = m_song.hasBRE;
-	report["players"] = {{
-		{"instrument", m_drums ? "drums" : "guitar"},
-		{"device", reportDevice()},
-		{"lefty", m_leftymode.b()},
-		{"proMode", m_engine.proMode()},
-		{"settings", {
-			{"audio/controller_delay", config["audio/controller_delay"].f()},
-			{"game/instrument_miss_penalty", config["game/instrument_miss_penalty"].b()},
-			{"audio/miss_volume_kids", config["audio/miss_volume_kids"].ui()},
-			{"audio/miss_volume_easy", config["audio/miss_volume_easy"].ui()},
-			{"audio/miss_volume_medium", config["audio/miss_volume_medium"].ui()},
-			{"audio/miss_volume_hard", config["audio/miss_volume_hard"].ui()},
-			{"audio/miss_volume_expert", config["audio/miss_volume_expert"].ui()},
-		}},
-		{"charts", charts},
-		{"events", m_recorder.entries()},
-	}};
-	writeReport(report);
+	recording::Options options{};
+	options.instrument = m_drums ? recording::Instrument::Drums : recording::Instrument::Guitar;
+	options.settings = readSettings();
+	options.lefty = m_leftymode.b();
+	options.pro = m_engine.proMode();
+	options.bre = m_song.hasBRE;
+	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options, charts);
 }
 
 void GuitarGraph::onStarpowerActivated() {
@@ -533,7 +528,7 @@ void GuitarGraph::draw(double time) {
 
 	drawInfo(time); // Go draw some texts and other interface stuff
 	// Drawing changes game state (passed chords, notes under drum fills) and reads animated values
-	m_recorder.draw(time);
+	m_recorder->draw(time);
 }
 
 /// Draws a single note

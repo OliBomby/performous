@@ -17,7 +17,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 hostname = { version = "0.4", optional = true }
 tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time"], optional = true }
 cxx = "1"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf"] }
 roxmltree = "0.21.1"

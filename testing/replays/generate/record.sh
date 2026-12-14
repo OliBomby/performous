@@ -10,7 +10,14 @@ DEST=$(realpath "${2:-$HERE/..}")
 GAMES=${3:-*}
 ROOT=$(cd "$HERE/../../.." && pwd)
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+cleanup() {
+	if [[ -n ${display_pid:-} ]]; then
+		kill "$display_pid" 2>/dev/null || true
+		wait "$display_pid" 2>/dev/null || true
+	fi
+	if [[ -z ${keep_logs:-} ]]; then rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
 
 python3 -I "$HERE/gen.py" "$WORK/out"
 python3 -I "$HERE/gen_dance.py" "$WORK/out"
@@ -29,7 +36,14 @@ for f in sorted(os.listdir(sys.argv[1])):
         json.dump(one, open(os.path.join(sys.argv[2], spec['song'][-1] + '-' + p['name'] + '.json'), 'w'))
 EOF
 
-pgrep -f 'Xvfb :99' >/dev/null || { Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 2; }
+# Let Xvfb choose an available display and signal readiness before starting SDL.
+Xvfb -displayfd 3 -screen 0 1280x720x24 -nolisten tcp 3>"$WORK/display" &
+display_pid=$!
+while [[ ! -s "$WORK/display" ]]; do
+	kill -0 "$display_pid" || exit 1
+	sleep 0.1
+done
+display=":$(cat "$WORK/display")"
 for spec in "$WORK"/split/$GAMES.json; do
 	name=$(basename "$spec")
 	RES="$WORK/run/${name%.json}"
@@ -44,14 +58,17 @@ for k, v in cfg.items():
     val = ('true' if v else 'false') if isinstance(v, bool) else repr(v)
     out.append(f'  <entry name="{k}" type="{types[type(v)]}" value="{val}"/>')
 out.append(f'  <entry name="paths/songs" type="string_list"><stringvalue>{sys.argv[3]}</stringvalue></entry>')
+out.append('<entry name="audio/devices" type="string_list"><stringvalue>dev="default" out=2</stringvalue></entry>')
 out.append('</performous>')
 open(sys.argv[2], 'w').write('\n'.join(out) + '\n')
 EOF
-	echo 'pcm.!default { type null }' > "$RES/asound.conf"
+	# Recent ALSA builds use the system name hints to enumerate the null PCM.
+	if test -f /usr/share/alsa/alsa.conf; then echo '</usr/share/alsa/alsa.conf>' > "$RES/asound.conf"; fi
+	echo 'pcm.!default { type null hint { show on description "Performous test" } }' >> "$RES/asound.conf"
 	echo "Playing $name"
-	(cd "$RES" && timeout 300 env -u WAYLAND_DISPLAY DISPLAY=:99 PERFORMOUS_ROOT="$ROOT" PERFORMOUS_AUTOPLAY="$spec" \
+	(cd "$RES" && timeout 300 env -u WAYLAND_DISPLAY DISPLAY="$display" PERFORMOUS_ROOT="$ROOT" PERFORMOUS_AUTOPLAY="$spec" \
 	  HOME="$RES/home" XDG_CONFIG_HOME="$RES/cfg" XDG_DATA_HOME="$RES/data" XDG_CACHE_HOME="$RES/cache" \
-	  ALSA_CONFIG_PATH="$RES/asound.conf" PULSE_SERVER=none PIPEWIRE_REMOTE=none \
-	  "$BIN" > "$RES/console.log" 2>&1) || { echo "Failed, see $RES/console.log"; trap - EXIT; exit 1; }
+	  ALSA_CONFIG_PATH="$RES/asound.conf" PULSE_SERVER="${PERFORMOUS_TEST_PULSE_SERVER:-none}" PIPEWIRE_REMOTE=none \
+	  "$BIN" > "$RES/console.log" 2>&1) || { echo "Failed, see $RES/console.log"; keep_logs=1; exit 1; }
 	cp "$RES"/data/performous/reports/performous-report-1.json "$DEST/$name"
 done

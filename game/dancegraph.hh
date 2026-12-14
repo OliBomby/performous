@@ -1,7 +1,6 @@
 #pragma once
 
 #include "danceengine.hh"
-#include "gamerecorder.hh"
 #include "instrumentgraph.hh"
 
 class Song;
@@ -63,5 +62,5 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	Texture m_mine;
 
 	// Misc
-	GameRecorder m_recorder; /// what happened, for bug reports
+	rust::Box<recording::Recorder> m_recorder = recording::recorder();
 };

@@ -1,19 +1,47 @@
 #include "common.hh"
 
-#include "game/gamerecorder.hh"
+#include "game/assets.hh"
+#include "performous-core/src/recording.rs.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 
-TEST(GameRecorder, RecordsCallsInOrder) {
-	GameRecorder rec;
-	rec.chart("Guitar", 4);
-	rec.frame(1.5);
-	rec.pressed(1, true);
-	rec.input(11, 1.0, 0.0);
-	rec.state(50.0, 1, 1, 50.0);
-	rec.draw(1.52);
-	auto const e = rec.entries();
+namespace {
+	class GameRecorder: public ::testing::Test {
+	  protected:
+		rust::Box<recording::Recorder> rec = recording::recorder();
+		fs::path const dir = fs::temp_directory_path() /
+			("performous_recording_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		bool created = false;
+		void SetUp() override {
+			created = fs::create_directory(dir);
+			ASSERT_TRUE(created);
+		}
+		void TearDown() override {
+			if (created) fs::remove_all(dir);
+		}
+		nlohmann::json save(fs::path const& source = {}, recording::Chart const* chart = nullptr) {
+			std::vector<recording::Chart> empty(rec->charts().size());
+			recording::Options options{};
+			auto name = rec->save(assets::bytes(dir.u8string()), assets::bytes(source.u8string()), "test", options,
+				{chart ? chart : empty.data(), empty.size()}, {});
+			std::ifstream file(assets::path({name.data(), name.size()}));
+			return nlohmann::json::parse(file);
+		}
+		nlohmann::json events() { return save().at("players").at(0).at("events"); }
+	};
+}
+
+TEST_F(GameRecorder, RecordsCallsInOrder) {
+	rec->chart("Guitar", 4);
+	rec->frame(1.5);
+	rec->pressed(1, true);
+	rec->input(11, 1.0, 0.0);
+	rec->state(50.0, 1, 1, 50.0);
+	rec->draw(1.52);
+	auto const e = events();
 	ASSERT_EQ(e.size(), 6u);
 	EXPECT_EQ(e[0], nlohmann::json({"c", 0}));
 	EXPECT_EQ(e[1][0], "f");
@@ -26,40 +54,40 @@ TEST(GameRecorder, RecordsCallsInOrder) {
 	EXPECT_GE(e[5][2].get<double>(), e[1][2].get<double>());  // Wall-clock time never goes back
 }
 
-TEST(GameRecorder, StateIsOnlyRecordedWhenItChanges) {
-	GameRecorder rec;
-	rec.state(0.0, 0, 0, 0.0);  // Same as the initial state
-	rec.state(30.0, 1, 1, 30.0);
-	rec.state(30.0, 1, 1, 30.0);
-	EXPECT_EQ(rec.entries().size(), 1u);
+TEST_F(GameRecorder, StateIsOnlyRecordedWhenItChanges) {
+	rec->state(0.0, 0, 0, 0.0);  // Same as the initial state
+	rec->state(30.0, 1, 1, 30.0);
+	rec->state(30.0, 1, 1, 30.0);
+	EXPECT_EQ(events().size(), 1u);
 }
 
-TEST(GameRecorder, ChartsAreListedOnce) {
-	GameRecorder rec;
-	rec.chart("Guitar", 4);
-	rec.chart("Bass", 3);
-	rec.chart("Guitar", 4);
-	ASSERT_EQ(rec.charts().size(), 2u);
-	EXPECT_EQ(rec.entries()[2], nlohmann::json({"c", 0}));
+TEST_F(GameRecorder, ChartsAreListedOnce) {
+	rec->chart("Guitar", 4);
+	rec->chart("Bass", 3);
+	rec->chart("Guitar", 4);
+	ASSERT_EQ(rec->charts().size(), 2u);
+	EXPECT_EQ(events()[2], nlohmann::json({"c", 0}));
 }
 
-TEST(GameRecorder, ChartContainsOnlyTheNotesTheRulesRead) {
-	InstrumentTrack track("Guitar");
-	track.nm[0x60].push_back(Duration(1.0, 1.5));  // Expert green
-	track.nm[0x54].push_back(Duration(2.0, 2.0));  // Hard: not this difficulty
-	track.nm[103].push_back(Duration(0.0, 10.0));  // Solo
-	auto const chart = chartToJson(track, 0x60);
+TEST_F(GameRecorder, ChartContainsOnlyTheNotesTheRulesRead) {
+	rec->chart("Guitar", 4);
+	recording::Chart source;
+	for (auto pitch: {96u, 84u, 103u}) {
+		auto lane = instrument::lane(pitch, 1);
+		lane.notes[0] = pitch == 103 ? instrument::Span{0.0, 10.0} : instrument::Span{1.0, 1.5};
+		source.lanes.push_back(std::move(lane));
+	}
+	auto const chart = save({}, &source)["players"][0]["charts"][0]["notes"];
 	EXPECT_EQ(chart, nlohmann::json::parse(R"({"96": [[1.0, 1.5]], "103": [[0.0, 10.0]]})"));
 }
 
-TEST(GameRecorder, FingerprintIdentifiesContentNotName) {
-	auto const dir = std::filesystem::temp_directory_path();
+TEST_F(GameRecorder, FingerprintIdentifiesContentNotName) {
 	auto const a = dir / "performous_fingerprint_a.txt", b = dir / "performous_fingerprint_b.txt";
 	std::ofstream(a) << "a";
 	std::ofstream(b) << "a";
-	EXPECT_EQ(songFingerprint(a), "fnv1a64:af63dc4c8601ec8c");  // Reference FNV-1a value of "a"
-	EXPECT_EQ(songFingerprint(a), songFingerprint(b));
-	EXPECT_EQ(songFingerprint(a).find("performous_fingerprint"), std::string::npos);
-	std::filesystem::remove(a);
-	std::filesystem::remove(b);
+	auto const first = save(a);
+	EXPECT_EQ(first["song"]["fingerprint"], "fnv1a64:af63dc4c8601ec8c");
+	EXPECT_EQ(first["song"], save(b)["song"]);
+	EXPECT_EQ(first.dump().find("performous_fingerprint"), std::string::npos);
+	EXPECT_TRUE(fs::exists(dir / "reports" / "performous-report-2.json"));
 }

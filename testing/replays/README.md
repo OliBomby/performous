@@ -2,7 +2,7 @@
 
 `gamereplaytest.cc` replays these games through `GuitarEngine` (guitar, bass, drums) or
 `DanceEngine` (dance) and checks that every frame ends with the score, streak and star meter that the
-game recorded (see `GameRecorder`).
+game recorded (see `src/recording.rs`).
 
 The first recordings were made with the gameplay code from before `GuitarEngine` and `DanceEngine`
 existed (where `GuitarGraph` and `DanceGraph` did everything), and proved that moving the rules out of
@@ -62,6 +62,10 @@ The games are played by the real game, without anyone at the controls:
    for some of the games. It needs python3, ffmpeg and Xvfb, and uses its
    own home, config and data folders (your own config is not touched) with no sound. It takes about
    1.5 minutes per game.
+
+On builds of PortAudio that require a running PulseAudio server even for
+ALSA, set `PERFORMOUS_TEST_PULSE_SERVER` to the server address. The script
+selects the ALSA null device for output and uses a private Xvfb display.
 
 Rendering is software only (Xvfb), about 12 frames per second. The game judges hits at frame time,
 so the timing is coarser than a real game's, which does not matter for the comparison.

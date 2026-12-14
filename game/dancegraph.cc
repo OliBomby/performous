@@ -152,7 +152,7 @@ bool DanceGraph::difficulty(DanceDifficulty level, bool check_only) {
 	m_engine.setNotes(ddm.find(level)->second.notes);
 	m_view->reset_hits(m_engine.notes().size());
 	m_level = level;
-	m_recorder.chart(m_gamingMode, static_cast<unsigned>(to_underlying(level)));
+	m_recorder->chart(m_gamingMode, static_cast<unsigned>(to_underlying(level)));
 	updateJoinMenu();
 	return true;
 }
@@ -162,7 +162,7 @@ void DanceGraph::engine() {
 	double time = m_audio.getPosition();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	m_recorder.frame(time);
+	m_recorder->frame(time);
 	m_engine.settings.missPenalty = config["game/instrument_miss_penalty"].b();
 	time = m_engine.beginFrame(time);
 	bool difficulty_changed = false;
@@ -181,7 +181,7 @@ void DanceGraph::engine() {
 			if (m_selectedTrack.so() != m_gamingMode) setTrack(m_selectedTrack.so());
 			else if (std::stoi(m_selectedDifficulty.so()) != to_underlying(m_level))
 				difficulty(DanceDifficulty(std::stoi(m_selectedDifficulty.so())));
-			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder.rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK? */ }
+			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder->rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK? */ }
 			// Sync dynamic stuff
 			updateJoinMenu();
 			continue;  // Menu navigation must not also hit notes or mines
@@ -192,7 +192,7 @@ void DanceGraph::engine() {
 		auto buttonId = to_underlying(ev.button.id);
 		if (static_cast<unsigned>(buttonId) < max_panels) {
 			// Gaming controls
-			m_recorder.input(buttonId, ev.value, 0.0);
+			m_recorder->input(buttonId, ev.value, 0.0);
 			m_engine.input(time, static_cast<unsigned>(buttonId), ev.value != 0.0);
 			m_view->light(static_cast<unsigned>(buttonId), ev.value != 0.0);
 		}
@@ -204,7 +204,7 @@ void DanceGraph::engine() {
 
 	m_engine.update(time);
 	if (difficulty_changed) m_dead = 0; // if difficulty is changed, m_dead would get incorrect
-	m_recorder.state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
+	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
 }
 
 void DanceGraph::onStop() {
@@ -221,24 +221,25 @@ void DanceGraph::onNotePassed(double time) {
 }
 
 void DanceGraph::saveReport() {
-	nlohmann::json charts = nlohmann::json::array();
-	for (auto const& c: m_recorder.charts()) {
-		auto const& track = m_song.danceTracks.at(c.track).at(DanceDifficulty(c.level));
-		charts.push_back({{"track", c.track}, {"difficulty", diffv[c.level]}, {"level", c.level}, {"notes", danceChartToJson(track)}});
+	std::vector<recording::Chart> charts;
+	for (auto const& c: m_recorder->charts()) {
+		auto mode = m_song.danceTracks.find(std::string(c.track));
+		if (mode == m_song.danceTracks.end()) continue;
+		auto level = mode->second.find(DanceDifficulty(c.level));
+		if (level == mode->second.end()) continue;
+		recording::Chart chart;
+		chart.steps.reserve(level->second.notes.size());
+		for (auto const& n: level->second.notes)
+			chart.steps.push_back({n.begin, n.end, static_cast<unsigned>(n.note), static_cast<std::uint8_t>(n.type)});
+		charts.push_back(std::move(chart));
 	}
-	nlohmann::json report = reportBase(m_song.filename);
-	report["song"]["stops"] = stopsToJson(m_song.stops);
-	report["players"] = {{
-		{"instrument", "dance"},
-		{"device", reportDevice()},
-		{"settings", {
-			{"audio/controller_delay", config["audio/controller_delay"].f()},
-			{"game/instrument_miss_penalty", config["game/instrument_miss_penalty"].b()},
-		}},
-		{"charts", charts},
-		{"events", m_recorder.entries()},
-	}};
-	writeReport(report);
+	std::vector<recording::Stop> stops;
+	stops.reserve(m_song.stops.size());
+	for (auto const& [time, duration]: m_song.stops) stops.push_back({time, duration});
+	recording::Options options{};
+	options.instrument = recording::Instrument::Dance;
+	options.settings.missPenalty = config["game/instrument_miss_penalty"].b();
+	writeReport(*m_recorder, m_song.filename, options, charts, stops);
 }
 
 void DanceGraph::drawArrow(int panel, Texture& tex, bool hold) {

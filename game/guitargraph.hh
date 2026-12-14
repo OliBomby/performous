@@ -2,7 +2,6 @@
 
 #include "instrumentgraph.hh"
 #include "3dobject.hh"
-#include "gamerecorder.hh"
 #include "guitarengine.hh"
 
 #include <cstdint>
@@ -97,5 +96,5 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	GuitarEngine m_engine;
 
 	rust::Box<instrument::Effects> m_effects = instrument::new_effects();
-	GameRecorder m_recorder; /// what happened, for bug reports
+	rust::Box<recording::Recorder> m_recorder = recording::recorder();
 };

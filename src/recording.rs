@@ -1,0 +1,374 @@
+//! Version-one game reports. Record raw engine calls in their original order.
+//! No names, paths, lyrics or audio are included in the exported data.
+use crate::{guitar, library::path, output::numbered};
+use ffi::{Instrument, Options, Selection, SourceType};
+use serde::{Serialize, Serializer};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::time::Instant;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "recording")]
+pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type SourceType = crate::input::ffi::SourceType;
+        include!("performous-core/src/guitar.rs.h");
+        #[namespace = "instrument"]
+        type Settings = crate::guitar::ffi::Settings;
+        #[namespace = "instrument"]
+        type Lane = crate::guitar::ffi::Lane;
+    }
+    #[derive(PartialEq, Eq)]
+    enum Instrument {
+        Guitar,
+        Drums,
+        Dance,
+    }
+    struct Options {
+        instrument: Instrument,
+        source: SourceType,
+        delay: f64,
+        settings: Settings,
+        lefty: bool,
+        pro: bool,
+        bre: bool,
+    }
+    struct Selection {
+        track: String,
+        level: u32,
+    }
+    struct Arrow {
+        begin: f64,
+        end: f64,
+        panel: u32,
+        kind: u8,
+    }
+    struct Stop {
+        time: f64,
+        duration: f64,
+    }
+    #[derive(Default)]
+    struct Chart {
+        lanes: Vec<Lane>,
+        steps: Vec<Arrow>,
+    }
+    extern "Rust" {
+        type Recorder;
+        fn recorder() -> Box<Recorder>;
+        fn frame(self: &mut Recorder, time: f64);
+        fn pressed(self: &mut Recorder, num: u32, down: bool);
+        fn input(self: &mut Recorder, button: u32, value: f64, whammy: f64);
+        fn draw(self: &mut Recorder, time: f64);
+        fn state(self: &mut Recorder, score: f64, streak: i32, longest: i32, meter: f64);
+        fn chart(self: &mut Recorder, track: &str, level: u32);
+        fn rejoin(self: &mut Recorder);
+        fn charts(self: &Recorder) -> &[Selection];
+        fn includes(self: &Selection, pitch: u32) -> bool;
+        fn save(
+            self: &Recorder,
+            root: &[u8],
+            notes: &[u8],
+            version: &str,
+            options: Options,
+            charts: &[Chart],
+            stops: &[Stop],
+        ) -> Result<Vec<u8>>;
+    }
+}
+
+enum Event {
+    Frame(f64, f64),
+    Draw(f64, f64),
+    Pressed(u32, bool),
+    Input(u32, f64, f64),
+    State(f64, u32, f64),
+    Chart(usize),
+    Rejoin,
+}
+
+// Stream directly into the report file. Never build a second event list as JSON values.
+impl Serialize for Event {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Frame(time, wall) => ("f", time, wall).serialize(serializer),
+            Self::Draw(time, wall) => ("d", time, wall).serialize(serializer),
+            Self::Pressed(num, down) => ("p", num, down).serialize(serializer),
+            Self::Input(button, value, whammy) => {
+                ("i", button, value, whammy).serialize(serializer)
+            }
+            Self::State(score, streaks, meter) => {
+                ("s", score, streaks >> 16, streaks & 0xffff, meter).serialize(serializer)
+            }
+            Self::Chart(index) => ("c", index).serialize(serializer),
+            Self::Rejoin => ["j"].serialize(serializer),
+        }
+    }
+}
+
+pub struct Recorder {
+    start: Instant,
+    events: Vec<Event>,
+    charts: Vec<Selection>,
+    last: (f64, i32, i32, f64),
+}
+
+pub fn recorder() -> Box<Recorder> {
+    Box::new(Recorder {
+        start: Instant::now(),
+        events: Vec::with_capacity(100_000),
+        charts: Vec::new(),
+        last: (0.0, 0, 0, 0.0),
+    })
+}
+
+impl Recorder {
+    fn elapsed(&self) -> f64 {
+        // Match duration<double>(Clock::now() - start) at nanosecond resolution.
+        self.start.elapsed().as_nanos() as f64 / 1e9
+    }
+    pub fn frame(&mut self, time: f64) {
+        self.events.push(Event::Frame(time, self.elapsed()));
+    }
+    pub fn draw(&mut self, time: f64) {
+        self.events.push(Event::Draw(time, self.elapsed()));
+    }
+    pub fn pressed(&mut self, num: u32, down: bool) {
+        self.events.push(Event::Pressed(num, down));
+    }
+    pub fn input(&mut self, button: u32, value: f64, whammy: f64) {
+        self.events.push(Event::Input(button, value, whammy));
+    }
+    pub fn rejoin(&mut self) {
+        self.events.push(Event::Rejoin);
+    }
+    pub fn state(&mut self, score: f64, streak: i32, longest: i32, meter: f64) {
+        let state = (score, streak, longest, meter);
+        if state != self.last {
+            self.last = state;
+            let packed = (streak as u32) << 16 | longest as u32;
+            self.events.push(Event::State(score, packed, meter));
+        }
+    }
+    pub fn chart(&mut self, track: &str, level: u32) {
+        let index = self
+            .charts
+            .iter()
+            .position(|c| c.level == level && c.track == track)
+            .unwrap_or_else(|| {
+                self.charts.push(Selection {
+                    track: track.to_owned(),
+                    level,
+                });
+                self.charts.len() - 1
+            });
+        self.events.push(Event::Chart(index));
+    }
+    pub fn charts(&self) -> &[Selection] {
+        &self.charts
+    }
+}
+
+impl Selection {
+    pub fn includes(&self, pitch: u32) -> bool {
+        let base = guitar::base_pitch(self.level);
+        (base..base + 5).contains(&pitch) || matches!(pitch, 103 | 110..=112 | 124)
+    }
+}
+
+fn fingerprint(filename: &Path) -> io::Result<String> {
+    if !filename.is_file() {
+        return Ok(String::new());
+    }
+    let Ok(mut file) = File::open(filename) else {
+        return Ok(String::new());
+    };
+    let mut buffer = [0; 16384];
+    let mut hash = 14695981039346656037u64;
+    loop {
+        let len = file.read(&mut buffer)?;
+        if len == 0 {
+            break;
+        }
+        for &byte in &buffer[..len] {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(1099511628211);
+        }
+    }
+    Ok(format!("fnv1a64:{hash:016x}"))
+}
+
+fn platform() -> &'static str {
+    match std::env::consts::OS {
+        os @ ("windows" | "macos" | "linux") => os,
+        "freebsd" | "netbsd" | "openbsd" | "dragonfly" => "bsd",
+        _ => "unix",
+    }
+}
+
+#[derive(Serialize)]
+struct Report<'a> {
+    environment: Value,
+    format: &'static str,
+    #[serde(rename = "formatVersion")]
+    version: u32,
+    performous: &'a str,
+    players: [Player<'a>; 1],
+    song: Value,
+}
+
+#[derive(Serialize)]
+struct Player<'a> {
+    charts: Vec<Chart<'a>>,
+    device: &'static str,
+    events: &'a [Event],
+    instrument: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lefty: Option<bool>,
+    #[serde(rename = "proMode", skip_serializing_if = "Option::is_none")]
+    pro: Option<bool>,
+    settings: Value,
+}
+
+#[derive(Serialize)]
+struct Chart<'a> {
+    difficulty: &'static str,
+    level: u32,
+    notes: Notes<'a>,
+    track: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Notes<'a> {
+    Band(BTreeMap<String, &'a [guitar::ffi::Span]>),
+    Dance(&'a [ffi::Arrow]),
+}
+
+impl Serialize for guitar::ffi::Span {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        [self.begin, self.end].serialize(serializer)
+    }
+}
+
+impl Serialize for ffi::Arrow {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self.begin, self.end, self.panel, char::from(self.kind)).serialize(serializer)
+    }
+}
+
+impl Selection {
+    fn export<'a>(&'a self, chart: &'a ffi::Chart, dance: bool) -> io::Result<Chart<'a>> {
+        let names = if dance {
+            ["Beginner", "Easy", "Medium", "Hard", "Challenge"]
+        } else {
+            ["Kids", "Easy", "Medium", "Hard", "Expert"]
+        };
+        let difficulty = names
+            .get(self.level as usize)
+            .ok_or_else(|| io::Error::other("Invalid chart difficulty"))?;
+        let notes = if dance {
+            Notes::Dance(&chart.steps)
+        } else {
+            Notes::Band(
+                chart
+                    .lanes
+                    .iter()
+                    .filter(|l| self.includes(l.pitch))
+                    .map(|l| (l.pitch.to_string(), l.notes.as_slice()))
+                    .collect(),
+            )
+        };
+        Ok(Chart {
+            difficulty,
+            level: self.level,
+            notes,
+            track: &self.track,
+        })
+    }
+}
+
+impl Recorder {
+    pub fn save(
+        &self,
+        root: &[u8],
+        notes: &[u8],
+        version: &str,
+        options: Options,
+        charts: &[ffi::Chart],
+        stops: &[ffi::Stop],
+    ) -> io::Result<Vec<u8>> {
+        if self.charts.len() != charts.len() {
+            return Err(io::Error::other("Missing recorded chart"));
+        }
+        let notes = path(notes)?;
+        let extension = notes
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default();
+        let mut song = json!({"fingerprint":fingerprint(&notes)?, "format":extension});
+        let mut settings = json!({
+            "audio/controller_delay": options.delay,
+            "game/instrument_miss_penalty": options.settings.miss_penalty,
+        });
+        let dance = options.instrument == Instrument::Dance;
+        if dance {
+            song["stops"] =
+                Value::Array(stops.iter().map(|s| json!([s.time, s.duration])).collect());
+        } else {
+            song["hasBRE"] = options.bre.into();
+            for (name, value) in ["kids", "easy", "medium", "hard", "expert"]
+                .into_iter()
+                .zip(options.settings.miss_volume_percent)
+            {
+                settings[format!("audio/miss_volume_{name}")] = value.into();
+            }
+        }
+        let player = Player {
+            charts: self
+                .charts
+                .iter()
+                .zip(charts)
+                .map(|(selection, chart)| selection.export(chart, dance))
+                .collect::<io::Result<_>>()?,
+            device: match options.source {
+                SourceType::KEYBOARD => "keyboard",
+                SourceType::JOYSTICK => "joystick",
+                SourceType::MIDI => "midi",
+                _ => "other",
+            },
+            events: &self.events,
+            instrument: match options.instrument {
+                Instrument::Guitar => "guitar",
+                Instrument::Drums => "drums",
+                Instrument::Dance => "dance",
+                _ => return Err(io::Error::other("Unknown instrument")),
+            },
+            lefty: (!dance).then_some(options.lefty),
+            pro: (!dance).then_some(options.pro),
+            settings,
+        };
+        let report = Report {
+            environment: json!({"os":platform()}),
+            format: "performous-game-report",
+            version: 1,
+            performous: version,
+            players: [player],
+            song,
+        };
+        let dir = path(root)?.join("reports");
+        fs::create_dir_all(&dir)?;
+        let filename = numbered(
+            &dir,
+            |n| format!("performous-report-{n}.json"),
+            |out| {
+                serde_json::to_writer(&mut *out, &report)?;
+                out.write_all(if cfg!(windows) { b"\r\n" } else { b"\n" })
+            },
+        )?;
+        Ok(filename.into_os_string().into_encoded_bytes())
+    }
+}

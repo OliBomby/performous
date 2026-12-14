@@ -25,6 +25,7 @@ mod output;
 pub mod playback;
 pub mod playlist;
 pub mod profiles;
+pub mod recording;
 pub mod scores;
 pub mod settings;
 pub mod sing;

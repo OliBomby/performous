@@ -18,7 +18,7 @@
 #include "graphic/color_trans.hh"
 #include "graphic/transform.hh"
 
-#include <nlohmann/json_fwd.hpp>
+#include "performous-core/src/recording.rs.h"
 
 #include <cstdint>
 
@@ -124,12 +124,10 @@ public:
 	// Shared functions for derived classes
 	void drawPopups();
 	void handleCountdown(double time, double beginTime);
-	/// A game report (see GameRecorder) with what does not depend on the instrument, for the song in notesFile
-	nlohmann::json reportBase(fs::path const& notesFile) const;
-	/// The player's controller, as named in game reports
-	std::string reportDevice() const;
-	/// Save a game report and tell the player where
-	void writeReport(nlohmann::json const& report);
+	/// Save a game report and tell the player where.
+	void writeReport(recording::Recorder const& recorder, fs::path const& notesFile,
+		recording::Options options, std::vector<recording::Chart> const& charts,
+		std::vector<recording::Stop> const& stops = {});
 
 	// Media
 	Texture m_button;
