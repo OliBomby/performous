@@ -1554,3 +1554,43 @@ The updated media lookup still opened both supplied clips in gameplay.
 The Linux desktop delivered 150 consecutive uploads per clip in the
 six-second gameplay sample. Preview delivered 72 and 75 frames in three
 seconds. The two slow 1080p uploads took 38 and 59 ms on software GL.
+
+### Movie uploads, texture decoding and live note import
+
+In `920ec458` Rust selects the pixel transfer and storage reuse rules.
+The full-width movie quad only needs levels through the first mip no
+wider than the canvas. The stereo path retains the complete four levels.
+Shrinking the window during pause can extend the existing texture.
+The nine tested widths from 320 to 3840 produced identical RGBA pixels
+on a 640 by 360 OpenGL canvas with the full chain, the reduced chain
+and after extending level zero. The Matroska fade and rewind comparison
+matched all 164 frames. In `e6d97dec`, Rust owns the texture worker
+including shutdown. The host still decodes individual files and applies
+finished textures on the render thread. All 23 queue tests passed ten
+successive runs.
+
+With the two user-supplied H.264 AVI files, the Linux and Windows x64
+(Wine) probes each delivered 75 consecutive frames per clip in preview
+from seconds 31 through 34 and 150 per clip in gameplay from seconds 1
+through 7, excluding the upper endpoints. On Linux software GL, median
+preview upload time fell from 6.81 to 5.93 ms at 1080p and from 3.27
+to 1.73 ms at 720p. Under Wine it measured 3.92 and 1.59 ms. These
+are isolated samples. Physical Windows GPU and long-session measurements
+remain open. The uninstrumented portable executable also opened both
+songs, entered gameplay, handled forward and backward seeks and exited
+normally. Neither supplied file belongs in the repository or release.
+
+In `2b4bf2f3`, `src/library/import.rs` assembles the live UltraStar,
+StepMania, SingStar XML and INI chart data. Preserve lexical track IDs
+when assigning XML melodies and combine duet syllables before individual
+normalization. Previous singers' corrections must still be logged when
+a later part fails. The reference comparison matched all 26,449 chart
+records including 204 tempo entries and all 32 songs in the database,
+cache and XML export. Linux passed 303 CTest cases and 303 Rust tests
+on stable, Rust 1.88 and release. Clippy passed with warnings denied.
+Windows x64 under Wine passed 299 Rust tests. Both macOS Rust archive
+slices matched their individual builds.
+The desktop passed 302 tests under Wine and 302 with Linux ASan/UBSan.
+Playback of the changing-format song completed under the sanitizers.
+The Windows portable folder and ZIP at `2b4bf2f3` matched across 725
+files. The locked log and Unicode folder launch tests passed under Wine.

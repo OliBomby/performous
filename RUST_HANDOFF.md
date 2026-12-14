@@ -155,6 +155,11 @@ The most recent completed changes are as follows.
   MIDI header and gameplay import are in `src/midi.rs`. The INI adapter
   supplies converted text. Use `bash /tmp/musicmix` for the playback probe.
 
+* `920ec458` and `e6d97dec` move texture upload policy and worker lifetime
+  to Rust. The desktop keeps the individual image decoders and GL calls.
+  `2b4bf2f3` assembles live chart data in `src/library/import.rs`. Compare
+  using `bash /tmp/infotimeline` and the export command above.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -167,9 +172,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `02b15e55`. All 725 files matched the staging copy. Linux release
+from `2b4bf2f3`. All 725 files matched the staging copy. Linux release
 passed 303 CTest cases. Windows under Wine passed 302 GoogleTests and
-293 Rust tests. Both log files can be held open during launch without
+299 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
