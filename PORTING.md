@@ -109,6 +109,9 @@ or packaging procedure for the desktop executable, dependencies and data.
   and camera frame exchange. The host still obtains the Windows roaming
   directory and applies weak canonicalization. libjpeg, libwebp, librsvg,
   OpenCV and the OpenGL upload calls remain native.
+* Rust selects and expands shader sources and formats driver diagnostics.
+  The native host compiles, links and binds them. Shader handles enter
+  the cleanup list before compilation, including on driver errors.
 * Rust handles window placement, aspect limits, viewport and stereo mode
   selection, per-eye channel mixing and perspective matrices. Minimized
   windows keep a nonzero drawable extent. The host skips OpenGL cleanup

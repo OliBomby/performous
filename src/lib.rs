@@ -30,6 +30,7 @@ pub mod profiles;
 pub mod recording;
 pub mod scores;
 pub mod settings;
+pub mod shader;
 pub mod sing;
 pub mod textures;
 pub mod vocals;

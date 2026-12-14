@@ -2,11 +2,12 @@
 
 #include "../fs.hh"
 #include "glutil.hh"
-#include <forward_list>
 #include <map>
 #include <string>
 #include <vector>
 #include <epoxy/gl.h>
+
+namespace shaders { struct Source; }
 
 struct Uniform {
 	GLint id;
@@ -36,12 +37,7 @@ struct Shader {
 
 	Shader(std::string const& name);
 	~Shader();
-	/// Set a string that will replace "//DEFINES" in anything loaded by compileFile
-	Shader& addDefines(std::string const& defines) { defs += defines; return *this; }
-	/// Load shader from file
-	Shader& compileFile(fs::path const& filename);
-	/** Compiles a shader of a given type. */
-	Shader& compileCode(std::string const& srccode, GLenum type);
+	void compile(shaders::Source const& source);
 	/** Links all compiled shaders to a shader program. */
 	Shader& link();
 
@@ -61,12 +57,6 @@ struct Shader {
 private:
 	std::string name; ///< for debugging purposes only
 	GLuint program = 0; ///< shader program object id
-	int gl_response; ///< save last return state
-
-	const static std::forward_list<std::pair<std::string, unsigned int>> m_uniformblocks;
-
-	std::string defs;
-
 	typedef std::vector<GLuint> ShaderObjects;
 	ShaderObjects shader_ids;
 

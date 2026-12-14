@@ -1,0 +1,107 @@
+//! Shader stages in compilation order, theme source expansion and driver logs.
+use crate::assets::read_file;
+use ffi::{Source, Stage};
+use std::io;
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "shaders")]
+pub mod ffi {
+    #[derive(Debug, PartialEq, Eq)]
+    enum Stage {
+        Geometry,
+        Vertex,
+        Fragment,
+    }
+    struct Source {
+        program: String,
+        file: String,
+        defines: String,
+        stage: Stage,
+    }
+    extern "Rust" {
+        fn sources(stereo: bool) -> Vec<Source>;
+        fn read(self: &Source, path: &[u8]) -> Result<Vec<u8>>;
+        fn diagnostic(program: &str, text: &[u8], indent: &str) -> String;
+    }
+}
+
+const TEXTURE: &str = "#define ENABLE_TEXTURING\n#define ENABLE_VERTEX_COLOR\n";
+const PROGRAMS: [(&str, &str, &str); 4] = [
+    (
+        "color",
+        "shaders/core.vert",
+        "#define ENABLE_VERTEX_COLOR\n",
+    ),
+    ("texture", "shaders/core.vert", TEXTURE),
+    ("3dobject", "shaders/core.vert", "#define ENABLE_LIGHTING\n"),
+    ("dancenote", "shaders/dancenote.vert", TEXTURE),
+];
+
+pub fn sources(stereo: bool) -> Vec<Source> {
+    let mut list = Vec::with_capacity(if stereo { 12 } else { 8 });
+    if stereo {
+        // Geometry is compiled for all programs before any program defines are set.
+        for (program, _, _) in PROGRAMS {
+            list.push(Source {
+                program: program.into(),
+                file: "shaders/stereo3d.geom".into(),
+                defines: String::new(),
+                stage: Stage::Geometry,
+            });
+        }
+    }
+    for (program, vertex, defines) in PROGRAMS {
+        for (file, stage) in [
+            (vertex, Stage::Vertex),
+            ("shaders/core.frag", Stage::Fragment),
+        ] {
+            list.push(Source {
+                program: program.into(),
+                file: file.into(),
+                defines: defines.into(),
+                stage,
+            });
+        }
+    }
+    list
+}
+
+impl Source {
+    /// Pass a NUL-terminated buffer to glShaderSource, preserving non-UTF-8
+    /// bytes in comments. As in the original loader, only the first marker changes.
+    pub fn read(&self, path: &[u8]) -> io::Result<Vec<u8>> {
+        let mut bytes = read_file(path)?;
+        if let Some(end) = bytes.iter().position(|&b| b == 0) {
+            bytes.truncate(end);
+        }
+        const MARKER: &[u8] = b"//DEFINES";
+        bytes
+            .try_reserve(self.defines.len() + 1)
+            .map_err(io::Error::other)?;
+        if !self.defines.is_empty()
+            && let Some(start) = bytes.windows(MARKER.len()).position(|w| w == MARKER)
+        {
+            bytes.splice(start..start + MARKER.len(), self.defines.bytes());
+        }
+        bytes.push(0);
+        Ok(bytes)
+    }
+}
+
+pub fn diagnostic(program: &str, text: &[u8], indent: &str) -> String {
+    // Older Radeon drivers report a prefix of this message on successful links.
+    const SUCCESS: &[u8] =
+        b"Vertex shader(s) linked, fragment shader(s) linked, geometry shader(s) linked.";
+    if SUCCESS.starts_with(text) {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(text);
+    let mut message = format!("Shader={program}: ");
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        if index > 0 {
+            message.push_str(indent);
+        }
+        message.push_str(line);
+    }
+    message
+}

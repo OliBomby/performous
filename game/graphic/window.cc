@@ -1,6 +1,7 @@
 #include "window.hh"
 #include "assets.hh"
 #include "performous-core/src/display.rs.h"
+#include "performous-core/src/shader.rs.h"
 #include <vector>
 #include "performous-core/src/image.rs.h"
 
@@ -179,48 +180,16 @@ Window::~Window() {
 }
 
 void Window::createShaders() {
-	// The Stereo3D shader needs OpenGL 3.3 and GL_ARB_viewport_array, some Intel drivers support GL 3.3,
-	// but not GL_ARB_viewport_array, so we just check for the extension here.
-	if (config["graphic/stereo3d"].b()) {
-		if (epoxy_has_gl_extension("GL_ARB_viewport_array")) {
-			// Compile geometry shaders when stereo is requested
-			shader("color").compileFile(findFile("shaders/stereo3d.geom"));
-			shader("texture").compileFile(findFile("shaders/stereo3d.geom"));
-			shader("3dobject").compileFile(findFile("shaders/stereo3d.geom"));
-			shader("dancenote").compileFile(findFile("shaders/stereo3d.geom"));
-		}
-		else {
-			SpdLogger::warning(LogSystem::OPENGL, "Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.");
-			config["graphic/stereo3d"].b() = false;
-		} 
+	auto& stereo = config["graphic/stereo3d"].b();
+	if (stereo && !epoxy_has_gl_extension("GL_ARB_viewport_array")) {
+		SpdLogger::warning(LogSystem::OPENGL, "Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.");
+		stereo = false;
 	}
-
-	shader("color")
-	  .addDefines("#define ENABLE_VERTEX_COLOR\n")
-	  .compileFile(findFile("shaders/core.vert"))
-	  .compileFile(findFile("shaders/core.frag"))
-	  .link()
-	  .bindUniformBlocks();
-	shader("texture")
-	  .addDefines("#define ENABLE_TEXTURING\n")
-	  .addDefines("#define ENABLE_VERTEX_COLOR\n")
-	  .compileFile(findFile("shaders/core.vert"))
-	  .compileFile(findFile("shaders/core.frag"))
-	  .link()
-	  .bindUniformBlocks();
-	shader("3dobject")
-	  .addDefines("#define ENABLE_LIGHTING\n")
-	  .compileFile(findFile("shaders/core.vert"))
-	  .compileFile(findFile("shaders/core.frag"))
-	  .link()
-	  .bindUniformBlocks();
-	shader("dancenote")
-	  .addDefines("#define ENABLE_TEXTURING\n")
-	  .addDefines("#define ENABLE_VERTEX_COLOR\n")
-	  .compileFile(findFile("shaders/dancenote.vert"))
-	  .compileFile(findFile("shaders/core.frag"))
-	  .link()
-	  .bindUniformBlocks();
+	for (auto const& source: shaders::sources(stereo)) {
+		auto& program = shader(std::string(source.program));
+		program.compile(source);
+		if (source.stage == shaders::Stage::Fragment) program.link().bindUniformBlocks();
+	}
 
 	updateColor();
 	clearLyricHighlight();  // Nothing is recoloured until LyricColorTrans sets real lyric colours
