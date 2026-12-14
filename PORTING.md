@@ -1266,6 +1266,24 @@ release, ASan/UBSan and MinGW under Wine. The sanitizer build completed
 1,000 reload cycles. Wine passed 265 Rust tests and a song run. The two
 macOS archive slices matched.
 
+### Window transform stacks
+
+Rust stores the active shader matrices and nested projection, model and
+color transforms per window. Each native scope still issues its own upload
+when entering and leaving. A seeded comparison of 10,000 products of
+arbitrary 4×4 matrices matched all 640,000 bytes. A second probe recorded
+the offset, length and contents of every uniform update during two-mic
+staff draws. The first run exposed a signed-zero difference in 312
+centered views. Restoring the full eye-space product matched all 1,800
+updates and 175,104 bytes of payload. A regression test checks the sign.
+
+Stable, release and Rust 1.88 passed 272 tests each. Clippy passed with
+warnings denied. The library passed 65 tests without default features.
+Linux release, ASan/UBSan and Windows under Wine passed 301 desktop tests
+each. The sanitizer build also completed 1,000 reloads. Wine passed 267
+Rust tests on a full rerun after a Wine connection reset, and the song
+run exited successfully. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

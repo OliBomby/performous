@@ -65,6 +65,10 @@ class Window {
 	void updateTransforms();
 
   private:
+	friend class Transform;
+	friend class ViewTrans;
+	friend struct ColorTrans;
+	void multiply(display::Layer layer, glmath::mat4 const& matrix);
 	void setWindowPosition(const Sint32& x, const Sint32& y);
 	void setFullscreen();
 	/// Setup everything for drawing a view.
@@ -86,7 +90,7 @@ class Window {
 	static GLuint m_ubo;
 	static GLuint m_vao;
 	static GLuint m_vbo;
-	display::Matrices m_matrixUniforms{};
+	display::Transforms m_transforms = display::transforms();
 	std::unique_ptr<FBO> m_fbo;
 	int m_windowX = 0;
 	int m_windowY = 0;

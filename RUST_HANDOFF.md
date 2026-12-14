@@ -104,9 +104,13 @@ The most recent completed changes are as follows.
   strips longer than three vertices. The two-mic comparison matched
   all 267,562 staff vertices, including colors and texture coordinates.
 
-* `src/display/uniforms.rs` defines the shader blocks, driver-dependent
+* In `acb83f78` `src/display/uniforms.rs` defines the shader blocks, driver-dependent
   offsets and per-thread OpenGL diagnostic context. Keep the GL error
   read at each original scope boundary and checkpoint.
+
+* Each window owns its projection, model and color stacks in
+  `src/display/transforms.rs`. Preserve the full eye-space product.
+  Skipping zero terms changes the sign bit in centered shader uploads.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -119,11 +123,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The shader changes passed 270 Rust tests on stable, release and 1.88.
+The transform changes passed 272 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 265 tests under Wine. A full desktop run of the
+Windows Rust suite passed 267 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms
@@ -181,8 +185,11 @@ before use and adapt them to changed interfaces.
   `bash /tmp/voicetimes` afterward without background builds for timing.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
-  `bash /tmp/portlyrics`, `bash /tmp/duetverify` and `bash /tmp/voicemix`
+  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/voicemix`
   compare other singing frames and the mix with guide tones and rests.
+* `bash /tmp/transformdesktop` rebuilds the temporary desktop probes,
+  including the two-microphone vertex and uniform captures. Keep the
+  same order because the later scripts reuse the earlier link commands.
 * Keep `git apply --check testing/replays/generate/autoplay.patch` passing
   when changing audio, screens and instrument code. Check formatting,
   test the final desktop and commit coherent increments on this branch.

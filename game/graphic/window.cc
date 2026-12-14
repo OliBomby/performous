@@ -238,9 +238,14 @@ void Window::updateStereo(float sepFactor) {
 	} catch(...) {}  // Not fatal if 3d shader is missing
 }
 
+void Window::multiply(display::Layer layer, glmath::mat4 const& matrix) {
+	display::Matrix transform;
+	std::copy_n(glm::value_ptr(matrix), transform.values.size(), transform.values.begin());
+	m_transforms.push(layer, transform);
+}
+
 void Window::updateColor() {
-	auto& color = m_matrixUniforms.color;
-	std::copy_n(glm::value_ptr(Global::color), color.values.size(), color.values.begin());
+	auto const& color = m_transforms.current.color;
 	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().color, sizeof(color), &color);
 }
 
@@ -258,11 +263,8 @@ void Window::clearLyricHighlight() {
 }
 
 void Window::updateTransforms() {
-	auto& m = m_matrixUniforms;
-	std::copy_n(glm::value_ptr(Global::projection), m.projection.values.size(), m.projection.values.begin());
-	std::copy_n(glm::value_ptr(Global::modelview), m.model_view.values.size(), m.model_view.values.begin());
-	m.normal = m.model_view;
-	glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(m), &m);
+	auto const& matrices = m_transforms.current;
+	glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(matrices), &matrices);
 }
 
 void Window::render(Game &game, std::function<void (void)> drawFunc) {

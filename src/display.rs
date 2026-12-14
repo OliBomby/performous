@@ -1,5 +1,7 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
+mod transforms;
+pub use transforms::transforms;
 mod uniforms;
 pub use uniforms::{dance_note, diagnostic, stereo_params, uniforms};
 
@@ -45,6 +47,19 @@ pub mod ffi {
     struct Matrix {
         values: [f32; 16],
     }
+    #[derive(PartialEq, Eq)]
+    enum Layer {
+        Model,
+        Projection,
+        Frustum,
+        Color,
+    }
+    struct Transforms {
+        current: Matrices,
+        projections: Vec<Matrix>,
+        models: Vec<Matrix>,
+        colors: Vec<Matrix>,
+    }
     struct Uniforms {
         color: usize,
         stereo: usize,
@@ -85,6 +100,10 @@ pub mod ffi {
         Leave,
     }
     extern "Rust" {
+        fn transforms() -> Transforms;
+        fn push(self: &mut Transforms, layer: Layer, transform: &Matrix);
+        fn pop(self: &mut Transforms, layer: Layer);
+        fn tint(self: &mut Transforms, r: f32, g: f32, b: f32, a: f32);
         fn uniforms(alignment: u32) -> Uniforms;
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
@@ -293,10 +312,7 @@ pub fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix {
     m[9] = (top + bottom) / (top - bottom);
     m[10] = -(FAR + NEAR) / (FAR - NEAR);
     m[11] = -1.0;
-    // Post-multiply the frustum by the remaining translation in eye space.
-    m[12] = m[0] * (x - px) + m[8] * -Z0;
-    m[13] = m[5] * (y - py) + m[9] * -Z0;
-    m[14] = m[10] * -Z0 - (2.0 * FAR * NEAR) / (FAR - NEAR);
-    m[15] = Z0;
-    matrix
+    m[14] = -(2.0 * FAR * NEAR) / (FAR - NEAR);
+    // Keep zero terms in the eye-space product, including for centered views.
+    matrix.product(&Matrix::translation(x - px, y - py, -Z0))
 }

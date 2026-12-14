@@ -14,5 +14,4 @@ class ViewTrans {
 
  private:
 	Window& m_window;
-	glmath::mat4 m_old;
 };
