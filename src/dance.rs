@@ -72,6 +72,9 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type DanceNote = crate::display::ffi::DanceNote;
     }
     struct Icon {
         vertices: [Vertex; 4],
@@ -89,21 +92,40 @@ pub mod ffi {
         height: f32,
     }
 
+    struct Sprite {
+        block: DanceNote,
+        icon: Icon,
+    }
+    struct RenderedArrow {
+        sprite: Sprite,
+        has_tail: bool,
+        tail_index: usize,
+        translate_rank: bool,
+        feedback: Feedback,
+    }
+    #[derive(Default)]
+    struct Scene {
+        beats: Vec<Vertex>,
+        cursors: Vec<Sprite>,
+        notes: Vec<RenderedArrow>,
+        tails: Vec<Tail>,
+    }
+
     extern "Rust" {
         type View;
         fn new_view() -> Box<View>;
         fn reset_hits(self: &mut View, count: usize);
         fn light(self: &mut View, panel: u32, down: bool);
-        fn brightness(self: &View, panel: u32) -> f32;
-        fn feedback(self: &mut View, step: &Step, arrow: &Arrow, scale: f32) -> Feedback;
-        fn icon(panel: i32, hold: bool) -> Icon;
-        fn tail(panel: i32, arrow: &Arrow) -> Tail;
-        fn beat_strip(time: f64, times: &[f64], layout: &Layout, out: &mut Vec<Vertex>);
-
+        fn prepare(
+            self: &mut View,
+            game: &Dance,
+            song_time: f64,
+            layout: &Layout,
+            beats: &[f64],
+            scene: &mut Scene,
+        );
         fn layout(mode: &str) -> Layout;
         fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
-        fn chart_time(self: &Dance, time: f64) -> f64;
-        fn arrows(self: &Dance, time: f64, layout: &Layout, out: &mut Vec<Arrow>);
         type Dance;
         fn player(tracks: &DanceTracks) -> Box<Dance>;
         fn playable(chart: &Steps) -> Vec<Step>;
@@ -412,6 +434,10 @@ fn visit_beats(time: f64, times: &[f64], mut emit: impl FnMut(Beat)) {
 impl Dance {
     pub fn arrows(&self, time: f64, layout: &Layout, out: &mut Vec<Arrow>) {
         out.clear();
+        self.visit_arrows(time, layout, |_, arrow| out.push(arrow));
+    }
+
+    fn visit_arrows(&self, time: f64, layout: &Layout, mut emit: impl FnMut(&Step, Arrow)) {
         if time.is_nan() {
             return;
         }
@@ -451,16 +477,19 @@ impl Dance {
             } else {
                 1
             };
-            out.push(Arrow {
-                index,
-                x,
-                y: head,
-                kind,
-                middle: (length - ARROW_SIZE).max(ARROW_SIZE),
-                length,
-                glow: step.hit && (step.released || end.abs() < WINDOW),
-                holding: !step.released && begin < end,
-            });
+            emit(
+                step,
+                Arrow {
+                    index,
+                    x,
+                    y: head,
+                    kind,
+                    middle: (length - ARROW_SIZE).max(ARROW_SIZE),
+                    length,
+                    glow: step.hit && (step.released || end.abs() < WINDOW),
+                    holding: !step.released && begin < end,
+                },
+            );
         }
     }
 }

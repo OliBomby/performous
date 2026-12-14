@@ -110,17 +110,16 @@ void DanceGraph::saveReport() {
 	writeReport(*m_recorder, m_song.filename, options);
 }
 
-void DanceGraph::drawArrow(int panel, Texture& tex, bool hold) {
+void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
+	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(sprite.block), &sprite.block);
 	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(tex.type(), tex.id());
-	auto icon = dance::icon(panel, hold);
-	glutil::drawVertices(GL_TRIANGLE_STRIP, icon.vertices.data(), 4);
+	glBindTexture(texture.type(), texture.id());
+	glutil::drawVertices(GL_TRIANGLE_STRIP, sprite.icon.vertices.data(), 4);
 }
 
-/// Draws the dance graph
 void DanceGraph::draw(double time) {
-	time = m_engine.core().chart_time(time);
-
+	auto const& beats = m_song.chart.timeline.beats;
+	m_view->prepare(m_engine.core(), time, m_layout, {beats.data(), beats.size()}, m_scene);
 	auto& window = m_game.getWindow();
 	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
 	dimensions.screenTop().middle(static_cast<float>(m_cx.get())).stretch(static_cast<float>(m_width.get()), 1.0f);
@@ -130,64 +129,44 @@ void DanceGraph::draw(double time) {
 		float temp_s = dimensions.w() / 8.0f; // Allow for 8 pads to fit on a track
 		Transform trans(window, display::positioned(0.0f, dimensions.y1(), 0.0f, temp_s));
 
-		// Draw the "neck" graph (beat lines)
-		drawBeats(time);
-
-		// Arrows on cursor
+		{
+			UseTexture tex(window, m_beat);
+			glutil::drawVertices(GL_TRIANGLE_STRIP, m_scene.beats.data(), static_cast<GLsizei>(m_scene.beats.size()));
+		}
 		{
 			UseShader us(getShader(window, "dancenote"));
-			for (unsigned arrow_i = 0; arrow_i < m_pads; ++arrow_i) {
-				auto note = display::dance_note(0, m_view->brightness(arrow_i), time, m_layout.scale, m_layout.x[arrow_i], m_layout.cursor);
-				glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(note), &note);
-				drawArrow(static_cast<int>(arrow_i), m_arrows_cursor);
-			}
+			for (auto const& cursor: m_scene.cursors) drawArrow(cursor, m_arrows_cursor);
 		}
-
-		m_engine.core().arrows(time, m_layout, m_visible);
-		auto notes = m_engine.notes();
-		for (auto const& arrow: m_visible) drawNote(notes[arrow.index], arrow, time);
+		for (auto const& note: m_scene.notes) drawNote(note);
 	}
-	drawInfo(time, dimensions); // Go draw some texts and other interface stuff
+	drawInfo(dimensions);
 }
 
-void DanceGraph::drawBeats(double time) {
+void DanceGraph::drawNote(dance::RenderedArrow const& note) {
 	auto& window = m_game.getWindow();
-	UseTexture tex(window, m_beat);
-	dance::beat_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_layout, m_beats);
-	glutil::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
-}
-
-void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, double time) {
-	auto& window = m_game.getWindow();
-	auto feedback = m_view->feedback(note, arrow, m_layout.scale);
-	auto panel = static_cast<int>(note.panel);
+	auto const& block = note.sprite.block;
 	{
 		UseShader us(getShader(window, "dancenote"));
-		auto block = display::dance_note(arrow.kind, feedback.glow, time, m_layout.scale, arrow.x, arrow.y);
-		glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(block), &block);
-		if (arrow.kind == 2) {
-			drawArrow(panel, m_arrows_hold, true);
-			if (arrow.length > 0) {
-				auto tail = dance::tail(panel, arrow);
-				glutil::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
-			}
-		} else {
-			drawArrow(note.mine ? -1 : panel, note.mine ? m_mine : m_arrows);
+		drawArrow(note.sprite, block.kind == 2 ? m_arrows_hold : block.kind == 3 ? m_mine : m_arrows);
+		if (note.has_tail) {
+			auto const& tail = m_scene.tails.at(note.tail_index);
+			glutil::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
 		}
 	}
+	auto const& feedback = note.feedback;
 	if (!feedback.label.empty()) {
 		Transform trans(window, display::translation(0.0f, 0.0f, feedback.depth));
 		ColorTrans color(window, Color::alpha(feedback.alpha));
 		auto text = std::string(feedback.label);
-		if (note.score && !arrow.holding) text = _(text);
+		if (note.translate_rank) text = _(text);
 		m_popupText->render(_(text));
-		m_popupText->dimensions().middle(arrow.x).center(m_layout.cursor).stretch(feedback.width, feedback.height);
+		m_popupText->dimensions().middle(block.position[0]).center(m_layout.cursor).stretch(feedback.width, feedback.height);
 		m_popupText->draw(window);
 	}
 }
 
 /// Draw popups and other info texts
-void DanceGraph::drawInfo(double /*time*/, Dimensions dimensions) {
+void DanceGraph::drawInfo(Dimensions dimensions) {
 	if (!menuOpen()) {
 		auto& window = m_game.getWindow();
 		// Draw scores

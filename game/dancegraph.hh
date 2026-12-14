@@ -28,15 +28,13 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	DanceDifficulty m_level;
 
 	// Drawing
-	void drawBeats(double time);
-	void drawNote(dance::Step const& note, dance::Arrow const& arrow, double time);
-	void drawInfo(double time, Dimensions dimensions);
-	void drawArrow(int panel, Texture& tex, bool hold = false);
+	void drawNote(dance::RenderedArrow const& note);
+	void drawInfo(Dimensions dimensions);
+	void drawArrow(dance::Sprite const& sprite, Texture& texture);
 
 	dance::Layout m_layout{};
 	rust::Box<dance::View> m_view = dance::new_view();
-	rust::Vec<dance::Arrow> m_visible;
-	rust::Vec<textures::Vertex> m_beats;
+	dance::Scene m_scene;
 
 	// DanceEngine::Listener
 	void onStop() override;
