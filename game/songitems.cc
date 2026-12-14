@@ -33,30 +33,18 @@ namespace {
 	}
 }
 
-void SongItems::load(xmlpp::NodeSet const& nodes) {
-	for (auto node: nodes) {
-		auto& element = dynamic_cast<xmlpp::Element&>(*node);
-		auto id = element.get_attribute("id");
-		if (!id) throw SongItemsException("No attribute id");
-		auto artist = element.get_attribute("artist");
-		if (!artist) throw SongItemsException("No attribute artist");
-		auto title = element.get_attribute("title");
-		if (!title) throw SongItemsException("No attribute title");
-		auto broken = element.get_attribute("broken");
-		addSongItem(artist->get_value(), title->get_value(), broken && broken->get_value() == "true", std::stoi(id->get_value()));
-	}
+void SongItems::load(saved::Records const& records) {
+	for (auto const& s: records.songs)
+		addSongItem(std::string(s.artist), std::string(s.title), s.broken, s.id);
 }
 
-void SongItems::save(xmlpp::Element* songs) {
+void SongItems::save(saved::Records& records) const {
 	std::shared_lock lock(m_mutex);
-	auto records = m_catalog->records();
+	auto songs = m_catalog->records();
+	records.songs.reserve(songs.size());
 	for (auto i: m_catalog->ordered()) {
-		auto const& song = records.at(i);
-		auto element = xmlpp::add_child_element(songs, "song");
-		element->set_attribute("id", std::to_string(song.id));
-		element->set_attribute("artist", std::string(song.artist));
-		element->set_attribute("title", std::string(song.title));
-		element->set_attribute("broken", isBroken(song) ? "true" : "false");
+		auto const& s = songs.at(i);
+		records.songs.push_back({s.id, s.artist, s.title, isBroken(s)});
 	}
 }
 

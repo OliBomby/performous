@@ -40,25 +40,19 @@ TEST(Profiles, XmlRoundTrip) {
 	Players players;
 	players.addPlayer("A & B", "", 2);
 	players.addPlayer("Summer 夏", "", 4);
-	xmlpp::Document doc;
-	auto root = doc.create_root_node("players");
-	players.save(root);
+	saved::Records records;
+	players.save(records);
+	auto decoded = saved::decode(records.xml());
 	Players loaded;
-	loaded.load(root->find("/players/player"));
+	loaded.load(decoded);
 	EXPECT_EQ(loaded.count(), 2u);
 	EXPECT_EQ(loaded.current().name, "A & B");
 	EXPECT_EQ(loaded.lookup(4u), "Summer 夏");
 }
 
 TEST(Profiles, EmptyPictureIsOptional) {
-	xmlpp::Document doc;
-	auto root = doc.create_root_node("players");
-	auto player = xmlpp::add_child_element(root, "player");
-	player->set_attribute("name", "Singer");
-	player->set_attribute("id", "3");
-	xmlpp::add_child_element(player, "picture");
 	Players players;
-	players.load(root->find("/players/player"));
+	players.load(saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)"));
 	EXPECT_EQ(players.current().name, "Singer");
 	EXPECT_TRUE(players.current().picture.empty());
 }

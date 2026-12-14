@@ -2,45 +2,27 @@
 
 #include "configuration.hh"
 #include "fs.hh"
-#include "libxml++.hh"
 #include "log.hh"
 #include "unicode.hh"
 
 #include <algorithm>
 #include <unicode/stsearch.h>
 
-void Players::load(xmlpp::NodeSet const& n) {
-	for (auto const& elem: n) {
-		xmlpp::Element& element = dynamic_cast<xmlpp::Element&>(*elem);
-		xmlpp::Attribute* a_name = element.get_attribute("name");
-		if (!a_name) throw PlayersException("Attribute name not found");
-		xmlpp::Attribute* a_id = element.get_attribute("id");
-		if (!a_id) throw PlayersException("Attribute id not found");
+void Players::load(saved::Records const& records) {
+	for (auto const& p: records.players) {
 		std::optional<PlayerId> id;
-		try { id = std::stoi(a_id->get_value()); } catch (std::exception&) { }
-		xmlpp::NodeSet n2 = element.find("picture");
-		std::string picture;
-		if (!n2.empty()) // optional picture element
-		{
-			auto tn = xmlpp::get_first_child_text(dynamic_cast<xmlpp::Element&>(**n2.begin()));
-			if (tn) picture = tn->get_content();
-		}
-		addPlayer(a_name->get_value(), picture, id);
+		if (p.has_id) id = p.id;
+		addPlayer(std::string(p.name), std::string(p.picture), id);
 	}
 	filter_internal();
 }
 
-void Players::save(xmlpp::Element* players) {
+void Players::save(saved::Records& records) const {
 	auto entries = m_profiles->entries();
+	records.players.reserve(entries.size());
 	for (auto index: m_profiles->ordered()) {
 		auto const& p = entries.at(index);
-		auto player = xmlpp::add_child_element(players, "player");
-		player->set_attribute("name", std::string(p.name));
-		player->set_attribute("id", std::to_string(p.id));
-		if (!p.picture.empty()) {
-			auto picture = xmlpp::add_child_element(player, "picture");
-			picture->add_child_text(std::string(p.picture));
-		}
+		records.players.push_back({p.id, true, p.name, p.picture});
 	}
 }
 

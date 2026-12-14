@@ -3,7 +3,7 @@
 #include "platform.hh"
 #include "player.hh"
 #include "animvalue.hh"
-#include "libxml++.hh"
+#include "performous-core/src/database.rs.h"
 #include "performous-core/src/profiles.rs.h"
 
 #include <map>
@@ -22,8 +22,8 @@ public:
 	Players& operator=(const Players&) = delete;
 	Players() = default;
 
-	void load(xmlpp::NodeSet const& nodes);
-	void save(xmlpp::Element* players);
+	void load(saved::Records const& records);
+	void save(saved::Records& records) const;
 	void update();
 	std::optional<PlayerId> lookup(std::string const& name) const;
 	std::optional<std::string> lookup(PlayerId const& id) const;

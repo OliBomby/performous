@@ -2,6 +2,7 @@ fn main() {
     generate_buttons();
     let bridges = [
         "src/dance.rs",
+        "src/database.rs",
         "src/animation.rs",
         "src/graph.rs",
         "src/guitar.rs",

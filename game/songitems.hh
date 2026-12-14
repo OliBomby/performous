@@ -1,7 +1,7 @@
 #pragma once
 
 #include "song.hh"
-#include "libxml++.hh"
+#include "performous-core/src/database.rs.h"
 #include "performous-core/src/catalog.rs.h"
 
 #include <optional>
@@ -18,8 +18,8 @@ using SongId = unsigned;
 /// Link the persistent catalog to the live songs found by the library scanner.
 class SongItems {
 public:
-	void load(xmlpp::NodeSet const& nodes);
-	void save(xmlpp::Element* songs);
+	void load(saved::Records const& records);
+	void save(saved::Records& records) const;
 	SongId addSongItem(std::string const& artist, std::string const& title, bool broken = false, std::optional<SongId> id = std::nullopt);
 	void addSong(SongPtr song);
 	std::optional<SongId> lookup(SongPtr const& song) const { return song ? lookup(*song) : std::nullopt; }

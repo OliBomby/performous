@@ -2,9 +2,8 @@
 
 #include "chrono.hh"
 #include "fs.hh"
-#include "performous-core/src/charts.rs.h"
+#include "xmlreader.hh"
 #include "rust/cxx.h"
-#include "unicode.hh"
 
 #include <fmt/format.h>
 #include <SDL_joystick.h>
@@ -123,13 +122,7 @@ namespace input {
 			}
 			SpdLogger::info(LogSystem::CONTROLLERS, "Parsing file={}.", file);
 			try {
-				fs::ifstream stream(file, std::ios::binary);
-				std::string raw(std::istreambuf_iterator<char>{stream}, {});
-				if (!stream) throw std::runtime_error("File cannot be read: " + file.string());
-				auto encoding = charts::xml_encoding({reinterpret_cast<std::uint8_t const*>(raw.data()), raw.size()});
-				std::string converted;
-				if (!encoding.empty()) Converter(std::string(encoding)).convertToUTF16(raw).toUTF8String(converted);
-				auto profiles = parse_profiles(encoding.empty() ? raw : converted);
+				auto profiles = parse_profiles(readXmlText(file));
 				for (auto const& warning: profiles.warnings)
 					SpdLogger::warn(LogSystem::CONTROLLERS, "{}", std::string(warning));
 				for (auto& profile: profiles.definitions) {

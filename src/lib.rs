@@ -7,6 +7,7 @@ pub mod browser;
 pub mod catalog;
 pub mod charts;
 pub mod dance;
+pub mod database;
 pub mod graph;
 pub mod guitar;
 pub mod input;

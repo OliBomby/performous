@@ -38,11 +38,11 @@ TEST_F(ScoreHistory, StoredFieldsSurviveXmlRoundTrip) {
 	Hiscore scores;
 	scores.addHiscore({3000, 42, 12, 0, "夏 & Rock", std::chrono::seconds(4567)});
 	scores.addHiscore({2000, 2, 12, 0, "Vocals", std::chrono::seconds(0)});
-	xmlpp::Document doc;
-	auto root = doc.create_root_node("hiscores");
-	scores.save(root);
+	saved::Records records;
+	scores.save(records);
+	auto decoded = saved::decode(records.xml());
 	Hiscore loaded;
-	loaded.load(root->find("/hiscores/hiscore"));
+	loaded.load(decoded);
 	auto items = loaded.getHiscores(12);
 	ASSERT_EQ(items.size(), 2u);
 	EXPECT_EQ(items[0].track, "夏 & Rock");

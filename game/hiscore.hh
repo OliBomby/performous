@@ -1,7 +1,7 @@
 #pragma once
 
 #include "hiscoreitem.hh"
-#include "libxml++.hh"
+#include "performous-core/src/database.rs.h"
 #include "player.hh"
 #include "songitems.hh"
 
@@ -13,8 +13,8 @@
 
 class Hiscore {
 public:
-	void load(xmlpp::NodeSet const& n);
-	void save(xmlpp::Element *players);
+	void load(saved::Records const& records);
+	void save(saved::Records& records) const;
 
 	/// Admission uses the configured minimum and the top 16 for this track and level.
 	bool reachedHiscore(unsigned score, SongId songid, unsigned short level, std::string const& track) const;

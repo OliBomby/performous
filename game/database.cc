@@ -1,7 +1,7 @@
 #include "database.hh"
 
 #include "configuration.hh"
-#include "libxml++.hh"
+#include "xmlreader.hh"
 #include "fs.hh"
 #include "i18n.hh"
 
@@ -16,32 +16,31 @@ Database::~Database() {
 }
 
 void Database::load() {
-	if (!exists(m_filename)) return;
 	try {
-		xmlpp::DomParser domParser(m_filename.string());
-		xmlpp::Node* nodeRoot = domParser.get_document()->get_root_node();
-		m_players.load(nodeRoot->find("/performous/players/player"));
-		m_songs.load(nodeRoot->find("/performous/songs/song"));
-		m_hiscores.load(nodeRoot->find("/performous/hiscores/hiscore"));
+		if (!exists(m_filename)) return;
+		auto records = saved::decode(readXmlText(m_filename));
+		m_players.load(records);
+		m_songs.load(records);
+		m_hiscores.load(records);
 		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_players.count(), m_songs.size(), m_hiscores.size(), m_filename);
 	} catch (std::exception const& e) {
+		m_loadFailed = true;
 		SpdLogger::error(LogSystem::DATABASE, "Error loading file={}, error={}", m_filename, e.what());
 	}
 }
 
 void Database::save() {
+	if (m_loadFailed) {
+		SpdLogger::error(LogSystem::DATABASE, "Skipping save after failing to read {}.", m_filename);
+		return;
+	}
 	try {
-		create_directories(m_filename.parent_path());
-		fs::path tmp = m_filename.string() + ".tmp";
-		{
-			xmlpp::Document doc;
-			auto nodeRoot = doc.create_root_node("performous");
-			m_players.save(xmlpp::add_child_element(nodeRoot, "players"));
-			m_songs.save(xmlpp::add_child_element(nodeRoot, "songs"));
-			m_hiscores.save(xmlpp::add_child_element(nodeRoot, "hiscores"));
-			doc.write_to_file_formatted(tmp.string(), "UTF-8");
-		}
-		rename(tmp, m_filename);
+		saved::Records records;
+		m_players.save(records);
+		m_songs.save(records);
+		m_hiscores.save(records);
+		auto path = m_filename.u8string();
+		records.save({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()});
 		SpdLogger::info(LogSystem::DATABASE, "Saved {} players, {} songs, and {} hiscores to {}.", m_players.count(), m_songs.size(), m_hiscores.size(), m_filename);
 	} catch (std::exception const& e) {
 		SpdLogger::error(LogSystem::DATABASE, "Error saving file={}, error={}.", m_filename, e.what());

@@ -27,29 +27,11 @@
  */
 class Database {
 public:
-	/**Will try to load the database.
-	  If it does not succeed the error will be ignored.
-	  Only some information will be printed on stderr.
-	  */
-	Database(fs::path const& filename);
-	/**Will try to save the database.
-	  This will even be done if the loading failed.
-	  It tries to create the directory above the file.
-	  */
+	explicit Database(fs::path const& filename);
 	~Database();
 
-	/**Loads the whole database from xml.
-	  @exception bad_cast may be thrown if xml element is not of correct type
-	  @exception xmlpp exceptions may be thrown on any parse errors
-	  @exception PlayersException if some conditions of players fail (e.g. no id)
-	  @exception HiscoreException if some hiscore conditions fail (e.g. score too high)
-	  @exception SongItemsExceptions if some songs conditions fail (e.g. no id)
-	  @post filled database
-	  */
+	/// Preserve the original file if any section could not be loaded.
 	void load();
-	/**Saves the whole database to xml.
-	  Will write out everything to the file given in the constructor, @see file()
-	*/
 	void save();
 
 	friend class ScreenHiscore;
@@ -97,6 +79,7 @@ public: // methods for database queries
 
 private:
 	fs::path m_filename;
+	bool m_loadFailed = false;
 
 	Players m_players;
 	Hiscore m_hiscores;
