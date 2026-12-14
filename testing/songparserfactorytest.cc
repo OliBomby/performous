@@ -56,7 +56,10 @@ namespace {
     const std::string XML_CONTENT = "<?xml version=\"1.0\"?><MELODY></MELODY>";
 
     fs::path writeTempSongFile(std::string const& filename, std::string const& content) {
-        auto dir = fs::temp_directory_path() / "performous_songparser_test";
+        // CTest can run the three song.ini cases in parallel. Each one
+        // must read the bytes it wrote, including the leading comment.
+        auto dir = fs::temp_directory_path() / "performous_songparser_test"
+            / testing::UnitTest::GetInstance()->current_test_info()->name();
         fs::create_directories(dir);
         auto path = dir / filename;
         std::ofstream(path, std::ios::binary) << content;
