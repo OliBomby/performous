@@ -172,6 +172,13 @@ The most recent completed changes are as follows.
   Rust selects devices and starts streams through a PortAudio adapter.
   Keep assignments after a failed start. A failed open leaves them free.
 
+* `17b3a6cf` moves diagnostic pipe reading and shutdown to Rust.
+  `cb46c964` dispatches controller events in the input router.
+  `a872c259` owns the current preview and cover timing in the browser.
+  Keep the original header stems before loading controller notes.
+* `d509c1bf` coalesces window events. `900d88e8` coordinates the
+  gameplay timer, status prompts and results around the drawing calls.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -184,9 +191,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `c32c7f38`. All 725 files matched the staging copy. Linux release
-passed 307 CTest cases. Windows under Wine passed 306 GoogleTests and
-306 Rust tests. Both log files can be held open during launch without
+from `900d88e8`. All 725 files matched the staging copy. Linux release
+passed 310 CTest cases. Windows under Wine passed 309 GoogleTests and
+322 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`

@@ -1698,3 +1698,46 @@ cases. Clippy passed with warnings denied. The Windows Rust suite passed
 310 tests under Wine. The Linux sanitizer host passed 309 cases and a
 format-changing video with seeks and reloads. Both macOS Rust archive
 slices matched their individual builds.
+
+### Diagnostic capture and controller dispatch
+
+At `17b3a6cf` Rust owns the diagnostic pipe, line reader and shutdown.
+The host attaches the native standard stream descriptors. Six captures
+each on Linux and Windows under Wine exercised 128 KiB writes, split
+lines and an unterminated final line. Nine console logging levels matched
+the previous output after normalizing paths and clocks. The Windows
+package also entered gameplay with the active log and profiler files
+held open by another process.
+
+At `cb46c964` Rust routes hardware events including the first contact
+with a joystick or MIDI device. The scripted keyboard and navigation
+run matched 89,055 records and 2,317 diagnostic lines. Default and
+custom mappings matched 3,277 and 2,865 device records respectively,
+as well as 4,531 and 4,356 messages.
+
+### Song previews, window changes and gameplay timing
+
+At `a872c259` the browser owns the playing stems and preview start
+time. Take the snapshot before loading notes, since the notes pass
+can discover more stems. A finished preview restarts even if the
+next entry has the same files. In two scripted browser runs with the
+audio clock fixed, the selection states and all 76 frames matched the
+original. Tests cover jukebox mode and clearing stale beat information.
+
+At `d509c1bf` Rust consumes SDL window events and coalesces resize
+requests. The last measured windowed position is distinct from the
+position saved on a move event. macOS maximize and restore change the
+fullscreen preference and can arrive separately from a resize.
+
+At `900d88e8` gameplay takes the playback state after the instrument
+pass, checks the prompt after the progress bar and tests results expiry
+after drawing the timer. The instrument replays matched 38 menu frames,
+100 gameplay frames and 100 score states apiece for guitar, drums and
+dance. Linux passed 310 desktop tests and 326 Rust tests on stable,
+release and Rust 1.88. Clippy passed with warnings denied. Both macOS
+Rust archive slices matched. The Windows portable build passed 309
+desktop tests under Wine including the video regression fixture. Both
+supplied AVI files decoded to the end with all 10,212 presentation
+timestamps checked on Linux and under Wine. Wine also passed 322 Rust
+tests. These are local test inputs and remain
+outside the package and repository history.
