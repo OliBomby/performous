@@ -12,7 +12,7 @@ pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
 pub use mesh::load_obj;
 use std::collections::BTreeMap;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 pub use upload::{text_raster, video_levels};
 pub use worker::{Worker, worker};
 
@@ -186,6 +186,8 @@ pub mod ffi {
 
         type Jobs;
         type Worker;
+        type Prefetch;
+        fn prefetch(self: &Worker, path: &[u8]) -> Result<Box<Prefetch>>;
         fn worker() -> Result<Box<Worker>>;
         fn jobs(self: &Worker) -> &Jobs;
         fn enqueue(self: &Jobs, path: &[u8]) -> Result<u64>;
@@ -202,8 +204,7 @@ impl Default for Format {
     }
 }
 
-// BTreeMap::pop_first keeps work in ticket order even after removals. A
-// single in-flight slot suffices because the host uses one decoder thread.
+// Only one decoder thread can have a ticket in flight.
 #[derive(Default)]
 struct State {
     last: u64,
@@ -211,6 +212,50 @@ struct State {
     decoding: Option<u64>,
     ready: BTreeMap<u64, Raster>,
     stopped: bool,
+    reserved: BTreeMap<u64, Reserved>,
+}
+
+struct Reserved {
+    path: Vec<u8>,
+    frame: Option<Raster>,
+}
+
+/// A graph can request the alternate fretboard before it owns an OpenGL
+/// texture for it. Dropping the reservation after a claim must leave the
+/// real texture's ticket intact.
+pub struct Prefetch {
+    jobs: Arc<Jobs>,
+    ticket: u64,
+}
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        let mut state = self.jobs.lock();
+        if state.reserved.remove(&self.ticket).is_some() {
+            state.cancel(self.ticket);
+        }
+    }
+}
+
+impl State {
+    fn next_request(&mut self) -> Option<(u64, Vec<u8>)> {
+        // Preserve ticket order within each priority. Speculative work
+        // must not delay queued images already needed for drawing.
+        if !self.reserved.is_empty()
+            && let Some(&ticket) = self.pending.keys().find(|t| !self.reserved.contains_key(t))
+        {
+            return self.pending.remove_entry(&ticket);
+        }
+        self.pending.pop_first()
+    }
+
+    fn cancel(&mut self, ticket: u64) {
+        if self.decoding == Some(ticket) {
+            self.decoding = None;
+        }
+        self.pending.remove(&ticket);
+        self.ready.remove(&ticket);
+    }
 }
 
 #[derive(Default)]
@@ -228,10 +273,36 @@ impl Jobs {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn prefetch(self: &Arc<Self>, path: &[u8]) -> Result<Box<Prefetch>, &'static str> {
+        if path.is_empty() {
+            return Err("Missing texture path");
+        }
+        let ticket = self.request(path, true)?;
+        Ok(Box::new(Prefetch {
+            jobs: Arc::clone(self),
+            ticket,
+        }))
+    }
+
     pub fn enqueue(&self, path: &[u8]) -> Result<u64, &'static str> {
+        self.request(path, false)
+    }
+
+    fn request(&self, path: &[u8], reserve: bool) -> Result<u64, &'static str> {
         let mut state = self.lock();
         if state.stopped {
             return Err("Texture loader has stopped");
+        }
+        if !reserve
+            && let Some(ticket) = state
+                .reserved
+                .iter()
+                .find_map(|(&ticket, r)| (r.path == path).then_some(ticket))
+        {
+            if let Some(frame) = state.reserved.remove(&ticket).and_then(|r| r.frame) {
+                state.ready.insert(ticket, frame);
+            }
+            return Ok(ticket);
         }
         let ticket = state
             .last
@@ -248,6 +319,15 @@ impl Jobs {
                 },
             );
         } else {
+            if reserve {
+                state.reserved.insert(
+                    ticket,
+                    Reserved {
+                        path: path.to_vec(),
+                        frame: None,
+                    },
+                );
+            }
             state.pending.insert(ticket, path.to_vec());
             self.wake.notify_one();
         }
@@ -256,11 +336,8 @@ impl Jobs {
 
     pub fn cancel(&self, ticket: u64) {
         let mut state = self.lock();
-        if state.decoding == Some(ticket) {
-            state.decoding = None;
-        }
-        state.pending.remove(&ticket);
-        state.ready.remove(&ticket);
+        state.reserved.remove(&ticket);
+        state.cancel(ticket);
     }
 
     /// The zero ticket wakes the decoder at shutdown without loading any
@@ -273,7 +350,7 @@ impl Jobs {
             })
             .unwrap_or_else(|e| e.into_inner());
         if !state.stopped
-            && let Some((ticket, path)) = state.pending.pop_first()
+            && let Some((ticket, path)) = state.next_request()
         {
             state.decoding = Some(ticket);
             return Load { ticket, path };
@@ -285,7 +362,11 @@ impl Jobs {
         let mut state = self.lock();
         if state.decoding == Some(raster.ticket) {
             state.decoding = None;
-            state.ready.insert(raster.ticket, raster);
+            if let Some(slot) = state.reserved.get_mut(&raster.ticket) {
+                slot.frame = Some(raster);
+            } else {
+                state.ready.insert(raster.ticket, raster);
+            }
         }
     }
 
@@ -301,6 +382,7 @@ impl Jobs {
         state.decoding = None;
         state.pending.clear();
         state.ready.clear();
+        state.reserved.clear();
         self.wake.notify_all();
     }
 }
@@ -312,4 +394,68 @@ pub fn resize_pixels(pixels: &mut Vec<u8>, size: usize) -> Result<(), &'static s
         .map_err(|_| "Cannot allocate pixel buffer")?;
     pixels.resize(size, 0);
     Ok(())
+}
+
+#[cfg(test)]
+mod prefetch_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn prefetch_waits_for_a_real_texture_and_avoids_a_second_decode() {
+        for complete in [true, false] {
+            let jobs = Arc::new(Jobs::default());
+            let held = jobs.prefetch(b"bassneck.svg").unwrap();
+            let ticket = jobs.wait().ticket;
+            let finish = || {
+                jobs.finish(Raster {
+                    ticket,
+                    pixels: vec![11, 22, 33],
+                    ..Default::default()
+                })
+            };
+            if complete {
+                finish();
+                assert!(jobs.take_ready().is_empty());
+            }
+            assert_eq!(jobs.enqueue(b"bassneck.svg"), Ok(ticket));
+            drop(held);
+            if !complete {
+                finish();
+            }
+            let ready = jobs.take_ready();
+            assert_eq!(ready.len(), 1);
+            assert_eq!(ready[0].pixels, [11, 22, 33]);
+            assert!(jobs.lock().pending.is_empty());
+            assert!(jobs.take_ready().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_visible_texture_goes_before_unclaimed_artwork() {
+        let jobs = Arc::new(Jobs::default());
+        let _held = jobs.prefetch(b"bassneck.svg").unwrap();
+        let visible = jobs.enqueue(b"score.svg").unwrap();
+        assert_eq!(jobs.wait().ticket, visible);
+        jobs.cancel(visible);
+        assert_eq!(jobs.wait().path, b"bassneck.svg");
+    }
+
+    #[test]
+    fn abandoned_preloads_release_pending_and_inflight_work() {
+        let jobs = Arc::new(Jobs::default());
+        drop(jobs.prefetch(b"drumneck.svg").unwrap());
+        assert!(jobs.lock().pending.is_empty());
+        let next = jobs.prefetch(b"guitarneck.svg").unwrap();
+        let ticket = jobs.wait().ticket;
+        drop(next);
+        jobs.finish(Raster {
+            ticket,
+            ..Default::default()
+        });
+        assert!(jobs.take_ready().is_empty());
+        let fresh = jobs.enqueue(b"guitarneck.svg").unwrap();
+        assert_ne!(fresh, ticket);
+        assert_eq!(jobs.wait().ticket, fresh);
+    }
 }

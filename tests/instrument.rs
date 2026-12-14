@@ -240,6 +240,7 @@ fn band_track_filter_and_default_difficulty_respect_song_order() {
     }
     assert!(guitar.start(7));
     assert_eq!(guitar.current(), "Guitar");
+    assert_eq!(guitar.alternate_neck(), "bassneck.svg");
     assert_eq!(guitar.candidates(Search::Initial, 0, 0), [2, 1, 3, 4, 0]);
     assert_eq!(guitar.candidates(Search::Keep, 4, 0), [4, 0, 1, 2, 3]);
     assert_eq!(guitar.mode_name(2, true), "Guitar - Medium");
@@ -247,6 +248,7 @@ fn band_track_filter_and_default_difficulty_respect_song_order() {
     assert_eq!(guitar.current(), "Rhythm guitar");
     guitar.cycle(-1);
     assert_eq!(guitar.neck(), "bassneck.svg");
+    assert_eq!(guitar.alternate_neck(), "guitarneck.svg");
     guitar.cycle(1);
     assert_eq!(guitar.index(), 0);
     assert!(!guitar.choose("Keyboard"));

@@ -49,3 +49,9 @@ impl Drop for Worker {
         }
     }
 }
+
+impl Worker {
+    pub fn prefetch(&self, path: &[u8]) -> Result<Box<super::Prefetch>, &'static str> {
+        self.jobs.prefetch(path)
+    }
+}

@@ -63,6 +63,18 @@ TextureLoader::TextureLoader() {
 
 TextureLoader::~TextureLoader() { gTextureLoader.reset(); }
 
+std::optional<rust::Box<textures::Prefetch>> TextureLoader::prefetch(rust::Str file) {
+	if (file.empty()) return {};
+	// Only fail for missing artwork when a player actually selects it.
+	try {
+		auto result = assets::searchPath()->lookup(config["game/theme"].getEnumName(), assets::bytes(std::string(file)));
+		if (!result.found.bytes.empty()) return gTextureLoader->prefetch({result.found.bytes.data(), result.found.bytes.size()});
+	} catch (rust::Error const& e) {
+		SpdLogger::debug(LogSystem::IMAGE, "Texture prefetch skipped: {}", e.what());
+	}
+	return {};
+}
+
 void updateTextures() { gTextureLoader->apply(); }
 
 template <typename T> TextureLoader::Ticket loader(T* target, fs::path const& name) {

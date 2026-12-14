@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -147,6 +148,7 @@ public:
 	using Ticket = std::uint64_t;  ///< Identifies one load request; never reused, 0 means none
 	TextureLoader();
 	~TextureLoader();
+	static std::optional<rust::Box<textures::Prefetch>> prefetch(rust::Str file);
 };
 
 /**

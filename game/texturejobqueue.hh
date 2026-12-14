@@ -21,6 +21,10 @@ public:
 	TextureJobQueue(TextureJobQueue const&) = delete;
 	TextureJobQueue& operator=(TextureJobQueue const&) = delete;
 
+	rust::Box<textures::Prefetch> prefetch(rust::Slice<std::uint8_t const> path) const {
+		return m_worker->prefetch(path);
+	}
+
 	Ticket push(fs::path const& name, ApplyFunc apply) {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		auto ticket = m_worker->jobs().enqueue(assets::bytes(name.u8string()));

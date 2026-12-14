@@ -112,7 +112,20 @@ impl Tracks {
         self.entries.get(self.index).map_or(&[], |t| &t.levels)
     }
     pub fn neck(&self) -> &'static str {
-        match self.current() {
+        Self::artwork(self.current())
+    }
+
+    pub fn alternate_neck(&self) -> &'static str {
+        let current = self.neck();
+        self.entries
+            .iter()
+            .map(|t| Self::artwork(&t.name))
+            .find(|&name| name != current)
+            .unwrap_or_default()
+    }
+
+    fn artwork(name: &str) -> &'static str {
+        match name {
             "Drums" => "drumneck.svg",
             "Bass" => "bassneck.svg",
             _ => "guitarneck.svg",

@@ -79,6 +79,7 @@ void GuitarGraph::finalizeTrackChange() {
 	if (!selectDifficulty(search))
 		throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
 	m_neck = std::make_unique<Texture>(findFile(std::string(m_tracks->neck())));
+	m_alternateNeck = TextureLoader::prefetch(m_tracks->alternate_neck());
 	setupJoinMenu();
 	if (search == instrument::Search::Keep) m_menu.nav.select(1, m_menu.rows.size());
 }

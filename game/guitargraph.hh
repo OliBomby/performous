@@ -51,7 +51,8 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	Texture m_neckglow; /// image for the glow from the bottom of the neck
 	Object3d m_fretObj; /// 3d object for regular note
 	Object3d m_tappableObj; /// 3d object for the HOPO note cap
-	std::unique_ptr<Texture> m_neck; /// necks
+	std::unique_ptr<Texture> m_neck;
+	std::optional<rust::Box<textures::Prefetch>> m_alternateNeck;
 	std::unique_ptr<SvgTxtThemeSimple> m_scoreText;
 	std::unique_ptr<SvgTxtThemeSimple> m_streakText;
 
