@@ -194,6 +194,13 @@ The most recent completed changes are as follows.
   `79cfc21f` removes the native event and queue copies. Use the shared
   Rust input actions and device claims for screen and instrument tests.
 
+* `5bd9dac6` and `8f53d6f5` move aubio beat detection and downmixing
+  off the audio callback. `6b9f9270` opens music stems in Rust. Keep
+  native stem order for identical floating-point accumulation.
+* `ddfc64c9` preloads alternate fretboard artwork and `43805c4b`
+  batches controller log bursts. `c7113f2c` separates parallel song.ini
+  test files after one case read a chart during another case's write.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -206,9 +213,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `79cfc21f`. All 725 files matched the staging copy. Linux release
-passed 312 CTest cases. Windows under Wine passed 311 GoogleTests and
-341 Rust tests. Both log files can be held open during launch without
+from `43805c4b`. All 725 files matched the staging copy. Linux release
+passed 314 CTest cases. Windows under Wine passed 313 GoogleTests and
+348 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
@@ -277,7 +284,7 @@ before use and adapt them to changed interfaces.
   `bash /tmp/voicetimes` afterward without background builds for timing.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
-  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/musicmix`
+  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/tempomix`
   compare other singing frames and the mix with guide tones and rests.
 * `bash /tmp/transformdesktop` rebuilds the temporary desktop probes,
   including the two-microphone vertex and uniform captures. Keep the

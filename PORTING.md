@@ -1896,3 +1896,71 @@ and 100 score states. Linux passed 345 tests on stable, release and
 Rust 1.88, Clippy with warnings denied, 312 desktop tests and 311
 sanitizer tests. The Windows Rust suite passed 341 tests under Wine.
 Both macOS Rust archive slices matched the separate architecture builds.
+
+### Song-select beat analysis
+
+In `5bd9dac6` the Rust output owns the pending queue. If the browser
+requests beat detection, the loading thread reserves one buffer for the
+background stem. The first ready block copies the same mono samples
+at the same preview volume. The mixer hands off the buffer and continues
+starting the song in that block. A Rust worker runs the original aubio
+detector in 768-sample hops with a 1,536-sample window. Only a complete
+batch reaches the originating preview. Replacing a preview cancels and
+joins its worker on the loading thread. A retry while waiting for another
+stem cannot enqueue a second analysis. The UI can receive beats after
+playback starts. Live timing depends on how much PCM has arrived at the
+preload check.
+
+With a 43-second synthetic click track and a steady tone, eight starts
+gave the same 368 beat timestamps and 4,096 first-block samples as the
+synchronous detector. With the compiler idle, the median duration of
+the first 256-frame stereo callback went from 45.94 ms to 1.61 ms.
+The slowest of the eight new callbacks took 6.37 ms, still above one
+5.33 ms block at 48 kHz. A separate 620-block mix against the original
+matched all 317,440 samples. The native regression test runs the real
+aubio loop on the same input as the asynchronous worker. Linux passed
+313 desktop and 312 sanitizer cases. Stable, release and 1.88 passed
+347 Rust tests each. Windows under Wine passed 343 Rust tests.
+
+### Music startup, track changes and controller bursts
+
+`6b9f9270` moves opening music stems and effects into Rust. The host
+supplies stems in the native map iteration order so simultaneous samples
+are still added in the same floating-point order on each platform.
+`8f53d6f5` moves preview downmixing to the detector thread. The loader
+touches the reserved pages. The audio callback copies the interleaved
+samples once and passes the preview volume along with them. The worker
+converts one hop at a time, keeping both divisions in their original order.
+
+In another eight-start comparison the synchronous callback took a median
+51.50 ms, the first asynchronous version 1.67 ms and the stereo handoff
+1.57 ms. The latter peaked at 2.74 ms idle and 7.49 ms with competing
+compilers. All 368 beats and 4,096 first-block samples matched. The
+multi-stem mix matched the original across 317,440 samples. The test
+machine does not guarantee real-time deadlines under load.
+
+`ddfc64c9` lets the texture worker decode an alternate instrument neck
+before a track switch. Visible requests have priority. Only the actual
+texture can claim the decoded pixels for the normal upload pass. This
+addresses a late Bass image under load without moving the change to an
+earlier frame. Under load each instrument matched 38 menu frames,
+100 gameplay frames and 100 score states in the replay.
+
+`43805c4b` drains queued log records in order, then lets the writer
+sleep for 250 microseconds after controller bursts. The input thread
+still supplies the original timestamps. In six alternating single-core
+keyboard runs all 89,055 device and event records matched. For the
+3,425 handled keys per run the median, p95 and p99 were 4.50, 8.21
+and 26.23 microseconds on the original and 0.46, 1.27 and 4.41
+microseconds on the new build. These measurements cover dispatch and exclude physical
+device latency.
+
+The Windows 11 x64 portable build at `43805c4b` matched all 725 files
+between the ZIP and extracted copy. Both user AVIs played in preview
+and behind the note graph in this package under Wine. Both full decoder
+runs returned all 6,309 and 3,903 frames on both Linux and Windows.
+Launch reached gameplay while the log files were held open and with
+Unicode song paths. Linux passed 314 CTest and 313 sanitizer tests.
+Stable, 1.88 and release each passed 352 Rust tests. Windows under
+Wine passed 313 desktop and 348 Rust tests. The macOS Rust archive
+slices matched individual builds for Intel and Apple silicon.
