@@ -1,5 +1,6 @@
 //! HTTP transport for the remote control. Socket tasks own their requests
 //! and send work to one game adapter. No game reference enters the runtime.
+mod dispatch;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -17,6 +18,36 @@ use tokio::sync::{mpsc, oneshot, watch};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "remote")]
 pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/web.rs.h");
+        type Song = crate::web::ffi::Song;
+        type Translation = crate::web::ffi::Translation;
+        include!("performous-core/src/browser.rs.h");
+        #[namespace = "browser"]
+        type WebOrder = crate::browser::ffi::WebOrder;
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Added {
+        Queued,
+        Missing,
+        Broken,
+    }
+    // SAFETY: Host calls are synchronous on the single dispatch thread.
+    // The host copies every borrowed argument it needs after returning.
+    unsafe extern "C++" {
+        include!("webhost.hh");
+        type Host;
+        fn notify(self: &Host, message: &str) -> Result<()>;
+        fn asset(self: &Host, path: &str) -> Result<Vec<u8>>;
+        fn language(self: &Host) -> Result<Vec<Translation>>;
+        fn browse(self: &Host, query: &str, refresh: bool, order: &WebOrder) -> Result<Vec<Song>>;
+        fn playlist(self: &Host) -> Result<Vec<Song>>;
+        fn queue_size(self: &Host) -> Result<usize>;
+        fn add(self: &Host, song: &Song) -> Result<Added>;
+        fn remove_song(self: &Host, index: u32) -> Result<bool>;
+        fn move_song(self: &Host, index: u32, position: u32) -> Result<()>;
+        fn edited(self: &Host) -> Result<()>;
+    }
     #[derive(Debug, PartialEq, Eq)]
     enum Kind {
         Get,
@@ -37,11 +68,9 @@ pub mod ffi {
         type Listener;
         type Reply;
         fn listener(local: bool, port: u16, fallback: u16) -> Result<Box<Listener>>;
-        fn receive(self: &Listener) -> Event;
+        fn dispatch(self: &Listener, host: &Host);
         fn stop(self: &Listener);
-        fn text(self: &mut Reply, status: u16, message: String);
-        fn json(self: &mut Reply, json: String);
-        fn file(self: &mut Reply, path: &[u8], mime: &str);
+
     }
 }
 

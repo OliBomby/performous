@@ -8,7 +8,6 @@
 
 using ImageType = images::Kind;
 ImageType getImageType(fs::path const& path);
-std::string getImageMimeType(fs::path const& path);
 
 void loadPNG(textures::Raster& bitmap, fs::path const& filename);
 void loadJPEG(textures::Raster& bitmap, fs::path const& filename);

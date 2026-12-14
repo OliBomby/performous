@@ -61,15 +61,12 @@ pub mod ffi {
         text: String,
     }
 
+    impl Vec<Song> {}
+    impl Vec<Translation> {}
+
     extern "Rust" {
-        fn get(path: &str) -> Get;
-        fn mime(path: &str) -> &'static str;
-        fn post(path: &str, body: &[u8], count: usize) -> Post;
         fn snapshot(info: &SongInfo, error: bool, duration: f64) -> Song;
         fn matches(self: &Song, info: &SongInfo) -> bool;
-        fn unavailable(self: &Song, broken: bool) -> String;
-        fn songs(list: List, rows: Vec<Song>) -> String;
-        fn translations(items: Vec<Translation>) -> String;
     }
 }
 

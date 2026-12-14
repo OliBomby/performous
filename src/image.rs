@@ -40,7 +40,6 @@ pub mod ffi {
     }
     extern "Rust" {
         fn identify(filename: &[u8]) -> Kind;
-        fn mime(kind: Kind) -> &'static str;
         type Png;
         fn open_png(filename: &[u8]) -> Result<Box<Png>>;
         fn size(self: &Png) -> Size;

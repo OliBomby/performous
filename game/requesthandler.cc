@@ -1,10 +1,10 @@
 #include "webserver.hh"
 
 #ifdef USE_WEBSERVER
-#include "performous-core/src/settings.rs.h"
 #include "songs.hh"
 #include "log.hh"
 #include "unicode.hh"
+#include <iterator>
 #include "game.hh"
 
 namespace {
@@ -13,132 +13,77 @@ namespace {
 	}
 }
 
-void WebServer::file(remote::Event& event, std::string const& path) {
-	try {
-		auto name = fs::path(path).filename().string();
-		auto lock = m_songs.lockBrowser();
-		auto filename = findFile(name).u8string();
-		lock.unlock();
-		auto mime = std::string(remote::mime(path));
-		if (mime.empty()) mime = getImageMimeType(path);
-		event.reply->file({reinterpret_cast<std::uint8_t const*>(filename.data()), filename.size()}, mime);
-	} catch (std::exception const& e) {
-		SpdLogger::error(LogSystem::WEBSERVER, "HandleFile() File Not Found. {}", e.what());
-		event.reply->text(404, rust::String(std::string("INTERNAL ERROR, MISSING FILE: ") + e.what()));
-	}
+void WebServer::notify(rust::Str message) const {
+	auto lock = m_songs.lockBrowser();
+	m_game.notificationFromWebserver(std::string(message));
 }
 
-void WebServer::get(remote::Event& event) {
-	auto path = std::string(event.path);
-	auto query = std::string(event.query);
-	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler GET request, path={}", path + (query.empty() ? "" : "?" + query));
-	using Get = remote::Get;
-	switch (remote::get(path)) {
-		case Get::Index: file(event, "index.html"); break;
-		case Get::File: file(event, path); break;
-		case Get::Library: {
-			auto lock = m_songs.lockBrowser();
-			m_songs.setFilter("");
-			auto sort = browser::web_order(query);
-			if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
-			m_songs.update();
-			event.reply->json(songs(std::move(lock), remote::List::Library));
-			break;
-		}
-		case Get::Language: {
-			rust::Vec<remote::Translation> items;
-			auto lock = m_songs.lockBrowser();
-			for (auto const& [key, text]: GenerateLocaleDict())
-				items.push_back({rust::String(UnicodeUtil::toLower(key)), rust::String(text)});
-			lock.unlock();
-			event.reply->json(remote::translations(std::move(items)));
-			break;
-		}
-		case Get::Playlist: {
-			auto queue = m_game.getCurrentPlayList().snapshot();
-			rust::Vec<remote::Song> items;
-			items.reserve(queue->size());
-			for (auto const& song: *queue) {
-				auto lock = m_songs.lockBrowser();
-				items.push_back(snapshot(*song, song->getDurationSeconds()));
-			}
-			event.reply->json(remote::songs(remote::List::Playlist, std::move(items)));
-			break;
-		}
-		case Get::Timeout:
-			event.reply->text(200, rust::String(std::to_string(settings::playlist_timeout())));
-			break;
-	}
+rust::Vec<std::uint8_t> WebServer::asset(rust::Str path) const {
+	auto name = fs::path(std::string(path)).filename().string();
+	auto lock = m_songs.lockBrowser();
+	auto filename = findFile(name).u8string();
+	rust::Vec<std::uint8_t> result;
+	result.reserve(filename.size());
+	for (auto byte: filename) result.push_back(static_cast<std::uint8_t>(byte));
+	return result;
 }
 
-void WebServer::post(remote::Event& event) {
-	SpdLogger::debug(LogSystem::WEBSERVER, "RequestHandler POST request, path={}", std::string(event.path));
-	auto& queue = m_game.getCurrentPlayList();
-	auto command = remote::post(event.path, {event.body.data(), event.body.size()}, queue.size());
-	using Op = remote::Operation;
-	switch (command.operation) {
-		case Op::Reply:
-			event.reply->text(command.status, std::move(command.message));
-			return;
-		case Op::Search: {
-			auto lock = m_songs.lockBrowser();
-			m_songs.setFilter(std::string(command.query));
-			event.reply->json(songs(std::move(lock), remote::List::Search));
-			return;
-		}
-		case Op::Add: {
-			auto lock = m_songs.lockBrowser();
-			auto song = findSong(command.song);
-			if (!song || song->chart.status == library::LoadStatus::ParserError) {
-				event.reply->text(404, command.song.unavailable(bool(song)));
-				return;
-			}
-			SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->chart.info.artist, song->chart.info.title);
-			queue.addSong(song);
-			break;
-		}
-		case Op::Remove:
-			if (!queue.removeSong(command.index)) {
-				event.reply->text(400, "Unknown song id.");
-				return;
-			}
-			break;
-		case Op::Move:
-			queue.move(command.index, command.position);
-			break;
+rust::Vec<remote::Song> WebServer::browse(rust::Str query, bool refresh, browser::WebOrder const& order) const {
+	auto lock = m_songs.lockBrowser();
+	m_songs.setFilter(query);
+	if (refresh) {
+		if (order.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(order.order), order.descending);
+		m_songs.update();
 	}
-	queue.notifyRemoteEdit();
-	event.reply->text(command.status, std::move(command.message));
-}
-
-rust::String WebServer::songs(std::unique_lock<std::mutex> lock, remote::List list) {
-	// Copy mutable metadata under the browser lock. Serialize after releasing it.
 	rust::Vec<remote::Song> items;
 	items.reserve(m_songs.size());
 	for (std::size_t i = 0; i < m_songs.size(); ++i) items.push_back(snapshot(*m_songs[i]));
-	lock.unlock();
-	return remote::songs(list, std::move(items));
+	return items;
 }
 
-std::shared_ptr<Song> WebServer::findSong(remote::Song const& wanted) {
+rust::Vec<remote::Song> WebServer::playlist() const {
+	auto queue = m_game.getCurrentPlayList().snapshot();
+	rust::Vec<remote::Song> items;
+	items.reserve(queue->size());
+	for (auto const& song: *queue) {
+		auto lock = m_songs.lockBrowser();
+		items.push_back(snapshot(*song, song->getDurationSeconds()));
+	}
+	return items;
+}
+
+std::size_t WebServer::queue_size() const {
+	return m_game.getCurrentPlayList().size();
+}
+
+remote::Added WebServer::add(remote::Song const& wanted) const {
+	auto lock = m_songs.lockBrowser();
 	m_songs.setFilter("");
 	for (std::size_t i = 0; i < m_songs.size(); ++i) {
-		if (wanted.matches(m_songs[i]->chart.info)) return m_songs[i];
+		auto const& song = m_songs[i];
+		if (!wanted.matches(song->chart.info)) continue;
+		if (song->chart.status == library::LoadStatus::ParserError) return remote::Added::Broken;
+		SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->chart.info.artist, song->chart.info.title);
+		m_game.getCurrentPlayList().addSong(song);
+		return remote::Added::Queued;
 	}
-	return {};
+	return remote::Added::Missing;
 }
 
-std::map<std::string, std::string> WebServer::GenerateLocaleDict() {
-	std::vector<std::string> translationKeys = GetTranslationKeys();
-	std::map<std::string, std::string> localeMap;
-	for (auto const& translationKey : translationKeys) {
-		localeMap[translationKey] = _(translationKey);
-	}
-	return localeMap;
+bool WebServer::remove_song(std::uint32_t index) const {
+	return m_game.getCurrentPlayList().removeSong(index);
 }
 
-std::vector<std::string> WebServer::GetTranslationKeys() {
-	std::vector<std::string> tranlationKeys = {
+void WebServer::move_song(std::uint32_t index, std::uint32_t position) const {
+	m_game.getCurrentPlayList().move(index, position);
+}
+
+void WebServer::edited() const {
+	m_game.getCurrentPlayList().notifyRemoteEdit();
+}
+
+rust::Vec<remote::Translation> WebServer::language() const {
+	static const std::string keys[] = {
 		translate_noop("Performous web frontend"),
 		translate_noop("View database"),
 		translate_noop("View playlist"),
@@ -181,7 +126,11 @@ std::vector<std::string> WebServer::GetTranslationKeys() {
 		translate_noop("No songs found with current filter."),
 		translate_noop("Has error")
 	};
-
-	return tranlationKeys;
+	auto lock = m_songs.lockBrowser();
+	rust::Vec<remote::Translation> items;
+	items.reserve(std::size(keys));
+	for (auto const& key: keys)
+		items.push_back({rust::String(UnicodeUtil::toLower(key)), rust::String(_(key))});
+	return items;
 }
 #endif

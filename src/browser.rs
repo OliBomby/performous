@@ -236,7 +236,6 @@ pub mod ffi {
         fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
 
         type Browser;
-        fn web_order(query: &str) -> WebOrder;
         fn new_browser(order: u16) -> Box<Browser>;
         fn refresh_due(self: &Browser, changed: bool) -> bool;
         fn begin_filter(self: &Browser);

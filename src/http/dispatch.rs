@@ -1,0 +1,173 @@
+//! Serialize remote commands in arrival order. Only the desktop adapter
+//! touches live song objects. JSON encoding happens outside its locks.
+use super::{
+    Event, Kind, Listener, Reply,
+    ffi::{Added, Host},
+};
+use crate::{
+    browser, image,
+    logging::{
+        self,
+        ffi::{Level, System},
+    },
+    settings, web,
+    web::ffi::{Get, List, Operation},
+};
+
+fn log(level: Level, message: &str) {
+    logging::record(System::WEBSERVER, level, message.as_bytes());
+}
+
+impl Listener {
+    pub fn dispatch(&self, host: &Host) {
+        loop {
+            let mut event = self.receive();
+            if event.kind == Kind::Closed {
+                return;
+            }
+            if let Err(error) = event.handle(host) {
+                log(Level::Error, &format!("Request failed: {error}"));
+                event
+                    .reply
+                    .text(500, "INTERNAL ERROR: Unknown Exception".into());
+            }
+        }
+    }
+}
+
+impl Event {
+    fn handle(&mut self, host: &Host) -> Result<(), cxx::Exception> {
+        match self.kind {
+            Kind::Starting => log(Level::Notice, &self.path),
+            Kind::Ready | Kind::Error => {
+                if self.kind == Kind::Error {
+                    log(Level::Error, &self.path);
+                }
+                host.notify(&self.path)?;
+            }
+            Kind::Get => self.get(host)?,
+            Kind::Post => self.post(host)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn get(&mut self, host: &Host) -> Result<(), cxx::Exception> {
+        let path = self.path.as_str();
+        let sep = if self.query.is_empty() { "" } else { "?" };
+        log(
+            Level::Debug,
+            &format!("RequestHandler GET request, path={path}{sep}{}", self.query),
+        );
+        match web::get(path) {
+            Get::Library => {
+                let rows = host.browse("", true, &browser::web_order(&self.query))?;
+                self.reply.json(web::songs(List::Library, rows));
+            }
+            Get::Playlist => self
+                .reply
+                .json(web::songs(List::Playlist, host.playlist()?)),
+            Get::Language => self.reply.json(web::translations(host.language()?)),
+            Get::Timeout => self
+                .reply
+                .text(200, settings::playlist_timeout().to_string()),
+            Get::Index => self.reply.asset(host, "index.html"),
+            _ => self.reply.asset(host, path),
+        }
+        Ok(())
+    }
+
+    fn post(&mut self, host: &Host) -> Result<(), cxx::Exception> {
+        log(
+            Level::Debug,
+            &format!("RequestHandler POST request, path={}", self.path),
+        );
+        let cmd = web::post(&self.path, &self.body, host.queue_size()?);
+        match cmd.operation {
+            Operation::Search => {
+                let rows = host.browse(&cmd.query, false, &browser::web_order(""))?;
+                self.reply.json(web::songs(List::Search, rows));
+                return Ok(());
+            }
+            Operation::Add => {
+                if !self.reply.added(&cmd.song, host.add(&cmd.song)?) {
+                    return Ok(());
+                }
+            }
+            Operation::Remove => {
+                if !host.remove_song(cmd.index)? {
+                    self.reply.text(400, "Unknown song id.".into());
+                    return Ok(());
+                }
+            }
+            Operation::Move => host.move_song(cmd.index, cmd.position)?,
+            _ => {
+                self.reply.text(cmd.status, cmd.message);
+                return Ok(());
+            }
+        }
+        host.edited()?;
+        self.reply.text(cmd.status, cmd.message);
+        Ok(())
+    }
+}
+
+impl Reply {
+    fn added(&mut self, song: &crate::web::ffi::Song, result: Added) -> bool {
+        if result == Added::Queued {
+            return true;
+        }
+        self.text(404, song.unavailable(result == Added::Broken));
+        false
+    }
+
+    fn asset(&mut self, host: &Host, path: &str) {
+        match host.asset(path) {
+            Ok(file) => {
+                let mime = match web::mime(path) {
+                    "" => image::mime(image::identify(path.as_bytes())),
+                    value => value,
+                };
+                self.file(&file, mime);
+            }
+            Err(error) => {
+                log(
+                    Level::Error,
+                    &format!("HandleFile() File Not Found. {error}"),
+                );
+                self.text(404, format!("INTERNAL ERROR, MISSING FILE: {error}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{http::Content, web::ffi::Song};
+    use tokio::sync::oneshot;
+
+    #[test]
+    fn only_a_successful_add_continues_to_the_playlist_notification() {
+        let song = Song {
+            title: "Title".into(),
+            artist: "Artist".into(),
+            ..Default::default()
+        };
+        for result in [Added::Missing, Added::Broken, Added::Queued] {
+            let (sender, mut receiver) = oneshot::channel();
+            let mut reply = Reply(Some(sender));
+            let changed = reply.added(&song, result);
+            assert_eq!(changed, result == Added::Queued);
+            if changed {
+                assert!(reply.0.is_some());
+            } else {
+                let Content::Bytes(status, message, _) = receiver.try_recv().unwrap() else {
+                    panic!("expected text");
+                };
+                assert_eq!(status, 404);
+                assert_eq!(message, song.unavailable(result == Added::Broken));
+            }
+        }
+    }
+}

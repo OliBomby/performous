@@ -98,7 +98,6 @@ pub mod ffi {
         fn attenuate(output: &mut [f32]) -> bool;
         fn round_trip() -> f32;
         fn difficulty() -> u32;
-        fn playlist_timeout() -> u32;
         fn normalize_songs() -> bool;
         fn svg_lod() -> f32;
 

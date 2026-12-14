@@ -130,7 +130,3 @@ void loadWEBP(textures::Raster& bitmap, fs::path const& filename) {
 ImageType getImageType(fs::path const& path) {
 	return images::identify(assets::bytes(path.u8string()));
 }
-
-std::string getImageMimeType(fs::path const& path) {
-	return std::string(images::mime(getImageType(path)));
-}
