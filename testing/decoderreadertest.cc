@@ -1,0 +1,156 @@
+#include "common.hh"
+#include "game/ffmpeg.hh"
+
+#include "performous-core/src/playback.rs.h"
+
+#include <algorithm>
+#include <chrono>
+#include <future>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+	using playback::Packet;
+	using playback::Status;
+
+	struct Trace {
+		std::promise<void> ready;
+		std::promise<void> done;
+		std::string calls;
+		std::vector<std::string> errors;
+		std::thread::id destroyed;
+		std::int64_t timestamp = -1;
+	};
+
+	enum class Scenario { Retry, Seek, Corrupt, Full, OtherStream };
+
+	// Follow the same ownership contract as the native FFmpeg adapter. The
+	// test inspects the trace only after the Rust worker has been joined.
+	class TestCodec final: public playback::Codec {
+	  public:
+		TestCodec(std::shared_ptr<Trace> trace, Scenario scenario): m_trace(std::move(trace)), m_scenario(scenario) {}
+		~TestCodec() override { m_trace->destroyed = std::this_thread::get_id(); }
+		void open_video() override { m_trace->calls += 'o'; }
+		bool seek(std::int64_t timestamp) override {
+			m_trace->calls += 's';
+			m_trace->timestamp = timestamp;
+			return true;
+		}
+		Packet read_packet() override {
+			++m_packets;
+			switch (m_scenario) {
+				case Scenario::OtherStream:
+					if (m_packets == 1) m_trace->ready.set_value();
+					return Packet::Other;
+				case Scenario::Corrupt:
+					throw std::runtime_error("bad packet");
+				case Scenario::Seek:
+					if (m_packets == 1) {
+						m_trace->ready.set_value();
+						return Packet::End;
+					}
+					if (m_packets == 2) return Packet::Predictive;
+					if (m_packets == 3) return Packet::Keyframe;
+					break;
+				case Scenario::Retry:
+					if (m_packets == 1) return Packet::Keyframe;
+					break;
+				case Scenario::Full: return Packet::Keyframe;
+			}
+			m_trace->done.set_value();
+			return Packet::End;
+		}
+		Status send_packet(bool retry) override {
+			m_trace->calls += retry ? 'r' : 'p';
+			if (m_scenario == Scenario::Retry && !retry) return Status::Again;
+			return Status::Ready;
+		}
+		Status receive_audio(playback::Timeline&, playback::Stream const&) override {
+			m_trace->calls += 'a';
+			return ++m_frames % 2 ? Status::Ready : Status::Again;
+		}
+		Status receive_video(playback::Timeline&, playback::Video const& out) override {
+			m_trace->calls += 'v';
+			if (m_scenario != Scenario::Full) return Status::Again;
+			if (++m_frames == 21) m_trace->ready.set_value();
+			out.push(playback::rgb_frame(1, 1, 0.0));
+			return Status::Ready;
+		}
+		void report(rust::Str message) const override {
+			m_trace->errors.emplace_back(message);
+			if (m_trace->errors.size() == 4) m_trace->done.set_value();
+		}
+	  private:
+		std::shared_ptr<Trace> m_trace;
+		Scenario m_scenario;
+		unsigned m_packets = 0;
+		unsigned m_frames = 0;
+	};
+}
+
+TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
+	auto trace = std::make_shared<Trace>();
+	{
+		auto reader = playback::audio_reader(std::make_unique<TestCodec>(trace, Scenario::Retry), 256, 48000, 2., 1.f);
+		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+	}
+	EXPECT_EQ(trace->calls, "paaraa");
+	EXPECT_TRUE(trace->errors.empty());
+	EXPECT_NE(trace->destroyed, std::thread::id{});
+	EXPECT_NE(trace->destroyed, std::this_thread::get_id());
+}
+
+TEST(DecoderReader, seeksAfterEofAndSkipsPredictiveTransportPackets) {
+	auto trace = std::make_shared<Trace>();
+	{
+		auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, Scenario::Seek), 0.25);
+		ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
+		reader->frames().take(7.5);
+		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+	}
+	EXPECT_EQ(trace->calls, "ospv");
+	EXPECT_EQ(trace->timestamp, 7750000);
+	EXPECT_TRUE(trace->errors.empty());
+}
+
+TEST(DecoderReader, terminatesAfterThreeConsecutiveNativeExceptions) {
+	auto trace = std::make_shared<Trace>();
+	{
+		auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, Scenario::Corrupt), 0.);
+		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+	}
+	EXPECT_THAT(trace->errors, ElementsAre("bad packet", "bad packet", "bad packet", "Terminating due to multiple errors."));
+}
+
+TEST(DecoderReader, cancelsBlockedWriterAndUnrelatedStreams) {
+	for (auto scenario: {Scenario::Full, Scenario::OtherStream}) {
+		auto trace = std::make_shared<Trace>();
+		{
+			auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, scenario), 0.);
+			ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
+		}
+		EXPECT_NE(trace->destroyed, std::thread::id{});
+	}
+}
+
+TEST(DecoderReader, resamplesStereoMonoStereoWithTwoSampleRates) {
+	AudioBuffer audio(fs::path(REPLAY_DIR) / "channel-change.aac", 48000, 144000);
+	std::vector<float> pcm(33000);
+	// The file contains 11 stereo, 10 mono and 11 stereo AAC frames.
+	// Wait for audio past the last measurement window before counting pitches.
+	auto crossings = [&](std::size_t start) {
+		int count = 0;
+		for (auto i = start; i < start + 4800; ++i)
+			if (pcm[i] < 0 && pcm[i + 1] >= 0) ++count;
+		return count;
+	};
+	auto deadline = std::chrono::steady_clock::now() + 5s;
+	do {
+		audio.stream().preview({pcm.data(), pcm.size()}, 1.f);
+		if (std::any_of(pcm.begin() + 31000, pcm.end(), [](float s) { return s != 0.f; })) break;
+		std::this_thread::sleep_for(1ms);
+	} while (std::chrono::steady_clock::now() < deadline);
+	EXPECT_NEAR(crossings(3000), 44, 2);
+	EXPECT_NEAR(crossings(14000), 22, 2);
+	EXPECT_NEAR(crossings(26000), 44, 2);
+}

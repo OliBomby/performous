@@ -92,3 +92,27 @@ fn effects_start_silent_and_stop_at_eof() {
     hit.render_effect(&source, &mut output, 50);
     assert_eq!(output, [0.625; 2]);
 }
+
+#[test]
+fn a_mid_song_format_change_can_extend_an_underestimated_track() {
+    use performous_core::playback::{mixer, stream, transport};
+
+    for changed in [false, true] {
+        let mut clock = transport(4, false, false);
+        let mut mix = mixer(4, 0.1);
+        let mut source = stream(32, 4);
+        source.configure(1.0, 1.0);
+        mix.attach(&mut clock, "background".into(), &source);
+        source.write(&[1000; 6], 0);
+        if changed {
+            source.format_changed();
+        }
+        source.write(&[2000; 10], 6);
+        assert_eq!(clock.duration(), if changed { 2.0 } else { 1.0 });
+        let mut data = [0.0; 4];
+        assert!(source.read(&mut data, 0, 1.0));
+        assert_eq!(source.read(&mut data, 4, 1.0), changed);
+        assert_eq!(source.read(&mut data, 8, 1.0), changed);
+        assert!(!source.read(&mut data, 12, 1.0));
+    }
+}

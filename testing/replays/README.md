@@ -74,3 +74,16 @@ The score of sustains follows an animated value (correctness) that moves with th
 between reads. The recording has the wall-clock time of every frame and draw, but the engine reads it
 a little later, so the replayed score may differ by about a millionth; streaks and star meter must
 match exactly.
+
+## Audio format transition
+
+The synthetic recording `channel-change.aac` exercises both directions of
+a channel count and sample rate change within one song. The decoder test
+checks the pitch of all three sections. To recreate it in a temporary
+directory, run the following commands and copy the result here.
+
+```sh
+ffmpeg -f lavfi -i 'aevalsrc=0.35*sin(2*PI*440*t)|0.1*sin(2*PI*440*t):s=48000:d=0.2' -c:a aac -b:a 64k -f adts stereo.aac
+ffmpeg -f lavfi -i 'sine=frequency=220:sample_rate=44100:duration=0.2' -c:a aac -b:a 40k -f adts mono.aac
+cat stereo.aac mono.aac stereo.aac > channel-change.aac
+```

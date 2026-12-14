@@ -1,6 +1,8 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
 mod clock;
 mod decoder;
+mod reader;
+use reader::{AudioReader, VideoReader, audio_reader, video_reader};
 mod mixer;
 mod output;
 mod preview;
@@ -12,12 +14,48 @@ pub use decoder::{gain, seek_timestamp, timeline};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use output::{Output, Ticket, output};
 pub use preview::{Preview, preview_beats};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 pub use video::{Video, rgb_frame, video_queue};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "playback")]
 pub mod ffi {
+    #[repr(u8)]
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Packet {
+        Other,
+        Predictive,
+        Keyframe,
+        End,
+    }
+    #[repr(u8)]
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Status {
+        Ready,
+        Again,
+        End,
+    }
+    // SAFETY: Codec owns its FFmpeg objects. Only the worker calls its
+    // methods. Native calls borrow the queues for the duration of a call
+    // and CXX translates every exception into a Result.
+    unsafe extern "C++" {
+        include!("codec.hh");
+        type Codec;
+        fn open_video(self: Pin<&mut Codec>) -> Result<()>;
+        fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<bool>;
+        fn read_packet(self: Pin<&mut Codec>) -> Result<Packet>;
+        fn send_packet(self: Pin<&mut Codec>, retry: bool) -> Result<Status>;
+        fn receive_audio(
+            self: Pin<&mut Codec>,
+            time: &mut Timeline,
+            out: &Stream,
+        ) -> Result<Status>;
+        fn receive_video(self: Pin<&mut Codec>, time: &mut Timeline, out: &Video)
+        -> Result<Status>;
+        fn report(self: &Codec, message: &str) -> Result<()>;
+    }
+
     #[derive(PartialEq, Eq, Debug)]
     enum Action {
         Decode,
@@ -117,11 +155,19 @@ pub mod ffi {
         fn dither(length: f64) -> f64;
     }
     extern "Rust" {
+        type AudioReader;
+        type VideoReader;
+        fn audio_reader(
+            codec: UniquePtr<Codec>,
+            capacity: usize,
+            rate: u32,
+            duration: f64,
+            gain: f32,
+        ) -> Result<Box<AudioReader>>;
+        fn samples(self: &AudioReader) -> &Stream;
+        fn video_reader(codec: UniquePtr<Codec>, gap: f64) -> Result<Box<VideoReader>>;
+        fn frames(self: &VideoReader) -> &Video;
         fn gain(r128: f64, replay: &[u8]) -> Gain;
-        fn seek_timestamp(seconds: f64) -> Result<i64>;
-        fn timeline() -> Timeline;
-        fn after_seek(self: &mut Timeline, video: bool, format: &str);
-        fn accept_packet(self: &mut Timeline, keyframe: bool) -> bool;
         fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);
         fn audio_block(
             self: &mut Timeline,
@@ -130,7 +176,6 @@ pub mod ffi {
             output: i32,
             time_base: f64,
         ) -> Result<i64>;
-        fn failed(self: &mut Timeline, seeking: bool) -> bool;
         type Output;
         type Ticket;
         fn output() -> Box<Output>;
@@ -170,19 +215,13 @@ pub mod ffi {
         fn take_beats(self: &Preview) -> Vec<f64>;
 
         type Video;
-        fn video_queue(gap: f64) -> Box<Video>;
         fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame>;
-        fn request(self: &Video, eof: bool) -> Request;
         fn push(self: &Video, frame: VideoFrame);
         fn take(self: &Video, time: f64) -> VideoFrame;
-        fn stop(self: &Video);
         fn fade_target(self: &Video, time: f64, texture_time: f64) -> f32;
 
         type Stream;
-        fn stream(capacity: usize, rate: u32) -> Box<Stream>;
-        fn configure(self: &mut Stream, duration: f64, gain: f32);
-        fn request(self: &Stream, eof: bool) -> Request;
-        fn stop(self: &Stream);
+        fn format_changed(self: &Stream);
         fn write(self: &Stream, samples: &[i16], position: i64) -> i64;
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
     }
@@ -194,6 +233,7 @@ struct Buffer {
     write: i64,
     read: i64,
     eof: Option<i64>,
+    format_changed: bool,
     seek: bool,
     quit: bool,
 }
@@ -207,7 +247,7 @@ struct Shared {
 pub struct Stream {
     shared: Arc<Shared>,
     samples_per_second: f64,
-    duration: f64,
+    duration: Arc<AtomicU64>,
     gain: f32,
 }
 
@@ -219,13 +259,14 @@ pub fn stream(capacity: usize, rate: u32) -> Box<Stream> {
                 write: 0,
                 read: 0,
                 eof: None,
+                format_changed: false,
                 seek: false,
                 quit: false,
             }),
             changed: Condvar::new(),
         }),
         samples_per_second: f64::from(rate) * 2.0,
-        duration: f64::INFINITY,
+        duration: Arc::new(AtomicU64::new(f64::INFINITY.to_bits())),
         gain: 1.0,
     })
 }
@@ -236,8 +277,18 @@ fn sample(value: i16) -> f32 {
 
 impl Stream {
     pub fn configure(&mut self, duration: f64, gain: f32) {
-        self.duration = duration;
+        self.duration.store(duration.to_bits(), Ordering::Relaxed);
         self.gain = gain;
+    }
+
+    /// A file containing different sample rates can outlast the demuxer's
+    /// estimate. Keep the original duration for uninterrupted formats.
+    pub fn format_changed(&self) {
+        self.lock().format_changed = true;
+    }
+
+    fn duration(&self) -> f64 {
+        f64::from_bits(self.duration.load(Ordering::Relaxed))
     }
 
     fn lock(&self) -> MutexGuard<'_, Buffer> {
@@ -304,6 +355,12 @@ impl Stream {
             offset = (offset + chunk.len()) % size;
         }
         b.write = position.saturating_add(samples.len() as i64);
+        if b.format_changed {
+            let decoded = b.write as f64 / self.samples_per_second;
+            if decoded.is_finite() && decoded > self.duration() {
+                self.duration.store(decoded.to_bits(), Ordering::Relaxed);
+            }
+        }
         self.shared.changed.notify_all();
         expected
     }
@@ -338,7 +395,7 @@ impl Stream {
         let mut b = self.lock();
         if b.quit
             || b.eof.is_some_and(|p| end >= p)
-            || end as f64 / self.samples_per_second >= self.duration
+            || end as f64 / self.samples_per_second >= self.duration()
         {
             return false;
         }

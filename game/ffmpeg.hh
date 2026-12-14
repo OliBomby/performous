@@ -4,23 +4,11 @@
 #include "performous-core/src/playback.rs.h"
 #include "texture.hh"
 #include "util.hh"
-#include "libda/sample.hpp"
-
 #include "aubio/aubio.h"
 
-#include <fmt/format.h>
-
-#include <atomic>
-#include <condition_variable>
 #include <cstdint>
-#include <exception>
-#include <future>
-#include <deque>
-#include <iostream>
 #include <memory>
-#include <mutex>
-#include <thread>
-#include <vector>
+#include <stdexcept>
 
 // ffmpeg forward declarations
 extern "C" {
@@ -30,6 +18,8 @@ extern "C" {
   struct AVCodecContext;
   struct AVFormatContext;
   struct AVFrame;
+  struct AVPacket;
+  void av_packet_free(AVPacket **);
   struct AVStream;
   void av_frame_free(AVFrame **);
   struct SwrContext;
@@ -39,11 +29,10 @@ extern "C" {
   void sws_freeContext(struct SwsContext *);
 }
 
-/// ffmpeg class
-class FFmpeg {
+/// Native FFmpeg handles used exclusively by the owning decoder.
+class FFmpeg final: public playback::Codec {
   public:
 	// Exceptions thrown by class
-	class Eof: public std::exception {};
 	class Error : public std::runtime_error {
 	  public:
 		Error(const FFmpeg &self, int errorValue, const char *func): std::runtime_error(msgFmt(self, errorValue, func)) {}
@@ -56,41 +45,39 @@ class FFmpeg {
 	void inline check(int errorCode, const char* func = "") {
 		if (errorCode < 0) throw Error(*this, errorCode, func);
 	};
-	/// Decode file, depending on media type audio.
-	FFmpeg(fs::path const& filename, int mediaType);
-
-	void handleOneFrame();
-
-	/** Seek to the chosen time. **/
-	void seek(double time);
-
-	/// duration
+	explicit FFmpeg(fs::path const& filename): m_filename(filename) {}
+	void openAudio(int rate = 0);
 	double duration() const;
-
 	float gain() const { return static_cast<float>(m_gain.factor); }
-	bool failed(bool seeking = false) { return m_timeline.failed(seeking); }
 
-	virtual ~FFmpeg() = default;
-
-  protected:
-	static void frameDeleter(AVFrame *f) { if (f) av_frame_free(&f); }
+  private:
+	void open(AVMediaType mediaType);
+	void open_video() override { open(AVMEDIA_TYPE_VIDEO); }
+	bool seek(std::int64_t timestamp) override;
+	playback::Packet read_packet() override;
+	playback::Status send_packet(bool retry) override;
+	playback::Status receive(playback::Timeline& time, AVMediaType type);
+	playback::Status receive_audio(playback::Timeline& time, playback::Stream const& out) override;
+	playback::Status receive_video(playback::Timeline& time, playback::Video const& out) override;
+	void report(rust::Str message) const override;
 	void readGain(AVStream const& stream);
-	using uFrame = std::unique_ptr<AVFrame, std::integral_constant<decltype(&frameDeleter), &frameDeleter>>;
-
-	virtual void processFrame(uFrame frame) = 0;
-
-	void handleSomeFrames();
 
 	static void avformat_close_input(AVFormatContext *fctx);
 	static void avcodec_free_context(AVCodecContext *avctx);
 
 	fs::path m_filename;
-	playback::Timeline m_timeline = playback::timeline();
 	playback::Gain m_gain = playback::gain(0.0, {});
 	// libav-specific variables
 	int m_streamId = -1;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};
 	std::unique_ptr<AVCodecContext, decltype(&avcodec_free_context)> m_codecContext{nullptr, avcodec_free_context};
+	std::unique_ptr<AVPacket, void(*)(AVPacket*)> m_packet{nullptr, [](auto p) { av_packet_free(&p); }};
+	std::unique_ptr<AVFrame, void(*)(AVFrame*)> m_frame{nullptr, [](auto p) { av_frame_free(&p); }};
+	decltype(m_frame) m_converted{nullptr, m_frame.get_deleter()};
+	int m_capacity = 0;
+	std::unique_ptr<SwrContext, void(*)(SwrContext*)> m_resampleContext{nullptr, [](auto p) { swr_close(p); swr_free(&p); }};
+	std::unique_ptr<SwsContext, void(*)(SwsContext*)> m_swsContext{nullptr, sws_freeContext};
+	int m_rate = 0;
 };
 
 #if !defined(__PRETTY_FUNCTION__) && defined(_MSC_VER)
@@ -99,51 +86,15 @@ class FFmpeg {
 
 #define FFMPEG_CHECKED(func, args, caller) FFmpeg::check(func args, caller)
 
-class DurationFFmpeg : public FFmpeg {
-  public:
-	DurationFFmpeg(fs::path const& file) : FFmpeg(file, AVMEDIA_TYPE_AUDIO) {};
-	void processFrame(uFrame) override { return; };
-};
-
-class AudioFFmpeg : public FFmpeg {
-  public:
-	using AudioCb = std::function<void(const std::int16_t *data, std::int64_t count, std::int64_t sample_position)>;
-	AudioFFmpeg(fs::path const& file, int rate, AudioCb audioCb);
-
-  protected:
-	void processFrame(uFrame frame) override;
-  private:
-	int m_rate = 0;
-	AudioCb handleAudioData;
-	std::unique_ptr<SwrContext, void(*)(SwrContext*)> m_resampleContext{nullptr, [] (auto p) { swr_close(p); swr_free(&p); }};
-};
-
-class VideoFFmpeg : public FFmpeg {
-  public:
-	using VideoCb = std::function<void(playback::VideoFrame)>;
-	VideoFFmpeg(fs::path const& file, VideoCb videoCb);
-
-  protected:
-	void processFrame(uFrame frame) override;
-  private:
-	std::unique_ptr<SwsContext, void(*)(SwsContext*)> m_swsContext{nullptr, sws_freeContext};
-	VideoCb handleVideoData;
-
-};
-
 class AudioBuffer {
   public:
 	using uFvec = std::unique_ptr<fvec_t, std::integral_constant<decltype(&del_fvec), &del_fvec>>;
 
 	AudioBuffer(fs::path const& file, unsigned rate, size_t size = 4320256);
-	~AudioBuffer();
-
 	uFvec makePreviewBuffer();
-	void operator()(const std::int16_t *data, std::int64_t count, std::int64_t sample_position);
-	playback::Stream const& stream() const { return *m_stream; }
+	playback::Stream const& stream() const { return m_reader->samples(); }
 
   private:
 	size_t m_size;
-	rust::Box<playback::Stream> m_stream;
-	std::future<void> reader_thread;
+	rust::Box<playback::AudioReader> m_reader;
 };

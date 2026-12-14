@@ -7,8 +7,9 @@
 double Song::getDurationSeconds() {
 	if (m_duration == 0.0 || m_duration < 1.0) {
 		try {
-			auto ffmpeg = std::make_unique<DurationFFmpeg>(music[TrackName::BGMUSIC]);
-			m_duration = ffmpeg->duration();
+			FFmpeg ffmpeg(music[TrackName::BGMUSIC]);
+			ffmpeg.openAudio();
+			m_duration = ffmpeg.duration();
 			return m_duration;
 		}
 		catch (FFmpeg::Error const& e) {

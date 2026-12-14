@@ -1,13 +1,14 @@
 //! A playing song has one callback-owned mixer and a transport shared
 //! with the renderer and scoring thread. A seek never borrows the mixer.
 use super::{AudioClock, Stream, add, audio_clock, fade};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
 pub struct Transport {
     cursor: AtomicI64,
     clock: Box<AudioClock>,
     rate: f64,
-    duration: f64,
+    durations: Vec<Arc<AtomicU64>>,
     preview: bool,
     suppress: AtomicBool,
 }
@@ -17,7 +18,7 @@ pub fn transport(rate: u32, preview: bool, suppress: bool) -> Box<Transport> {
         cursor: AtomicI64::new(0),
         clock: audio_clock(),
         rate: f64::from(rate),
-        duration: 0.0,
+        durations: Vec::new(),
         preview,
         suppress: AtomicBool::new(suppress),
     })
@@ -32,14 +33,16 @@ impl Transport {
     }
 
     pub fn skip(&self, offset: f64) {
-        self.seek((self.position() + offset).clamp(0.0, self.duration));
+        self.seek((self.position() + offset).clamp(0.0, self.duration()));
     }
 
     pub fn position(&self) -> f64 {
         self.clock.position()
     }
     pub fn duration(&self) -> f64 {
-        self.duration
+        self.durations.iter().fold(0.0_f64, |end, duration| {
+            end.max(f64::from_bits(duration.load(Ordering::Relaxed)))
+        })
     }
     pub fn preview(&self) -> bool {
         self.preview
@@ -99,7 +102,7 @@ impl Mixer {
     /// Preserve the reference track order for floating point summation.
     /// The decoder and this track share the same PCM ring and wakeups.
     pub fn attach(&mut self, time: &mut Transport, name: String, stream: &Stream) {
-        time.duration = time.duration.max(stream.duration);
+        time.durations.push(Arc::clone(&stream.duration));
         self.tracks.push(Track {
             name,
             stream: stream.clone(),

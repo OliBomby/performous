@@ -76,7 +76,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   Rust handles the playback queue, crossfade order, command batches, pause,
   effect triggers, guides and retirement. The host checks pending native
   decoders, runs aubio and drops expired decoder groups on the loading
-  thread. The callback never joins an FFmpeg worker.
+  thread. The callback never joins an FFmpeg worker. Rust owns the audio
+  and video reader threads, selects packets, drains frames, retries sends
+  and handles seeks, cancellation, errors and EOF. FFmpeg calls and frame
+  conversion remain in the native adapter.
 * Rust stores the song catalog, player profiles and score history. It
   handles song ID allocation, live song links, filtered player selection,
   score admission, queries, winner selection, awards and bar placement.
@@ -142,8 +145,11 @@ or packaging procedure for the desktop executable, dependencies and data.
   frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock,
   the shared C random number sequence used by the audio clock and opaque
-  shared song references. Rust denies unsafe code outside the bridge
-  modules. The host still needs native sanitizers. Extremely large MIDI beat
+  shared song references. Rust denies unsafe code by default. In addition
+  to the CXX modules, the decoder has one documented Send implementation
+  in src/playback/reader.rs. One worker takes exclusive ownership of the
+  native codec and drops it on exit. Miri was unavailable on the installed
+  stable toolchain and cannot exercise FFmpeg calls. Extremely large MIDI beat
   grids are rejected before expansion to prevent unbounded memory use
   (8,388,608 beat entries, 64 MiB). The video queue holds up to 20 frames
   with a 512 MiB pixel budget. Individual RGB frames above that size and
@@ -519,10 +525,21 @@ demultiplex, decode, resample and convert images.
   moves only the old Performous config directory if no destination exists.
   It leaves unrelated XDG settings and the old cache untouched.
 
+* A synthetic AAC stream changed from stereo at 48 kHz to mono at 44.1 kHz
+  and back. The previous resampler crashed on the missing second plane.
+  The adapter now validates planes and reconfigures on format changes.
+  The player extends the original duration estimate when a stream that has
+  changed format delivers additional samples. The 4.6 second recording
+  played for 859 blocks of 256 frames, up from 735 with the short estimate.
+  The full desktop run completed under AddressSanitizer. Five decoder
+  tests passed 100 repetitions under the sanitizer after making the test
+  wait for the full measurement window. The ordinary 620-block comparison
+  still matched all 317,440 float samples from the reference.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 286 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 291 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

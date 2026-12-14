@@ -40,6 +40,7 @@ fn main() {
         .std("c++17")
         .compile("performous-bridge");
     println!("cargo:rerun-if-changed=game/chrono.hh");
+    println!("cargo:rerun-if-changed=game/codec.hh");
     println!("cargo:rerun-if-changed=game/song_fwd.hh");
     for path in bridges {
         println!("cargo:rerun-if-changed={path}");

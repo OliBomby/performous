@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <string_view>
-#include <thread>
+#include <mutex>
 #include <cstdlib>
 #include <cstddef>
 
@@ -51,49 +51,20 @@ namespace {
 AudioBuffer::uFvec AudioBuffer::makePreviewBuffer() {
 	uFvec fvec(new_fvec(static_cast<uint_t>(m_size / 2)));
 	if (!fvec) throw std::bad_alloc();
-	m_stream->preview({fvec->data, fvec->length}, float(settings::music_volume(true)) / 100.0f);
+	stream().preview({fvec->data, fvec->length}, float(settings::music_volume(true)) / 100.0f);
 	return fvec;
 }
 
-void AudioBuffer::operator()(const std::int16_t *data, std::int64_t count, std::int64_t position) {
-	if (position < 0) {
-		SpdLogger::warn(LogSystem::FFMPEG, "Negative audio sample_position={} seconds, frame ignored.", position);
-		return;
-	}
-	if (!data || count <= 0) return;
-	auto expected = m_stream->write({data, static_cast<size_t>(count)}, position);
-	if (expected != position)
-		SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", expected, position);
+static rust::Box<playback::AudioReader> openAudio(fs::path const& file, unsigned rate, size_t size) {
+	auto codec = std::make_unique<FFmpeg>(file);
+	codec->openAudio(static_cast<int>(rate));
+	auto duration = codec->duration();
+	auto gain = codec->gain();
+	return playback::audio_reader(std::move(codec), size, rate, duration, gain);
 }
 
 AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
-	m_size(size), m_stream(playback::stream(size, rate)) {
-	auto ffmpeg = std::make_unique<AudioFFmpeg>(file, rate, std::ref(*this));
-	auto duration = ffmpeg->duration();
-	m_stream->configure(duration, ffmpeg->gain());
-	reader_thread = std::async(std::launch::async, [this, ffmpeg = std::move(ffmpeg)] {
-		bool eof = false;
-		for (;;) {
-			auto request = m_stream->request(eof);
-			if (request.action == playback::Action::Stop) return;
-			eof = false;
-			try {
-				if (request.action == playback::Action::Seek) ffmpeg->seek(request.seconds);
-				else ffmpeg->handleOneFrame();
-			} catch (FFmpeg::Eof const&) {
-				eof = true;
-			} catch (std::exception const& e) {
-				SpdLogger::error(LogSystem::FFMPEG, "Error={}.", e.what());
-				eof = ffmpeg->failed(request.action == playback::Action::Seek);
-			}
-		}
-	});
-}
-
-AudioBuffer::~AudioBuffer() {
-	m_stream->stop();
-	reader_thread.wait();
-}
+	m_size(size), m_reader(openAudio(file, rate, size)) {}
 
 static void printFFmpegInfo() {
 	bool matches = LIBAVUTIL_VERSION_INT == avutil_version() &&
@@ -141,7 +112,8 @@ std::string FFmpeg::Error::msgFmt(const FFmpeg &self, int errorValue, const char
 		return fmt::format("Error processing file={}, error={}({}), in function={}.", self.m_filename, errorValue, message, func);
 }
 
-FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename) {
+void FFmpeg::open(AVMediaType mediaType) {
+	if (m_formatContext) throw std::logic_error("Decoder already open");
 	static std::once_flag static_infos;
 	std::call_once(static_infos, &printFFmpegInfo);
 
@@ -158,7 +130,7 @@ FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename)
 	const
 #endif
 	AVCodec* codec = nullptr;
-	m_streamId = av_find_best_stream(m_formatContext.get(), static_cast<AVMediaType>(mediaType), -1, -1, &codec, 0);
+	m_streamId = av_find_best_stream(m_formatContext.get(), mediaType, -1, -1, &codec, 0);
 	if (m_streamId < 0) throw Error(*this, m_streamId, __PRETTY_FUNCTION__);
 
 	if (settings::normalize_songs()) readGain(*m_formatContext->streams[m_streamId]);
@@ -209,14 +181,12 @@ void FFmpeg::readGain(AVStream const& stream) {
 	}
 }
 
-VideoFFmpeg::VideoFFmpeg(fs::path const& filename, VideoCb videoCb):
-	FFmpeg(filename, AVMEDIA_TYPE_VIDEO), handleVideoData(std::move(videoCb)) {}
-
-AudioFFmpeg::AudioFFmpeg(fs::path const& filename, int rate, AudioCb audioCb) :
-	FFmpeg(filename, AVMEDIA_TYPE_AUDIO), m_rate(rate), handleAudioData(audioCb) {
-		// setup resampler
-		m_resampleContext.reset(swr_alloc());
-		if (!m_resampleContext) throw std::runtime_error("Cannot create resampling context");
+void FFmpeg::openAudio(int rate) {
+	open(AVMEDIA_TYPE_AUDIO);
+	if (rate == 0) return; // Duration probe
+	m_rate = rate;
+	m_resampleContext.reset(swr_alloc());
+	if (!m_resampleContext) throw std::runtime_error("Cannot create resampling context");
 
 #if (LIBAVUTIL_VERSION_INT) >= (AV_VERSION_INT(57,28,100)) // ffmpeg 5.1
 	struct Layout: AVChannelLayout {
@@ -242,7 +212,7 @@ AudioFFmpeg::AudioFFmpeg(fs::path const& filename, int rate, AudioCb audioCb) :
 	FFMPEG_CHECKED(av_opt_set_sample_fmt, (m_resampleContext.get(), "in_sample_fmt", m_codecContext->sample_fmt, 0), __PRETTY_FUNCTION__);
 	FFMPEG_CHECKED(av_opt_set_sample_fmt, (m_resampleContext.get(), "out_sample_fmt", AV_SAMPLE_FMT_S16, 0), __PRETTY_FUNCTION__);
 	FFMPEG_CHECKED(swr_init, (m_resampleContext.get()), __PRETTY_FUNCTION__);
-	}
+}
 
 double FFmpeg::duration() const { return double(m_formatContext->duration) / double(AV_TIME_BASE); }
 
@@ -254,68 +224,57 @@ void FFmpeg::avcodec_free_context(AVCodecContext *avctx) {
 	::avcodec_free_context(&avctx);
 }
 
-void FFmpeg::handleOneFrame() {
-	bool read_one = false;
-	do {
-		std::unique_ptr<AVPacket, std::function<void(AVPacket*)>> pkt(av_packet_alloc(), [] (auto *pkt) { av_packet_free(&pkt); });
-		if (!pkt) throw std::bad_alloc();
-		auto ret = av_read_frame(m_formatContext.get(), pkt.get());
-		if(ret == AVERROR_EOF) {
-			// End of file: no more data to read.
-			throw Eof();
-		} else if(ret < 0) {
-			throw Error(*this, ret, __PRETTY_FUNCTION__);
-		}
-
-		if (pkt->stream_index != m_streamId) continue;
-
-		if (!m_timeline.accept_packet((pkt->flags & AV_PKT_FLAG_KEY) != 0)) continue;
-
-		ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
-		if (ret == AVERROR_EOF) throw Eof();
-		if (ret == AVERROR(EAGAIN)) {
-			handleSomeFrames();
-			ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
-		}
-		check(ret, "avcodec_send_packet");
-		handleSomeFrames();
-		m_timeline.errors = 0;
-		read_one = true;
-	} while (!read_one);
+void FFmpeg::report(rust::Str message) const {
+	if (m_rate) SpdLogger::error(LogSystem::FFMPEG, "Error={}.", std::string(message));
+	else SpdLogger::error(LogSystem::FFMPEG, "Error={}, reading file={}.", std::string(message), m_filename);
 }
 
-void FFmpeg::seek(double time) {
-	auto timestamp = playback::seek_timestamp(time);
+playback::Packet FFmpeg::read_packet() {
+	if (!m_codecContext) throw std::logic_error("Decoder is closed");
+	if (!m_packet) m_packet.reset(av_packet_alloc());
+	if (!m_packet) throw std::bad_alloc();
+	av_packet_unref(m_packet.get());
+	auto ret = av_read_frame(m_formatContext.get(), m_packet.get());
+	if (ret == AVERROR_EOF) return playback::Packet::End;
+	check(ret, "av_read_frame");
+	if (m_packet->stream_index != m_streamId) return playback::Packet::Other;
+	return m_packet->flags & AV_PKT_FLAG_KEY ? playback::Packet::Keyframe : playback::Packet::Predictive;
+}
+
+playback::Status FFmpeg::send_packet(bool retry) {
+	if (!m_packet || m_packet->stream_index != m_streamId) throw std::logic_error("Missing packet");
+	auto ret = avcodec_send_packet(m_codecContext.get(), m_packet.get());
+	if (!retry && ret == AVERROR_EOF) return playback::Status::End;
+	if (!retry && ret == AVERROR(EAGAIN)) return playback::Status::Again;
+	check(ret, "avcodec_send_packet");
+	return playback::Status::Ready;
+}
+
+bool FFmpeg::seek(std::int64_t timestamp) {
+	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	check(av_seek_frame(m_formatContext.get(), -1, timestamp, AVSEEK_FLAG_BACKWARD), "av_seek_frame");
-	bool video = m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO;
-	if (video) avcodec_flush_buffers(m_codecContext.get());
-	else m_timeline.errors = 0;
-	m_timeline.after_seek(video, m_formatContext->iformat->name);
+	if (m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO) avcodec_flush_buffers(m_codecContext.get());
+	return std::string_view(m_formatContext->iformat->name) == "mpegts";
 }
 
-void FFmpeg::handleSomeFrames() {
-		int ret;
-		do {
-		uFrame frame{av_frame_alloc()};
-		if (!frame) throw std::bad_alloc();
-		ret = avcodec_receive_frame(m_codecContext.get(), frame.get());
-		if (ret == AVERROR_EOF) {
-			// End of file: no more data.
-			throw Eof();
-		} else if (ret == AVERROR(EAGAIN)) {
-			// not enough data to decode a frame, go read more and feed more to the decoder
-			break;
-		} else if (ret < 0) {
-			throw Error(*this, ret, __PRETTY_FUNCTION__);
-		}
-		auto const& stream = *m_formatContext->streams[m_streamId];
-		m_timeline.timestamp(frame->pts, stream.start_time, av_q2d(stream.time_base));
-		processFrame(std::move(frame));
-	} while (ret >= 0);
+playback::Status FFmpeg::receive(playback::Timeline& time, AVMediaType type) {
+	if (!m_codecContext || m_codecContext->codec_type != type) throw std::logic_error("Wrong decoder type");
+	if (!m_frame) m_frame.reset(av_frame_alloc());
+	if (!m_frame) throw std::bad_alloc();
+	auto ret = avcodec_receive_frame(m_codecContext.get(), m_frame.get());
+	if (ret == AVERROR_EOF) return playback::Status::End;
+	if (ret == AVERROR(EAGAIN)) return playback::Status::Again;
+	check(ret, "avcodec_receive_frame");
+	auto const& stream = *m_formatContext->streams[m_streamId];
+	time.timestamp(m_frame->pts, stream.start_time, av_q2d(stream.time_base));
+	return playback::Status::Ready;
 }
 
-void VideoFFmpeg::processFrame(uFrame frame) {
-	auto rgb = playback::rgb_frame(frame->width, frame->height, m_timeline.position);
+playback::Status FFmpeg::receive_video(playback::Timeline& time, playback::Video const& out) {
+	auto status = receive(time, AVMEDIA_TYPE_VIDEO);
+	if (status != playback::Status::Ready) return status;
+	auto* frame = m_frame.get();
+	auto rgb = playback::rgb_frame(frame->width, frame->height, time.position);
 	// A decoder can change format or dimensions mid-stream. The cached
 	// converter consumes the previous context, including on failure.
 	auto format = static_cast<AVPixelFormat>(frame->format);
@@ -331,22 +290,81 @@ void VideoFFmpeg::processFrame(uFrame frame) {
 		frame->height, planes.data(), strides.data());
 	check(rows, "sws_scale");
 	if (rows != frame->height) throw std::runtime_error("Incomplete video frame");
-	handleVideoData(std::move(rgb));
+	out.push(std::move(rgb));
+	return status;
 }
 
-void AudioFFmpeg::processFrame(uFrame frame) {
-	int capacity = swr_get_out_samples(m_resampleContext.get(), frame->nb_samples);
-	check(capacity, "swr_get_out_samples");
-	if (capacity == 0) return;
-	std::uint8_t* output = nullptr;
-	check(av_samples_alloc(&output, nullptr, AUDIO_CHANNELS, capacity, AV_SAMPLE_FMT_S16, 0), "av_samples_alloc");
-	std::unique_ptr<std::uint8_t, decltype(&av_free)> storage(output, av_free);
-	int count = swr_convert(m_resampleContext.get(), &output, capacity,
-		const_cast<const std::uint8_t**>(frame->extended_data), frame->nb_samples);
-	check(count, "swr_convert");
-	auto position = m_timeline.audio_block(m_rate, frame->nb_samples, count,
+playback::Status FFmpeg::receive_audio(playback::Timeline& time, playback::Stream const& out) {
+	if (!m_resampleContext) throw std::logic_error("Missing resampler");
+	auto status = receive(time, AVMEDIA_TYPE_AUDIO);
+	if (status != playback::Status::Ready) return status;
+	auto* frame = m_frame.get();
+	// Channel counts, sample rates and formats can change at packet
+	// boundaries. A planar stereo resampler would dereference a missing
+	// second plane on the first mono frame. Validate before conversion.
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57,28,100)
+	auto channels = frame->ch_layout.nb_channels;
+	if (frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+		av_channel_layout_default(&frame->ch_layout, channels);
+#else
+	auto channels = frame->channels;
+	if (!frame->channel_layout) frame->channel_layout = av_get_default_channel_layout(channels);
+#endif
+	auto format = static_cast<AVSampleFormat>(frame->format);
+	if (channels <= 0 || !av_get_bytes_per_sample(format) || frame->sample_rate <= 0 ||
+	    frame->nb_samples < 0 || !frame->extended_data)
+		throw std::runtime_error("Invalid decoded audio frame");
+	if (frame->nb_samples == 0) return status;
+	auto planes = av_sample_fmt_is_planar(format) ? channels : 1;
+	for (int i = 0; i < planes; ++i)
+		if (!frame->extended_data[i]) throw std::runtime_error("Missing decoded audio plane");
+
+	if (!m_converted) m_converted.reset(av_frame_alloc());
+	if (!m_converted) throw std::bad_alloc();
+	auto* converted = m_converted.get();
+	auto* context = m_resampleContext.get();
+	for (int attempt = 0; ; ++attempt) {
+		int capacity = swr_get_out_samples(context, frame->nb_samples);
+		check(capacity, "swr_get_out_samples");
+		if (capacity == 0) return status;
+		if (capacity > m_capacity) {
+			av_frame_unref(converted);
+			m_capacity = 0;
+			converted->format = AV_SAMPLE_FMT_S16;
+			converted->sample_rate = m_rate;
+			converted->nb_samples = capacity;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57,28,100)
+			av_channel_layout_default(&converted->ch_layout, AUDIO_CHANNELS);
+#else
+			converted->channel_layout = AV_CH_LAYOUT_STEREO;
+			converted->channels = AUDIO_CHANNELS;
+#endif
+			check(av_frame_get_buffer(converted, 0), "av_frame_get_buffer");
+			m_capacity = capacity;
+		}
+		converted->nb_samples = capacity;
+		int result = swr_convert_frame(context, converted, frame);
+		if (attempt == 0 && result == AVERROR_INPUT_CHANGED) {
+			if (time.frames >= 0) out.format_changed();
+			check(swr_config_frame(context, converted, frame), "swr_config_frame");
+			check(swr_init(context), "swr_init");
+			continue;
+		}
+		check(result, "swr_convert_frame");
+		break;
+	}
+	int count = converted->nb_samples;
+	auto* output = converted->data[0];
+	auto position = time.audio_block(m_rate, frame->nb_samples, count,
 		av_q2d(m_formatContext->streams[m_streamId]->time_base));
-	handleAudioData(reinterpret_cast<const std::int16_t*>(output), std::int64_t(count) * AUDIO_CHANNELS, position);
+	if (position < 0) {
+		SpdLogger::warn(LogSystem::FFMPEG, "Negative audio sample_position={} seconds, frame ignored.", position);
+	} else if (count > 0) {
+		auto expected = out.write({reinterpret_cast<const std::int16_t*>(output), static_cast<size_t>(count) * AUDIO_CHANNELS}, position);
+		if (expected != position)
+			SpdLogger::debug(LogSystem::FFMPEG, "Audio gap: expected={}, received={}.", expected, position);
+	}
+	return status;
 }
 
 

@@ -7,6 +7,7 @@ set(SOURCE_FILES
 	"configitemtest.cc"
 	"cycletest.cc"
 	"danceenginetest.cc"
+	"decoderreadertest.cc"
 	"fixednotegraphscalertest.cc"
 	"gamerecordertest.cc"
 	"gamereplay.cc"
@@ -38,6 +39,7 @@ set(GAME_SOURCES
 	"../game/danceengine.cc"
 	"../game/dynamicnotegraphscaler.cc"
 	"../game/fixednotegraphscaler.cc"
+	"../game/ffmpeg.cc"
 	"../game/fs.cc"
 	"../game/guitarengine.cc"
 	"../game/hiscore.cc"
@@ -93,7 +95,7 @@ if(GTest_FOUND)
 
 
 	find_package(Ced REQUIRED)
-	target_link_libraries(performous_test PRIVATE ced)
+	target_link_libraries(performous_test PRIVATE ced aubio)
 
 	find_package(Json REQUIRED)
 	target_include_directories(performous_test SYSTEM PRIVATE ${Json_INCLUDE_DIRS})
@@ -126,8 +128,8 @@ if(GTest_FOUND)
 
 	gtest_discover_tests(performous_test PROPERTIES TEST_DISCOVERY_TIMEOUT 30)
 
-	# Image formats
-	foreach(lib PangoCairo LibRSVG ZLIB JPEG WebP)
+	# Media formats
+	foreach(lib PangoCairo LibRSVG AVFormat SWResample SWScale ZLIB JPEG WebP)
 		find_package(${lib} ${${lib}_REQUIRED_VERSION} REQUIRED)
 		message(STATUS "${lib} includes: ${${lib}_INCLUDE_DIRS}")
 		target_include_directories(performous_test SYSTEM PRIVATE ${${lib}_INCLUDE_DIRS})
