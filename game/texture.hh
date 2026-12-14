@@ -91,6 +91,7 @@ template <GLenum Type> class OpenGLTexture {
   private:
 	void drawQuad(Window& window, textures::Quad const& quad) const;
 	GLuint m_id;
+	mutable GLint m_wrap = 0;
 };
 
 /** @short A RAII wrapper for binding to a texture (using it, modifying it) **/
@@ -114,10 +115,14 @@ template <GLenum Type> void OpenGLTexture<Type>::drawQuad(Window& window, textur
 	glutil::GLErrorChecker glerror("OpenGLTexture::draw()");
 	UseTexture texture(window, *this);
 	glerror.check("texture");
-	auto wrap = static_cast<GLfloat>(quad.repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-	glTexParameterf(type(), GL_TEXTURE_WRAP_S, wrap);
-	glTexParameterf(type(), GL_TEXTURE_WRAP_T, wrap);
-	glerror.check("repeat mode");
+	// Wrapping belongs to this texture ID, independent of the bound unit.
+	GLint wrap = quad.repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+	if (m_wrap != wrap) {
+		glTexParameteri(type(), GL_TEXTURE_WRAP_S, wrap);
+		glTexParameteri(type(), GL_TEXTURE_WRAP_T, wrap);
+		glerror.check("repeat mode");
+		m_wrap = wrap;
+	}
 	glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 }
 

@@ -89,23 +89,21 @@ void Texture::load(textures::Raster const& bitmap, bool isText, std::uint8_t lev
 	glutil::GLErrorChecker glerror("Texture::load");
 	// Queued images used the destination texture's straight-alpha mode,
 	// including cached SVGs. Only direct Cairo text is premultiplied.
-	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.format, isText, isText ? 0 : levels);
+	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.format, isText, levels);
 	dimensions = Dimensions(bitmap.aspect).fixedWidth(1.0f);
 
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(type(), id());
 
-	// When texture area is small, bilinear filter the closest mipmap
-	glTexParameterf(type(), GL_TEXTURE_MIN_FILTER, isText ? GL_LINEAR : GL_LINEAR_MIPMAP_NEAREST);
-	// When texture area is large, bilinear filter the original
-	glTexParameterf(type(), GL_TEXTURE_MAG_FILTER, isText ? GL_NEAREST : GL_LINEAR);
-	if (!isText) glTexParameteri(type(), GL_TEXTURE_MAX_LEVEL, m_storage.levels);
-	glerror.check("glTexParameterf");
-
-	// Anisotropy is potential trouble maker
-	if (epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")) {
-		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 16.0f);
-		glerror.check("MAX_ANISOTROPY_EXT");
+	if (transfer.configure) {
+		glTexParameteri(type(), GL_TEXTURE_MIN_FILTER, transfer.min_filter);
+		glTexParameteri(type(), GL_TEXTURE_MAG_FILTER, transfer.mag_filter);
+		if (!isText) glTexParameteri(type(), GL_TEXTURE_MAX_LEVEL, m_storage.levels);
+		glerror.check("glTexParameteri");
+		if (epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")) {
+			glTexParameterf(type(), GL_TEXTURE_MAX_ANISOTROPY_EXT, 16.0f);
+			glerror.check("MAX_ANISOTROPY_EXT");
+		}
 	}
 
 	// Load the data into texture

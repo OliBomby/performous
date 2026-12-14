@@ -38,6 +38,9 @@ const BGR: u32 = 0x80e0;
 const BGRA: u32 = 0x80e1;
 const UNSIGNED_BYTE: u32 = 0x1401;
 const UNSIGNED_INT_8_8_8_8: u32 = 0x8035;
+const NEAREST: i32 = 0x2600;
+const LINEAR: i32 = 0x2601;
+const LINEAR_MIPMAP_NEAREST: i32 = 0x2701;
 const MAX_LEVEL: u8 = 4;
 
 /// Movie quads span the canvas width and keep the padded image aspect.
@@ -77,17 +80,33 @@ impl Storage {
             && self.width == width
             && self.height == height
             && self.premultiplied == premultiplied;
+        // Filter and mip settings live on the texture, whereas byte order
+        // belongs to the individual upload. A resized window may change the
+        // mip limit even while we reuse the same base image.
+        let levels = if premultiplied {
+            0
+        } else {
+            levels.min(MAX_LEVEL)
+        };
+        let configure = !reuse || self.levels != levels;
         *self = Self {
             width,
             height,
             premultiplied,
-            levels: levels.min(MAX_LEVEL),
+            levels,
         };
         Ok(Transfer {
             channels,
             element,
             swap,
             reuse,
+            configure,
+            min_filter: if premultiplied {
+                LINEAR
+            } else {
+                LINEAR_MIPMAP_NEAREST
+            },
+            mag_filter: if premultiplied { NEAREST } else { LINEAR },
         })
     }
 

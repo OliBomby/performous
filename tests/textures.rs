@@ -316,3 +316,43 @@ fn the_camera_worker_leaves_disabled_desktops_idle_and_joins_failed_startup() {
         assert_eq!(message, "Could not initialize webcam capturing!");
     }
 }
+
+#[test]
+fn repeated_movie_uploads_keep_filter_state_until_a_resize_or_mode_change() {
+    use performous_core::textures::ffi::{Format, Storage};
+    let mut image = Storage::default();
+    let first = image.upload(1920, 1080, Format::Rgb, false, 1).unwrap();
+    assert!(first.configure);
+    assert_eq!((first.min_filter, first.mag_filter), (0x2701, 0x2601));
+    let next = image.upload(1920, 1080, Format::Bgr, false, 1).unwrap();
+    assert!(next.reuse && next.swap && !next.configure);
+    assert!(image.extend_levels(3));
+    assert!(
+        !image
+            .upload(1920, 1080, Format::Rgb, false, 3)
+            .unwrap()
+            .configure
+    );
+    assert!(
+        image
+            .upload(1920, 1080, Format::Rgb, false, 0)
+            .unwrap()
+            .configure
+    );
+    let text = image.upload(1920, 1080, Format::Argb, true, 4).unwrap();
+    assert!(text.configure && !text.reuse);
+    assert_eq!(image.levels, 0);
+    assert_eq!((text.min_filter, text.mag_filter), (0x2601, 0x2600));
+    assert!(
+        !image
+            .upload(1920, 1080, Format::Argb, true, 4)
+            .unwrap()
+            .configure
+    );
+    assert!(
+        image
+            .upload(1280, 720, Format::Rgb, false, 0)
+            .unwrap()
+            .configure
+    );
+}

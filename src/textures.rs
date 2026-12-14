@@ -109,6 +109,9 @@ pub mod ffi {
         element: u32,
         swap: bool,
         reuse: bool,
+        configure: bool,
+        min_filter: i32,
+        mag_filter: i32,
     }
 
     #[derive(Debug, Default)]
