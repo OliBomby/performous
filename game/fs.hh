@@ -30,7 +30,6 @@ struct PathCache {
   private:
 	static std::mutex m_mutex;
 
-	static Paths paths;
 	static inline bool didMigrateConfig = false;
 	static fs::path base, share, locale, sysConf, home, conf, data, cache;
 
@@ -59,10 +58,8 @@ struct PathCache {
 	static fs::path const& getLocaleDir();  ///< Get the system local folder.
 
 	static Paths getPathsConfig(std::string const& confOption);  ///< Return expanded list of paths specified by a path config option
-	static Paths const& getPaths();  ///< Get the data file search path
 };
 
-Paths getThemePaths();  ///< Get the data/theme file search path (includes current and default themes in addition to data folders)
 
 std::string formatPath(const fs::path& target);
 
@@ -93,7 +90,6 @@ static inline fs::path absolute(const fs::path& p, const fs::path& base) {
 	}
 }
 
-using BinaryBuffer = std::vector<std::uint8_t>;
 
 std::list<std::string> getThemes();  ///< Find all theme folders and return theme names.
 
@@ -104,7 +100,6 @@ fs::path execname(); ///< Get the path and filename of the main executable.
 
 fs::path findFile(fs::path const& filename);  ///< Look for the specified file in theme and data folders.
 
-BinaryBuffer readFile(fs::path const& path); ///< Reads a file into a buffer. 
 
 Paths listFiles(fs::path const& dir);  ///< List contents of specified folder in theme and data folders (omit duplicates).
 

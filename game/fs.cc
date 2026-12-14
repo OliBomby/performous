@@ -1,4 +1,4 @@
-#include "fs.hh"
+#include "assets.hh"
 
 #include "configuration.hh"
 #include "log.hh"
@@ -13,7 +13,6 @@
 #include <sstream>
 #include <regex>
 
-#include <boost/range.hpp>
 
 #if (BOOST_OS_WINDOWS)
 #ifndef NOMINMAX
@@ -24,31 +23,33 @@
 #endif
 
 namespace {
-	/// Test if a path begins with name and if so, remove that element and return true
-	/// Mostly a workaround for fs::path's crippled API that makes this operation difficult
-	bool pathRootHack(fs::path& p, std::string const& name) {
-		if (p.empty() || p.begin()->string() != name) return false;
-		fs::path ret;
-		// Add all but first element
-		for (auto dir = ++p.begin(); dir != p.end(); ++dir)
-			ret /= *dir;
-		p = ret;
-		return true;
+	std::shared_ptr<assets::Roots const> roots;
+
+	assets::Name nameOf(std::string const& path) {
+		assets::Name name;
+		name.bytes.reserve(path.size());
+		for (auto c: assets::bytes(path)) name.bytes.push_back(c);
+		return name;
+	}
+
+	Paths nativePaths(rust::Vec<assets::Name> const& entries) {
+		Paths paths;
+		for (auto const& entry: entries) paths.push_back(assets::path(entry));
+		return paths;
 	}
 
 	const fs::path performous = "performous";
 	const fs::path configSchema = "config/schema.xml";
 }
 
+std::shared_ptr<assets::Roots const> assets::searchPath() {
+	auto snapshot = std::atomic_load(&::roots);
+	if (!snapshot) throw std::runtime_error("Performous data paths have not been initialized.");
+	return snapshot;
+}
+
 Paths PathCache::pathExpand(fs::path p) {
-	Paths ret;
-	if (pathRootHack(p, "~")) ret.push_back(home / p);
-	else if (pathRootHack(p, "DATADIR")) {
-		// Add all data paths with p appended to them
-		for (auto const& path: paths) ret.push_back(path / p);
-	}
-	else ret.push_back(p);
-	return ret;
+	return nativePaths(assets::searchPath()->expand(assets::bytes(p.u8string())));
 }
 
 void PathCache::pathBootstrap() {
@@ -177,7 +178,8 @@ void PathCache::pathBootstrap() {
 }
 
 void PathCache::pathInit() {
-	bool bootstrapping = paths.empty();  // The first run (during bootstrap)
+	auto previous = std::atomic_load(&::roots);
+	bool bootstrapping = !previous;  // The first run (during bootstrap)
 	if (!bootstrapping) {
 		std::string logmsg{fmt::format(
 		"Found system paths:\n"
@@ -223,47 +225,31 @@ void PathCache::pathInit() {
 	std::string logmsg{"Determining data dirs (search path):"};
 	{
 		Lock l(m_mutex);
-		Paths dirs;
-		dirs.push_back(data);  // Adding user's data dir
-		dirs.push_back(share);  // Adding system data dir (relative to performous executable or PERFORMOUS_ROOT)
-		if (Platform::currentOS() != Platform::HostOS::OS_WIN) {
-			// Adding XDG_DATA_DIRS
-			{
-				char const* xdg_data_dirs = getenv("XDG_DATA_DIRS");
-				std::istringstream iss(xdg_data_dirs ? xdg_data_dirs : "/usr/local/share/:/usr/share/");
-				for (std::string p; std::getline(iss, p, ':'); dirs.push_back(p / performous)) {}
-			}
+		rust::Vec<assets::Name> extra;
+		if (previous) {
+			for (auto const& dir: config["paths/system"].sl()) extra.push_back(nameOf(dir));
 		}
-		// Adding paths from config file (during bootstrap config options are not yet available)
-		if (!bootstrapping) {
-			auto const& conf = config["paths/system"].sl();
-			for (std::string const& dir: conf) dirs.splice(dirs.end(), pathExpand(dir));
-		}
-		// Check if they actually exist and print debug
-		paths.clear();
+		auto homeBytes = home.u8string();
+		auto initial = assets::roots(assets::bytes(homeBytes), {});
+		auto& source = previous ? *previous : *initial;
+		auto dirs = source.directories(assets::bytes(data.u8string()), assets::bytes(share.u8string()), std::move(extra));
 		std::set<fs::path> used;
-		for (auto dir: dirs) {
-			dir = fs::weakly_canonical(dir);
-			if (used.find(dir) != used.end()) continue;
+		rust::Vec<assets::Name> unique;
+		for (auto const& raw: dirs) {
+			auto dir = fs::weakly_canonical(assets::path(raw));
+			if (!used.insert(dir).second) continue;
 			fmt::format_to(std::back_inserter(logmsg), "\n{}{}", SpdLogger::newLineDec, dir);
-			paths.push_back(dir);
-			used.insert(dir);
+			unique.push_back(nameOf(dir.u8string()));
 		}
+		// Hold a stable set of search paths for each caller, including workers
+		// that are still loading a previous theme during reconfiguration.
+		auto storage = std::make_shared<rust::Box<assets::Roots>>(assets::roots(assets::bytes(homeBytes), std::move(unique)));
+		std::atomic_store(&::roots, std::shared_ptr<assets::Roots const>(storage, &**storage));
+
 	}
 	if (!bootstrapping) {
 		SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
 	}
-}
-
-BinaryBuffer readFile(fs::path const& path) {
-	BinaryBuffer ret;
-	fs::ifstream f(path, std::ios::binary);
-	f.seekg(0, std::ios::end);
-	ret.resize(static_cast<size_t>(f.tellg()));
-	f.seekg(0);
-	f.read(reinterpret_cast<char*>(ret.data()), static_cast<std::streamsize>(ret.size()));
-	if (!f) throw std::runtime_error("File cannot be read: " + path.string());
-	return ret;
 }
 
 void copyDirectoryRecursively(const fs::path& sourceDir, const fs::path& destinationDir) {
@@ -342,7 +328,6 @@ const fs::path PathCache::getProfilerLogFilename() {
 }
 
 std::mutex PathCache::m_mutex;
-Paths PathCache::paths;
 
 fs::path PathCache::base;
 fs::path PathCache::share;
@@ -362,91 +347,27 @@ fs::path const& PathCache::getConfigDir() { Lock l(PathCache::m_mutex); return c
 fs::path const& PathCache::getSysConfigDir() { Lock l(PathCache::m_mutex); return sysConf; }
 fs::path const& PathCache::getDataDir() { Lock l(PathCache::m_mutex); return data; }
 fs::path const& PathCache::getCacheDir() { Lock l(PathCache::m_mutex); return cache; }
-Paths const& PathCache::getPaths() { Lock l(PathCache::m_mutex); return paths; }
-
-Paths getThemePaths() {
-	const fs::path themes = "themes";
-	const fs::path def = "default";
-	const fs::path www = "www";
-	const fs::path js = "js";
-	const fs::path css = "css";
-	const fs::path images = "images";
-	const fs::path fonts = "fonts";
-
-	std::string theme = config["game/theme"].getEnumName();
-	Paths paths = PathCache::getPaths();
-	Paths infixes = {
-		themes / theme,
-		themes / theme / www,
-		themes / theme / www / js,
-		themes / theme / www / css,
-		themes / theme / www / images,
-		themes / theme / www / fonts,
-
-		themes / def,
-		themes / def / www,
-		themes / def / www / js,
-		themes / def / www / css,
-		themes / def / www / images,
-		themes / def / www / fonts,
-		fs::path() };
-	if (!theme.empty() && theme != def) infixes.push_front(themes / theme);
-	// Build combinations of paths and infixes
-	Paths themePaths;
-	for (fs::path const& infix: infixes) {
-		for (fs::path p: paths) {
-			p /= infix;
-			if (fs::is_directory(p)) themePaths.push_back(p);
-		}
-	}
-	return themePaths;
-}
 
 fs::path findFile(fs::path const& filename) {
 	if (filename.empty()) throw std::logic_error("findFile expects a filename.");
 	if (filename.is_absolute()) throw std::logic_error("findFile expects a filename without path.");
-	Paths list;
-	for (fs::path p: getThemePaths()) {
-		p /= filename;
-		list.push_back(p);
-		if (fs::exists(p)) return p.string();
-	}
+	auto result = assets::searchPath()->lookup(config["game/theme"].getEnumName(), assets::bytes(filename.u8string()));
+	if (!result.found.bytes.empty()) return assets::path(result.found);
 	std::string logmsg{"Unable to locate data file, tried:"};
-	for (auto const& p: list) fmt::format_to(std::back_inserter(logmsg), "\n{}", p);
+	for (auto const& p: result.tried) fmt::format_to(std::back_inserter(logmsg), "\n{}", assets::path(p));
 	SpdLogger::error(LogSystem::FILESYSTEM, logmsg);
 	throw std::runtime_error("Cannot find file \"" + filename.string() + "\" in Performous theme or data folders");
 }
 
 Paths listFiles(fs::path const& dir) {
 	if (dir.is_absolute()) throw std::logic_error("listFiles expects a folder name without path.");
-	std::set<fs::path> found; // Filenames already found
-	Paths files; // Full paths of files found
-	for (fs::path path: getThemePaths()) {
-		fs::path subdir = path / dir;
-		if (!fs::is_directory(subdir))
-			continue;
-		for (const auto &d : fs::recursive_directory_iterator(subdir)) {
-			fs::path name = d.path().filename(); // FIXME: Extract full path from current folder, not just the filename
-			// If successfully inserted to "found", it wasn't found before, so add to paths.
-			if (found.insert(name).second) files.push_back(d);
-		}
-	}
-	return files;
+	return nativePaths(assets::searchPath()->files(config["game/theme"].getEnumName(), assets::bytes(dir.u8string())));
 }
 
 std::list<std::string> getThemes() {
-	std::set<std::string> themes;
-	// Search all paths for themes folders and add them
-	for (auto p: PathCache::getPaths()) {
-		p /= "themes";
-		if (!fs::is_directory(p)) continue;
-		// Gather the themes in this folder
-		for (const auto &dir : fs::directory_iterator(p)) {
-			fs::path p2 = dir.path();
-			if (fs::is_directory(p2)) themes.insert(p2.filename().string());
-		}
-	}
-	return std::list<std::string>(themes.begin(), themes.end());
+	std::list<std::string> themes;
+	for (auto const& name: assets::searchPath()->themes()) themes.push_back(assets::path(name).u8string());
+	return themes;
 }
 
 Paths PathCache::getPathsConfig(std::string const& confOption) {

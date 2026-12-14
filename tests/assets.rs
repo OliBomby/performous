@@ -1,0 +1,183 @@
+use performous_core::assets::{backgrounds, ffi::Name, read_file, roots};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Temp {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ID: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "performous-assets-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Temp(path)
+    }
+
+    fn put(&self, file: &str) -> PathBuf {
+        let mut path = self.0.clone();
+        path.extend(file.split('/'));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, file.as_bytes()).unwrap();
+        path
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn bytes(path: &Path) -> &[u8] {
+    path.as_os_str().as_encoded_bytes()
+}
+
+#[test]
+fn expands_only_leading_components_in_the_order_of_the_previous_search_path() {
+    let a = PathBuf::from("a");
+    let b = PathBuf::from("b");
+    let search = roots(b"user", vec![a.clone().into(), b.clone().into()]).unwrap();
+    assert_eq!(
+        search.expand(b"~/songs").unwrap(),
+        [Name::from(Path::new("user").join("songs"))]
+    );
+    assert_eq!(
+        search.expand(b"DATADIR/songs").unwrap(),
+        [Name::from(a.join("songs")), Name::from(b.join("songs"))]
+    );
+    assert_eq!(
+        search.expand(b"abc/DATADIR").unwrap()[0].bytes,
+        b"abc/DATADIR"
+    );
+    assert_eq!(search.expand(b"~name").unwrap()[0].bytes, b"~name");
+    let dirs = search
+        .directories(
+            b"home",
+            b"share",
+            vec![PathBuf::from("DATADIR/demo").into()],
+        )
+        .unwrap();
+    assert_eq!(dirs[0].bytes, b"home");
+    assert_eq!(dirs[1].bytes, b"share");
+    assert_eq!(
+        &dirs[dirs.len() - 2..],
+        [Name::from(a.join("demo")), Name::from(b.join("demo"))]
+    );
+}
+
+#[test]
+fn selected_theme_beats_default_and_web_assets_follow_the_theme_root() {
+    let a = Temp::new();
+    let b = Temp::new();
+    let search = roots(b"", vec![a.0.clone().into(), b.0.clone().into()]).unwrap();
+    let default = a.put("themes/default/card.svg");
+    a.put("themes/Été/www/card.svg");
+    let selected = b.put("themes/Été/card.svg");
+    let script = a.put("themes/Été/www/js/app.js");
+    a.put("app.js");
+    assert_eq!(
+        search
+            .themes()
+            .unwrap()
+            .iter()
+            .map(|n| n.bytes.as_slice())
+            .collect::<Vec<_>>(),
+        [b"default".as_slice(), "Été".as_bytes()]
+    );
+    let result = search.lookup("Été", b"card.svg").unwrap();
+    assert_eq!(result.found, Name::from(selected));
+    assert!(result.tried.is_empty());
+    assert_eq!(
+        search.lookup("other", b"card.svg").unwrap().found,
+        Name::from(default)
+    );
+    let web = search.lookup("Été", b"app.js").unwrap();
+    assert_eq!(web.found, Name::from(script));
+    assert_eq!(
+        read_file(&web.found.bytes).unwrap(),
+        "themes/Été/www/js/app.js".as_bytes()
+    );
+    assert!(search.lookup("Été", bytes(&a.0)).is_err());
+    let missing = search.lookup("Été", b"missing").unwrap();
+    assert!(missing.found.bytes.is_empty());
+    assert_eq!(missing.tried.len(), 9);
+    assert!(read_file(bytes(&a.0)).is_err());
+    assert!(read_file(bytes(&a.0.join("missing"))).is_err());
+}
+
+#[test]
+fn font_discovery_is_recursive_and_takes_the_first_file_per_basename() {
+    let a = Temp::new();
+    let b = Temp::new();
+    let first = a.put("themes/default/fonts/nested/face.ttf");
+    b.put("themes/default/fonts/face.ttf");
+    let last = b.put("fonts/last.ttf");
+    let search = roots(b"", vec![a.0.clone().into(), b.0.clone().into()]).unwrap();
+    assert_eq!(
+        search.files("default", b"fonts").unwrap(),
+        [
+            Name::from(first.parent().unwrap().to_owned()),
+            Name::from(first),
+            Name::from(last)
+        ]
+    );
+}
+
+#[test]
+fn background_worker_hands_off_once_then_preincrements_and_wraps() {
+    let dir = Temp::new();
+    let search = roots(b"", vec![dir.0.clone().into()]).unwrap();
+    let mut empty = backgrounds(&search).unwrap();
+    assert!(empty.collect_ready().is_empty());
+    assert!(empty.advance().is_empty());
+    drop(empty);
+    for f in [
+        "a.PNG",
+        "b.jPeG",
+        "c.weBP",
+        "nested/d.SvG",
+        "nested/e.jpg",
+        "song.ogg",
+        "bad.png~",
+    ] {
+        dir.put(&format!("backgrounds/{f}"));
+    }
+    let mut list = backgrounds(&search).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let order = loop {
+        let ready = list.collect_ready();
+        if !ready.is_empty() {
+            assert_eq!(ready.len(), 5);
+            break ready.iter().map(|v| v.bytes.clone()).collect::<Vec<_>>();
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    for i in 1..=12 {
+        assert!(list.collect_ready().is_empty());
+        assert_eq!(list.advance(), order[i % 5]);
+    }
+    for _ in 0..10 {
+        drop(backgrounds(&search).unwrap());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_resource_names_retain_non_utf8_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = Temp::new();
+    let name = b"\xff.png";
+    let file = dir.0.join(std::ffi::OsStr::from_bytes(name));
+    fs::write(&file, b"data").unwrap();
+    let search = roots(b"", vec![dir.0.clone().into()]).unwrap();
+    assert_eq!(
+        search.lookup("default", name).unwrap().found.bytes,
+        bytes(&file)
+    );
+}

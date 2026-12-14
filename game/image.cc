@@ -1,4 +1,4 @@
-#include "fs.hh"
+#include "assets.hh"
 #include "image.hh"
 #include "log.hh"
 
@@ -14,6 +14,14 @@
 #include <array>
 
 namespace {
+	rust::Vec<std::uint8_t> readFile(fs::path const& filename) {
+		try {
+			return assets::read_file(assets::bytes(filename.u8string()));
+		} catch (std::exception const&) {
+			throw std::runtime_error("File cannot be read: " + filename.string());
+		}
+	}
+
 	void writePngHelper(png_structp pngPtr, png_bytep data, png_size_t length) {
 		static_cast<std::ostream*>(png_get_io_ptr(pngPtr))->write((char*)data, static_cast<std::streamsize>(length));
 	}
@@ -162,7 +170,7 @@ void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading JPEG file, path={}", filename);
 	bitmap.fmt = pix::Format::RGB;
 	struct my_jpeg_error_mgr jerr;
-	BinaryBuffer data = readFile(filename);
+	auto data = readFile(filename);
 	jpeg_decompress_struct cinfo;
 	cinfo.err = jpeg_std_error(&jerr.pub);
 	jerr.pub.error_exit = my_jpeg_error_exit;
@@ -217,7 +225,7 @@ void loadWEBP(Bitmap& bitmap, fs::path const& filename) {
 		webpConfigured = true;  // configured OK
 	}
 
-	BinaryBuffer webpData = readFile(filename);
+	auto webpData = readFile(filename);
 	int width;
 	int height;
 	if (!WebPGetInfo(webpData.data(), webpData.size(), &width, &height) || !(width > 0 && height > 0))

@@ -1,0 +1,231 @@
+//! Native resource search paths, font discovery and background loading.
+
+mod backgrounds;
+pub use backgrounds::{Backgrounds, backgrounds};
+
+use crate::library::path;
+use ffi::{Lookup, Name};
+use std::collections::{BTreeSet, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "assets")]
+pub mod ffi {
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Name {
+        bytes: Vec<u8>,
+    }
+    #[derive(Default)]
+    struct Lookup {
+        found: Name,
+        tried: Vec<Name>,
+    }
+
+    extern "Rust" {
+        type Roots;
+        fn roots(home: &[u8], directories: Vec<Name>) -> Result<Box<Roots>>;
+        fn expand(self: &Roots, value: &[u8]) -> Result<Vec<Name>>;
+        fn directories(
+            self: &Roots,
+            data: &[u8],
+            share: &[u8],
+            extra: Vec<Name>,
+        ) -> Result<Vec<Name>>;
+        fn themes(self: &Roots) -> Result<Vec<Name>>;
+        fn lookup(self: &Roots, theme: &str, file: &[u8]) -> Result<Lookup>;
+        fn files(self: &Roots, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
+        fn read_file(file: &[u8]) -> Result<Vec<u8>>;
+
+        type Backgrounds;
+        fn backgrounds(roots: &Roots) -> Result<Box<Backgrounds>>;
+        fn collect_ready(self: &mut Backgrounds) -> &mut [Name];
+        fn advance(self: &mut Backgrounds) -> &[u8];
+    }
+}
+
+impl From<PathBuf> for Name {
+    fn from(value: PathBuf) -> Self {
+        Self {
+            bytes: value.into_os_string().into_encoded_bytes(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Roots {
+    home: PathBuf,
+    directories: Vec<PathBuf>,
+}
+
+pub fn roots(home: &[u8], directories: Vec<Name>) -> io::Result<Box<Roots>> {
+    Ok(Box::new(Roots {
+        home: path(home)?,
+        directories: directories
+            .iter()
+            .map(|dir| path(&dir.bytes))
+            .collect::<io::Result<_>>()?,
+    }))
+}
+
+impl Roots {
+    pub fn expand(&self, value: &[u8]) -> io::Result<Vec<Name>> {
+        let value = path(value)?;
+        let mut result = Vec::new();
+        let mut components = value.components();
+        match components.next().map(|c| c.as_os_str().as_encoded_bytes()) {
+            Some(b"~") => result.push(self.home.join(components.as_path()).into()),
+            Some(b"DATADIR") => {
+                for dir in &self.directories {
+                    result.push(dir.join(components.as_path()).into());
+                }
+            }
+            _ => result.push(value.into()),
+        }
+        Ok(result)
+    }
+
+    /// The host applies platform-specific weak canonicalization before
+    /// publishing the next set. DATADIR expands against the previous set.
+    pub fn directories(
+        &self,
+        data: &[u8],
+        share: &[u8],
+        extra: Vec<Name>,
+    ) -> io::Result<Vec<Name>> {
+        let mut dirs = vec![path(data)?.into(), path(share)?.into()];
+        #[cfg(not(windows))]
+        {
+            let paths = std::env::var_os("XDG_DATA_DIRS")
+                .unwrap_or_else(|| "/usr/local/share/:/usr/share/".into());
+            // The original getline loop keeps internal empty paths only.
+            let bytes = paths.as_encoded_bytes();
+            let mut parts = bytes.split(|&c| c == b':');
+            if bytes.is_empty() || bytes.ends_with(b":") {
+                parts.next_back();
+            }
+            for part in parts {
+                dirs.push(path(part)?.join("performous").into());
+            }
+        }
+        for item in extra {
+            dirs.extend(self.expand(&item.bytes)?);
+        }
+        Ok(dirs)
+    }
+
+    pub fn themes(&self) -> io::Result<Vec<Name>> {
+        let mut names = BTreeSet::new();
+        for dir in &self.directories {
+            let themes = dir.join("themes");
+            if !themes.is_dir() {
+                continue;
+            }
+            for entry in fs::read_dir(themes)? {
+                let entry = entry?;
+                if entry.path().is_dir() {
+                    names.insert(entry.file_name());
+                }
+            }
+        }
+        Ok(names.into_iter().map(|s| PathBuf::from(s).into()).collect())
+    }
+
+    // Search each infix in *all* roots before advancing to the next one.
+    // Keep repeated theme roots so diagnostics on a miss also match.
+    fn candidates<'a>(&'a self, theme: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+        let prefix = |name: &str| Path::new("themes").join(name);
+        let first = (!theme.is_empty() && theme != "default").then(|| prefix(theme));
+        let themes = [theme, "default"].into_iter().flat_map(move |name| {
+            let base = prefix(name);
+            let www = base.join("www");
+            [base, www.clone()].into_iter().chain(
+                ["js", "css", "images", "fonts"]
+                    .into_iter()
+                    .map(move |sub| www.join(sub)),
+            )
+        });
+        first
+            .into_iter()
+            .chain(themes)
+            .chain([PathBuf::new()])
+            .flat_map(|infix| self.directories.iter().map(move |root| root.join(&infix)))
+    }
+
+    pub fn lookup(&self, theme: &str, file: &[u8]) -> io::Result<Lookup> {
+        let file = path(file)?;
+        if file.as_os_str().is_empty() || file.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected a relative filename",
+            ));
+        }
+        // The overwhelmingly common case needs only one metadata lookup.
+        for mut dir in self.candidates(theme) {
+            dir.push(&file);
+            if dir.try_exists()? {
+                return Ok(Lookup {
+                    found: dir.into(),
+                    tried: vec![],
+                });
+            }
+        }
+        let tried = self
+            .candidates(theme)
+            .filter(|dir| dir.is_dir())
+            .map(|dir| dir.join(&file).into())
+            .collect();
+        Ok(Lookup {
+            found: Name::default(),
+            tried,
+        })
+    }
+
+    pub fn files(&self, theme: &str, directory: &[u8]) -> io::Result<Vec<Name>> {
+        let directory = path(directory)?;
+        if directory.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected a relative folder",
+            ));
+        }
+        let mut found = HashSet::new();
+        let mut visited = HashSet::new();
+        let mut files = Vec::new();
+        for base in self.candidates(theme) {
+            let dir = base.join(&directory);
+            if !visited.insert(dir.clone()) || !dir.is_dir() {
+                continue;
+            }
+            // Native directory order, depth-first. Include directories and
+            // deduplicate by basename even across different subfolders.
+            let mut stack = vec![fs::read_dir(dir)?];
+            while let Some(entries) = stack.last_mut() {
+                let Some(entry) = entries.next() else {
+                    stack.pop();
+                    continue;
+                };
+                let entry = entry?;
+                if found.insert(entry.file_name()) {
+                    files.push(entry.path().into());
+                }
+                if entry.file_type()?.is_dir() {
+                    stack.push(fs::read_dir(entry.path())?);
+                }
+            }
+        }
+        Ok(files)
+    }
+}
+
+pub fn read_file(file: &[u8]) -> io::Result<Vec<u8>> {
+    let file = path(file)?;
+    if !file.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a regular file",
+        ));
+    }
+    fs::read(file)
+}

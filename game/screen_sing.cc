@@ -504,10 +504,13 @@ void ScreenSing::draw() {
 		Transform ft(window, farTransform());
 		float ar = arMax;
 		// Background image
-		if (!m_background || m_background->empty()) m_background = std::make_unique<Texture>(m_backgrounds.getRandom());
-		ar = m_background->dimensions.ar();
+		if (!m_background || m_background->empty()) {
+			auto path = m_backgrounds.getRandom();
+			if (!path.empty()) m_background = std::make_unique<Texture>(path);
+		}
+		if (m_background) ar = m_background->dimensions.ar();
 		if (ar > arMax || (m_video && ar > arMin)) fillBG(window);  // Fill white background to avoid black borders
-		m_background->draw(window);
+		if (m_background) m_background->draw(window);
 		// Webcam
 		if (m_cam && config["graphic/webcam"].b())
 			m_cam->render();

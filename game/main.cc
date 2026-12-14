@@ -416,7 +416,6 @@ int main(int argc, char** argv) {
 	// Override XML config for options that were specified from commandline or performous.conf
 	confOverride(songdirs, "paths/songs");
 	confOverride(devices, "audio/devices");
-	PathCache::getPaths(); // Initialize paths before other threads start
 	if (vm.count("jstest")) { // Joystick test program
 		SpdLogger::info(LogSystem::CONTROLLERS, 
 			"Starting jstest input test utility.\n"

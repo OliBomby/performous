@@ -5,6 +5,7 @@ fn main() {
         "src/database.rs",
         "src/game.rs",
         "src/animation.rs",
+        "src/assets.rs",
         "src/graph.rs",
         "src/guitar.rs",
         "src/input.rs",

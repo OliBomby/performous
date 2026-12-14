@@ -110,8 +110,11 @@ bool ScreenPlaylist::playNext() {
 
 void ScreenPlaylist::draw() {
 	auto& window = getGame().getWindow();
-	if (!m_background || m_background->empty()) m_background = std::make_unique<Texture>(m_backgrounds.getRandom());
-	m_background->draw(window);
+	if (!m_background || m_background->empty()) {
+		auto path = m_backgrounds.getRandom();
+		if (!path.empty()) m_background = std::make_unique<Texture>(path);
+	}
+	if (m_background) m_background->draw(window);
 	if (m_viewer.timed_out(m_nextTimer.get()) && !playNext()) return;
 	if (m_cam && config["graphic/webcam"].b()) m_cam->render();
 	draw_menu_options();
