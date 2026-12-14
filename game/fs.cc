@@ -3,16 +3,10 @@
 #include "configuration.hh"
 #include "log.hh"
 #include "platform.hh"
-#include "util.hh"
 
 #include <algorithm>
-#include <cstdlib>
-#include <fstream>
 #include <mutex>
 #include <set>
-#include <sstream>
-#include <regex>
-
 
 #if (BOOST_OS_WINDOWS)
 #ifndef NOMINMAX
@@ -38,7 +32,6 @@ namespace {
 		return paths;
 	}
 
-	const fs::path performous = "performous";
 	const fs::path configSchema = "config/schema.xml";
 }
 
@@ -53,126 +46,27 @@ Paths PathCache::pathExpand(fs::path p) {
 }
 
 void PathCache::pathBootstrap() {
-	if (!base.empty()) return;  // Only bootstrap once
-	// Base (e.g. /usr/local), share (src or installed data files) and locale (built or installed .mo files)
 	{
-		Lock l(m_mutex);
-		char const* root = getenv("PERFORMOUS_ROOT");
-		switch (Platform::currentOS()) {
-			case Platform::HostOS::OS_WIN:
-				base = fs::canonical(root ? root : execname().parent_path());
-				break;
-			case Platform::HostOS::OS_MAC:
-				if (const auto appFolder{execname().parent_path().parent_path().parent_path()}; appFolder.extension() == ".app") {
-					base = fs::canonical(appFolder);
-					break;
-				}
-				[[fallthrough]]; // if not running from .app bundle, handle like regular unix.
-			default:
-				base = fs::canonical(root ? root : execname().parent_path().parent_path());
-				break;
-		}
-		std::set<fs::path> infixPaths{fs::path(SHARED_DATA_DIR), fs::path("data"),fs::path()};
-		do {
-			if (base.empty()) throw std::runtime_error("Unable to find Performous data files. Install properly or set environment variable PERFORMOUS_ROOT.");
-			for (auto const& infix : infixPaths) {
-				if (!fs::exists(base / infix / configSchema)) continue;
-				share = base / infix;
-				break; // Found
-			}
-			if (!share.empty()) {
-				break; // Found
-			}
-			// The parent of the root folder is the root folder itself, so stop there: an empty base
-			// makes the next iteration throw.
-			base = (base == base.parent_path()) ? fs::path() : base.parent_path();
-		} while (true);
-		// Use locale .mo files from build folder?
-		if (Platform::currentOS() == Platform::HostOS::OS_WIN) {
-			auto folder = base.filename();
-			auto reg = "x\\d{2}-([Dd]ebug|[Rr]elease)(-install)?"; // matches all build folders.
-			if ((folder == "build" || std::regex_search(folder.string(), std::regex(reg))) && fs::exists(base / "lang")) {
-				locale = base / "lang";
-			}
-		}
-		else {
-			if (base.filename() == "build" && fs::exists(base / "lang")) {
-				locale = base / "lang";
-			}
-		}
-		if (locale.empty() && fs::exists(base / LOCALE_DIR)) locale = base / LOCALE_DIR;
-	}
-	// System-wide config files
-	{
-		Lock l(m_mutex);
-		switch (Platform::currentOS()) {
-			case Platform::HostOS::OS_MAC:
-				sysConf = "/Library/Preferences/Performous";
-				break;
-			case Platform::HostOS::OS_WIN:
-				sysConf = execname().parent_path() / "config";
-				break;
-			default:
-				sysConf = "/etc/xdg/performous";
-		}
-	}
-
-	// Home
-	{
-	Lock l(m_mutex);
-	char const* p = Platform::currentOS() == Platform::HostOS::OS_WIN ? getenv("USERPROFILE") : getenv("HOME");
-		if (p) home = p;
-	}
-	// Config
-	{
-		Lock l(m_mutex);
+		Lock lock(m_mutex);
+		if (!base.empty()) return;
+		std::string roaming;
 #if (BOOST_OS_WINDOWS)
-		PWSTR p;
-		HRESULT hRes = SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &p);
-		if (hRes != NOERROR) throw std::runtime_error("Unable to determine where Application Data is stored");
-		conf = p;
-		conf /= performous;
-#else
-		if (Platform::currentOS() == Platform::HostOS::OS_MAC) {
-			conf = (home / "Library/Preferences/Performous");
-		}
-		else {
-			char const* p = getenv("XDG_CONFIG_HOME");
-			conf = (p ? p : home / ".config");
-			conf /= performous;
-		}
+		PWSTR folder = nullptr;
+		auto result = SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &folder);
+		std::unique_ptr<WCHAR, decltype(&CoTaskMemFree)> cleanup(folder, CoTaskMemFree);
+		if (FAILED(result) || !folder) throw std::runtime_error("Unable to determine where Application Data is stored");
+		roaming = fs::path(folder).u8string();
 #endif
-	}
-
-	// Data
-	{
-		Lock l(m_mutex);
-		switch (Platform::currentOS()) {
-			case Platform::HostOS::OS_MAC:
-				data = share;
-				break;
-			case Platform::HostOS::OS_WIN:
-				data = conf;
-				break;
-			default:
-				char const* p = getenv("XDG_DATA_HOME");
-				data = (p ? p / performous : home / ".local" / performous);
-		}
-	}
-	// Cache
-	{
-		Lock l(m_mutex);
-		switch (Platform::currentOS()) {
-			case Platform::HostOS::OS_MAC:
-				cache = (home / "Library/Caches/Performous");
-				break;
-			case Platform::HostOS::OS_WIN:
-				cache = data / "cache";
-				break;
-			default:
-				char const* p = getenv("XDG_DATA_HOME");
-				cache = (p ? p / performous : home / ".cache" / performous);
-		}
+		auto dirs = assets::system_paths(SHARED_DATA_DIR, LOCALE_DIR, assets::bytes(roaming));
+		base = assets::path(dirs.base);
+		share = assets::path(dirs.share);
+		locale = assets::path(dirs.locale);
+		sysConf = assets::path(dirs.system);
+		home = assets::path(dirs.home);
+		conf = assets::path(dirs.config);
+		data = assets::path(dirs.data);
+		cache = assets::path(dirs.cache);
+		didMigrateConfig = dirs.migrated;
 	}
 	pathInit();
 }
@@ -197,30 +91,8 @@ void PathCache::pathInit() {
 		fs::path testPath = "";
 		SpdLogger::info(LogSystem::FILESYSTEM, "Testing a blank path: {}", testPath);
 	}
-	if (Platform::currentOS() == Platform::HostOS::OS_MAC) {
-		Lock l(m_mutex);
-		char const* p = getenv("XDG_CONFIG_HOME");
-		fs::path oldConf = (p ? p : home / ".config/performous");
-		if (fs::is_directory(oldConf)) {
-			SpdLogger::info(LogSystem::FILESYSTEM, "Configuration files found in old location, path={}", oldConf);
-			conf = home / "Library" / "Preferences" / "Performous";
-			if (bootstrapping) {
-				copyDirectoryRecursively(oldConf, conf);
-				try {
-					fs::remove_all(oldConf);
-					fs::path oldCache = (home / ".cache/performous");
-					fs::remove_all(oldCache);
-					didMigrateConfig = true;
-				}
-				catch (fs::filesystem_error const& e) {
-					throw std::runtime_error(fmt::format("There was an error migrating configuration to path={}. Exception={}", conf, e.what()));
-				}
-			}
-		}
-		if (didMigrateConfig) {
-			SpdLogger::info(LogSystem::FILESYSTEM, "Successfully moved configuration files to their new location, path={}", conf);
-			}
-	}
+	if (didMigrateConfig && !bootstrapping)
+		SpdLogger::info(LogSystem::FILESYSTEM, "Successfully moved configuration files to their new location, path={}", conf);
 	// Data dirs
 	std::string logmsg{"Determining data dirs (search path):"};
 	{
@@ -245,39 +117,11 @@ void PathCache::pathInit() {
 		// that are still loading a previous theme during reconfiguration.
 		auto storage = std::make_shared<rust::Box<assets::Roots>>(assets::roots(assets::bytes(homeBytes), std::move(unique)));
 		std::atomic_store(&::roots, std::shared_ptr<assets::Roots const>(storage, &**storage));
-
 	}
 	if (!bootstrapping) {
 		SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
 	}
 }
-
-void copyDirectoryRecursively(const fs::path& sourceDir, const fs::path& destinationDir) {
-	if (!fs::exists(sourceDir) || !fs::is_directory(sourceDir)) {
-		throw std::runtime_error("Source directory " + sourceDir.string() + " does not exist or is not a directory");
-	}
-	if (!fs::create_directory(destinationDir) && !fs::exists(destinationDir)) {
-		throw std::runtime_error("Cannot create destination directory " + destinationDir.string());
-	}
-	for (const auto& dirEnt : fs::recursive_directory_iterator{sourceDir}) {
-		const auto& path = dirEnt.path();
-		auto relativePathStr = replaceFirst(path.string(), sourceDir.string(), "");
-
-		try {
-			if (!fs::is_directory(path)) {
-				fs::copy_file(path, destinationDir / relativePathStr);
-			}
-			else {
-				create_directory(destinationDir / relativePathStr, path);
-			}
-		} catch (...) {
-			throw std::runtime_error("Cannot copy file " + path.string() + ", because it already exists in the destination folder.");
-		}
-	}
-}
-
-// void pathBootstrap() { Lock l(mutex); cache.pathBootstrap(); }
-// void pathInit() { Lock l(mutex); cache.pathInit(); }
 
 std::string formatPath(const fs::path& target) {
 	if (target.empty()) {
@@ -303,28 +147,7 @@ std::string formatPath(const fs::path& target) {
 const fs::path PathCache::getLogFilename() { Lock l(m_mutex); return cache / "infolog.txt"; }
 const fs::path PathCache::getProfilerLogFilename() {
 	Lock l(m_mutex);
-
-	constexpr unsigned maxRotate = 5;
-
-	// Rotate profiler.(i-1).txt → profiler.i.txt
-	for (unsigned i = maxRotate; i > 1; --i) {
-		fs::path src = cache / fmt::format("profiler.{}.txt", i - 1);
-		fs::path dst = cache / fmt::format("profiler.{}.txt", i);
-		if (fs::exists(src)) {
-			fs::remove(dst); // ignore if not exists
-			fs::rename(src, dst);
-		}
-	}
-
-	fs::path profilerTxt = cache / "profiler.txt";
-	fs::path rotated = cache / "profiler.1.txt";
-
-	if (fs::exists(profilerTxt)) {
-		fs::copy_file(profilerTxt, rotated, fs::copy_options::overwrite_existing);
-		std::ofstream(profilerTxt, std::ofstream::trunc); // truncate
-	}
-
-	return profilerTxt;
+	return assets::path(assets::profiler_log(assets::bytes(cache.u8string())));
 }
 
 std::mutex PathCache::m_mutex;

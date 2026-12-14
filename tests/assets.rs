@@ -181,3 +181,23 @@ fn unix_resource_names_retain_non_utf8_bytes() {
         bytes(&file)
     );
 }
+
+#[test]
+fn profiler_rotates_five_generations_and_truncates_the_live_file() {
+    use performous_core::assets::profiler_log;
+    let temp = Temp::new();
+    let live = temp.0.join("profiler.txt");
+    let path = bytes(&temp.0);
+    assert_eq!(profiler_log(path).unwrap().bytes, bytes(&live));
+    assert!(!live.exists());
+    for id in 0..7 {
+        fs::write(&live, [id]).unwrap();
+        profiler_log(path).unwrap();
+        assert_eq!(fs::metadata(&live).unwrap().len(), 0);
+    }
+    for i in 1..=5 {
+        let data = fs::read(temp.0.join(format!("profiler.{i}.txt"))).unwrap();
+        assert_eq!(data, [7 - i]);
+    }
+    assert!(!temp.0.join("profiler.6.txt").exists());
+}

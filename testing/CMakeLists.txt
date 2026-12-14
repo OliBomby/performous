@@ -37,7 +37,6 @@ set(GAME_SOURCES
 	"../game/configitem.cc"
 	"../game/danceengine.cc"
 	"../game/dynamicnotegraphscaler.cc"
-	"../game/execname.cc"
 	"../game/fixednotegraphscaler.cc"
 	"../game/fs.cc"
 	"../game/gamerecorder.cc"

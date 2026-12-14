@@ -1,7 +1,9 @@
 //! Native resource search paths, font discovery and background loading.
 
 mod backgrounds;
+mod install;
 pub use backgrounds::{Backgrounds, backgrounds};
+pub use install::{profiler_log, system_paths};
 
 use crate::library::path;
 use ffi::{Lookup, Name};
@@ -23,7 +25,24 @@ pub mod ffi {
         tried: Vec<Name>,
     }
 
+    struct SystemPaths {
+        base: Name,
+        share: Name,
+        locale: Name,
+        system: Name,
+        home: Name,
+        config: Name,
+        data: Name,
+        cache: Name,
+        migrated: bool,
+    }
     extern "Rust" {
+        fn system_paths(
+            shared: &str,
+            installed_locale: &str,
+            roaming: &[u8],
+        ) -> Result<SystemPaths>;
+        fn profiler_log(cache: &[u8]) -> Result<Name>;
         type Roots;
         fn roots(home: &[u8], directories: Vec<Name>) -> Result<Box<Roots>>;
         fn expand(self: &Roots, value: &[u8]) -> Result<Vec<Name>>;

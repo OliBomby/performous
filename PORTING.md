@@ -97,6 +97,14 @@ or packaging procedure for the desktop executable, dependencies and data.
   and applies commands. Worker threads read live audio and timeout settings
   through atomic values. Playlist changes no longer access the screen
   manager from the web thread.
+* Rust handles installation discovery, theme lookup, background scanning,
+  PNG decoding, image signatures, mesh loading, texture jobs, pixel ownership
+  and camera frame exchange. The host still obtains the Windows roaming
+  directory and applies weak canonicalization. libjpeg, libwebp, librsvg,
+  PNG output, OpenCV and the OpenGL upload calls remain native.
+* Rust creates the vertex strips used for textures, dance arrows, pad icons,
+  necks, tails, drum fills, flames and accuracy meters. The host supplies
+  the same C random sequence for whammy and still issues draw calls.
 * The remaining C++ host includes startup, hardware access, screen objects,
   OpenGL, fonts, FFmpeg and PortAudio integration, live configuration and
   song objects, database adapters and the web dispatcher. The web
@@ -375,10 +383,37 @@ native host and leak detection disabled for GUI runs.
   `-DENABLE_WEBSERVER=OFF`. Rust tests can omit it with
   `--no-default-features`.
 
+### Image and instrument checks
+
+* On Linux, decoding 147 bundled and cached PNGs produced identical pixel
+  hashes, dimensions and format flags. Six paired runs pinned to the same
+  two CPUs gave median batch times of 678 ms in C++ and 200 ms with the
+  Rust decoder. This measures decoding into memory, before GPU upload.
+* All 23 native queue tests passed for 30 consecutive runs. They include
+  removal before and during decoding, shutdown, repeated filenames and
+  decoder and upload exceptions. Camera tests use synthetic padded BGR
+  buffers and exercise superseded frames, pausing and invalid strides.
+  The optional OpenCV code also passed a syntax check with 4.10 headers.
+* All 10,000 seeded geometry cases matched the original C++ and GLM
+  result hash. The sampled 215 menu, playlist, path and browser frames
+  and 56 singing frames also matched after the shared geometry changes.
+* The local dance, guitar and drum drivers each compared 100 distinct
+  640×360 RGBA frames and score traces. The first guitar comparison
+  differed in one channel of one pixel in three frames. The original
+  glow blend promoted its coefficient to double before subtraction.
+  After matching that rounding, all 599 recorded glow values and all 300
+  sampled frames matched. These tests use scripted events, fixed clocks,
+  a shared random seed and a wait for texture uploads.
+* Invalid model indices and invalid SVG dimensions now fail before
+  accessing pixel or vertex storage. Without a random background the
+  playlist and song screens can continue drawing. On macOS, migration
+  moves only the old Performous config directory if no destination exists.
+  It leaves unrelated XDG settings and the old cache untouched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 284 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 286 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

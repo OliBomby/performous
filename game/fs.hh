@@ -60,7 +60,6 @@ struct PathCache {
 	static Paths getPathsConfig(std::string const& confOption);  ///< Return expanded list of paths specified by a path config option
 };
 
-
 std::string formatPath(const fs::path& target);
 
 // Make std::filesystem::path formattable.
@@ -90,16 +89,9 @@ static inline fs::path absolute(const fs::path& p, const fs::path& base) {
 	}
 }
 
-
 std::list<std::string> getThemes();  ///< Find all theme folders and return theme names.
 
-/// Recursively copies a folder, throws on error.
-void copyDirectoryRecursively(const fs::path& sourceDir, const fs::path& destinationDir);
-
-fs::path execname(); ///< Get the path and filename of the main executable.
-
 fs::path findFile(fs::path const& filename);  ///< Look for the specified file in theme and data folders.
-
 
 Paths listFiles(fs::path const& dir);  ///< List contents of specified folder in theme and data folders (omit duplicates).
 
