@@ -879,10 +879,36 @@ Stable, release and Rust 1.88 passed 245 tests, with 240 under Wine.
 Clippy and 296 desktop tests on each of Linux release, ASan/UBSan and
 MinGW x64 under Wine passed. The Windows song run exited normally.
 
+### Sorting articles in song and artist names
+
+The Rust catalog moves literal articles to the end of the sort key with
+the original case, byte-level locale rules and single whitespace separator.
+Custom expressions and repeated endpoints retain the platform ECMAScript
+matcher. A shared immutable cache is replaced when the locale or word list
+changes. This avoids compiling the same expression for every field. The
+first thread-local implementation required a MinGW runtime function missing
+from the Wine installation. The shared cache removed that dependency.
+
+A comparison with the original produced identical output for 11 lists
+of terms over 26 title/artist cases each plus all 256 byte values at the
+separator and initial letter. This covered empty and duplicate terms,
+accents, whitespace, custom expressions and malformed patterns. A temporary
+harness that returned before window initialization aborted during cleanup
+on the original. Rerunning through normal initialization and shutdown
+produced the same comparison data. The median time over seven batches of
+2,000 pairs with the shipped words was 18.70 ms on the reference and 2.06 ms
+on this build. This measures key preparation, not total library load time.
+The 512-song browser run matched all 13,365 recorded results.
+
+All 247 Rust tests passed on stable, release and 1.88. Clippy passed.
+Wine ran 242 Rust tests and a desktop song. The 297 desktop tests passed
+on Linux release, ASan/UBSan and MinGW x64 under Wine. Decoder repetition
+and concurrent library reload checks also passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 296 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 297 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

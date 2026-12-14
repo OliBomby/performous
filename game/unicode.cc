@@ -4,6 +4,9 @@
 #include "i18n.hh"
 #include "log.hh"
 
+#include "performous-core/src/catalog.rs.h"
+#include <locale>
+#include <optional>
 #include <regex>
 #include <stdexcept>
 #include <unicode/unistr.h>
@@ -179,21 +182,60 @@ std::string UnicodeUtil::toTitle (std::string_view str) {
 	return convertToUTF8 (str, "", CaseMapping::TITLE);
 }
 
-void UnicodeUtil::collate (songMetadata& stringmap) {
-	for (auto const& [key, value]: stringmap) { 
-		ConfigItem::StringList termsToCollate = config["game/sorting_ignore"].sl();
-		std::string pattern = std::string ("^((");
-		for (auto term : termsToCollate) {
-			if (term != termsToCollate.front()) {
-				pattern += std::string("|");
-			}
-			pattern += term;
-			if (term == termsToCollate.back()) {
-				pattern += std::string(")\\s(.+))$");
-			}
+namespace {
+	catalog::Alphabet alphabet(std::locale const& locale) {
+		catalog::Alphabet table;
+		auto const& facet = std::use_facet<std::ctype<char>>(locale);
+		for (std::size_t i = 0; i < table.lower.size(); ++i) {
+			auto c = static_cast<char>(i);
+			table.lower[i] = static_cast<std::uint8_t>(facet.tolower(c));
+			table.space[i] = facet.is(std::ctype_base::space, c);
 		}
-		std::string collatedString = regex_replace(convertToUTF8(value),
-		std::regex(pattern, std::regex_constants::icase), "$3,$2");
-		stringmap[key] = collatedString;
+		return table;
+	}
+
+	struct SortWords {
+		std::locale locale;
+		ConfigItem::StringList terms;
+		rust::Box<catalog::Prefixes> prefixes;
+		std::optional<std::regex> expression;
+
+		static rust::Box<catalog::Prefixes> prepare(ConfigItem::StringList const& words, std::locale const& locale) {
+			rust::Vec<rust::String> names;
+			names.reserve(words.size());
+			for (auto const& word: words) names.push_back(rust::String(word));
+			return catalog::prefixes(std::move(names), alphabet(locale));
+		}
+
+		SortWords(std::locale const& current, ConfigItem::StringList const& words):
+		  locale(current), terms(words), prefixes(prepare(terms, locale)) {
+			auto pattern = prefixes->pattern();
+			if (!pattern.empty()) expression.emplace(std::string(pattern), std::regex_constants::icase);
+		}
+	};
+}
+
+void UnicodeUtil::collate(songMetadata& metadata) {
+	if (metadata.empty()) return;
+	// A scan and a screen can collate concurrently. Keep the previous
+	// rules alive for any readers during a language or configuration change.
+	static std::shared_ptr<SortWords const> cache;
+	auto rules = std::atomic_load(&cache);
+	auto const& terms = config["game/sorting_ignore"].sl();
+	std::locale current;
+	if (!rules || rules->locale != current || rules->terms != terms) {
+		rules = std::make_shared<SortWords>(current, terms);
+		std::atomic_store(&cache, rules);
+	}
+	for (auto& entry: metadata) {
+		auto text = convertToUTF8(entry.second);
+		if (rules->expression) {
+			entry.second = std::regex_replace(text, *rules->expression, "$3,$2");
+		} else {
+			auto bytes = reinterpret_cast<std::uint8_t const*>(text.data());
+			auto key = rules->prefixes->reorder({bytes, text.size()});
+			if (key.empty()) entry.second = std::move(text);
+			else entry.second.assign(reinterpret_cast<char const*>(key.data()), key.size());
+		}
 	}
 }

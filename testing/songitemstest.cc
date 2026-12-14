@@ -1,5 +1,6 @@
 #include "game/configuration.hh"
 #include "game/songitems.hh"
+#include "game/unicode.hh"
 #include "performous-core/src/library.rs.h"
 #include <gtest/gtest.h>
 
@@ -134,4 +135,26 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 	EXPECT_FALSE(old.expired());
 	view.clear();
 	EXPECT_TRUE(old.expired());
+}
+
+TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
+	auto& terms = config["game/sorting_ignore"].sl();
+	auto keys = [] {
+		songMetadata data{{"artist", "The Band"}, {"title", "LA Song"}};
+		UnicodeUtil::collate(data);
+		return data;
+	};
+	auto original = keys();
+	EXPECT_EQ("Band,The", original.at("artist"));
+	EXPECT_EQ("LA Song", original.at("title"));
+	terms = {"La"};
+	auto changed = keys();
+	EXPECT_EQ("The Band", changed.at("artist"));
+	EXPECT_EQ("Song,LA", changed.at("title"));
+	terms = {"T.e", "L[Aa]"};
+	auto expression = keys();
+	EXPECT_EQ("Band,The", expression.at("artist"));
+	EXPECT_EQ("Song,LA", expression.at("title"));
+	terms = {"The"};
+	EXPECT_EQ(original, keys());
 }

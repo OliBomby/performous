@@ -1,8 +1,10 @@
 //! Persistent song IDs. Collation and case comparisons use the same ICU
 //! routines as the browser. The host holds the catalog lock while borrowing
 //! entries, including during replacement of a song after a library rescan.
+mod prefixes;
 use cxx::SharedPtr;
 use ffi::{Record, Song};
+pub use prefixes::{Prefixes, prefixes};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[allow(unsafe_code)]
@@ -20,7 +22,16 @@ pub mod ffi {
         broken: bool,
         song: SharedPtr<Song>,
     }
+    struct Alphabet {
+        lower: [u8; 256],
+        space: [bool; 256],
+    }
     extern "Rust" {
+        type Prefixes;
+        fn prefixes(terms: Vec<String>, alphabet: Alphabet) -> Box<Prefixes>;
+        fn pattern(self: &Prefixes) -> &str;
+        fn reorder(self: &Prefixes, value: &[u8]) -> Vec<u8>;
+
         type Catalog;
         fn new_catalog() -> Box<Catalog>;
         fn records(self: &Catalog) -> &[Record];
