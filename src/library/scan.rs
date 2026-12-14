@@ -1,7 +1,23 @@
-use super::ffi::{Entry, Event, Folder};
+use super::ffi::Folder;
 use std::fs::{self, ReadDir};
 use std::io;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Event {
+    File,
+    Ignored,
+    DepthLimit,
+    Error,
+    Done,
+    Continue,
+}
+
+pub struct Entry {
+    pub event: Event,
+    pub path: Vec<u8>,
+    pub message: String,
+}
 
 pub struct Scan {
     stack: Vec<ReadDir>,

@@ -1,8 +1,8 @@
 //! Only the loading thread owns the cache index. The UI can retain live songs
 //! from an earlier scan until it is ready to switch to the new snapshot.
 use super::{
-    Progress,
-    ffi::{Cached, Entry, Header, Visitor, song_random_index},
+    Entry, Event, Progress,
+    ffi::{Cached, Header, Visitor, song_random_index},
     native_path, read_cache,
 };
 use crate::{
@@ -17,10 +17,10 @@ use std::{io, path::Path, pin::Pin, time::Instant};
 
 trait Host {
     fn display_path(&self, path: &[u8]) -> io::Result<Vec<u8>>;
-    fn visit(
+    fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool>;
+    fn publish_file(
         &mut self,
-        root: &[u8],
-        entry: &Entry,
+        path: &[u8],
         cached: Option<&mut Cached>,
         headers: &mut Vec<Header>,
     ) -> io::Result<bool>;
@@ -35,20 +35,21 @@ impl Host for Pin<&mut Visitor> {
             .map_err(io::Error::other)
     }
 
-    fn visit(
+    fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool> {
+        self.as_ref()
+            .get_ref()
+            .unchanged(path, mtime)
+            .map_err(io::Error::other)
+    }
+
+    fn publish_file(
         &mut self,
-        root: &[u8],
-        entry: &Entry,
+        path: &[u8],
         cached: Option<&mut Cached>,
         headers: &mut Vec<Header>,
     ) -> io::Result<bool> {
         self.as_mut()
-            .visit(
-                root,
-                entry,
-                cached.map_or(&mut [], std::slice::from_mut),
-                headers,
-            )
+            .publish_file(path, cached.map_or(&mut [], std::slice::from_mut), headers)
             .map_err(io::Error::other)
     }
 
@@ -64,6 +65,67 @@ fn report(system: System, level: Level, prefix: &str, path: &[u8], suffix: &str)
         level,
         &[prefix.as_bytes(), path, suffix.as_bytes()].concat(),
     );
+}
+
+// A stale entry stays in the index so duplicate roots still compare the
+// original timestamp. Only an unchanged chart may reuse a live song.
+fn visit(
+    host: &mut impl Host,
+    entry: &Entry,
+    cached: Option<&mut Cached>,
+    headers: &mut Vec<Header>,
+) -> io::Result<bool> {
+    let path = &entry.path;
+    let hit = match entry.event {
+        Event::DepthLimit => {
+            report(
+                System::SONGS,
+                Level::Info,
+                ">>> Not scanning for songs on ",
+                &host.display_path(path)?,
+                ", maximum depth reached (possibly due to cyclic symlinks.)",
+            );
+            return Ok(false);
+        }
+        Event::Ignored => {
+            let name = native_path(path)?.file_name().unwrap_or_default();
+            report(
+                System::SONGS,
+                Level::Debug,
+                "Ignoring metadata/backup file ",
+                &host.display_path(name.as_encoded_bytes())?,
+                "",
+            );
+            return Ok(false);
+        }
+        Event::File => match cached {
+            Some(row) if row.header.mtime != 0 && host.unchanged(path, row.header.mtime)? => {
+                Some(row)
+            }
+            Some(_) => {
+                report(
+                    System::SONGS,
+                    Level::Info,
+                    "Song=",
+                    &host.display_path(path)?,
+                    " has been modified on disk, re-reading.",
+                );
+                None
+            }
+            None => {
+                report(
+                    System::SONGS,
+                    Level::Info,
+                    "Found song=",
+                    &host.display_path(path)?,
+                    ", which was not present in the cache.",
+                );
+                None
+            }
+        },
+        Event::Error | Event::Continue | Event::Done => return Ok(false),
+    };
+    host.publish_file(path, hit, headers)
 }
 
 impl Progress {
@@ -135,7 +197,26 @@ impl Progress {
             let mut count = 0usize;
             let result = match native_path(root)?.metadata() {
                 Ok(meta) if meta.is_dir() => index.walk(root, self, |entry, cached, rows| {
-                    count += usize::from(host.visit(root, entry, cached, rows)?);
+                    if entry.event == Event::Error {
+                        report(
+                            System::SONGS,
+                            Level::Error,
+                            "Error accessing ",
+                            &name,
+                            &format!(". Exception={}", entry.message),
+                        );
+                    } else {
+                        match visit(host, entry, cached, rows) {
+                            Ok(loaded) => count += usize::from(loaded),
+                            Err(error) => report(
+                                System::SONGS,
+                                Level::Warning,
+                                "Error loading song in ",
+                                &name,
+                                &format!(": {error}"),
+                            ),
+                        }
+                    }
                     Ok(())
                 }),
                 Err(error)
@@ -205,10 +286,7 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        assets::roots,
-        library::{ffi::Event, progress},
-    };
+    use crate::{assets::roots, library::progress};
     use std::{fs, path::PathBuf};
 
     struct Reader<'a> {
@@ -223,14 +301,17 @@ mod tests {
             Ok(root.to_vec())
         }
 
-        fn visit(
+        fn unchanged(&self, _path: &[u8], mtime: i64) -> io::Result<bool> {
+            assert_ne!(mtime, 0);
+            Ok(mtime == 42)
+        }
+
+        fn publish_file(
             &mut self,
-            _root: &[u8],
-            entry: &Entry,
+            path: &[u8],
             cached: Option<&mut Cached>,
             headers: &mut Vec<Header>,
         ) -> io::Result<bool> {
-            assert_eq!(entry.event, Event::File);
             self.rows += 1;
             if self.stop {
                 assert_eq!(cached.unwrap().random_index, 7);
@@ -239,7 +320,8 @@ mod tests {
                 assert!(cached.is_none());
             }
             headers.push(Header {
-                filename: String::from_utf8(entry.path.clone()).unwrap(),
+                filename: String::from_utf8(path.to_vec()).unwrap(),
+                mtime: 42,
                 ..Header::default()
             });
             Ok(true)
@@ -249,6 +331,45 @@ mod tests {
             self.exported = true;
             Ok(())
         }
+    }
+
+    #[test]
+    fn only_a_matching_nonzero_timestamp_reuses_a_cached_song() {
+        let state = progress();
+        let mut reader = Reader {
+            state: &state,
+            stop: false,
+            rows: 0,
+            exported: false,
+        };
+        let mut cached = Cached {
+            header: Header::default(),
+            random_index: 7,
+            live: cxx::SharedPtr::null(),
+        };
+        let file = Entry {
+            event: Event::File,
+            path: b"chart.txt".to_vec(),
+            message: String::new(),
+        };
+        let mut headers = Vec::new();
+        for mtime in [0, 41, 42] {
+            cached.header.mtime = mtime;
+            reader.stop = mtime == 42;
+            assert!(visit(&mut reader, &file, Some(&mut cached), &mut headers).unwrap());
+            assert_eq!(cached.header.mtime, mtime);
+        }
+        assert_eq!(headers.len(), 3);
+        for event in [Event::DepthLimit, Event::Ignored] {
+            let item = Entry {
+                event,
+                path: b"folder/._backup.txt".to_vec(),
+                message: String::new(),
+            };
+            assert!(!visit(&mut reader, &item, None, &mut headers).unwrap());
+        }
+        assert_eq!(reader.rows, 3);
+        assert_eq!(headers.len(), 3);
     }
 
     #[test]

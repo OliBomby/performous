@@ -1,7 +1,4 @@
-use performous_core::library::{
-    ffi::{Event, Header},
-    read_cache, save_cache, scan,
-};
+use performous_core::library::{Event, ffi::Header, read_cache, save_cache, scan};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;

@@ -5,7 +5,6 @@
 #include <cstdlib>
 
 namespace library {
-	struct Entry;
 	struct Cached;
 	struct Header;
 
@@ -17,7 +16,8 @@ namespace library {
 	struct Visitor {
 		virtual ~Visitor() = default;
 		virtual rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const>) const = 0;
-		virtual bool visit(rust::Slice<std::uint8_t const> root, Entry const&, rust::Slice<Cached>, rust::Vec<Header>&) = 0;
+		virtual bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const = 0;
+		virtual bool publish_file(rust::Slice<std::uint8_t const> path, rust::Slice<Cached>, rust::Vec<Header>&) = 0;
 		virtual void export_list() = 0;
 	};
 }

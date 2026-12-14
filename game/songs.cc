@@ -61,36 +61,22 @@ struct Songs::FolderVisitor final : library::Visitor {
 
 	void export_list() override { songs.dumpSongs_internal(); }
 
-	bool visit(rust::Slice<std::uint8_t const> root, library::Entry const& entry, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
-		if (entry.event == library::Event::Error) {
-			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", assets::path(root), std::string(entry.message));
-			return false;
-		}
+	bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const override {
+		// Preserve the platform-specific file clock used in existing caches.
+		return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;
+	}
+
+	bool publish_file(rust::Slice<std::uint8_t const> path, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
 		try {
-			auto p = assets::path({entry.path.data(), entry.path.size()});
-			if (entry.event == library::Event::DepthLimit) {
-				SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", p);
-				return false;
-			}
-			if (entry.event == library::Event::Ignored) {
-				SpdLogger::debug(LogSystem::SONGS, "Ignoring metadata/backup file {}", p.filename().string());
-				return false;
-			}
+			auto p = assets::path(path);
 			SongPtr song;
 			std::unique_lock<std::mutex> duplicateLock;
 			if (!match.empty()) {
 				auto& cached = match[0];
-				if (cached.header.mtime != 0 && cached.header.mtime == fs::last_write_time(p).time_since_epoch().count()) {
-					// A repeated search path can reference an already published
-					// song. Synchronize its metadata with the screen in that case.
-					if (cached.live) duplicateLock = songs.lockBrowser();
-					else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
-					song = cached.live;
-				} else {
-					SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
-				}
-			} else {
-				SpdLogger::info(LogSystem::SONGS, "Found song={}, which was not present in the cache.", p);
+				// A repeated root may share a song already used by the browser.
+				if (cached.live) duplicateLock = songs.lockBrowser();
+				else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
+				song = cached.live;
 			}
 			if (!song) song = std::make_shared<Song>(p.parent_path(), p);
 
@@ -107,8 +93,6 @@ struct Songs::FolderVisitor final : library::Visitor {
 			return true;
 		} catch (SongParserException const& e) {
 			SpdLogger::warn(LogSystem::SONGS, "{}", e);
-		} catch (std::exception const& e) {
-			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", assets::path(root), e.what());
 		}
 		return false;
 	}

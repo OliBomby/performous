@@ -2,7 +2,8 @@
 //! Only the loader accesses Refresh. The desktop holds its list lock across
 //! Store calls, and its browser lock while using a published song's metadata.
 use super::{
-    ffi::{Cache, Cached, Entry, Event, Header, Live, Song},
+    Entry, Event,
+    ffi::{Cache, Cached, Header, Live, Song},
     save_cache,
 };
 use cxx::SharedPtr;

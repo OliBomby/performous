@@ -16,7 +16,7 @@ mod scan;
 mod store;
 pub use cache::{read_cache, save_cache};
 pub use media::discover;
-pub use scan::{Scan, folders, scan};
+pub use scan::{Entry, Event, Scan, folders, scan};
 pub(crate) use scan::{native_path, path};
 pub use store::{Progress, Refresh, Store, progress, refresh, store};
 
@@ -66,10 +66,10 @@ pub mod ffi {
         fn song_random_index() -> i32;
         fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
         fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
-        fn visit(
+        fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
+        fn publish_file(
             self: Pin<&mut Visitor>,
-            root: &[u8],
-            entry: &Entry,
+            path: &[u8],
             cached: &mut [Cached],
             headers: &mut Vec<Header>,
         ) -> Result<bool>;
@@ -165,22 +165,6 @@ pub mod ffi {
     struct Cache {
         songs: Vec<Header>,
         skipped: usize,
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    enum Event {
-        File,
-        Ignored,
-        DepthLimit,
-        Error,
-        Done,
-        Continue,
-    }
-
-    struct Entry {
-        event: Event,
-        path: Vec<u8>,
-        message: String,
     }
 
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
