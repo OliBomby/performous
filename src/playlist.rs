@@ -1,6 +1,9 @@
 //! Queue operations from the song browser, playlist menu and web server.
 //! The host locks the queue and keeps song objects opaque to Rust.
 
+mod view;
+pub use view::{List, list};
+
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "playlist")]
 pub mod ffi {
@@ -10,6 +13,9 @@ pub mod ffi {
         type NavButton = crate::input::ffi::NavButton;
         #[namespace = "input"]
         type NavMenu = crate::input::ffi::NavMenu;
+        include!("performous-core/src/menu.rs.h");
+        #[namespace = "menus"]
+        type Layout = crate::menu::ffi::Layout;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song;
@@ -33,6 +39,38 @@ pub mod ffi {
     struct Viewer {
         interrupted: bool,
     }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Choice {
+        Continue,
+        Add,
+        Shuffle,
+        Clear,
+        Start,
+        PlayFirst,
+        Remove,
+        MoveUp,
+        MoveDown,
+        Back,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Effect {
+        Idle,
+        Show,
+        Pause,
+        Browse,
+        Shuffle,
+        Clear,
+        PlayNext,
+        Play,
+        Remove,
+        Swap,
+    }
+    #[derive(Debug)]
+    struct Command {
+        effect: Effect,
+        index: u32,
+        other: u32,
+    }
     #[derive(Default)]
     struct Schedule {
         seconds: f32,
@@ -44,8 +82,17 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn handle(self: &mut Viewer, button: NavButton, axis: NavMenu, overlay: bool) -> Action;
-        fn timed_out(self: &Viewer, remaining: f64) -> bool;
+        type List;
+        fn list() -> Box<List>;
+        fn enter(self: &mut List, timeout: u32, autoplay: bool, empty: bool) -> bool;
+        fn clear(self: &mut List);
+        fn expired(self: &List) -> bool;
+        fn rebuild(self: &mut List, titles: Vec<String>);
+        fn titles(self: &List) -> &[String];
+        fn choices(self: &List) -> &[Choice];
+        fn selected(self: &List) -> u32;
+        fn layout(self: &List) -> Layout;
+        fn navigate(self: &mut List, button: NavButton, axis: NavMenu, count: usize) -> Command;
         fn caption(
             self: &mut Schedule,
             number: u32,

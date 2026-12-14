@@ -618,6 +618,17 @@ from 20.66 to 21.24 microseconds and file time from 6.87 to 7.80 ms.
 Their p95 times increased from 30.20 to 31.19 microseconds and 8.16 to
 8.96 ms respectively. These measurements exclude drawing and input polling.
 
+### Playlist viewer
+
+Rust owns the playlist screen countdown, row captions, list and popup
+selection, available commands and move destinations. A remote queue edit
+can reset the underlying list while the popup keeps its original song
+index. The queue checks each edit against its current length. The desktop
+still provides translations, queue locking, shuffle, rendering and media.
+The 59 sampled playlist frames and selected rows matched the original.
+All 227 Rust tests passed on stable and 1.88, Clippy passed, and all 293
+Linux desktop tests passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

@@ -21,17 +21,12 @@ void ScreenPlaylist::enter() {
 		}
 	}
 	m_audio.togglePause();
-	if (getGame().getCurrentPlayList().isEmpty()) {
-		if(!config["game/autoplay"].b()) {
-			getGame().activateScreen("Songs");
-		}
+	if (m_viewer->enter(config["game/playlist_screen_timeout"].ui(), config["game/autoplay"].b(),
+			getGame().getCurrentPlayList().isEmpty())) {
+		getGame().activateScreen("Songs");
 	}
-	m_viewer = {};
-	m_nextTimer.setValue(config["game/playlist_screen_timeout"].ui());
-	overlay_menu.close();
 	getGame().loading(_("Loading song timestamps..."), 0.2f);
 	createSongListMenu();
-	songlist_menu.open();
 	reloadGL();
 }
 
@@ -47,7 +42,7 @@ void ScreenPlaylist::reloadGL() {
 
 void ScreenPlaylist::exit() {
 	overlay_menu.clear();
-	songlist_menu.clear();
+	m_viewer->clear();
 	m_menuTheme.reset();
 	theme.reset();
 	m_audio.togglePause();
@@ -57,16 +52,30 @@ void ScreenPlaylist::exit() {
 
 
 void ScreenPlaylist::manageEvent(input::NavEvent const& event) {
-	using playlist::Action;
-	Menu& menu = overlay_menu.isOpen() ? overlay_menu : songlist_menu;
-	switch (m_viewer.handle(event.button, event.menu, overlay_menu.isOpen())) {
-		case Action::Close: overlay_menu.close(); break;
-		case Action::Options: createEscMenu(); overlay_menu.open(); break;
-		case Action::Pause: m_audio.togglePause(); break;
-		case Action::Activate: menu.action(getGame()); break;
-		case Action::Previous: menu.move(-1); break;
-		case Action::Next: menu.move(1); break;
-		case Action::Idle: break;
+	using playlist::Effect;
+	auto& game = getGame();
+	auto& queue = game.getCurrentPlayList();
+	auto command = m_viewer->navigate(event.button, event.menu, queue.size());
+	switch (command.effect) {
+		case Effect::Idle: break;
+		case Effect::Pause: m_audio.togglePause(); break;
+		case Effect::Show: showOptions(); break;
+		case Effect::PlayNext: playNext(); break;
+		case Effect::Play:
+			if (auto next = queue.getSong(command.index)) {
+				dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(next);
+				game.activateScreen("Sing");
+			}
+			break;
+		case Effect::Shuffle: queue.shuffle(); createSongListMenu(); break;
+		case Effect::Swap: queue.swap(command.index, command.other); createSongListMenu(); break;
+		case Effect::Remove:
+			queue.removeSong(command.index);
+			if (queue.isEmpty()) game.activateScreen("Songs");
+			else createSongListMenu();
+			break;
+		case Effect::Clear: queue.clear(); [[fallthrough]];
+		case Effect::Browse: game.activateScreen("Songs"); break;
 	}
 }
 
@@ -98,11 +107,12 @@ void ScreenPlaylist::draw() {
 		if (!path.empty()) m_background = std::make_unique<Texture>(path);
 	}
 	if (m_background) m_background->draw(window);
-	if (m_viewer.timed_out(m_nextTimer.get()) && !playNext()) return;
+	if (m_viewer->expired() && !playNext()) return;
 	if (m_cam && config["graphic/webcam"].b()) m_cam->render();
 	draw_menu_options();
 	//menu on top of everything
-	if (overlay_menu.isOpen()) {
+	if (!m_viewer->choices().empty()) {
+		overlay_menu.select(m_viewer->selected());
 		overlay_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
 	}
 	if (getGame().getCurrentPlayList().takeRemoteEdit()) createSongListMenu();
@@ -120,62 +130,36 @@ void ScreenPlaylist::draw() {
 	}
 }
 
-void ScreenPlaylist::createEscMenu() {
+void ScreenPlaylist::showOptions() {
+	using playlist::Choice;
 	overlay_menu.clear();
-	overlay_menu.add(MenuOption(_("Continue"), _("Continue playing"))).call([this]() {
-		playNext();
-	});
-	overlay_menu.add(MenuOption(_("Add songs"), _("Open the song browser to add more songs"))).screen("Songs");
-	overlay_menu.add(MenuOption(_("Shuffle"), _("Randomize the order of the playlist"))).call([this]() {
-		getGame().getCurrentPlayList().shuffle();
-		overlay_menu.close();
-		createSongListMenu();
-	});
-	overlay_menu.add(MenuOption(_("Clear and exit"), _("Remove all the songs from the list"))).call([this]() {
-		getGame().getCurrentPlayList().clear();
-		overlay_menu.close();
-		getGame().activateScreen("Songs");
-	});
-	overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))).call([this]() {
-		overlay_menu.close();
-	});
+	for (auto choice: m_viewer->choices()) {
+		switch (choice) {
+			case Choice::Continue: overlay_menu.add(MenuOption(_("Continue"), _("Continue playing"))); break;
+			case Choice::Add: overlay_menu.add(MenuOption(_("Add songs"), _("Open the song browser to add more songs"))); break;
+			case Choice::Shuffle: overlay_menu.add(MenuOption(_("Shuffle"), _("Randomize the order of the playlist"))); break;
+			case Choice::Clear: overlay_menu.add(MenuOption(_("Clear and exit"), _("Remove all the songs from the list"))); break;
+			case Choice::Start: overlay_menu.add(MenuOption(_("Continue"), _("Start the song already!"))); break;
+			case Choice::PlayFirst: overlay_menu.add(MenuOption(_("Play first"), _("Ignore the playlist's order and play this song first"))); break;
+			case Choice::Remove: overlay_menu.add(MenuOption(_("Remove"), _("Remove this song from the list"))); break;
+			case Choice::MoveUp: overlay_menu.add(MenuOption(_("Move up"), _("Move this song up the list"))); break;
+			case Choice::MoveDown: overlay_menu.add(MenuOption(_("Move down"), _("Move this song down the list"))); break;
+			case Choice::Back: overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))); break;
+		}
+	}
 }
 
 void ScreenPlaylist::draw_menu_options() {
 	auto& window = getGame().getWindow();
-	auto const& opts = songlist_menu.getOptions();
-	auto depth = m_submenuAnim.get();
-	auto list = songlist_menu.layout(menus::Style::Playlist, depth, m_selAnim.get());
-	float wcounter = 0.0f;
-	for (std::size_t i = 0; i < list.count; ++i) {
-		auto const& row = list.rows[i];
-		auto const& opt = opts.at(row.index);
-		ColorTrans fade(window, Color::alpha(list.alpha));
-		if (row.selected) {
-			// Draw the text, dim if option not available
-			{
-				ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-				theme->option_selected.dimensions.left(list.x).center(row.y);
-				theme->option_selected.draw(window, opt.getName());
-			}
-			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * list.margin); // Calculate the widest entry
-			// If this is a config item, show the value below
-			if (opt.type == MenuOption::Type::CHANGE_VALUE) {
-				theme->option_selected.dimensions.left(list.x + list.margin).center(list.value_y);
-				theme->option_selected.draw(window, "<  " + opt.value->getValue() + "  >");
-			}
-
-		// Regular option (not selected)
-		} else {
-			std::string title = opt.getName();
-			SvgTxtTheme& txt = getTextObject(title);
-			ColorTrans c(window, Color::alpha(opt.isActive() ? 1.0f : 0.5f));
-			txt.dimensions.left(list.x).center(row.y);
-			txt.draw(window, title);
-			wcounter = std::max(wcounter, txt.w() + 2.0f * list.margin); // Calculate the widest entry
-		}
+	auto titles = m_viewer->titles();
+	auto layout = m_viewer->layout();
+	for (std::size_t i = 0; i < layout.count; ++i) {
+		auto const& row = layout.rows[i];
+		auto title = std::string(titles.at(row.index));
+		auto& text = row.selected ? theme->option_selected : getTextObject(title);
+		text.dimensions.left(layout.x).center(row.y);
+		text.draw(window, title);
 	}
-	songlist_menu.dimensions.stretch(wcounter, 1.0f);
 }
 
 SvgTxtTheme& ScreenPlaylist::getTextObject(std::string const& txt) {
@@ -186,69 +170,16 @@ SvgTxtTheme& ScreenPlaylist::getTextObject(std::string const& txt) {
 }
 
 void ScreenPlaylist::createSongListMenu() {
-	unsigned count = 1;
-	songlist_menu.clear();
 	auto currentList = getGame().getCurrentPlayList().snapshot();
 	playlist::Schedule schedule{};
 	auto timeout = config["game/playlist_screen_timeout"].ui();
+	rust::Vec<rust::String> titles;
+	titles.reserve(currentList->size() + 1);
+	unsigned count = 1;
 	for (auto const& song: *currentList) {
-		auto songinfo = schedule.caption(count, song->artist, song->title, song->getDurationSeconds(), timeout);
-		songlist_menu.add(MenuOption(_(songinfo.c_str()),_("Press enter to view song options"))).call([this, count]() {
-			createSongMenu(count);
-			overlay_menu.open();
-		});
-		count++;
+		auto songinfo = schedule.caption(count++, song->artist, song->title, song->getDurationSeconds(), timeout);
+		titles.push_back(_(songinfo.c_str()));
 	}
-	songlist_menu.add(MenuOption(_("View more options"),_("View general playlist settings"))).call([this]() {
-		createEscMenu();
-		overlay_menu.open();
-	});
-}
-
-void ScreenPlaylist::createSongMenu(unsigned songNumber) {
-	overlay_menu.clear();
-	std::string firstOption = songNumber >= 2 ? _("Play first") : _("Continue");
-	std::string firstDesc = songNumber >= 2 ?
-		_("Ignore the playlist's order and play this song first") :
-		_("Start the song already!");
-
-	auto& game = getGame();
-
-	overlay_menu.add(MenuOption(firstOption, firstDesc)).call([songNumber, &game]() {
-		Screen* s = game.getScreen("Sing");
-		ScreenSing* ss = dynamic_cast<ScreenSing*>(s);
-		assert(ss);
-		if (auto next = game.getCurrentPlayList().getSong(songNumber - 1u)) {
-			ss->setSong(next);
-			game.activateScreen("Sing");
-		}
-	});
-	overlay_menu.add(MenuOption(_("Remove"), _("Remove this song from the list"))).call([this, songNumber]() {
-		// Minus 1 so it doesn´t remove #2 when you´ve selected #1
-		getGame().getCurrentPlayList().removeSong(songNumber - 1u);
-		overlay_menu.close();
-		if (getGame().getCurrentPlayList().isEmpty()) {
-			getGame().activateScreen("Songs");
-		} else {
-			createSongListMenu();
-		}
-	});
-	if (songNumber >= 2u) { //can't move up first song
-		overlay_menu.add(MenuOption(_("Move up"), _("Move this song up the list"))).call([this, songNumber]() {
-			getGame().getCurrentPlayList().swap(songNumber -1u, songNumber -2u);
-			createSongListMenu();
-			overlay_menu.close();
-		});
-	}
-	unsigned size = static_cast<unsigned>(getGame().getCurrentPlayList().size());
-	if (songNumber < size) { //can't move down the last song
-		overlay_menu.add(MenuOption(_("Move down"), _("Move this song down the list"))).call([this, songNumber]() {
-			getGame().getCurrentPlayList().swap(songNumber -1, songNumber);
-			createSongListMenu();
-			overlay_menu.close();
-		});
-	}
-	overlay_menu.add(MenuOption(_("Back"), _("Back to playlist viewer"))).call([this]() {
-		overlay_menu.close();
-	});
+	titles.push_back(_("View more options"));
+	m_viewer->rebuild(std::move(titles));
 }

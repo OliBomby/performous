@@ -36,24 +36,19 @@ public:
 	void reloadGL();
 private:
 	Menu overlay_menu;
-	Menu songlist_menu;
-	AnimValue m_selAnim;
-	AnimValue m_submenuAnim;
 	Audio& m_audio;
 	Songs& m_songs;
 	void createSongListMenu();
-	void createEscMenu();
-	void createSongMenu(unsigned songNumber);
+	void showOptions();
 	Backgrounds& m_backgrounds;
 	SongCovers m_covers;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	std::unique_ptr<ThemePlaylistScreen> theme;
 	std::unique_ptr<Texture> m_background;
 	SvgTxtTheme& getTextObject(std::string const& txt);
-	AnimValue m_nextTimer;
 	void draw_menu_options();
 	bool playNext();
-	playlist::Viewer m_viewer{};
+	rust::Box<playlist::List> m_viewer = playlist::list();
 	std::unique_ptr<Webcam> m_cam;
 };
 

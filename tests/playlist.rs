@@ -58,3 +58,100 @@ fn cover_positions_stay_fixed_as_queue_grows() {
         }
     }
 }
+
+#[test]
+fn playlist_popup_choices_and_move_targets_follow_the_displayed_row() {
+    use performous_core::{
+        input::ffi::{NavButton as B, NavMenu as M},
+        playlist::{
+            ffi::{Choice as C, Effect as E},
+            list,
+        },
+    };
+    for (row, choices) in [
+        (0, vec![C::Start, C::Remove, C::MoveDown, C::Back]),
+        (
+            1,
+            vec![C::PlayFirst, C::Remove, C::MoveUp, C::MoveDown, C::Back],
+        ),
+        (2, vec![C::PlayFirst, C::Remove, C::MoveUp, C::Back]),
+        (3, vec![C::Continue, C::Add, C::Shuffle, C::Clear, C::Back]),
+    ] {
+        for (i, &item) in choices.iter().enumerate() {
+            let mut view = list();
+            view.rebuild(vec![
+                "One".into(),
+                "Two".into(),
+                "Three".into(),
+                "More".into(),
+            ]);
+            for _ in 0..row {
+                view.navigate(B::NONE, M::B_NEXT, 3);
+            }
+            assert_eq!(view.selected(), row);
+            assert_eq!(view.navigate(B::START, M::NONE, 3).effect, E::Show);
+            assert_eq!(view.choices(), choices);
+            for _ in 0..i {
+                view.navigate(B::NONE, M::A_NEXT, 3);
+            }
+            let action = view.navigate(B::START, M::NONE, 3);
+            let expected = match item {
+                C::Start | C::PlayFirst => E::Play,
+                C::Continue => E::PlayNext,
+                C::Remove => E::Remove,
+                C::MoveUp | C::MoveDown => E::Swap,
+                C::Add => E::Browse,
+                C::Shuffle => E::Shuffle,
+                C::Clear => E::Clear,
+                C::Back => E::Idle,
+                _ => unreachable!(),
+            };
+            assert_eq!(action.effect, expected);
+            if row != 3 {
+                assert_eq!(action.index, row);
+            }
+            if item == C::MoveUp {
+                assert_eq!(action.other, row - 1);
+            }
+            if item == C::MoveDown {
+                assert_eq!(action.other, row + 1);
+            }
+            assert_eq!(
+                view.choices().is_empty(),
+                !matches!(expected, E::Play | E::PlayNext)
+            );
+        }
+    }
+}
+
+#[test]
+fn playlist_rebuild_resets_underlying_selection_only() {
+    use performous_core::{
+        input::ffi::{NavButton as B, NavMenu as M},
+        playlist::{
+            ffi::{Choice as C, Effect as E},
+            list,
+        },
+    };
+    let mut view = list();
+    view.rebuild((0..12).map(|i| i.to_string()).collect());
+    for _ in 0..9 {
+        view.navigate(B::NONE, M::A_NEXT, 11);
+    }
+    let layout = view.layout();
+    assert_eq!(layout.count, 7);
+    assert_eq!(layout.rows[0].index, 5);
+    assert!(layout.rows[4].selected);
+    view.navigate(B::START, M::NONE, 11);
+    view.navigate(B::NONE, M::A_NEXT, 11);
+    view.rebuild(vec!["More".into()]);
+    assert_eq!(view.layout().count, 1);
+    assert_eq!(view.choices()[view.selected() as usize], C::Remove);
+    let stale = view.navigate(B::START, M::NONE, 0);
+    assert_eq!((stale.effect, stale.index), (E::Remove, 9));
+    assert_eq!(view.selected(), 0);
+    view.navigate(B::CANCEL, M::NONE, 0);
+    assert_eq!(view.choices().first(), Some(&C::Continue));
+    view.navigate(B::CANCEL, M::NONE, 0);
+    assert!(view.choices().is_empty());
+}
