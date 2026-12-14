@@ -2,6 +2,7 @@
 //! is independent, so a change can be observed without locking or allocating.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
+static SVG_LOD: AtomicU32 = AtomicU32::new(1.5_f32.to_bits());
 static MUSIC: AtomicU32 = AtomicU32::new(0);
 static PREVIEW: AtomicU32 = AtomicU32::new(0);
 static EFFECT: AtomicU32 = AtomicU32::new(0);
@@ -13,6 +14,7 @@ static PLAYLIST_TIMEOUT: AtomicU32 = AtomicU32::new(0);
 
 pub fn publish(name: &str, value: f64) {
     match name {
+        "graphic/svg_lod" => SVG_LOD.store((value as f32).to_bits(), Relaxed),
         "audio/music_volume" => MUSIC.store(value as u32, Relaxed),
         "audio/preview_volume" => PREVIEW.store(value as u32, Relaxed),
         "audio/fail_volume" => EFFECT.store(value as u32, Relaxed),
@@ -23,6 +25,10 @@ pub fn publish(name: &str, value: f64) {
         "game/playlist_screen_timeout" => PLAYLIST_TIMEOUT.store(value as u32, Relaxed),
         _ => {}
     }
+}
+
+pub fn svg_lod() -> f32 {
+    f32::from_bits(SVG_LOD.load(Relaxed))
 }
 
 pub fn music_volume(preview: bool) -> u32 {

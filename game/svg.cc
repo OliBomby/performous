@@ -1,7 +1,7 @@
 ﻿#include "svg.hh"
 
 #include "svg_cache.hh"
-#include "configuration.hh"
+#include "performous-core/src/settings.rs.h"
 #include "image.hh"
 #include "log.hh"
 
@@ -15,7 +15,7 @@
 #endif
 
 void loadSVG(Bitmap& bitmap, fs::path const& filename) {
-	float factor = config["graphic/svg_lod"].f();
+	float factor = settings::svg_lod();
 	// Try to load a cached PNG instead
 	if (svgCache::loadSVG(bitmap, filename, factor)) return;
 	SpdLogger::debug(LogSystem::IMAGE, "Loading SVG file, path={}.", filename);
@@ -44,16 +44,14 @@ void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 		svg_width = svg_rect.width;
 		svg_height = svg_rect.height;
 	}
-	bitmap.resize(static_cast<unsigned>(svg_width * factor + 0.5f), static_cast<unsigned>(svg_height * factor + 0.5f));
+	auto size = images::svg_size(svg_width, svg_height, factor, true);
 #else //functions are deprecated since 2.46
 	// Get SVG dimensions
 	RsvgDimensionData svgDimension;
 	rsvg_handle_get_dimensions(svgHandle.get(), &svgDimension);
-	// Prepare the pixel buffer
-	float width = static_cast<float>(svgDimension.width)*factor;
-	float height = static_cast<float>(svgDimension.height)*factor;
-	bitmap.resize(static_cast<unsigned>(width), static_cast<unsigned>(height));
+	auto size = images::svg_size(svgDimension.width, svgDimension.height, factor, false);
 #endif
+	bitmap.resize(size.width, size.height);
 	bitmap.fmt = pix::Format::INT_ARGB;
 	bitmap.linearPremul = true;
 	// Raster with Cairo
@@ -68,12 +66,8 @@ void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 #else
 	rsvg_handle_render_cairo(svgHandle.get(), dc.get());
 #endif
-	// Change byte order from BGRA to RGBA
-	for (std::uint32_t *ptr = reinterpret_cast<std::uint32_t*>(bitmap.buf.data()), *end = ptr + bitmap.buf.size() / 4; ptr < end; ++ptr) {
-		std::uint8_t* pixel = reinterpret_cast<std::uint8_t*>(ptr);
-		std::uint8_t r = pixel[2], g = pixel[1], b = pixel[0], a = pixel[3];
-		pixel[0] = r; pixel[1] = g; pixel[2] = b; pixel[3] = a;
-	}
+	cairo_surface_flush(surface.get());
+	images::rgba_from_bgra({bitmap.buf.data(), bitmap.buf.size()});
 	bitmap.fmt = pix::Format::CHAR_RGBA;
 	// Write to cache so that it can be loaded faster the next time
 	fs::path cache_filename = svgCache::constructSVGCacheFileName(filename, factor);

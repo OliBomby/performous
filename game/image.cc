@@ -11,7 +11,6 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
-#include <array>
 
 namespace {
 	rust::Vec<std::uint8_t> readFile(fs::path const& filename) {
@@ -24,23 +23,6 @@ namespace {
 
 	void writePngHelper(png_structp pngPtr, png_bytep data, png_size_t length) {
 		static_cast<std::ostream*>(png_get_io_ptr(pngPtr))->write((char*)data, static_cast<std::streamsize>(length));
-	}
-
-	void readPngHelper(png_structp pngPtr, png_bytep data, png_size_t length) {
-		static_cast<std::istream*>(png_get_io_ptr(pngPtr))->read((char*)data, static_cast<std::streamsize>(length));
-	}
-	void loadPNG_internal(png_structp pngPtr, png_infop infoPtr, std::ifstream& file, Bitmap& bitmap, std::vector<png_bytep>& rows) {
-		if (setjmp(png_jmpbuf(pngPtr))) throw std::runtime_error("Reading PNG failed");
-		png_set_read_fn(pngPtr,(png_voidp)&file, readPngHelper);
-		png_read_info(pngPtr, infoPtr);
-		png_set_expand(pngPtr);  // Expand everything to RGB(A)
-		png_set_strip_16(pngPtr);  // Strip everything down to 8 bit/component
-		png_set_gray_to_rgb(pngPtr);  // Convert even grayscale to RGB(A)
-		png_set_filler(pngPtr, 0xFF, PNG_FILLER_AFTER); // Add alpha channel if it is missing
-		bitmap.resize(png_get_image_width(pngPtr, infoPtr), png_get_image_height(pngPtr, infoPtr));
-		rows.resize(bitmap.height);
-		for (unsigned y = 0; y < bitmap.height; ++y) rows[y] = reinterpret_cast<png_bytep>(&bitmap.buf[std::size_t{y} * bitmap.width * 4]);
-		png_read_image(pngPtr, &rows[0]);
 	}
 
 	static void writePNG_internal(png_structp pngPtr, png_infop infoPtr, std::ofstream& file, unsigned w, unsigned h, int colorType, std::vector<png_bytep>& rows) {
@@ -150,20 +132,15 @@ void loadPNG(Bitmap& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading PNG file, path={}", filename);
 	// A hack to assume linear premultiplied data if file extension is .premul.png (used for cached SVGs)
 	if (filename.stem().extension() == "premul") bitmap.linearPremul = true;
-	std::ifstream file(filename.string(), std::ios::binary);
-	png_structp pngPtr = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-	if (!pngPtr) throw std::runtime_error("png_create_read_struct failed");
-	png_infop infoPtr = nullptr;
-	struct Cleanup {
-		png_structpp pngPP;
-		png_infopp infoPP;
-		Cleanup(png_structp& pngP, png_infop& infoP): pngPP(&pngP), infoPP(&infoP) {}
-		~Cleanup() { png_destroy_read_struct(pngPP, infoPP, (png_infopp)nullptr); }
-	} cleanup(pngPtr, infoPtr);
-	infoPtr = png_create_info_struct(pngPtr);
-	if (!infoPtr) throw std::runtime_error("png_create_info_struct failed");
-	std::vector<png_bytep> rows;
-	loadPNG_internal(pngPtr, infoPtr, file, bitmap, rows);
+	try {
+		auto png = images::open_png(assets::bytes(filename.u8string()));
+		auto size = png->size();
+		bitmap.resize(size.width, size.height);
+		png->decode({bitmap.buf.data(), bitmap.buf.size()});
+	} catch (std::exception const&) {
+		bitmap = Bitmap();
+		throw std::runtime_error("Reading PNG failed");
+	}
 }
 
 void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
@@ -200,150 +177,31 @@ void loadJPEG(Bitmap& bitmap, fs::path const& filename) {
 	jpeg_destroy_decompress(&cinfo);
 }
 
-/**
-  * \brief    Load a WEBP image from the given filename.  Throws a std::runtime_error on any error
-  *
-  * \note     The support for WebP is compile-time optional.  If the library is found, it is 
-  *           used, otherwise this function is stubbed-out to simply raise an error.
-  *
-  * \param[out] bitmap    Target obejct for the pixel data
-  * \param[in]  filename  Path to load the image from
-  *
-  */
 void loadWEBP(Bitmap& bitmap, fs::path const& filename) {
 	SpdLogger::debug(LogSystem::IMAGE, "Loading WEBP file, path={}", filename);
-    static WebPDecoderConfig webpConfig;
-    static bool webpConfigured{false};
-
-	if (!webpConfigured)
-	{
-		// The WEBP decoder needs a pre-configuration step
-		if (!WebPInitDecoderConfig(&webpConfig))
-		{
-			throw std::runtime_error("Failed to Initialise WEBP Decoder");
-		}
-		webpConfigured = true;  // configured OK
-	}
-
-	auto webpData = readFile(filename);
-	int width;
-	int height;
-	if (!WebPGetInfo(webpData.data(), webpData.size(), &width, &height) || !(width > 0 && height > 0))
-	{
-		throw std::runtime_error("Failed Checking WEBP file"); // The image loader only catches std::runtime_error
-	}
-
-	std::uint8_t *rawPixelData = WebPDecodeRGBA(webpData.data(), webpData.size(), &width, &height);
-	if (rawPixelData)
-	{
-		unsigned width_u = static_cast<unsigned>(width);  // MacOS build needs unsigned
-		unsigned height_u = static_cast<unsigned>(height);
-		bitmap.resize(width_u, height_u); 
-		std::memcpy(bitmap.data(), rawPixelData, 4*width_u*height_u);
-		WebPFree(rawPixelData); 
-		return; // all ok
-	}
-	else
-	{
+	auto data = readFile(filename);
+	int width, height;
+	if (!WebPGetInfo(data.data(), data.size(), &width, &height) || width <= 0 || height <= 0)
+		throw std::runtime_error("Failed Checking WEBP file");
+	bitmap.resize(static_cast<unsigned>(width), static_cast<unsigned>(height));
+	if (!WebPDecodeRGBAInto(data.data(), data.size(), bitmap.buf.data(), bitmap.buf.size(), width * 4))
 		throw std::runtime_error("Failed Decoding WEBP file");
-	}
-}
-  
-/**  
-  * \brief    Given a filename, look inside the file to determine what sort of image it is
-  *
-  * \note     Magic Numbers listed in https://en.wikipedia.org/wiki/List_of_file_signatures
-  * \returns  ImageType, or ImageType::UNKNOWN
-  */
-ImageType getImageType(const std::string &filePath) 
-{
-	std::ifstream fin(filePath, std::ios::binary);
-	std::array<unsigned char, 12> buffer{};
-	
-	if (fin) {
-		// reading the first 12 bytes of the file into the buffer
-		fin.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
-		if (static_cast<size_t>(fin.gcount()) < buffer.size()) {
-			return ImageType::UNKNOWN;
-		}
-	}
-
-	auto match = [](const auto& buf, const std::vector<unsigned char>& sig, size_t offset = 0) {
-		return std::equal(sig.begin(), sig.end(), buf.begin() + offset);
-	};
-
-	if (match(buffer, {0xff, 0xd8})) 
-		return ImageType::JPEG;
-
-	if (match(buffer, {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}))
-		return ImageType::PNG;
-
-	// WebP "magic number" is split in two, but the first part "RIFF" is common for different
-	// files, so we must check both parts
-	if (match(buffer, {0x52, 0x49, 0x46, 0x46}) && match(buffer, {0x57, 0x45, 0x42, 0x50}, 8))
-		return ImageType::WEBP;
-
-	if(match(buffer, {0x47, 0x49, 0x46, 0x38, 0x37, 0x61}) || match(buffer, {0x47, 0x49, 0x46, 0x38, 0x39, 0x61}))
-		return ImageType::GIF;  // GIF87a, GIF89a
-
-	if(match(buffer, {0x00, 0x00, 0x01, 0x00}))
-		return ImageType::ICON;  // Windows icon file
-
-	if(match(buffer, {0x42, 0x4D}))
-		return ImageType::BMP;  // Windows bmp/dib file
-
-	// SVG is multiline text
-	fin.seekg(0, std::ios::beg);
-	std::string line;
-	while (std::getline(fin, line)) {
-		if (line.find("<svg") != std::string::npos) {
-			return ImageType::SVG;
-		}
-	}
-
-	// TIFF images; GIMP xcf; newer versions of JPEG; many more?
-
-	// If we reach here, the file is not recognized
-	return ImageType::UNKNOWN;
 }
 
-/**
-  * \returns The Image MIME type of the given file, or "application/octet-stream"
-  */
-const std::string &getImageMimeType(const std::string &filePath) 
-{
-	ImageType imType = getImageType(filePath);
-	if ( imType >= ImageType::BMP && imType < ImageType::_INVALID )
-		return ImageTypeMime[static_cast<size_t>(imType)];
-	return ImageTypeMime[static_cast<size_t>(ImageType::UNKNOWN)];
+ImageType getImageType(fs::path const& path) {
+	return images::identify(assets::bytes(path.u8string()));
 }
 
-void Bitmap::crop(const unsigned width, const unsigned height, const unsigned x, const unsigned y) {
+std::string getImageMimeType(fs::path const& path) {
+	return std::string(images::mime(getImageType(path)));
+}
+
+void Bitmap::crop(unsigned width, unsigned height, unsigned x, unsigned y) {
 	if (ptr) throw std::logic_error("Cannot Bitmap::crop foreign pointers.");
-	if (x + width > this->width || y+ height > this->height)
+	auto channels = fmt == pix::Format::RGB || fmt == pix::Format::BGR ? 3 : 4;
+	if (!images::crop({buf.data(), buf.size()}, {this->width, this->height},
+		{x, y, width, height}, static_cast<std::uint8_t>(channels)))
 		throw std::logic_error("Cannot crop to a size bigger then source image.");
-
-	unsigned char bpp;
-	switch (fmt) {
-	case pix::Format::INT_ARGB: bpp = 4; break; // Correct?
-	case pix::Format::BGR: bpp = 3; break;
-	case pix::Format::RGB: bpp = 3; break;
-	case pix::Format::CHAR_RGBA: bpp = 4; break;
-	default: throw std::logic_error("Unsupported picture format.");
-	}
-
-	unsigned newpos = 0;
-	for (unsigned row = y; row < y + height; row++) {
-		for (unsigned col = x; col < x + width; col++) {
-			for (unsigned char subp = 0; subp < bpp; subp++) {
-				unsigned oldpos = (row * this->width + col) * bpp + subp;
-				if (oldpos != newpos) {
-					buf[newpos] = buf[oldpos];
-				}
-				newpos++;
-			}
-		}
-	}
 	this->width = width;
 	this->height = height;
 }
@@ -352,5 +210,5 @@ void Bitmap::copyFromCairo(cairo_surface_t* surface) {
 	unsigned width = static_cast<unsigned>(cairo_image_surface_get_width(surface));
 	unsigned height = static_cast<unsigned>(cairo_image_surface_get_height(surface));
 	resize(width, height);
-	std::memcpy(&buf[0], cairo_image_surface_get_data(surface), buf.size());
+	if (!buf.empty()) std::memcpy(buf.data(), cairo_image_surface_get_data(surface), buf.size());
 }

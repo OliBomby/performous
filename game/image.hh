@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fs.hh"
+#include "performous-core/src/image.rs.h"
 #include <cairo/cairo.h>
 
 #include <algorithm>
@@ -53,12 +54,9 @@ struct Bitmap {
 	void crop(const unsigned width, const unsigned height, const unsigned x, const unsigned y);
 };
 
-enum class ImageType { UNKNOWN, BMP, GIF, ICON, PNG, JPEG, SVG, WEBP,  _INVALID };  // Types of images we can identify
-const std::vector<std::string> ImageTypeMime{ "application/octet-stream", "image/bmp", "image/gif", "image/x-icon", "image/png", "image/jpg", "image/svg+xml", "image/webp" };  // Ordering must match ImageType
-
-
-ImageType getImageType(const std::string &filePath);            ///< Looks inside the file, returning image type
-const std::string &getImageMimeType(const std::string &filePath);   ///< Looks inside the file, returning image MIME-type
+using ImageType = images::Kind;
+ImageType getImageType(fs::path const& path);
+std::string getImageMimeType(fs::path const& path);
 
 // The total number of bytes per line (stride) may be specified. By default no padding at end of line is assumed.
 void writePNG(fs::path const& filename, Bitmap const& bitmap, unsigned stride = 0);

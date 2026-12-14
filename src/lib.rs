@@ -15,6 +15,7 @@ pub mod graph;
 pub mod guitar;
 #[cfg(feature = "webserver")]
 pub mod http;
+pub mod image;
 pub mod input;
 pub mod library;
 pub mod menu;

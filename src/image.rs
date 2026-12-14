@@ -1,0 +1,243 @@
+//! Image recognition and pixel operations for textures, SVG caches and covers.
+use crate::library::path;
+use ffi::{Area, Kind, Size};
+use std::fs::File;
+use std::io::{self, BufReader, Read};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "images")]
+pub mod ffi {
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Kind {
+        #[cxx_name = "UNKNOWN"]
+        Unknown,
+        #[cxx_name = "BMP"]
+        Bmp,
+        #[cxx_name = "GIF"]
+        Gif,
+        #[cxx_name = "ICON"]
+        Icon,
+        #[cxx_name = "PNG"]
+        Png,
+        #[cxx_name = "JPEG"]
+        Jpeg,
+        #[cxx_name = "SVG"]
+        Svg,
+        #[cxx_name = "WEBP"]
+        Webp,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    struct Size {
+        width: u32,
+        height: u32,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Area {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    }
+    extern "Rust" {
+        fn identify(filename: &[u8]) -> Kind;
+        fn mime(kind: Kind) -> &'static str;
+        type Png;
+        fn open_png(filename: &[u8]) -> Result<Box<Png>>;
+        fn size(self: &Png) -> Size;
+        fn decode(self: &mut Png, pixels: &mut [u8]) -> Result<()>;
+        fn svg_size(width: f64, height: f64, factor: f32, round: bool) -> Result<Size>;
+        fn rgba_from_bgra(pixels: &mut [u8]);
+        fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool;
+    }
+}
+
+pub fn identify(filename: &[u8]) -> Kind {
+    path(filename)
+        .ok()
+        .filter(|p| p.is_file())
+        .and_then(|p| File::open(p).ok())
+        .and_then(|file| detect(file).ok())
+        .unwrap_or(Kind::Unknown)
+}
+
+fn detect(mut file: impl Read) -> io::Result<Kind> {
+    let mut buffer = [0; 8192];
+    let head = &mut buffer[..12];
+    file.read_exact(head)?;
+    if head.starts_with(&[0xff, 0xd8]) {
+        return Ok(Kind::Jpeg);
+    }
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Ok(Kind::Png);
+    }
+    if head.starts_with(b"RIFF") && &head[8..] == b"WEBP" {
+        return Ok(Kind::Webp);
+    }
+    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        return Ok(Kind::Gif);
+    }
+    if head.starts_with(&[0, 0, 1, 0]) {
+        return Ok(Kind::Icon);
+    }
+    if head.starts_with(b"BM") {
+        return Ok(Kind::Bmp);
+    }
+
+    // SVG may start after comments or a doctype. Carry the last three
+    // bytes across reads instead of storing an entire unbounded text line.
+    let mut len = 12;
+    loop {
+        if buffer[..len].windows(4).any(|s| s == b"<svg") {
+            return Ok(Kind::Svg);
+        }
+        buffer.copy_within(len - 3..len, 0);
+        let n = file.read(&mut buffer[3..])?;
+        if n == 0 {
+            return Ok(Kind::Unknown);
+        }
+        len = n + 3;
+    }
+}
+
+pub fn mime(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Bmp => "image/bmp",
+        Kind::Gif => "image/gif",
+        Kind::Icon => "image/x-icon",
+        Kind::Png => "image/png",
+        Kind::Jpeg => "image/jpg",
+        Kind::Svg => "image/svg+xml",
+        Kind::Webp => "image/webp",
+        _ => "application/octet-stream",
+    }
+}
+
+const MAX_DIMENSION: u32 = 16384;
+
+fn checked_size(width: u32, height: u32) -> io::Result<Size> {
+    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Invalid image dimensions: {width}x{height}"),
+        ));
+    }
+    Ok(Size { width, height })
+}
+
+pub fn svg_size(width: f64, height: f64, factor: f32, round: bool) -> io::Result<Size> {
+    let scale = |v: f64| {
+        if round {
+            (v * f64::from(factor) + 0.5) as u32
+        } else {
+            (v as f32 * factor) as u32
+        }
+    };
+    checked_size(scale(width), scale(height))
+}
+
+pub struct Png {
+    reader: png::Reader<BufReader<File>>,
+    size: Size,
+}
+
+pub fn open_png(filename: &[u8]) -> io::Result<Box<Png>> {
+    let path = path(filename)?;
+    if !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a regular file",
+        ));
+    }
+    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
+    let reader = decoder.read_info()?;
+    let size = checked_size(reader.info().width, reader.info().height)?;
+    Ok(Box::new(Png { reader, size }))
+}
+
+impl Png {
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// Decode directly into the upload buffer. Widen grayscale and RGB
+    /// backwards so that unread source pixels remain intact.
+    pub fn decode(&mut self, pixels: &mut [u8]) -> io::Result<()> {
+        let count = self.size.width as usize * self.size.height as usize;
+        if pixels.len() != count * 4 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Wrong PNG buffer size",
+            ));
+        }
+        let info = self.reader.next_frame(pixels)?;
+        if info.width != self.size.width
+            || info.height != self.size.height
+            || info.bit_depth != png::BitDepth::Eight
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid PNG frame layout",
+            ));
+        }
+        use png::ColorType;
+        match info.color_type {
+            ColorType::Rgba => (),
+            ColorType::Rgb => {
+                for i in (0..count).rev() {
+                    pixels.copy_within(i * 3..i * 3 + 3, i * 4);
+                    pixels[i * 4 + 3] = 255;
+                }
+            }
+            ColorType::Grayscale | ColorType::GrayscaleAlpha => {
+                let n = info.color_type.samples();
+                for i in (0..count).rev() {
+                    let gray = pixels[i * n];
+                    let alpha = if n == 2 { pixels[i * n + 1] } else { 255 };
+                    pixels[4 * i..4 * i + 4].copy_from_slice(&[gray, gray, gray, alpha]);
+                }
+            }
+            ColorType::Indexed => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Unexpanded palette",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn rgba_from_bgra(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+}
+
+pub fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool {
+    if !matches!(channels, 3 | 4)
+        || area.x > source.width
+        || area.width > source.width - area.x
+        || area.y > source.height
+        || area.height > source.height - area.y
+        || source.width > MAX_DIMENSION
+        || source.height > MAX_DIMENSION
+    {
+        return false;
+    }
+    let stride = source.width as usize * usize::from(channels);
+    if pixels.len() < stride * source.height as usize {
+        return false;
+    }
+    let len = area.width as usize * usize::from(channels);
+    let offset = area.y as usize * stride + area.x as usize * usize::from(channels);
+    for row in 0..area.height as usize {
+        let src = offset + row * stride;
+        pixels.copy_within(src..src + len, row * len);
+    }
+    true
+}

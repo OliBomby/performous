@@ -21,6 +21,7 @@ serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf"] }
 roxmltree = "0.21.1"
+png = "0.18"
 
 [build-dependencies]
 cxx-build = "1"
