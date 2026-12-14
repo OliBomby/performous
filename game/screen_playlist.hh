@@ -27,7 +27,6 @@ class ThemeInstrumentMenu;
 class ScreenPlaylist : public Screen
 {
 public:
-	typedef std::vector< std::shared_ptr<Song> > SongList;
 	ScreenPlaylist(Game &game, std::string const& name, Audio& audio, Songs& songs, Backgrounds& bgs);
 	void manageEvent(input::NavEvent const& event);
 	void manageEvent(SDL_Event);
@@ -48,7 +47,6 @@ private:
 	void createEscMenu();
 	void createSongMenu(unsigned songNumber);
 	void drawMenu();
-	void createMenuFromPlaylist();
 	Texture* loadTextureFromMap(fs::path path);
 	Backgrounds& m_backgrounds;
 	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;
@@ -58,7 +56,8 @@ private:
 	SvgTxtTheme& getTextObject(std::string const& txt);
 	AnimValue m_nextTimer;
 	void draw_menu_options();
-	bool keyPressed;
+	bool playNext();
+	playlist::Viewer m_viewer{};
 	std::atomic<bool> needsUpdate{false};
 	Texture& getCover(Song const& song);
 	std::unique_ptr<Texture> m_singCover;

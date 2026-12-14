@@ -14,7 +14,49 @@ pub mod ffi {
         song: SharedPtr<Song>,
     }
 
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Button {
+        Cancel,
+        Pause,
+        Start,
+        Other,
+    }
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum Action {
+        Idle,
+        Close,
+        Options,
+        Pause,
+        Activate,
+        Previous,
+        Next,
+    }
+    #[derive(Default)]
+    struct Viewer {
+        interrupted: bool,
+    }
+    #[derive(Default)]
+    struct Schedule {
+        seconds: f32,
+    }
+    #[derive(Default)]
+    struct Covers {
+        x: [f32; 9],
+        count: usize,
+    }
+
     extern "Rust" {
+        fn handle(self: &mut Viewer, button: Button, direction: i32, overlay: bool) -> Action;
+        fn timed_out(self: &Viewer, remaining: f64) -> bool;
+        fn caption(
+            self: &mut Schedule,
+            number: u32,
+            artist: &str,
+            title: &str,
+            duration: f64,
+            timeout: u32,
+        ) -> String;
+        fn covers(length: usize) -> Covers;
         type Queue;
         fn new_queue() -> Box<Queue>;
         fn push(self: &mut Queue, song: SharedPtr<Song>);
@@ -29,7 +71,7 @@ pub mod ffi {
 }
 
 use cxx::SharedPtr;
-use ffi::{Entry, Song};
+use ffi::{Action, Button, Covers, Entry, Schedule, Song, Viewer};
 
 pub struct Queue {
     songs: Vec<Entry>,
@@ -94,4 +136,65 @@ impl Queue {
             }
         }
     }
+}
+
+impl Viewer {
+    pub fn handle(&mut self, button: Button, direction: i32, overlay: bool) -> Action {
+        // Every navigation event cancels auto-advance, even an unmapped button.
+        self.interrupted = true;
+        match button {
+            Button::Cancel if overlay => Action::Close,
+            Button::Cancel => Action::Options,
+            Button::Pause => Action::Pause,
+            Button::Start => Action::Activate,
+            _ if direction < 0 => Action::Previous,
+            _ if direction > 0 => Action::Next,
+            _ => Action::Idle,
+        }
+    }
+
+    pub fn timed_out(&self, remaining: f64) -> bool {
+        !self.interrupted && remaining == 0.0
+    }
+}
+
+impl Schedule {
+    pub fn caption(
+        &mut self,
+        number: u32,
+        artist: &str,
+        title: &str,
+        duration: f64,
+        timeout: u32,
+    ) -> String {
+        // fmt's %T truncates fractions and wraps at midnight. The extra spaces
+        // are part of the text measured by the theme for long captions.
+        let start = self.seconds as u32;
+        let mut label = format!(
+            "#{number}: {artist} - {title} +{:02}:{:02}:{:02}",
+            start / 3600 % 24,
+            start / 60 % 60,
+            start % 60
+        );
+        if label.len() > 20 {
+            label.push_str("                           >");
+        }
+        // Keep the host's two single-precision additions and prevent bad
+        // media durations from poisoning every later timestamp.
+        let length = duration as f32;
+        if length.is_finite() && length >= 0.0 {
+            self.seconds += length;
+        }
+        self.seconds += timeout as f32;
+        label
+    }
+}
+
+pub fn covers(length: usize) -> Covers {
+    let mut result = Covers::default();
+    result.count = length.min(result.x.len());
+    for (i, x) in result.x[..result.count].iter_mut().enumerate() {
+        *x = -0.4 + 0.9 * (i as f32 / 9.0);
+    }
+    result
 }
