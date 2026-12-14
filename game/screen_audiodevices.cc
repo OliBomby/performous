@@ -33,13 +33,10 @@ void ScreenAudioDevices::enter() {
 	m_theme = std::make_unique<ThemeAudioDevices>();
 	PaHostApiTypeId backend = PaHostApiTypeId(bend);
 	portaudio::AudioDevices ads(backend);
-	rust::Vec<devices::Device> available;
-	for (auto const& d: ads.devices)
-		available.push_back({d.idx, d.index, rust::String(d.name), rust::String(d.flex), d.in, d.out});
 	rust::Vec<rust::String> colors;
 	for (auto const& color: getMicrophoneConfig()) colors.emplace_back(color.first);
-	m_assignment = devices::assignment(std::move(available), std::move(colors));
-	if (ads.devices.empty()) {
+	m_assignment = devices::assignment(std::move(ads.devices), std::move(colors));
+	if (m_assignment->grid().rows.empty()) {
 		getGame().dialog(_("No audio devices found!"));
 		getGame().activateScreen("Intro");
 		return;

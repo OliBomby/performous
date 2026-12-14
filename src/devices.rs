@@ -55,7 +55,34 @@ pub mod ffi {
         channels: Vec<Channel>,
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    struct Request {
+        name: String,
+        inputs: i32,
+        outputs: i32,
+        rate: u32,
+        mics: Vec<String>,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    struct Mic {
+        channel: usize,
+        name: String,
+    }
+    #[derive(Debug)]
+    struct Routing {
+        playback: bool,
+        mics: Vec<Mic>,
+    }
     extern "Rust" {
+        fn backend(name: &str) -> Result<i32>;
+        fn enumerate(devices: Vec<Device>) -> Vec<Device>;
+        fn description(self: &Device) -> String;
+        fn parse(line: &str) -> Result<Request>;
+        fn select(self: &Request, devices: &[Device]) -> usize;
+        type Streams;
+        fn streams() -> Box<Streams>;
+        fn route(self: &mut Streams, request: &Request, limit: usize) -> Routing;
+
         type Assignment;
         fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment>;
         fn incompatible(self: &Assignment, lines: &[String]) -> bool;
@@ -86,19 +113,8 @@ pub fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment> 
         ..Grid::default()
     };
     for (i, device) in devices.iter().enumerate() {
-        let mut label = format!("{} (", device.name);
-        if device.inputs > 0 {
-            label.push_str(&format!("{} in", device.inputs));
-        }
-        if device.outputs > 0 {
-            if device.inputs > 0 {
-                label.push_str(", ");
-            }
-            label.push_str(&format!("{} out", device.outputs));
-        }
-        label.push(')');
         grid.rows.push(ffi::Row {
-            label,
+            label: device.description(),
             y: -Y + i as f32 * height,
             alpha: 1.0,
         });
@@ -236,5 +252,213 @@ impl Assignment {
             channel.selected = i == self.column;
             channel.y = -Y + self.positions[i].unwrap_or(self.devices.len()) as f32 * step;
         }
+    }
+}
+
+impl Device {
+    pub fn description(&self) -> String {
+        let mut label = format!("{} (", self.name);
+        if self.inputs > 0 {
+            label.push_str(&format!("{} in", self.inputs));
+        }
+        if self.outputs > 0 {
+            if self.inputs > 0 {
+                label.push_str(", ");
+            }
+            label.push_str(&format!("{} out", self.outputs));
+        }
+        label.push(')');
+        label
+    }
+}
+
+pub fn backend(name: &str) -> Result<i32, &'static str> {
+    match name {
+        "Auto" => Ok(1337),
+        "Windows DirectSound" => Ok(1),
+        "MME" => Ok(2),
+        "ASIO" => Ok(3),
+        "Core Audio" | "CoreAudio" => Ok(5),
+        "OSS" => Ok(7),
+        "ALSA" => Ok(8),
+        "Windows WDM-KS" => Ok(11),
+        "JACK Audio Connection Kit" => Ok(12),
+        "Windows WASAPI" => Ok(13),
+        _ => Err("Invalid PortAudio HostApiTypeId Specified."),
+    }
+}
+
+fn lookup(devices: &[Device], name: &str, output: bool, channels: i32) -> Option<usize> {
+    let fits = |d: &Device| (if output { d.outputs } else { d.inputs }) >= channels;
+    if name.is_empty() {
+        return devices.iter().position(fits);
+    }
+    devices
+        .iter()
+        .position(|d| fits(d) && d.name == name)
+        .or_else(|| {
+            devices
+                .iter()
+                .position(|d| fits(d) && (d.name.contains(name) || d.flex.contains(name)))
+        })
+}
+
+/// Filter legacy ALSA aliases, then shorten a name only if looking it up
+/// again would still find the same device. Keep PortAudio's original IDs.
+pub fn enumerate(mut devices: Vec<Device>) -> Vec<Device> {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static HW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(hw:[0-9]+,").unwrap());
+    static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \([^\r\n]*\)").unwrap());
+    const LEGACY: [&str; 9] = [
+        "front",
+        "surround40",
+        "surround41",
+        "surround50",
+        "surround51",
+        "surround71",
+        "iec958",
+        "spdif",
+        "dmix",
+    ];
+    devices.retain(|d| !d.name.is_empty() && !LEGACY.iter().any(|s| d.name.contains(s)));
+    for d in &mut devices {
+        d.flex.clone_from(&d.name);
+    }
+    for i in 0..devices.len() {
+        for (regex, replacement) in [(&*HW, "(hw:,"), (&*PARENS, "")] {
+            let candidate = regex.replace_all(&devices[i].flex, replacement);
+            if candidate != devices[i].flex
+                && lookup(&devices, &candidate, false, 0)
+                    .is_none_or(|j| devices[j].id == devices[i].id)
+            {
+                devices[i].flex = candidate.into_owned();
+            }
+        }
+    }
+    devices
+}
+
+fn pairs(line: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut fields = std::collections::BTreeMap::new();
+    let mut key = String::new();
+    let mut value = String::new();
+    let mut quoted = false;
+    let mut in_key = true;
+    for c in line.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted && !in_key => {
+                if !value.is_empty() {
+                    fields.insert(std::mem::take(&mut key), std::mem::take(&mut value));
+                    in_key = true;
+                }
+            }
+            ' ' if in_key && !key.is_empty() => {
+                return Err(format!("Space in key in string: {line}"));
+            }
+            '=' if !quoted => {
+                if key.is_empty() {
+                    return Err(format!("Empty key in string: {line}"));
+                }
+                in_key = false;
+            }
+            _ if in_key && c != ' ' => key.push(c),
+            _ => value.push(c),
+        }
+    }
+    if !key.is_empty() {
+        fields.insert(key, value);
+    }
+    Ok(fields)
+}
+
+pub fn parse(line: &str) -> Result<ffi::Request, String> {
+    let mut request = ffi::Request {
+        name: String::new(),
+        inputs: 0,
+        outputs: 0,
+        rate: 48000,
+        mics: Vec::new(),
+    };
+    // The ordered map applies "in" before "mics" regardless of line order.
+    // Extra inputs are unassigned and do not require allocating empty names.
+    for (key, value) in pairs(line)? {
+        let invalid = || format!("Syntax error parsing device parameter {key}");
+        let number = value.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        match key.as_str() {
+            "in" | "out" => {
+                let channels: i32 = if number.is_empty() {
+                    0
+                } else {
+                    number.parse().map_err(|_| invalid())?
+                };
+                if channels < 0 {
+                    return Err(invalid());
+                }
+                if key == "in" {
+                    request.inputs = channels;
+                } else {
+                    request.outputs = channels;
+                }
+            }
+            "rate" if number.is_empty() => {}
+            "rate" => request.rate = number.parse().map_err(|_| invalid())?,
+            "dev" if value.contains('\n') => return Err(invalid()),
+            "dev" => request.name = value,
+            "mics" => {
+                for name in value.split_terminator(',') {
+                    request.inputs = request.inputs.checked_add(1).ok_or_else(invalid)?;
+                    request.mics.push(name.into());
+                }
+            }
+            _ => return Err(format!("Unknown device parameter {key}")),
+        }
+    }
+    Ok(request)
+}
+
+impl ffi::Request {
+    pub fn select(&self, devices: &[Device]) -> usize {
+        let output = self.inputs == 0;
+        lookup(
+            devices,
+            &self.name,
+            output,
+            if output { self.outputs } else { self.inputs },
+        )
+        .unwrap_or(devices.len())
+    }
+}
+
+#[derive(Default)]
+pub struct Streams {
+    playback: bool,
+    assigned: std::collections::BTreeSet<String>,
+}
+
+pub fn streams() -> Box<Streams> {
+    Box::default()
+}
+
+impl Streams {
+    /// Called only after PortAudio has opened this stream. Failed opens
+    /// leave the microphone colors and stereo output free for fallback lines.
+    pub fn route(&mut self, request: &ffi::Request, limit: usize) -> ffi::Routing {
+        let playback = !self.playback && request.outputs == 2;
+        self.playback |= playback;
+        let mut mics = Vec::new();
+        for (channel, name) in request.mics.iter().enumerate() {
+            if self.assigned.len() >= limit {
+                break;
+            }
+            if !name.is_empty() && self.assigned.insert(name.clone()) {
+                mics.push(ffi::Mic {
+                    channel,
+                    name: name.clone(),
+                });
+            }
+        }
+        ffi::Routing { playback, mics }
     }
 }

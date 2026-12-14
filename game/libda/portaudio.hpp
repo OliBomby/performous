@@ -4,6 +4,7 @@
  * @file portaudio.hpp OOP / RAII wrappers & utilities for PortAudio library.
  */
 
+#include "performous-core/src/devices.rs.h"
 #include "../log.hh"
 #include "../platform.hh"
 #include "../unicode.hh"
@@ -61,23 +62,6 @@ namespace portaudio {
 		void inline check(PaError code, char const* func) { if (code != paNoError) throw Error(code, func); }
 	}
 
-	struct DeviceInfo {
-		DeviceInfo(int id, std::string n = std::string(), int i = 0, int o = 0, int index = 0): name(n), flex(n), idx(id), in(i), out(o), index(index) {}
-		std::string desc() const {
-			std::string desc;
-			fmt::format_to(std::back_inserter(desc), "{} (", name);
-			if (in > 0) fmt::format_to(std::back_inserter(desc), "{} in", in);
-			if (in > 0 && out > 0) desc.append(", ");
-			if (out > 0) fmt::format_to(std::back_inserter(desc), "{} out", out);
-			return desc.append(")");
-		}
-		std::string name;  ///< Full device name in UTF-8
-		std::string flex;  ///< Modified name that is less specific but still unique (allow device numbers to change)
-		int idx;
-		int in, out;
-		int index;
-	};
-	typedef std::vector<DeviceInfo> DeviceInfos;
 	struct AudioDevices {
 		static int count() { return Pa_GetDeviceCount(); }
 		static PaHostApiTypeId defaultBackEnd() {
@@ -89,33 +73,11 @@ namespace portaudio {
 		std::string dump() const {
 			std::string dump;
 			for (auto const& d: devices) {
-				fmt::format_to(std::back_inserter(dump), "      {}#{}: {}\n", SpdLogger::newLineDec, d.idx, d.desc()); // 6 extra spaces, so it looks like a tree.
+				fmt::format_to(std::back_inserter(dump), "      {}#{}: {}\n", SpdLogger::newLineDec, d.id, std::string(d.description())); // 6 extra spaces, so it looks like a tree.
 			}
 			return dump;
 		}
-		DeviceInfo const& find(std::string const& name, bool output, int num) {
-			if (name.empty()) { return findByChannels(output, num); }
-			// Try name search with full match
-			for (auto const& dev: devices) {
-				if ((output ? dev.out : dev.in) < num) continue;
-				if (dev.name == name) return dev;
-			}
-			// Try name search with partial/flexible match
-			for (auto const& dev: devices) {
-				if ((output ? dev.out : dev.in) < num) continue;
-				if (dev.name.find(name) != std::string::npos) { return dev; }
-				if (dev.flex.find(name) != std::string::npos) { return dev; }
-			}
-			throw DeviceNotFoundError{"No such device."};
-		}
-		DeviceInfo const& findByChannels(bool output, int num) {
-			for (auto const& dev: devices) {
-				int reqChannels = output ? dev.out : dev.in;
-				if (reqChannels >= num) { return dev;  }
-			}
-			throw DeviceNotFoundError{"No such device."};
-		}
-		DeviceInfos devices;
+		rust::Vec<::devices::Device> devices;
 	};
 
 	struct BackendInfo {

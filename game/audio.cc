@@ -1,4 +1,5 @@
 #include "audio.hh"
+#include "rust/cxx.h"
 
 #include "chrono.hh"
 #include "configuration.hh"
@@ -17,58 +18,8 @@
 #include <unordered_map>
 
 int PaHostApiNameToHostApiTypeId (const std::string& name) {
-	if (name == "Auto") return 1337;
-	if (name == "Windows DirectSound") return 1;
-	if (name == "MME") return 2;
-	if (name == "ASIO") return 3;
-	if (name == "Core Audio" || name == "CoreAudio") return 5;
-	if (name == "OSS") return 7; // Not an error, stupid PortAudio.
-	if (name == "ALSA") return 8;
-	if (name == "Windows WDM-KS") return 11;
-	if (name == "JACK Audio Connection Kit") return 12;
-	if (name == "Windows WASAPI") return 13;
-	throw std::runtime_error("Invalid PortAudio HostApiTypeId Specified.");
-}
-
-namespace {
-	/**
-	 * A function to parse key=value pairs with quoting capabilites.
-	 */
-	std::map<std::string, std::string> parseKeyValuePairs(const std::string& st) {
-		std::map<std::string, std::string> ret;
-		bool inside_quotes = false;
-		int parsing_key = true;
-		std::string key = "", value = "";
-		for (size_t i = 0; i < st.size(); ++i) {
-			// Quotes
-			if (st[i] == '"') { inside_quotes = !inside_quotes; continue; }
-			// Value end
-			if (st[i] == ' ' && !inside_quotes && !parsing_key) {
-				if (value.empty()) continue; // Skip whitespace after equals sign
-				ret[key] = value;
-				key = ""; value = "";
-				parsing_key = true;
-				continue;
-			}
-			// Space in key (bad)
-			if (st[i] == ' ' && parsing_key && !key.empty())
-				throw std::logic_error("Space in key in string: " + st);
-			// Value start
-			if (st[i] == '=' && !inside_quotes) {
-				if (key.empty()) throw std::logic_error("Empty key in string: " + st);
-				parsing_key = false;
-				continue;
-			}
-			// Key start
-			if (st[i] != ' ' && parsing_key) { key += st[i]; continue; }
-			// If we got here, it is value
-			value += st[i];
-		}
-		// Handle last key
-		if (!key.empty()) ret[key] = value;
-		return ret;
-	}
-
+	try { return devices::backend(name); }
+	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 
 void AudioClock::timeSync(Seconds audioPos, Seconds length) {
@@ -254,6 +205,8 @@ struct Output {
 	std::unique_ptr<Music> preloading;
 	std::vector<std::unique_ptr<Music>> playing, disposing;
 	std::vector<Analyzer*> mics;  // Used for audio pass-through
+	// An output stream can start before the last capture device has opened.
+	std::atomic<bool> monitorsReady{false};
 	std::unordered_map<std::string, std::unique_ptr<Sample>> samples;
 	std::vector<Command> commands;
 	std::atomic<bool> paused{ false };
@@ -316,7 +269,7 @@ struct Output {
 			else { ++i; }
 		}
 		// Mix in microphones (if pass-through is enabled)
-		if (mics.size() > 0 && config["audio/pass-through"].b()) {
+		if (monitorsReady.load(std::memory_order_acquire) && config["audio/pass-through"].b()) {
 			// Decrease music volume
 			float amp = 1.0f / config["audio/pass-through_ratio"].f();
 			if (amp != 1.0f) 
@@ -387,84 +340,35 @@ struct Audio::Impl {
 	std::string selectedBackend = Audio::backendConfig().getValue();
 	Impl() {
 		SpdLogger::info(LogSystem::AUDIO, portaudio::AudioBackends().dump()); // Dump PortAudio backends and devices to log.
-		// Parse audio devices from config
-		ConfigItem::StringList devs = config["audio/devices"].sl();
-		for (ConfigItem::StringList::const_iterator it = devs.begin(), end = devs.end(); it != end; ++it) {
+		auto routes = ::devices::streams();
+		for (auto const& line: config["audio/devices"].sl()) {
 			try {
-				struct Params {
-					int out, in;
-					unsigned int rate;
-					std::string dev;
-					std::vector<std::string> mics;
-				} params = Params();
-				params.out = 0;
-				params.in = 0;
-				params.rate = 48000u;
-				// Break into tokens:
-				for (auto& kv: parseKeyValuePairs(*it)) {
-					// Handle keys
-					std::string key = kv.first;
-					std::istringstream iss(kv.second);
-					if (key == "out") iss >> params.out;
-					else if (key == "in") iss >> params.in;
-					else if (key == "rate") iss >> params.rate;
-					else if (key == "dev") std::getline(iss, params.dev);
-					else if (key == "mics") {
-						// Parse a comma-separated list of mics
-						for (std::string mic; std::getline(iss, mic, ','); params.mics.push_back(mic)) {
-							++params.in;
-						}
-					}
-					else throw std::runtime_error("Unknown device parameter " + key);
-					if (!iss.eof()) throw std::runtime_error("Syntax error parsing device parameter " + key);
+				auto params = ::devices::parse(line);
+				portaudio::AudioDevices ad{PaHostApiTypeId(PaHostApiNameToHostApiTypeId(selectedBackend))};
+				if (!params.name.empty()) {
+					SpdLogger::debug(LogSystem::AUDIO, "Will try to find device matching dev: {}", std::string(params.name));
+				} else {
+					SpdLogger::info(LogSystem::AUDIO, "Device string empty; will look for a device with at least {} {} channels.",
+						params.inputs ? params.inputs : params.outputs, params.inputs ? "input" : "output");
 				}
-				if (params.mics.size() < static_cast<size_t>(params.in)) { params.mics.resize(static_cast<size_t>(params.in)); }
-				portaudio::AudioDevices ad(PaHostApiTypeId(PaHostApiNameToHostApiTypeId(selectedBackend)));
-					bool wantOutput = (params.in == 0) ? true : false;
-					int num;
-					std::string msg{"Device string empty; will look for a device with at least "};
-					if (wantOutput) {
-						fmt::format_to(std::back_inserter(msg), "{} output channels.", params.out);
-						num = params.out;
-					}
-					else {
-						fmt::format_to(std::back_inserter(msg), "{} input channels.", params.in);
-						num = params.in;
-					}
-					if (!params.dev.empty()) {
-					SpdLogger::debug(LogSystem::AUDIO, "Will try to find device matching dev: {}", params.dev);
-					}
-					else { SpdLogger::info(LogSystem::AUDIO, msg); }
-					portaudio::DeviceInfo const& info = ad.find(params.dev, wantOutput, num);
-					SpdLogger::info(LogSystem::AUDIO, "Found: {}, in: {}, out: {}.", info.name, info.in, info.out);
-				if (info.in < static_cast<int>(params.mics.size())) throw std::runtime_error("Device doesn't have enough input channels");
-				if (info.out < params.out) throw std::runtime_error("Device doesn't have enough output channels");
-				// Match found if we got here, construct a device
-				devices.emplace_back(params.in, params.out, params.rate, info.index);
-				Device& d = devices.back();
-				// Assign mics for all channels of the device
-				int assigned_mics = 0;
-				for (unsigned j = 0; j < static_cast<unsigned>(params.in); ++j) {
-					if (analyzers.size() >= AUDIO_MAX_ANALYZERS) break; // Too many mics
-					std::string const& m = params.mics[j];
-					if (m.empty()) continue; // Input channel not used
-					// Check that the color is not already taken
-					bool mic_used = false;
-					for (size_t mi = 0; mi < analyzers.size(); ++mi) {
-						if (analyzers[mi].getId() == m) { mic_used = true; break; }
-					}
-					if (mic_used) continue;
-					// Add the new analyzer
-					analyzers.emplace_back(d.rate, m);
-					d.mics[j] = &analyzers.back();
-					++assigned_mics;
+				auto index = params.select({ad.devices.data(), ad.devices.size()});
+				if (index == ad.devices.size()) throw portaudio::DeviceNotFoundError{"No such device."};
+				auto const& info = ad.devices[index];
+				SpdLogger::info(LogSystem::AUDIO, "Found: {}, in: {}, out: {}.", std::string(info.name), info.inputs, info.outputs);
+				if (info.outputs < params.outputs) throw std::runtime_error("Device doesn't have enough output channels");
+
+				auto& d = devices.emplace_back(params.inputs, params.outputs, params.rate, info.index);
+				auto routing = routes->route(params, AUDIO_MAX_ANALYZERS);
+				for (auto const& mic: routing.mics) {
+					auto& analyzer = analyzers.emplace_back(d.rate, std::string(mic.name));
+					d.mics.at(mic.channel) = &analyzer;
 				}
-				// Assign playback output for the first available stereo output
-				if (!playback && d.out == 2) { d.outptr = &output; playback = true; }
-				msg = fmt::format("Using audio device: {}; channels assigned:", info.desc());
+				if (routing.playback) { d.outptr = &output; playback = true; }
+				auto assigned_mics = routing.mics.size();
+				auto msg = fmt::format("Using audio device: {}; channels assigned:", std::string(info.description()));
 				if (assigned_mics > 0) fmt::format_to(std::back_inserter(msg), " input={}", assigned_mics);
-				if (assigned_mics > 0 && params.out > 0) msg.append(",");
-				if (params.out > 0) fmt::format_to(std::back_inserter(msg), " output={}", params.out);
+				if (assigned_mics > 0 && params.outputs > 0) msg.append(",");
+				if (params.outputs > 0) fmt::format_to(std::back_inserter(msg), " output={}", params.outputs);
 				SpdLogger::info(LogSystem::AUDIO, msg);
 	
 				// Start capture/playback on this device (likely to throw due to audio system errors)
@@ -473,15 +377,16 @@ struct Audio::Impl {
 				d.start();
 			}
 			catch (portaudio::DeviceNotFoundError const& e) {
-				SpdLogger::warn(LogSystem::AUDIO, "Audio device={}, exception={}", *it, e.what());
+				SpdLogger::warn(LogSystem::AUDIO, "Audio device={}, exception={}", line, e.what());
 			}
-			catch(std::runtime_error const& e) {
-				SpdLogger::error(LogSystem::AUDIO, "Audio device={}, exception={}", *it, e.what());
+			catch(std::exception const& e) {
+				SpdLogger::error(LogSystem::AUDIO, "Audio device={}, exception={}", line, e.what());
 			}
 		}
 		// Assign mic buffers to the output for pass-through
 		for (size_t i = 0; i < analyzers.size(); ++i)
 			output.mics.push_back(&analyzers[i]);
+		output.monitorsReady.store(!output.mics.empty(), std::memory_order_release);
 	}
 	~Impl() {
 		// stop all audio streams befor destoying the object.

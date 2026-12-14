@@ -123,3 +123,83 @@ fn no_devices_and_reset_shortcuts() {
         Shortcut::Ignore
     );
 }
+
+#[test]
+fn command_line_quotes_channels_and_duplicate_keys() {
+    use performous_core::devices::parse;
+    let req = parse(r#"out=1 dev="Studio A=1" mics="blue,,red," rate= 44100 in=1 out=2"#).unwrap();
+    assert_eq!(req.name, "Studio A=1");
+    assert_eq!(req.inputs, 4);
+    assert_eq!(req.outputs, 2);
+    assert_eq!(req.rate, 44100);
+    assert_eq!(req.mics, ["blue", "", "red"]);
+    assert_eq!(parse("mics=").unwrap().inputs, 0);
+    assert_eq!(parse("mics=*").unwrap().rate, 48000);
+    assert_eq!(parse("in=2147483647").unwrap().mics.len(), 0);
+    for line in [
+        "=123",
+        "key value",
+        "unknown=2",
+        "in=-1",
+        "out=2foo",
+        "in=2147483647 mics=blue",
+        "rate=-1",
+    ] {
+        assert!(parse(line).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn flexible_names_and_channel_capacity_respect_enumeration_order() {
+    use performous_core::devices::{enumerate, parse};
+    let names = [
+        "front",
+        "USB (hw:3,1)",
+        "USB (hw:4,2)",
+        "USB",
+        "USB (hw:3,1)",
+        "Virtual (1) (2)",
+        "dmix",
+    ];
+    let catalog = enumerate(
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Device {
+                id: i as i32,
+                index: (i + 10) as i32,
+                name: (*name).into(),
+                inputs: 2,
+                outputs: if i == 3 { 0 } else { 2 },
+                ..Device::default()
+            })
+            .collect(),
+    );
+    assert_eq!(catalog.len(), 5);
+    assert_eq!(catalog[0].flex, "USB (hw:,1)");
+    assert_eq!(catalog[1].flex, "USB (hw:,2)");
+    assert_eq!(catalog[3].flex, "USB (hw:3,1)");
+    assert_eq!(catalog[4].flex, "Virtual");
+    assert_eq!(parse("dev=USB mics=red").unwrap().select(&catalog), 2);
+    assert_eq!(parse("dev=USB out=2").unwrap().select(&catalog), 0);
+    assert_eq!(parse("dev=USB out=2 in=1").unwrap().select(&catalog), 2);
+    assert_eq!(parse("dev=hw:,2").unwrap().select(&catalog), 1);
+    assert_eq!(parse("out=4").unwrap().select(&catalog), catalog.len());
+}
+
+#[test]
+fn only_successful_opens_reserve_microphones_and_stereo_playback() {
+    use performous_core::devices::{parse, streams};
+    let mut opened = streams();
+    let a = opened.route(&parse("out=1 mics=blue,,blue,red").unwrap(), 3);
+    assert!(!a.playback);
+    assert_eq!(a.mics.iter().map(|m| m.channel).collect::<Vec<_>>(), [0, 3]);
+    let b = opened.route(&parse("out=2 mics=red,green,yellow").unwrap(), 3);
+    assert!(b.playback);
+    assert_eq!(b.mics.len(), 1);
+    assert_eq!(b.mics[0].name, "green");
+    assert_eq!(b.mics[0].channel, 1);
+    let c = opened.route(&parse("out=2 mics=aqua").unwrap(), 3);
+    assert!(!c.playback);
+    assert!(c.mics.is_empty());
+}
