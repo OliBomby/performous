@@ -1353,6 +1353,22 @@ songs while serving 360 local queries with six damaged cache entries.
 The virtual device reported underruns during competing builds and none
 in the isolated run.
 
+### Desktop log rotation
+
+`src/assets/log_file.rs` owns the buffered log files, startup rotation,
+five generations of history and the 3 MiB limit on main log messages.
+The C++ logger still queues and formats messages. Reading the profiler
+filename no longer rotates an open file. If either log cannot be opened
+the remaining destinations continue independently. Failed renames leave
+the active file intact.
+
+On Wine with a Windows 11 prefix, a second process held the existing
+`infolog.txt` open with read and write sharing but no delete sharing.
+The previous package displayed a fatal rename error and truncated the
+file. The replacement loaded a song and exited normally with exactly the
+same pre-existing log bytes. The Windows Rust test also exercises reopening
+after releasing the handle. Native Windows testing is still needed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

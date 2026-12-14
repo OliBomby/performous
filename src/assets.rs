@@ -2,9 +2,11 @@
 
 mod backgrounds;
 mod install;
+mod log_file;
 mod log_paths;
 pub use backgrounds::{Backgrounds, backgrounds};
-pub use install::{profiler_log, system_paths};
+pub use install::system_paths;
+pub use log_file::{LogFile, open_log};
 pub use log_paths::{LogPaths, log_paths};
 
 use crate::library::path;
@@ -44,7 +46,10 @@ pub mod ffi {
             installed_locale: &str,
             roaming: &[u8],
         ) -> Result<SystemPaths>;
-        fn profiler_log(cache: &[u8]) -> Result<Name>;
+        type LogFile;
+        fn open_log(name: &[u8], header: &[u8], rolling: bool) -> Result<Box<LogFile>>;
+        fn record(self: &mut LogFile, message: &[u8]) -> Result<()>;
+        fn flush(self: &mut LogFile) -> Result<()>;
         type LogPaths;
         fn log_paths(base: &[u8]) -> Result<Box<LogPaths>>;
         fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;

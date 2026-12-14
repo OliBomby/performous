@@ -294,7 +294,7 @@ void outputOptionalFeatureStatus();
 		SpdLogger::notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
 		// The loggers are asynchronous: flush() only queues a flush request behind the pending
 		// messages, and shutdown() waits for that queue to be processed. Both are needed: the
-		// file sink is a buffered FILE*, which std::abort() will not flush for us.
+		// Rust file sink is buffered and std::abort() skips destructors.
 		spdlog::default_logger()->flush();
 		spdlog::shutdown();
 	} else {

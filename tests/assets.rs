@@ -184,16 +184,13 @@ fn unix_resource_names_retain_non_utf8_bytes() {
 
 #[test]
 fn profiler_rotates_five_generations_and_truncates_the_live_file() {
-    use performous_core::assets::profiler_log;
+    use performous_core::assets::open_log;
     let temp = Temp::new();
     let live = temp.0.join("profiler.txt");
-    let path = bytes(&temp.0);
-    assert_eq!(profiler_log(path).unwrap().bytes, bytes(&live));
-    assert!(!live.exists());
     for id in 0..7 {
         fs::write(&live, [id]).unwrap();
-        profiler_log(path).unwrap();
-        assert_eq!(fs::metadata(&live).unwrap().len(), 0);
+        drop(open_log(bytes(&live), b"header", false).unwrap());
+        assert_eq!(fs::read(&live).unwrap(), b"header\n");
     }
     for i in 1..=5 {
         let data = fs::read(temp.0.join(format!("profiler.{i}.txt"))).unwrap();
@@ -265,4 +262,80 @@ fn song_folders_keep_system_priority_and_repeated_roots() {
         ]
     );
     assert!(search.song_folders(&[], &[]).unwrap().is_empty());
+}
+
+#[test]
+fn rotating_desktop_log_keeps_five_backups_and_preserves_binary_messages() {
+    use performous_core::assets::open_log;
+    let temp = Temp::new();
+    let live = temp.0.join("é/infolog.txt");
+    for id in 0..7 {
+        let mut log = open_log(bytes(&live), b"header\n", true).unwrap();
+        log.record(&[id, 0xff]).unwrap();
+        log.flush().unwrap();
+        assert_eq!(
+            fs::read(&live).unwrap(),
+            [b"header\n\n".as_slice(), &[id, 0xff]].concat()
+        );
+    }
+    for i in 1..=5 {
+        let data = fs::read(live.with_extension(format!("{i}.txt"))).unwrap();
+        assert_eq!(&data[8..], &[6 - i, 0xff]);
+    }
+    assert!(!live.with_extension("6.txt").exists());
+}
+
+#[test]
+fn blocked_log_rotation_leaves_the_live_file_intact() {
+    use performous_core::assets::open_log;
+    let temp = Temp::new();
+    let live = temp.put("infolog.txt");
+    fs::create_dir(live.with_extension("1.txt")).unwrap();
+    assert!(open_log(bytes(&live), b"header", true).is_err());
+    assert_eq!(fs::read(&live).unwrap(), b"infolog.txt");
+}
+
+#[test]
+fn size_rollover_happens_after_three_mib_only_for_the_main_log() {
+    use performous_core::assets::open_log;
+    let temp = Temp::new();
+    for rolling in [true, false] {
+        let live = temp.0.join(if rolling {
+            "infolog.txt"
+        } else {
+            "profiler.txt"
+        });
+        let mut log = open_log(bytes(&live), b"header", rolling).unwrap();
+        log.record(&vec![42; 3 * 1024 * 1024]).unwrap();
+        let backup = live.with_extension("1.txt");
+        assert!(!backup.exists());
+        log.record(b"end").unwrap();
+        log.flush().unwrap();
+        assert_eq!(backup.exists(), rolling);
+        if rolling {
+            assert_eq!(fs::read(live).unwrap(), b"header\nend");
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_reader_without_delete_sharing_keeps_its_log() {
+    use performous_core::assets::open_log;
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = Temp::new();
+    let live = temp.put("infolog.txt");
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3) // FILE_SHARE_READ | FILE_SHARE_WRITE
+        .open(&live)
+        .unwrap();
+    assert!(open_log(bytes(&live), b"header", true).is_err());
+    drop(reader);
+    assert_eq!(fs::read(&live).unwrap(), b"infolog.txt");
+    drop(open_log(bytes(&live), b"header", true).unwrap());
+    assert_eq!(
+        fs::read(live.with_extension("1.txt")).unwrap(),
+        b"infolog.txt"
+    );
 }

@@ -1,5 +1,5 @@
 //! Installation discovery and per-platform storage used before settings load.
-use super::{Name, ffi::SystemPaths, path};
+use super::{ffi::SystemPaths, path};
 use std::env;
 use std::fs;
 use std::io;
@@ -151,29 +151,6 @@ fn migrate(old: &Path, config: &Path) -> io::Result<bool> {
     }
     fs::rename(old, config)?;
     Ok(true)
-}
-
-pub fn profiler_log(cache: &[u8]) -> io::Result<Name> {
-    let dir = path(cache)?;
-    for i in (2..=5).rev() {
-        let from = dir.join(format!("profiler.{}.txt", i - 1));
-        if from.try_exists()? {
-            let to = dir.join(format!("profiler.{i}.txt"));
-            if to.try_exists()? {
-                fs::remove_file(&to)?;
-            }
-            fs::rename(from, to)?;
-        }
-    }
-    let current = dir.join("profiler.txt");
-    if current.try_exists()? {
-        fs::copy(&current, dir.join("profiler.1.txt"))?;
-        fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&current)?;
-    }
-    Ok(current.into())
 }
 
 #[cfg(test)]

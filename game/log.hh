@@ -88,7 +88,6 @@ class SpdLogger {
 	static LoggerPtr m_defaultLogger;
 	static LoggerPtr m_ProfilerLogger;
 	static void vlog(LogSystem::Values subsystem, spdlog::level::level_enum level, fmt::string_view format, fmt::format_args args);
-	static void writeLogHeader(spdlog::filename_t filename, std::FILE* fd, std::string header);
 	static void initializeSinks(spdlog::level::level_enum const& consoleLevel = spdlog::level::info);
 	static LoggerPtr constructLogger(const LogSystem system);
 	static std::unique_ptr<StderrGrabber> grabber;

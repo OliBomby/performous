@@ -1,7 +1,7 @@
 #include "log.hh"
 
 #include "configuration.hh"
-#include "fs.hh"
+#include "assets.hh"
 #include "platform.hh"
 #include "util.hh"
 
@@ -9,10 +9,10 @@
 #include <boost/iostreams/stream.hpp>
 #include <fmt/chrono.h>
 #include <spdlog/async.h>
-#include <spdlog/sinks/basic_file_sink.h>
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/dist_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
-#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/sinks/null_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
@@ -158,7 +158,21 @@ std::unique_ptr<StderrGrabber> SpdLogger::grabber;
 std::unordered_map<LogSystem, LoggerPtr> SpdLogger::builtLoggers;
 namespace {  // Not in SpdLogger, so that log.hh doesn't need the sink headers.
 	std::shared_ptr<spdlog::sinks::dist_sink_mt> m_sink;
-	std::shared_ptr<spdlog::sinks::basic_file_sink_mt> m_profilerSink;
+	// spdlog still formats and queues the messages. Rust owns the files.
+	class LogFileSink final : public spdlog::sinks::base_sink<std::mutex> {
+		rust::Box<assets::LogFile> file;
+		void sink_it_(spdlog::details::log_msg const& message) override {
+			spdlog::memory_buf_t line;
+			formatter_->format(message, line);
+			file->record({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
+		}
+		void flush_() override { file->flush(); }
+	  public:
+		LogFileSink(fs::path const& path, std::string const& header, bool rolling)
+			: file(assets::open_log(assets::bytes(path.u8string()), assets::bytes(header), rolling)) {}
+	};
+	spdlog::sink_ptr m_profilerSink;
+	bool loggingToFile = false;
 }
 std::shared_mutex SpdLogger::m_LoggerRegistryMutex;
 LoggerPtr SpdLogger::m_defaultLogger;
@@ -199,8 +213,6 @@ void SpdLogger::initializeSinks(spdlog::level::level_enum const& consoleLevel) {
 		"{1:*^80}\n",
 			fmt::format(" {} {} starting, {} ", PACKAGE, VERSION, timeFormat(time, "%Y/%m/%d @ %H:%M:%S")),
 			fmt::format(" Logging any events of level {}, or higher. ", spdlog::level::to_string_view(consoleLevel))));
-	spdlog::filename_t filename = PathCache::getLogFilename().u8string();
-	spdlog::filename_t profilerLogFilename = PathCache::getProfilerLogFilename().u8string();
 	m_sink = std::make_shared<spdlog::sinks::dist_sink_mt>();
 	
 	auto stdout_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
@@ -223,9 +235,6 @@ void SpdLogger::initializeSinks(spdlog::level::level_enum const& consoleLevel) {
 	
 	stderr_sink->set_pattern(formatString); //Need to set it separately for the header.
 
-	spdlog::file_event_handlers handlers;
-	handlers.after_open = [logHeader](spdlog::filename_t filename, std::FILE *fstream) { writeLogHeader(filename, fstream, logHeader); };
-
 	m_sink->add_sink(stdout_sink);
 	m_sink->add_sink(stderr_sink);
 
@@ -236,16 +245,21 @@ void SpdLogger::initializeSinks(spdlog::level::level_enum const& consoleLevel) {
 
 	stdout_sink->set_level(consoleLevel); // Set console level before opening file to prevent trace from the file rotation.
 
-	auto file_sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(filename, 1024 * 1024 * 3, 5, true, handlers);
-
-	m_profilerSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(profilerLogFilename, true, handlers);
-
-	m_sink->add_sink(file_sink);
-
-	file_sink->set_level(consoleLevel == spdlog::level::trace ? consoleLevel : spdlog::level::debug);
-
-	m_profilerSink->set_level(consoleLevel == spdlog::level::trace ? consoleLevel : spdlog::level::debug);
 	stderr_sink->set_level(spdlog::level::critical);
+	auto makeFile = [&](fs::path const& path, bool rolling) -> spdlog::sink_ptr {
+		try {
+			auto sink = std::make_shared<LogFileSink>(path, logHeader, rolling);
+			sink->set_level(consoleLevel == spdlog::level::trace ? consoleLevel : spdlog::level::debug);
+			return sink;
+		} catch (std::exception const& error) {
+			warn(LogSystem::LOGGER, "Cannot start logging to {}: {}", path.u8string(), error.what());
+			return {};
+		}
+	};
+	auto file = makeFile(PathCache::getLogFilename(), true);
+	loggingToFile = static_cast<bool>(file);
+	if (file) m_sink->add_sink(file);
+	m_profilerSink = makeFile(PathCache::getProfilerLogFilename(), false);
 
 	auto headerLogger = std::make_shared<spdlog::async_logger>(PACKAGE, stdout_sink, spdlog::thread_pool(), spdlog::async_overflow_policy::block);
 	headerLogger->log(spdlog::level::warn, logHeader);
@@ -255,6 +269,11 @@ void SpdLogger::initializeSinks(spdlog::level::level_enum const& consoleLevel) {
 }
 
 void SpdLogger::toggleProfilerLogger() {
+	if (!m_profilerSink) {
+		// Profiler calls can still arrive when its file is unavailable.
+		if (!m_ProfilerLogger) m_ProfilerLogger = spdlog::null_logger_mt(LogSystem{LogSystem::PROFILER}.toString());
+		return;
+	}
 	if (!m_ProfilerLogger) {
 		m_ProfilerLogger = std::make_shared<spdlog::async_logger>(LogSystem{LogSystem::PROFILER}.toString(), m_profilerSink, spdlog::thread_pool(), spdlog::async_overflow_policy::block);
 		m_ProfilerLogger->set_level(spdlog::level::trace);
@@ -267,22 +286,6 @@ void SpdLogger::toggleProfilerLogger() {
 	else {
 		m_sink->remove_sink(m_profilerSink);
 		notice(LogSystem::LOGGER, "Stopping profiler...");
-	}
-}
-
-void SpdLogger::writeLogHeader(spdlog::filename_t filename, std::FILE* fd, std::string header) {
-	if (fs::path _filename{filename}; fs::exists(_filename) && fs::file_size(_filename) >30) {
-		trace(LogSystem::LOGGER, "Not writing header to {}. File is not empty, probably a previous log being rotated.", filename);
-		return;
-	}
-	if (fd == nullptr) {
-		error(LogSystem::LOGGER, "Unable to write to logfile at {}, invalid fstream.", filename);
-		return;
-		}
-	header.append("\n");
-	int ret = std::fputs(header.c_str(), fd);
-	if (ret == EOF) {
-		error(LogSystem::LOGGER, "Unable to write to logfile at {}, error: {}", filename, std::strerror(errno));
 	}
 }
 
@@ -302,7 +305,9 @@ void SpdLogger::onExit() {
 }
 
 void SpdLogger::finish() {
-	notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
+	if (loggingToFile) notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
+	m_defaultLogger->flush();
+	if (m_ProfilerLogger) m_ProfilerLogger->flush();
 	spdlog::shutdown();
 }
 

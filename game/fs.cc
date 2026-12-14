@@ -143,7 +143,7 @@ std::string formatPath(const fs::path& target) {
 const fs::path PathCache::getLogFilename() { Lock l(m_mutex); return cache / "infolog.txt"; }
 const fs::path PathCache::getProfilerLogFilename() {
 	Lock l(m_mutex);
-	return assets::path(assets::profiler_log(assets::bytes(cache.u8string())));
+	return cache / "profiler.txt";
 }
 
 std::mutex PathCache::m_mutex;
