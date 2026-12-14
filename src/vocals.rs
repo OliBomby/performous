@@ -51,9 +51,28 @@ pub mod ffi {
         lights: Vec<Light>,
     }
 
-    impl Vec<Note> {}
+    #[derive(Debug, Copy, Clone, PartialEq)]
+    struct StarColor {
+        r: f32,
+        g: f32,
+        b: f32,
+        a: f32,
+    }
+
+    struct Highlight {
+        power: f32,
+        stars: Vec<StarColor>,
+    }
+
+    #[derive(Default)]
+    struct Highlights {
+        notes: Vec<Highlight>,
+    }
 
     extern "Rust" {
+        fn reset_stars(self: &mut Highlights, count: usize);
+        fn reset_power(self: &mut Highlights, count: usize);
+        fn apply(self: &mut Highlights, lights: &[Light], color: StarColor);
         fn pitch_difference(target: f64, pitch: f64) -> f64;
         fn full(difficulty: u32) -> f64;
         fn nonzero(difficulty: u32) -> f64;
@@ -68,6 +87,51 @@ pub mod ffi {
 
 use ffi::{Feedback, Frame, Light, Note, Reading, Updates};
 use std::sync::{Arc, Mutex};
+
+// Multiple microphones can sing the same track. Their feedback is applied
+// in scoring order, separately from the immutable, normalized chart.
+impl ffi::Highlights {
+    fn resize(&mut self, count: usize) {
+        self.notes.resize_with(count, || ffi::Highlight {
+            power: f32::NAN,
+            stars: Vec::new(),
+        });
+    }
+
+    pub fn reset_stars(&mut self, count: usize) {
+        self.resize(count);
+        for note in &mut self.notes {
+            note.stars.clear();
+        }
+    }
+
+    pub fn reset_power(&mut self, count: usize) {
+        self.resize(count);
+        for note in &mut self.notes {
+            note.power = 0.0;
+        }
+    }
+
+    pub fn apply(&mut self, lights: &[Light], color: ffi::StarColor) {
+        for light in lights {
+            let Some(note) = self.notes.get_mut(light.index) else {
+                continue;
+            };
+            let faded = note.power * light.fade;
+            // Keep std::max's operand order for ties and NaN.
+            note.power = if light.finished {
+                0.0
+            } else if faded < light.power {
+                light.power
+            } else {
+                faded
+            };
+            if light.star {
+                note.stars.push(color);
+            }
+        }
+    }
+}
 
 pub fn frequency_to_note(frequency: f64, base: f64) -> f64 {
     let pitch = 69.0 + 12.0 * (frequency / base).ln() / std::f64::consts::LN_2;
@@ -270,6 +334,19 @@ pub fn new_session() -> Box<Session> {
 const TIMESTEP: f64 = 0.01;
 
 impl Session {
+    pub fn add_voice(&mut self, syllables: &[crate::charts::ffi::SungNote], factor: f64, end: f64) {
+        let notes = syllables
+            .iter()
+            .map(|n| Note {
+                begin: n.begin,
+                end: n.end,
+                pitch: n.pitch,
+                kind: n.kind,
+            })
+            .collect();
+        self.add(notes, factor, end);
+    }
+
     pub fn add(&mut self, notes: Vec<Note>, factor: f64, end: f64) {
         // A sparse or malformed chart must not preallocate the entire pitch history.
         let ticks = if end.is_finite() {

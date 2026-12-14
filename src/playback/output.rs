@@ -203,6 +203,19 @@ impl Output {
     pub fn stop_synth(&self) {
         self.guide.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
+    pub fn toggle_voice(&self, syllables: &[crate::charts::ffi::SungNote], rate: f64) {
+        let guide = syllables
+            .iter()
+            .map(|n| Guide {
+                begin: n.begin,
+                end: n.end,
+                note: n.pitch,
+                sleep: n.kind == b'-',
+            })
+            .collect();
+        self.toggle_synth(guide, rate);
+    }
+
     pub fn toggle_synth(&self, notes: Vec<Guide>, rate: f64) {
         let mut guide = self.guide.lock().unwrap_or_else(|e| e.into_inner());
         if guide.take().is_none() {

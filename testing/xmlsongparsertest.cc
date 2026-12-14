@@ -31,16 +31,16 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 	song.path = fs::temp_directory_path();
 	XmlSongParser(xml).parse(song);
 	XmlSongParser(xml).parse(song);
-	auto const& a = song.vocalTracks.at("Player1").notes;
-	auto const& b = song.vocalTracks.at("Player2").notes;
-	ASSERT_GE(a.size(), 1u);
-	ASSERT_EQ(b.size(), 1u);
-	EXPECT_EQ(a.front().syllable, "First~");
-	EXPECT_EQ(a.front().type, Note::Type::GOLDEN);
-	EXPECT_EQ(b.front().syllable, "Second");
-	EXPECT_EQ(b.front().type, Note::Type::FREESTYLE);
-	EXPECT_EQ(b.front().begin, 0.5);
-	EXPECT_EQ(b.front().end, 1.0);
+	auto const& a = song.vocalTracks.at("Player1").line;
+	auto const& b = song.vocalTracks.at("Player2").line;
+	ASSERT_GE(a.notes.size(), 1u);
+	ASSERT_EQ(b.notes.size(), 1u);
+	EXPECT_EQ(std::string(a.syllable(0)), "First~");
+	EXPECT_EQ(static_cast<Note::Type>(a.notes.front().kind), Note::Type::GOLDEN);
+	EXPECT_EQ(std::string(b.syllable(0)), "Second");
+	EXPECT_EQ(static_cast<Note::Type>(b.notes.front().kind), Note::Type::FREESTYLE);
+	EXPECT_EQ(b.notes.front().begin, 0.5);
+	EXPECT_EQ(b.notes.front().end, 1.0);
 }
 
 TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
@@ -54,7 +54,7 @@ TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
 	XmlSongParser(xml).parse(song);
 	EXPECT_EQ(song.artist, "Caf\xc3\xa9");
 	XmlSongParser(xml).parse(song);
-	auto const& notes = song.vocalTracks.at("Player1").notes;
-	ASSERT_EQ(notes.size(), 1u);
-	EXPECT_EQ(notes.front().syllable, "ol\xc3\xa9 ");
+	auto const& line = song.vocalTracks.at("Player1").line;
+	ASSERT_EQ(line.notes.size(), 1u);
+	EXPECT_EQ(std::string(line.syllable(0)), "ol\xc3\xa9 ");
 }

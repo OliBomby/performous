@@ -319,10 +319,7 @@ void Audio::streamBend(std::string track, double pitchFactor) {
 }
 
 void Audio::toggleSynth(Notes const& notes) {
-	rust::Vec<playback::Guide> guide;
-	guide.reserve(notes.size());
-	for (auto const& n: notes) guide.push_back({n.begin, n.end, n.note, n.type == Note::Type::SLEEP});
-	self->output.bus->toggle_synth(std::move(guide), getSR());
+	self->output.bus->toggle_voice({notes.data(), notes.size()}, getSR());
 }
 
 void Audio::toggleCenterChannelSuppressor() {

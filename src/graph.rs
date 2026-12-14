@@ -86,6 +86,28 @@ pub mod ffi {
         frequency: f64,
         db: f64,
     }
+    #[derive(Debug, Default)]
+    struct Staff {
+        time: f64,
+        first: usize,
+        end: usize,
+        alpha: f32,
+    }
+    #[derive(Debug)]
+    struct Placement {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        small_stars: bool,
+    }
+    struct Freestyle {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        offset: f32,
+    }
     struct View {
         time: f64,
         unit: f32,
@@ -167,7 +189,13 @@ pub mod ffi {
         offset: f32,
         zoom: Vec<f32>,
     }
+    extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type SungNote = crate::charts::ffi::SungNote;
+    }
     extern "Rust" {
+        fn chart(syllables: &[SungNote]) -> Vec<Note>;
         type Lyrics;
         fn lyrics() -> Box<Lyrics>;
         fn reset(self: &mut Lyrics);
@@ -204,6 +232,9 @@ pub mod ffi {
         fn color(name: &str) -> Color;
         fn fixed(mode: u32, span: f32) -> bool;
         fn scale(notes: &[Note], low: f32, high: f32, time: f64, dynamic: bool) -> Range;
+        fn scroll(self: &mut Staff, notes: &[Note], time: f64);
+        fn placement(position: SingerPosition) -> Placement;
+        fn freestyle(self: &View, note: &Note, aspect: f32) -> Freestyle;
         fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) -> View;
         fn star(self: &View, note: &Note, offset: f32, small: bool) -> Star;
         fn bar(self: &View, note: &Note, height: f32) -> Bar;
@@ -219,6 +250,19 @@ pub mod ffi {
 }
 
 use ffi::{Bar, Color, Note, Pitch, Range, Star, Vertex, View};
+
+pub fn chart(syllables: &[crate::charts::ffi::SungNote]) -> Vec<Note> {
+    syllables
+        .iter()
+        .map(|n| Note {
+            begin: n.begin,
+            end: n.end,
+            pitch: n.pitch,
+            previous: n.previous,
+            sleep: n.kind == b'-',
+        })
+        .collect()
+}
 
 const PIXELS: f32 = 0.2;
 const STEP: f64 = 0.01;
@@ -269,7 +313,68 @@ pub fn project(time: f64, top: f64, bottom: f64, height: f32, x: f32, y: f32) ->
     }
 }
 
+impl ffi::Staff {
+    pub fn scroll(&mut self, notes: &[Note], time: f64) {
+        // Compute the cutoffs in the original single precision before
+        // applying them to the double precision song clock.
+        let left = time - f64::from((-PIXELS + 0.5) / PIXELS);
+        let right = time - f64::from((-PIXELS - 0.5) / PIXELS);
+        if time < self.time || self.first > notes.len() {
+            self.first = 0;
+        }
+        self.time = time;
+        while self.first < notes.len() {
+            let note = notes[self.first];
+            if note.sleep || note.end < left {
+                self.first += 1;
+            } else {
+                break;
+            }
+        }
+        if self.first == notes.len() || notes[self.first].begin > time + 3.0 {
+            self.alpha = (self.alpha - 0.02).max(0.0);
+        } else if self.alpha < 1.0 {
+            // The original allows a final increment just beyond 1.0.
+            self.alpha += 0.02;
+        }
+        self.end = self.first;
+        if self.alpha > 0.0 {
+            while self.end < notes.len() && notes[self.end].begin < right {
+                self.end += 1;
+            }
+        }
+    }
+}
+
+pub fn placement(position: ffi::SingerPosition) -> ffi::Placement {
+    use ffi::SingerPosition as P;
+    let (x, y, width, height, small_stars) = match position {
+        P::Top => (0.0, -0.16, 1.0, 0.32, true),
+        P::Bottom => (0.0, 0.16, 1.0, 0.32, true),
+        // The original sends both side-by-side singer positions to the left staff.
+        P::Left | P::Right => (-0.25, 0.0, 0.5, 0.5, false),
+        _ => (0.0, 0.0, 1.0, 0.5, false),
+    };
+    ffi::Placement {
+        x,
+        y,
+        width,
+        height,
+        small_stars,
+    }
+}
+
 impl View {
+    pub fn freestyle(&self, n: &Note, aspect: f32) -> ffi::Freestyle {
+        ffi::Freestyle {
+            x: (f64::from(self.base_x) + 0.5 * (n.begin + n.end) * f64::from(PIXELS)) as f32,
+            y: self.base_y + n.pitch * self.unit,
+            width: (n.end - n.begin) as f32 * PIXELS,
+            height: -self.unit * 12.0,
+            offset: (0.1 * self.time / f64::from(aspect)) as f32,
+        }
+    }
+
     fn left(&self, n: &Note) -> f32 {
         (f64::from(self.base_x) + n.begin * f64::from(PIXELS) + f64::from(self.unit)) as f32
     }

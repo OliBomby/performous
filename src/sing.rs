@@ -14,6 +14,9 @@ use std::collections::HashMap;
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type SungNote = crate::charts::ffi::SungNote;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -249,7 +252,7 @@ pub mod ffi {
         fn set_menu(self: &mut Stage, open: bool);
         fn activate(self: &mut Stage, decrease: bool) -> MenuAction;
         fn reset(self: &mut Stage);
-        fn set_notes(self: &mut Stage, notes: Vec<Span>);
+        fn set_voice(self: &mut Stage, notes: &[SungNote]);
         fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
         fn navigation(
             self: &mut Stage,
@@ -304,6 +307,18 @@ impl Stage {
         self.notes = None;
         self.levels.clear();
         // The alternating autoplay message persists between songs.
+    }
+
+    pub fn set_voice(&mut self, syllables: &[crate::charts::ffi::SungNote]) {
+        self.set_notes(
+            syllables
+                .iter()
+                .map(|n| Span {
+                    begin: n.begin,
+                    end: n.end,
+                })
+                .collect(),
+        );
     }
 
     pub fn set_notes(&mut self, notes: Vec<Span>) {

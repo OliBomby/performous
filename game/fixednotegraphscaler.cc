@@ -5,6 +5,6 @@ void FixedNoteGraphScaler::initialize(VocalTrack const& vocal) {
 	m_dimension = notegraph::scale({notes.data(), notes.size()}, vocal.noteMin, vocal.noteMax, 0.0, false);
 }
 
-NoteGraphDimension FixedNoteGraphScaler::calculate(VocalTrack const&, Notes::const_iterator const&, double) const {
+NoteGraphDimension FixedNoteGraphScaler::calculate(VocalTrack const&, std::size_t, double) const {
 	return m_dimension;
 }

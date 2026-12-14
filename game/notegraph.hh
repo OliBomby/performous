@@ -12,23 +12,16 @@ class Window;
 /// handles drawing of notes and waves
 class NoteGraph {
   public:
-	enum class Position { FULLSCREEN, TOP, BOTTOM, LEFT, RIGHT };
 	/// constructor
 	NoteGraph(VocalTrack const& vocal, NoteGraphScalerPtr const&);
 	rust::Slice<notegraph::Note const> chart() const {
 		return {m_scaler->notes.data(), m_scaler->notes.size()};
 	}
-	/// resets NoteGraph and Notes
-	void reset();
-	/** draws NoteGraph (notelines, notes, waves)
-	 * @param time at which time to draw
-	 * @param players reference to the list of singing Players
-	 */
-	void draw(Window&, double time, Database const& database, Position position = NoteGraph::Position::FULLSCREEN);
+	void draw(Window&, double time, Database const& database, notegraph::SingerPosition position);
 
   private:
 	/// draw notebars
-	void drawNotes(Window&);
+	void drawNotes(Window&, notegraph::Placement const&);
 	/// draw waves (what players are singing)
 	void drawWaves(Window&, Database const& database);
 	float barHeight();
@@ -45,10 +38,8 @@ class NoteGraph {
 	Texture m_notebarfs_hl;
 	Texture m_notebargold;
 	Texture m_notebargold_hl;
-	float m_notealpha;
+	notegraph::Staff m_staff{};
 	AnimValue m_nlTop, m_nlBottom;
-	Notes::const_iterator m_songit;
-	double m_time;
 	notegraph::View m_view{};
 	rust::Vec<notegraph::Vertex> m_waveVertices;
 	const NoteGraphScalerPtr m_scaler;

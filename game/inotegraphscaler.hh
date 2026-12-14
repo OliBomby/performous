@@ -10,13 +10,10 @@ using NoteGraphDimension = notegraph::Range;
 struct INoteGraphScaler {
 	virtual ~INoteGraphScaler() = default;
 	virtual void initialize(VocalTrack const& vocal) {
-		notes.clear();
-		notes.reserve(vocal.notes.size());
-		for (auto const& n: vocal.notes)
-			notes.push_back({n.begin, n.end, n.note, n.notePrev, n.type == Note::Type::SLEEP});
+		notes = notegraph::chart({vocal.line.notes.data(), vocal.line.notes.size()});
 	}
-	virtual NoteGraphDimension calculate(VocalTrack const&, Notes::const_iterator const&, double time) const = 0;
-	std::vector<notegraph::Note> notes;
+	virtual NoteGraphDimension calculate(VocalTrack const&, std::size_t, double time) const = 0;
+	rust::Vec<notegraph::Note> notes;
 };
 
 using NoteGraphScalerPtr = std::shared_ptr<INoteGraphScaler>;

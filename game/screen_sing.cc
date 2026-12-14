@@ -121,10 +121,7 @@ void ScreenSing::setupVocals() {
 	if (!voices.selected.empty()) {
 		auto const& track = voices.combined ? m_song->getVocalTrack(SongParserUtil::DUET_BOTH)
 			: m_song->getVocalTrack(voices.selected[0]);
-		rust::Vec<sing::Span> notes;
-		notes.reserve(track.notes.size());
-		for (auto const& note: track.notes) notes.push_back({note.begin, note.end});
-		m_stage->set_notes(std::move(notes));
+		m_stage->set_voice({track.line.notes.data(), track.line.notes.size()});
 	}
 	m_audio.pause(false);
 }
@@ -366,7 +363,7 @@ void ScreenSing::manageEvent(SDL_Event event) {
 			m_audio.toggleCenterChannelSuppressor();
 			dispInFlash(game, ++config["audio/suppress_center_channel"]);
 			return;
-		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).notes); return;
+		case Key::Synth: m_audio.toggleSynth(m_song->getVocalTrack(m_selectedTrack).line.notes); return;
 		case Key::Vocals: {
 			auto& mute = config["audio/mute_vocals_track"];
 			mute.b() = !mute.b();

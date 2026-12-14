@@ -39,17 +39,8 @@ namespace SongParserUtil {
 		track.beginTime = result.begin;
 		track.endTime = result.end;
 		track.m_scoreFactor = result.factor;
-		track.notes.clear();
-		track.notes.reserve(voice.notes.size());
-		for (auto const& syllable: voice.notes) {
-			auto& n = track.notes.emplace_back();
-			n.type = static_cast<Note::Type>(syllable.kind);
-			n.begin = syllable.begin;
-			n.end = syllable.end;
-			n.note = syllable.pitch;
-			n.notePrev = syllable.previous;
-			n.syllable = std::string(syllable.text);
-		}
+		track.line = voice.take_line();
+		track.highlights.notes.clear();
 		if (result.corrections.empty() && result.shift == 0.0f) return;
 		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.artist, song.title, song.filename);
 		for (auto const& c: result.corrections) {

@@ -123,8 +123,9 @@ pub mod ffi {
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type Reading = crate::vocals::ffi::Reading;
-        #[namespace = "vocals"]
-        type Note = crate::vocals::ffi::Note;
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type SungNote = crate::charts::ffi::SungNote;
         #[namespace = "vocals"]
         type Updates = crate::vocals::ffi::Updates;
     }
@@ -132,7 +133,7 @@ pub mod ffi {
     extern "Rust" {
         type Session;
         fn new_session() -> Box<Session>;
-        fn add(self: &mut Session, notes: Vec<Note>, factor: f64, end: f64);
+        fn add_voice(self: &mut Session, notes: &[SungNote], factor: f64, end: f64);
         fn record(self: &Session, readings: &[Reading], difficulty: u32);
         fn receive(self: &Session, updates: &mut Updates);
         fn delay(self: &Session, position: f64) -> f64;
@@ -205,7 +206,7 @@ pub mod ffi {
         fn load_sample(self: &Output, name: String, reader: Box<AudioReader>, order: Vec<String>);
         fn remove_sample(self: &Output, name: &str);
         fn stop_synth(self: &Output);
-        fn toggle_synth(self: &Output, notes: Vec<Guide>, rate: f64);
+        fn toggle_voice(self: &Output, notes: &[SungNote], rate: f64);
         fn music(self: &Output, output: &mut [f32]) -> bool;
         fn finish_block(self: &Output, output: &mut [f32]);
 

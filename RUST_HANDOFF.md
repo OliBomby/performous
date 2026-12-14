@@ -81,7 +81,11 @@ The most recent completed changes are as follows.
   thread. Releasing the last handle lets the next event start a fresh queue.
   In `bbd570dd` Rust takes over profile selection and assignment caching. Keep the
   ECMAScript fallback for custom filters and default expressions.
-  The input router owns keyboard modes and chord state.
+  In `8a1d1e88` the input router owns keyboard modes and chord state.
+* Vocal tracks retain normalized notes and one UTF-8 string in
+  `charts::VocalLine`. The duration, pitch, scoring and guide data come
+  from that line. Feedback uses `vocals::Highlights`. The staff cursor,
+  opacity, placement and freestyle geometry are in `src/graph.rs`.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -94,11 +98,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The controller changes passed 260 Rust tests on stable, release and 1.88.
-Clippy passed with warnings denied. All 300 desktop tests passed on Linux,
+The vocal track changes passed 264 Rust tests on stable, release and 1.88.
+Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 255 tests under Wine. A full desktop run of the
+Windows Rust suite passed 259 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms
@@ -128,7 +132,7 @@ before use and adapt them to changed interfaces.
   video with seeking and restarting. `bash /tmp/withdisplay 105 bash /tmp/wpl`
   builds and runs the Windows desktop tests and a song through Wine.
 * `bash /tmp/qformattest` exercises changing AAC channels and rates.
-  `bash /tmp/effectmix` compares audio blocks. `bash /tmp/timelinecompare`
+  `bash /tmp/effectmix` compares audio blocks. `bash /tmp/packedtimeline`
   compares 26,449 lines of chart data. `bash /tmp/cplay ''` checks guitar,
   drums and dance frames, scores and events. `bash /tmp/checkscreens`
   checks 215 menu and browser frames. `bash /tmp/rechecklyrics` regenerates
@@ -152,6 +156,12 @@ before use and adapt them to changed interfaces.
   `bash /tmp/instreplay` checks guitar, drum and dance screens.
   `bash /tmp/checkmapped` injects hardware names and compares assignments
   with and without a custom controllers.xml.
+* `bash /tmp/packedbuild` compares a 575-note test song. Run
+  `bash /tmp/voicetimes` afterward without background builds for timing.
+  `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
+  `bash /tmp/staffcompare` compares five singer positions and seeks.
+  `bash /tmp/portlyrics`, `bash /tmp/duetverify` and `bash /tmp/voicemix`
+  compare other singing frames and the mix with guide tones and rests.
 * Keep `git apply --check testing/replays/generate/autoplay.patch` passing
   when changing audio, screens and instrument code. Check formatting,
   test the final desktop and commit coherent increments on this branch.

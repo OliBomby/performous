@@ -1,6 +1,6 @@
 //! Assemble the optional combined vocal line before correcting overlaps.
 //! Keep the input order for equal timestamps, including sentence breaks.
-use super::ffi::{Correction, Melody, Summary, Tempo, Voice};
+use super::ffi::{Correction, Melody, Summary, SungNote, Syllable, Tempo, VocalLine, Voice};
 use crate::vocals::ffi::Note;
 
 pub fn together(tracks: &[Melody]) -> Voice {
@@ -39,7 +39,46 @@ pub fn together(tracks: &[Melody]) -> Voice {
     voice
 }
 
+// Keep one UTF-8 allocation per live track. The parser needs individually
+// editable syllables only until overlap correction and transposition finish.
+impl VocalLine {
+    pub fn append(&mut self, syllable: Syllable) {
+        self.text.push_str(&syllable.text);
+        self.notes.push(SungNote {
+            begin: syllable.begin,
+            end: syllable.end,
+            pitch: syllable.pitch,
+            previous: syllable.previous,
+            kind: syllable.kind,
+            text_end: self.text.len(),
+        });
+    }
+
+    pub fn syllable(&self, index: usize) -> &str {
+        let Some(note) = self.notes.get(index) else {
+            return "";
+        };
+        let begin = if index == 0 {
+            0
+        } else {
+            self.notes[index - 1].text_end
+        };
+        self.text.get(begin..note.text_end).unwrap_or_default()
+    }
+}
+
 impl Voice {
+    pub fn take_line(&mut self) -> VocalLine {
+        let mut line = VocalLine {
+            notes: Vec::with_capacity(self.notes.len()),
+            text: String::with_capacity(self.notes.iter().map(|n| n.text.len()).sum()),
+        };
+        for note in std::mem::take(&mut self.notes) {
+            line.append(note);
+        }
+        line
+    }
+
     pub fn normalize(&mut self, tempos: &[Tempo]) -> Result<Summary, &'static str> {
         let mut result = Summary::default();
         let mut read = 0;

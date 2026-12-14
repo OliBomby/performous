@@ -83,23 +83,7 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 
 void LayoutSinger::draw(Window& window, double time, PositionMode position) {
 	// Draw notes and pitch waves (only when not in karaoke mode)
-	if (!config["game/karaoke_mode"].ui()) {
-		switch(position) {
-			case LayoutSinger::PositionMode::FULL:
-				m_noteGraph.draw(window, time, m_database, NoteGraph::Position::FULLSCREEN);
-				break;
-			case LayoutSinger::PositionMode::TOP:
-				m_noteGraph.draw(window, time, m_database, NoteGraph::Position::TOP);
-				break;
-			case LayoutSinger::PositionMode::BOTTOM:
-				m_noteGraph.draw(window, time, m_database, NoteGraph::Position::BOTTOM);
-				break;
-			case LayoutSinger::PositionMode::LEFT:
-			case LayoutSinger::PositionMode::RIGHT:
-				m_noteGraph.draw(window, time, m_database, NoteGraph::Position::LEFT);
-				break;
-		}
-	}
+	if (!config["game/karaoke_mode"].ui()) m_noteGraph.draw(window, time, m_database, position);
 
 	if (!m_hideLyrics) {
 		auto chart = m_noteGraph.chart();
@@ -117,7 +101,7 @@ void LayoutSinger::draw(Window& window, double time, PositionMode position) {
 				m_sentence.reserve(line.zoom.size());
 				auto index = line.start;
 				for (float zoom: line.zoom) {
-					m_sentence.emplace_back(m_vocal.notes.at(index++).syllable);
+					m_sentence.emplace_back(std::string(m_vocal.line.syllable(index++)));
 					m_sentence.back().factor = zoom;
 				}
 				auto& text = current ? m_theme->lyrics_now : m_theme->lyrics_next;

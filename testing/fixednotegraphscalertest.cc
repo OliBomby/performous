@@ -7,14 +7,14 @@
 #include "common.hh"
 
 namespace {
-    Note make(float note, std::string const& text, double begin = 0., double end = 1., Note::Type type = Note::Type::NORMAL) {
-        auto result = Note();
+    charts::Syllable make(float note, std::string const& text, double begin = 0., double end = 1., Note::Type type = Note::Type::NORMAL) {
+        charts::Syllable result{};
 
-        result.note = note;
-        result.syllable = text;
+        result.pitch = note;
+        result.text = text;
         result.begin = begin;
         result.end = end;
-        result.type = type;
+        result.kind = static_cast<std::uint8_t>(type);
 
         return result;
     }
@@ -25,13 +25,13 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_0) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 0.f;
-    vocal.notes.emplace_back(make(0.f, "A"));
+    vocal.line.append(make(0.f, "A"));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 0);
+    const auto dimension = scaler.calculate(vocal, 0, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(0.f, dimension.max1);
@@ -44,13 +44,13 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_1_time_1) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 0.f;
-    vocal.notes.emplace_back(make(0.f, "A"));
+    vocal.line.append(make(0.f, "A"));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 1);
+    const auto dimension = scaler.calculate(vocal, 0, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(0.f, dimension.max1);
@@ -63,15 +63,15 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_0) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 0.f;
-    vocal.notes.emplace_back(make(0.f, "A"));
-    vocal.notes.emplace_back(make(1.f, "A", 1., 2.));
-    vocal.notes.emplace_back(make(3.f, "A", 2., 3.));
+    vocal.line.append(make(0.f, "A"));
+    vocal.line.append(make(1.f, "A", 1., 2.));
+    vocal.line.append(make(3.f, "A", 2., 3.));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 0);
+    const auto dimension = scaler.calculate(vocal, 0, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -84,15 +84,15 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_3_time_1) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 0.f;
-    vocal.notes.emplace_back(make(0.f, "A"));
-    vocal.notes.emplace_back(make(1.f, "A", 1., 2.));
-    vocal.notes.emplace_back(make(3.f, "A", 2., 3.));
+    vocal.line.append(make(0.f, "A"));
+    vocal.line.append(make(1.f, "A", 1., 2.));
+    vocal.line.append(make(3.f, "A", 2., 3.));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 1);
+    const auto dimension = scaler.calculate(vocal, 0, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -105,15 +105,15 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_min) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 2.f;
-    vocal.notes.emplace_back(make(1.f, "A"));
-    vocal.notes.emplace_back(make(2.f, "A", 1., 2.));
-    vocal.notes.emplace_back(make(3.f, "A", 2., 3.));
+    vocal.line.append(make(1.f, "A"));
+    vocal.line.append(make(2.f, "A", 1., 2.));
+    vocal.line.append(make(3.f, "A", 2., 3.));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 1);
+    const auto dimension = scaler.calculate(vocal, 0, 1);
 
     EXPECT_EQ(1.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -126,15 +126,15 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_vocal_max) {
 
     vocal.noteMin = 2.f;
     vocal.noteMax = 5.f;
-    vocal.notes.emplace_back(make(0.f, "A"));
-    vocal.notes.emplace_back(make(2.f, "A", 1., 2.));
-    vocal.notes.emplace_back(make(3.f, "A", 2., 3.));
+    vocal.line.append(make(0.f, "A"));
+    vocal.line.append(make(2.f, "A", 1., 2.));
+    vocal.line.append(make(3.f, "A", 2., 3.));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 1);
+    const auto dimension = scaler.calculate(vocal, 0, 1);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(3.f, dimension.max1);
@@ -147,15 +147,15 @@ TEST(UnitTest_FixedNoteGraphScaler, calculate_ignore_SLEEP) {
 
     vocal.noteMin = 0.f;
     vocal.noteMax = 3.f;
-    vocal.notes.emplace_back(make(0.f, "A", 0., 1.));
-    vocal.notes.emplace_back(make(3.f, "A", 1., 2., Note::Type::SLEEP));
-    vocal.notes.emplace_back(make(1.f, "A", 2., 3.));
+    vocal.line.append(make(0.f, "A", 0., 1.));
+    vocal.line.append(make(3.f, "A", 1., 2., Note::Type::SLEEP));
+    vocal.line.append(make(1.f, "A", 2., 3.));
 
     auto scaler = FixedNoteGraphScaler();
 
     scaler.initialize(vocal);
 
-    const auto dimension = scaler.calculate(vocal, vocal.notes.begin(), 0);
+    const auto dimension = scaler.calculate(vocal, 0, 0);
 
     EXPECT_EQ(0.f, dimension.min1);
     EXPECT_EQ(1.f, dimension.max1);

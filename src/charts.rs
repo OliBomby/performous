@@ -118,6 +118,22 @@ pub mod ffi {
         text: String,
     }
 
+    #[derive(Debug, Copy, Clone)]
+    struct SungNote {
+        begin: f64,
+        end: f64,
+        pitch: f32,
+        previous: f32,
+        kind: u8,
+        text_end: usize,
+    }
+
+    #[derive(Default)]
+    struct VocalLine {
+        notes: Vec<SungNote>,
+        text: String,
+    }
+
     struct Voice {
         notes: Vec<Syllable>,
         low: f32,
@@ -217,6 +233,9 @@ pub mod ffi {
         fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
         fn clock_text(self: &Timeline, seconds: u32) -> String;
         fn together(tracks: &[Melody]) -> Voice;
+        fn take_line(self: &mut Voice) -> VocalLine;
+        fn append(self: &mut VocalLine, syllable: Syllable);
+        fn syllable(self: &VocalLine, index: usize) -> &str;
         fn normalize(self: &mut Voice, tempos: &[Tempo]) -> Result<Summary>;
 
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;

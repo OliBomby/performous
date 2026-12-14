@@ -65,6 +65,9 @@ lipo -archs build-mac/cargo/universal/libperformous_core.a
   computes the dance and fretboard geometry and owns decoded RGB buffers,
   the video queue, presentation timing and seek coordination. Singer
   layout, lyric timing, syllable animation and line ranks are in Rust.
+  A live vocal track keeps one Rust string and byte offsets for its
+  normalized notes. Rust prepares the scorer, guide tones, stage timings,
+  note geometry, scrolling, per-note power and microphone stars.
   Rust handles join timing, inactivity, countdowns, pause menu transitions,
   popup animation, score display and instrument menu layout. It routes
   dance and band events, filters instrument tracks, selects difficulties
@@ -1125,10 +1128,48 @@ tests without default features and Clippy. All 300 desktop tests passed
 on Linux release, ASan/UBSan and MinGW under Wine. Wine also ran 255
 Rust tests and a song. Both macOS archive slices matched.
 
+### Vocal chart lifetime and note rendering
+
+The parser can still edit syllables until overlap correction and
+transposition finish. Rust then stores their text together and retains
+the end of each syllable, including empty rests. The mixer and scoring
+worker take only the fields they need. Scoring feedback and colored stars
+live separately from the chart. The old native Note objects and copied
+syllable strings are gone. The note graph uses the Rust visible range,
+fade, singer placement and freestyle geometry. Both side-by-side singer
+positions select the left staff, matching the original.
+
+The chart comparison matched 26,449 records. It compares all live vocal
+fields and dance phase, omitting the unused NaN phase on vocal notes.
+The five-position replay matched 66 frames, including freestyle and rap,
+backward jumps and reaching the end. Voiced and silent playback, results
+and duet selection matched another 156 frames. A mixer comparison changed
+the guide pitch and inserted rests while playing two tracks and a sample.
+All 317,440 floating-point samples matched the reference.
+
+A desktop test exercised three takes of one chart with star feedback.
+A separate ASan/UBSan harness ran 1,000 timed load and release cycles
+after five warmups. The 575-note UTF-8 test chart matched the original.
+Keeping a separate String on each live note had made release slower
+(5.42 versus 2.26 µs). With one text buffer per track, six alternating
+Linux release pairs on one CPU, each with 100 timed cycles, measured
+the following medians across runs. This covers note loading from disk
+and release without a live player or display.
+
+| Operation | Original median | Rust median | Original p95 | Rust p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Load notes | 266.06 µs | 72.05 µs | 334.53 µs | 88.34 µs |
+| Drop notes | 2.27 µs | 0.09 µs | 2.92 µs | 0.13 µs |
+
+All 301 desktop tests passed on Linux release, ASan/UBSan and MinGW
+under Wine. Linux passed 264 Rust tests on stable, release and 1.88,
+59 library tests without default features and Clippy. Wine passed 259
+Rust tests and a song run. The two macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 300 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 301 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

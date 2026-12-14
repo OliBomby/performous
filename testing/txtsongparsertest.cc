@@ -72,7 +72,7 @@ TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) 
     TxtSongParser(TXT_CONTENT).parse(song);
     ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
 
-    auto const& notes = song.getVocalTrack(TrackName::VOCAL_LEAD).notes;
+    auto const& notes = song.getVocalTrack(TrackName::VOCAL_LEAD).line.notes;
     ASSERT_FALSE(notes.empty());
     // GAP:14150 means the first note should begin at ~14.15s, not 0s (which is what it would be if
     // the recovered gap were lost between the two passes).
@@ -99,5 +99,28 @@ TEST(UnitTest_TxtSongParser, duet_singers_are_merged_into_together_track) {
     ASSERT_TRUE(song.hasDuet());
     auto const& duet = song.getVocalTrack(SongParserUtil::DUET_BOTH);
     // Notes from both P1 and P2 blocks should have been merged into the combined track.
-    EXPECT_GE(duet.notes.size(), 4u);
+    EXPECT_GE(duet.line.notes.size(), 4u);
+}
+
+TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_take) {
+    auto song = makeSongWithAudio("Weezer - Holiday.m4a");
+    TxtSongParser(TXT_CONTENT).parse(song);
+    for (unsigned take = 0; take < 3; ++take) {
+        TxtSongParser(TXT_CONTENT).parse(song);
+        ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
+        auto& track = song.getVocalTrack(TrackName::VOCAL_LEAD);
+        ASSERT_FALSE(track.line.notes.empty());
+        EXPECT_EQ(std::string(track.line.syllable(0)), "Let's ");
+        track.highlights.reset_power(track.line.notes.size());
+        ASSERT_TRUE(track.highlights.notes.front().stars.empty());
+        vocals::Light light{0, 1.0f, 0.75f, true, false};
+        track.highlights.apply({&light, 1}, {0.0f, 0.0f, 1.0f, 1.0f});
+        ASSERT_EQ(track.highlights.notes.front().stars.size(), 1u);
+
+        song.dropNotes();
+        ASSERT_EQ(Song::LoadStatus::HEADER, song.loadStatus);
+        EXPECT_TRUE(track.line.notes.empty());
+        EXPECT_TRUE(track.line.text.empty());
+        EXPECT_TRUE(track.highlights.notes.empty());
+    }
 }

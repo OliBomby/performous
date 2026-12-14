@@ -6,5 +6,5 @@ class DynamicNoteGraphScaler : public INoteGraphScaler {
 public:
 	~DynamicNoteGraphScaler() = default;
 
-	NoteGraphDimension calculate(VocalTrack const&, Notes::const_iterator const&, double time) const override;
+	NoteGraphDimension calculate(VocalTrack const&, std::size_t, double time) const override;
 };

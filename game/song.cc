@@ -144,7 +144,7 @@ void Song::loadNotes(bool errorIgnore) {
 }
 
 void Song::dropNotes() {
-	for (auto& trk : vocalTracks) trk.second.notes.clear();
+	for (auto& trk : vocalTracks) trk.second.dropNotes();
 	instrumentTracks.drop_notes();
 	danceTracks.drop_steps();
 	b0rked.clear();

@@ -3,73 +3,28 @@
 #include <cstdint>
 #include <map>
 #include <string>
-#include <vector>
+#include "performous-core/src/charts.rs.h"
+#include "performous-core/src/vocals.rs.h"
 
-#include "color.hh"
-
-/// note read from songfile
-struct Note {
-	Note();
-	double begin; ///< begin time
-	double end; ///< end time
-	double phase; /// Position within a measure, [0, 1)
-	// FIXME: Remove gameplay variables from here (Note should be immutable).
-	/// power of note (how well it is being hit right now)
-	mutable float power;
-	/// which players sung well
-	mutable std::vector<Color> stars;
-	/// note type
+namespace Note {
 	enum class Type { FREESTYLE = 'F', NORMAL = ':', GOLDEN = '*', GOLDENRAP = 'G', SLIDE = '+', SLEEP = '-', RAP = 'R',
-	  TAP = '1', HOLDBEGIN = '2', HOLDEND = '3', ROLL = '4', MINE = 'M', LIFT = 'L'} type;
-	float note; ///< MIDI pitch of the note (at the end for slide notes)
-	float notePrev; ///< MIDI pitch of the previous note (should be same as note for everything but SLIDE)
-	/// lyrics syllable for that note
-	std::string syllable;
-	/// Difference of n from note
-	double diff(double n) const { return diff(note, n); }
-	/// Difference of n from note, so that note + diff(note, n) is n (mod 12)
-	static double diff(double note, double n);
-	/// Maximum score
-	double maxScore() const;
-	/// The length of the time period [a,b] that falls within the note in seconds
-	double clampDuration(double b, double e) const;
-	/// Score when singing over time period (a, b), which needs not to be entirely within the note
-	double score(double freq, double b, double e) const;
-	/// How precisely the note is hit (always 1.0 for freestyle, 0..1 for others)
-	float powerFactor(double note) const;
-	/// Compares begin of two notes
-	static bool ltBegin(Note const& a, Note const& b) {
-		if (a.begin == b.begin) {
-			if (a.type == b.type) return false;
-			if (a.type == Note::Type::SLEEP) return true;
-			if (b.type == Note::Type::SLEEP) return false;
-		}
-		return a.begin < b.begin;
-	}
-	/// Compares end of two notes
-	static bool ltEnd(Note const& a, Note const& b) { return a.end < b.end; }
-	/// Compare equality of two notes, used for deleting duplicates when programatically creating the duet track.
-	static bool equal(Note const& a, Note const& b) {
-		if (a.type == Note::Type::SLEEP) return (a.type == b.type);
-		return (a.begin == b.begin && a.end == b.end && a.note == b.note && a.type == b.type);
-	}
-	/// Check if two notes overlap
-	static bool overlapping(Note const& a, Note const& b) { return (a.end > b.begin && a.type != Note::Type::SLEEP && b.type != Note::Type::SLEEP); }
-};
-
+	  TAP = '1', HOLDBEGIN = '2', HOLDEND = '3', ROLL = '4', MINE = 'M', LIFT = 'L'};
+}
 
 double thresholdForFullScore(); /// Threshold to award perfect score for a note
 double thresholdForNonzeroScore(); /// Threshold to award nonzero score for a note
 
 
-typedef std::vector<Note> Notes;
+using Notes = rust::Vec<charts::SungNote>;
 
 class VocalTrack {
 public:
 	VocalTrack(std::string name);
 	void reload();
 	std::string name;
-	Notes notes;
+	charts::VocalLine line;
+	mutable vocals::Highlights highlights;
+	void dropNotes();
 	float noteMin, noteMax; ///< lowest and highest note
 	double beginTime, endTime; ///< the period where there are notes
 	double m_scoreFactor; ///< normalization factor for the scoring system
