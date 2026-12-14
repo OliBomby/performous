@@ -12,6 +12,7 @@ fn main() {
         "src/playlist.rs",
         "src/profiles.rs",
         "src/scores.rs",
+        "src/settings.rs",
         "src/sing.rs",
         "src/vocals.rs",
         "src/audio.rs",

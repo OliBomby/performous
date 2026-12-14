@@ -19,8 +19,10 @@ pub mod playback;
 pub mod playlist;
 pub mod profiles;
 pub mod scores;
+pub mod settings;
 pub mod sing;
 pub mod vocals;
+mod xml;
 
 #[cfg(test)]
 mod replays;

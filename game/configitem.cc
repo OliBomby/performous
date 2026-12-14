@@ -2,6 +2,7 @@
 
 #include "i18n.hh"
 #include "util.hh"
+#include "performous-core/src/settings.rs.h"
 
 #include <fmt/format.h>
 #include <algorithm>
@@ -39,26 +40,16 @@ ConfigItem::ConfigItem(OptionList opts)
 
 ConfigItem& ConfigItem::incdec(int dir) {
 	if (m_type == "int") {
-		int& val = std::get<int>(m_value);
-		int step = std::get<int>(m_step);
-		val = clamp(((val + dir * step)/ step) * step, std::get<int>(m_min), std::get<int>(m_max));
+		i() = settings::step_integer(i(), dir, std::get<int>(m_step), std::get<int>(m_min), std::get<int>(m_max));
 	} else if (m_type == "uint") {
-		unsigned short& val = std::get<unsigned short>(m_value);
-		int value = static_cast<int>(val);
-		int step = static_cast<int>(std::get<unsigned short>(m_step));
-		int min = static_cast<int>(std::get<unsigned short>(m_min));
-		int max = static_cast<int>(std::get<unsigned short>(m_max));
-		val = static_cast<unsigned short>(clamp(((value + dir * step) / step) * step, min, max));
+		ui() = static_cast<unsigned short>(settings::step_integer(ui(), dir, std::get<unsigned short>(m_step),
+			std::get<unsigned short>(m_min), std::get<unsigned short>(m_max)));
 	} else if (m_type == "float") {
-		auto& val = std::get<float>(m_value);
-		auto step = std::get<float>(m_step);
-		val = clamp(static_cast<float>(round((val + static_cast<float>(dir) * step) / step) * step), std::get<float>(m_min), std::get<float>(m_max));
+		f() = settings::step_float(f(), dir, std::get<float>(m_step), std::get<float>(m_min), std::get<float>(m_max));
 	} else if (m_type == "bool") {
-		bool& val = std::get<bool>(m_value);
-		val = !val;
+		b() = !b();
 	} else if (m_type == "option_list") {
-		auto s = static_cast<unsigned short>(std::get<OptionList>(m_value).size());
-		m_sel = static_cast<unsigned short>(m_sel + dir + s) % s;
+		m_sel = settings::step_option(m_sel, dir, ol().size());
 	}
 	return *this;
 }
@@ -146,14 +137,7 @@ void ConfigItem::select(unsigned short index) {
 namespace {
 	template <typename T, typename VariantAll, typename VariantNum>
 	std::string numericFormat(VariantAll const& value, VariantNum const& multiplier, VariantNum const& step) {
-		// Find suitable precision (not very useful for integers, but this code is generic...)
-		T m = std::get<T>(multiplier);
-		T s = static_cast<T>(std::abs(m * std::get<T>(step)));
-		unsigned precision = 0;
-		while (s > static_cast<T>(0) && (static_cast<T>(s = static_cast<T>(s * 10))) < static_cast<T>(10))
-			++precision;
-		// Format the output
-		return fmt::format("{:.{}f}", double(m) * std::get<T>(value), precision);
+		return std::string(settings::format_number(std::get<T>(value), std::get<T>(multiplier), std::get<T>(step)));
 	}
 }
 

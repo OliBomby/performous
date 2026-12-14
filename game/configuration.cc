@@ -4,183 +4,17 @@
 #include "fs.hh"
 #include "game.hh"
 #include "i18n.hh"
-#include "libxml++.hh"
+#include "xmlreader.hh"
+#include "performous-core/src/settings.rs.h"
 #include "log.hh"
 #include "screen_intro.hh"
 #include "util.hh"
 
 #include <fmt/format.h>
 
-#include <algorithm>
-#include <cmath>
-#include <future>
-#include <iomanip>
-#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
-
-
-class ConfigItemXMLLoader {
-public:
-	void update(ConfigItem&, xmlpp::Element& elem, unsigned mode); ///< Load XML config file, elem = Entry, mode = 0 for schema, 1 for system config and 2 for user config
-
-private:
-	template <typename T> void updateNumeric(ConfigItem& item, xmlpp::Element& elem, unsigned mode); ///< Used internally for loading XML
-	void verifyType(std::string const& t) const; ///< throws std::logic_error if t != type
-};
-
-namespace {
-	std::string getText(xmlpp::Element const& elem) {
-		auto n = xmlpp::get_first_child_text(elem);  // Returns NULL if there is no text
-		return n ? std::string(n->get_content()) : std::string();
-	}
-
-	std::string getText(xmlpp::Element const& elem, std::string const& path) {
-		auto ns = elem.find(path);
-		if (ns.empty()) return std::string();
-		return getText(dynamic_cast<xmlpp::Element const&>(*ns[0]));
-	}
-
-	template <typename T, typename V> void setLimits(xmlpp::Element& e, V& min, V& max, V& step) {
-		xmlpp::Attribute* a = e.get_attribute("min");
-		if (a) min = sconv<T>(a->get_value());
-		a = e.get_attribute("max");
-		if (a) max = sconv<T>(a->get_value());
-		a = e.get_attribute("step");
-		if (a) step = sconv<T>(a->get_value());
-	}
-	template <typename T> void setLimits(xmlpp::Element& e, ConfigItem& item) {
-		setLimits<T>(e, item.m_min, item.m_max, item.m_step);
-	}
-}
-
-template <typename T> void ConfigItemXMLLoader::updateNumeric(ConfigItem& item, xmlpp::Element& elem, unsigned mode) {
-	auto ns = elem.find("limits");
-	if (!ns.empty())
-		setLimits<T>(dynamic_cast<xmlpp::Element&>(*ns[0]), item);
-	else if (mode == 0)
-		throw xmlpp::XMLError(elem, "child element limits missing");
-	ns = elem.find("ui");
-	// Default values
-	if (mode == 0) {
-		item.m_unit = {};
-		item.m_multiplier = static_cast<T>(1);
-	}
-	if (!ns.empty()) {
-		xmlpp::Element& e = dynamic_cast<xmlpp::Element&>(*ns[0]);
-		try {
-			item.m_unit = xmlpp::getAttribute(e, "unit");
-		}
-		catch (...) {
-		}
-		std::string m;
-		try {
-			m = xmlpp::getAttribute(e, "multiplier");
-			item.m_multiplier = sconv<T>(m);
-		}
-		catch (xmlpp::XMLError&) {
-		}
-		catch (std::exception&) {
-			throw xmlpp::XMLError(e, "attribute multiplier='" + m + "' value invalid");
-		}
-	}
-}
-
-void ConfigItemXMLLoader::update(ConfigItem& item, xmlpp::Element& elem, unsigned mode) {
-	try {
-		if (mode == 0) {
-			item.setName(xmlpp::getAttribute(elem, "name"));
-			item.setType(xmlpp::getAttribute(elem, "type"));
-			if (item.getType().empty())
-				throw std::runtime_error("Entry type attribute is missing");
-			// Menu text
-			item.setDescription(getText(elem, "short"));
-			item.setLongDescription(getText(elem, "long"));
-		}
-		else {
-			std::string type{xmlpp::getAttribute(elem, "type")};
-			if (item.getType() == "uint" && type == "int") {
-				type = "uint"; // Convert old config values.
-				SpdLogger::info(LogSystem::CONFIG, "Converting config value: {} to type uint.", xmlpp::getAttribute(elem, "name"));
-			}
-			if (!type.empty() && type != item.getType())
-				throw std::runtime_error("Entry type mismatch: " + xmlpp::getAttribute(elem, "name") + ": schema type = " + item.getType() + ", config type = " + type);
-		}
-		if (item.getType() == "bool") {
-			const auto value_string = xmlpp::getAttribute(elem, "value");
-			if (value_string == "true")
-				item.setValue(true);
-			else if (value_string == "false")
-				item.setValue(false);
-			else
-				throw std::runtime_error("Invalid boolean value '" + value_string + "'");
-		}
-		else if (item.getType() == "int") {
-			const auto value_string = xmlpp::getAttribute(elem, "value");
-			if (!value_string.empty())
-				item.setValue(std::stoi(value_string));
-			updateNumeric<int>(item, elem, mode);
-		} else if (item.getType() == "uint") {
-			std::string value_string = xmlpp::getAttribute(elem, "value");
-			if (!value_string.empty())
-				item.setValue(static_cast<unsigned short>(std::stoi(value_string)));
-			// Enum handling
-			if (mode == 0) {
-				auto n2 = elem.find("limits/enum");
-				if (!n2.empty()) {
-					for (auto it2 = n2.begin(), end2 = n2.end(); it2 != end2; ++it2) {
-						xmlpp::Element& elem2 = dynamic_cast<xmlpp::Element&>(**it2);
-						if (!getText(elem2).empty()) item.getEnum().push_back(getText(elem2));
-					}
-					item.m_min = static_cast<unsigned short>(0);
-					item.m_max = static_cast<unsigned short>(item.getEnum().size() - 1);
-					item.m_step = static_cast<unsigned short>(1);
-				}
-			}
-			updateNumeric<unsigned short>(item, elem, mode);
-		}
-		else if (item.getType() == "float") {
-			std::string value_string = xmlpp::getAttribute(elem, "value");
-			if (!value_string.empty()) {
-				float value = std::numeric_limits<float>::quiet_NaN();
-				try {
-					value = sconv<float>(value_string);
-				}
-				catch (std::exception&) {
-				}
-				if (std::isfinite(value))
-					item.setValue(value);
-				else if (mode == 0)
-					throw std::runtime_error("Invalid float value '" + value_string + "'");
-				else
-					SpdLogger::warn(LogSystem::CONFIG, "Ignoring invalid value='{}' for entry={}.", value_string, xmlpp::getAttribute(elem, "name"));
-			}
-			updateNumeric<float>(item, elem, mode);
-		}
-		else if (item.getType() == "string") {
-			item.setValue(getText(elem, "stringvalue"));
-		}
-		else if (item.getType() == "string_list" || item.getType() == "option_list") {
-			//TODO: Option list should also update selection (from attribute?)
-			std::vector<std::string> value;
-			auto n2 = elem.find("stringvalue");
-			for (auto it2 = n2.begin(), end2 = n2.end(); it2 != end2; ++it2) {
-				value.push_back(getText(dynamic_cast<xmlpp::Element const&>(**it2)));
-			}
-			item.setValue(value);
-		}
-		else if (!item.getType().empty())
-			throw std::runtime_error("Invalid value type in config schema: " + item.getType());
-		// Schema sets all defaults, system config sets the system default
-		if (mode < 1) item.setFactoryDefaultValue(item.value());
-		if (mode < 2) item.setDefaultValue(item.value());
-	}
-	catch (std::exception& e) {
-		const auto line = elem.get_line();
-		throw std::runtime_error(std::to_string(line) + ": Error while reading entry: " + e.what());
-	}
-}
 
 // These are set in readConfig, once the paths have been bootstrapped.
 fs::path systemConfFile;
@@ -223,9 +57,7 @@ namespace {
 }
 
 void writeConfig(Game& game, bool system) {
-	xmlpp::Document doc;
-	auto nodeRoot = doc.create_root_node("performous");
-	auto dirty = false;
+	std::vector<settings::Output> values;
 	for (auto& elem : config) {
 		ConfigItem& item = elem.second;
 		auto const name = elem.first;
@@ -235,17 +67,15 @@ void writeConfig(Game& game, bool system) {
 			continue; // No need to save settings with default values
 		}
 
-		dirty = true;
-		xmlpp::Element* entryNode = xmlpp::add_child_element(nodeRoot, "entry");
-
-		entryNode->set_attribute("type", type);
-		entryNode->set_attribute("name", name);
+		settings::Output entry{};
+		entry.name = name;
+		entry.kind = type;
 		if (name == "audio/backend") {
 			std::string currentBackEnd = Audio::backendConfig().getOldValue();
 			int oldValue = PaHostApiNameToHostApiTypeId(currentBackEnd);
 			int newValue = PaHostApiNameToHostApiTypeId(item.getEnumName());
 			if (currentBackEnd != item.getEnumName() && !currentBackEnd.empty()) {
-				entryNode->set_attribute("value", std::to_string(newValue));
+				entry.value.numeric = newValue;
 				SpdLogger::info(LogSystem::AUDIO, "Audio backend changed; will now restart audio subsystem.");
 				Audio::backendConfig().selectEnum(item.getEnumName());
 
@@ -255,7 +85,7 @@ void writeConfig(Game& game, bool system) {
 				audio.playMusic(game, findFile("menu.ogg"), true); // Start music again
 			}
 			else {
-				entryNode->set_attribute("value", std::to_string(oldValue));
+				entry.value.numeric = oldValue;
 			}
 		}
 		else if (name == "game/language") {
@@ -264,43 +94,32 @@ void writeConfig(Game& game, bool system) {
 			auto currentLanguageId = LanguageToLanguageId(currentLanguageStr);
 			auto newLanguageId = LanguageToLanguageId(newLanguagestr);
 			if ((newLanguagestr == "Auto" || currentLanguageId != newLanguageId) && !config["game/language"].getOldValue().empty()) {
-				entryNode->set_attribute("value", std::to_string(newLanguageId));
+				entry.value.numeric = newLanguageId;
 				config["game/language"].selectEnum(newLanguagestr);
 				TranslationEngine::setLanguage(newLanguagestr, true);
 			}
 			else {
-				entryNode->set_attribute("value", std::to_string(currentLanguageId));
+				entry.value.numeric = currentLanguageId;
 			}
 		}
-		else if (type == "int") entryNode->set_attribute("value", std::to_string(item.i()));
-		else if (type == "uint") entryNode->set_attribute("value",std::to_string(item.ui()));
-		else if (type == "bool") entryNode->set_attribute("value", item.b() ? "true" : "false");
-		else if (type == "float") entryNode->set_attribute("value", fmt::format("{:f}", item.f()));  // fmt is locale-independent, std::to_string is not
-		else if (type == "string") xmlpp::add_child_element(entryNode, "stringvalue")->add_child_text(item.s());
-		else if (type == "string_list") {
-			for (auto const& str : item.sl()) {
-				xmlpp::add_child_element(entryNode, "stringvalue")->add_child_text(str);
-			}
+		else if (type == "int") entry.value.numeric = item.i();
+		else if (type == "uint") entry.value.numeric = item.ui();
+		else if (type == "bool") entry.value.numeric = item.b();
+		else if (type == "float") entry.value.numeric = item.f();
+		else if (type == "string") entry.value.strings.push_back(rust::String(item.s()));
+		else if (type == "string_list" || type == "option_list") {
+			entry.selection = item.getSelection();
+			auto const& options = type == "option_list" ? item.ol() : item.sl();
+			entry.value.strings.reserve(options.size());
+			for (auto const& option: options) entry.value.strings.push_back(rust::String(option));
 		}
-		else if (type == "option_list") {
-			//TODO: Write selected also (as attribute?)
-			auto const selectedValue = item.so();
-			xmlpp::add_child_element(entryNode, "stringvalue")->add_child_text(selectedValue);
-
-			for (auto const& str : item.ol()) {
-				if(str != selectedValue)
-					xmlpp::add_child_element(entryNode, "stringvalue")->add_child_text(str);
-			}
-		}
+		values.push_back(std::move(entry));
 	}
 	fs::path const& conf = system ? systemConfFile : userConfFile;
-	std::string tmp = conf.string() + "tmp";
 	try {
-		create_directories(conf.parent_path());
-		if (dirty) doc.write_to_file_formatted(tmp, "UTF-8");
-		if (exists(conf)) remove(conf);
-		if (dirty) {
-			rename(tmp, conf);
+		auto path = conf.u8string();
+		settings::save({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()}, {values.data(), values.size()});
+		if (!values.empty()) {
 			SpdLogger::notice(LogSystem::CONFIG, "Configuration saved to file.");
 			SpdLogger::info(LogSystem::CONFIG, "Configuration file path={}.", conf);
 		}
@@ -321,98 +140,69 @@ void writeConfig(Game& game, bool system) {
 
 ConfigMenu configMenu;
 
-void readMenuXML(xmlpp::Node* node) {
-	xmlpp::Element& elem = dynamic_cast<xmlpp::Element&>(*node);
-	MenuEntry me;
-	me.name = xmlpp::getAttribute(elem, "name");
-	me.shortDesc = getText(elem, "short");
-	me.longDesc = getText(elem, "long");
-	configMenu.push_back(me);
-}
+namespace {
+	void readLayer(settings::Settings& loader, fs::path const& file, settings::Layer layer) {
+		if (!fs::exists(file)) {
+			SpdLogger::info(LogSystem::CONFIG, "File not found={}, skipping.", file);
+			return;
+		}
+		SpdLogger::info(LogSystem::CONFIG, "Parsing file={}", file);
+		try {
+			for (auto const& warning: loader.apply(readXmlText(file), layer))
+				SpdLogger::warn(LogSystem::CONFIG, "{}", std::string(warning));
+		} catch (std::exception const& e) {
+			throw std::runtime_error(file.string() + ":" + e.what());
+		}
+	}
 
-void readConfigXML(fs::path const& file, unsigned mode) {
-	if (!fs::exists(file)) {
-		SpdLogger::info(LogSystem::CONFIG, "File not found={}, skipping.", file);
-		return;
+	std::vector<std::string> strings(rust::Vec<rust::String> const& list) {
+		return {list.begin(), list.end()};
 	}
-	SpdLogger::info(LogSystem::CONFIG, "Parsing file={}", file);
-	xmlpp::DomParser domParser(file.string());
-	try {
-		auto n = domParser.get_document()->get_root_node()->find("/performous/menu/entry");
-		if (!n.empty()) {
-			configMenu.clear();
-			std::for_each(n.begin(), n.end(), readMenuXML);
+
+	template <typename T>
+	void limits(ConfigItem& item, settings::Entry const& e) {
+		item.m_min = static_cast<T>(e.minimum);
+		item.m_max = static_cast<T>(e.maximum);
+		item.m_step = static_cast<T>(e.step);
+		item.m_multiplier = static_cast<T>(e.multiplier);
+		item.m_unit = std::string(e.unit);
+	}
+
+	void importSettings(settings::DocumentData const& data) {
+		configMenu.clear();
+		for (auto const& menu: data.menus)
+			configMenu.push_back({std::string(menu.name), std::string(menu.short_desc), std::string(menu.long_desc), strings(menu.items)});
+		for (auto const& e: data.items) {
+			std::string name(e.name);
+			std::string type(e.kind);
+			auto& item = config[name];
+			item.setName(name);
+			item.setType(type);
+			item.setDescription(std::string(e.short_desc));
+			item.setLongDescription(std::string(e.long_desc));
+			item.getEnum() = strings(e.labels);
+			if (type == "uint") limits<unsigned short>(item, e);
+			else if (type == "int") limits<int>(item, e);
+			else if (type == "float") limits<float>(item, e);
+			auto value = [&](settings::Value const& v) -> ConfigItem::Value {
+				if (type == "bool") return v.numeric != 0.0;
+				if (type == "uint") return static_cast<unsigned short>(v.numeric);
+				if (type == "int") return static_cast<int>(v.numeric);
+				if (type == "float") return static_cast<float>(v.numeric);
+				if (type == "string") return std::string(v.strings.at(0));
+				return strings(v.strings);
+			};
+			item.setFactoryDefaultValue(value(e.factory));
+			item.setDefaultValue(value(e.system));
+			item.setValue(value(e.current));
+			if (name == "game/language") item.setGetValueFunction(getValue_language);
+			else if (name == "audio/backend") item.setGetValueFunction(getValue_audio_backend);
 		}
-		n = domParser.get_document()->get_root_node()->find("/performous/entry");
-		for (auto nodeit = n.begin(), end = n.end(); nodeit != end; ++nodeit) {
-			xmlpp::Element& elem = dynamic_cast<xmlpp::Element&>(**nodeit);
-			std::string name = xmlpp::getAttribute(elem, "name");
-			if (name.empty()) throw std::runtime_error(file.string() + " element Entry missing name attribute");
-			auto it = config.find(name);
-			if (mode == 0) { // Schema
-				if (it != config.end())
-					throw std::runtime_error("Configuration schema contains the same value twice: " + name);
-				auto& item = config[name];
-				ConfigItemXMLLoader().update(item, elem, 0);
-				// Add the item to menu, if not hidden
-				bool hidden = false;
-				try {
-					if (xmlpp::getAttribute(elem, "hidden") == "true") hidden = true;
-				}
-				catch (xmlpp::XMLError&) {}
-				if (!hidden) {
-					for (auto& elem : configMenu) {
-						const auto prefix = elem.name + '/';
-						if (name.substr(0, prefix.size()) == prefix) {
-							elem.items.push_back(name);
-							break;
-						}
-					}
-				}
-				if (item.getName() == "game/language")
-					item.setGetValueFunction(getValue_language);
-				else if (item.getName() == "audio/backend")
-					item.setGetValueFunction(getValue_audio_backend);
-			}
-			else {
-				if (it == config.end()) {
-					SpdLogger::warn(LogSystem::CONFIG, "Ignored entry={}; does not exist in config schema.", name);
-					continue;
-				}
-				ConfigItemXMLLoader().update(it->second, elem, mode);
-			}
-		}
-	}
-	catch (xmlpp::XMLError& e) {
-		int line = e.elem.get_line();
-		std::string name = e.elem.get_name();
-		throw std::runtime_error(file.string() + ":" + std::to_string(line) + " element " + name + " " + e.message);
-	}
-	catch (std::exception& e) {
-		throw std::runtime_error(file.string() + ":" + e.what());
 	}
 }
 
-unsigned short LanguageToLanguageId(const std::string& name) {
-	if (name == "Asturian") return 1;
-	if (name == "Danish") return 2;
-	if (name == "German") return 3;
-	if (name == "English") return 4;
-	if (name == "Spanish") return 5;
-	if (name == "Persian") return 6;
-	if (name == "Finnish") return 7;
-	if (name == "French") return 8;
-	if (name == "Hungarian") return 9;
-	if (name == "Italian") return 10;
-	if (name == "Japanese") return 11;
-	if (name == "Dutch") return 12;
-	if (name == "Polish") return 13;
-	if (name == "Portuguese") return 14;
-	if (name == "Slovak") return 15;
-	if (name == "Swedish") return 16;
-	if (name == "Chinese") return 17;
-
-	return 1337; // if no name matched return "Auto" which translates to computer language OR English.
+unsigned short LanguageToLanguageId(std::string const& name) {
+	return settings::language_id(name);
 }
 
 void readConfig() {
@@ -420,9 +210,11 @@ void readConfig() {
 	fs::path schemaFile = PathCache::getSchemaFilename();
 	systemConfFile = PathCache::getSysConfigDir() / "config.xml";
 	userConfFile = PathCache::getConfigDir() / "config.xml";
-	readConfigXML(schemaFile, 0);  // Read schema and defaults
-	readConfigXML(systemConfFile, 1);  // Update defaults with system config
-	readConfigXML(userConfFile, 2);  // Read user settings
+	auto loader = settings::settings();
+	readLayer(*loader, schemaFile, settings::Layer::Schema);
+	readLayer(*loader, systemConfFile, settings::Layer::System);
+	readLayer(*loader, userConfFile, settings::Layer::User);
+	importSettings(loader->finish());
 	PathCache::pathInit();
 	// Populate themes
 	ConfigItem& ci = config["game/theme"];
