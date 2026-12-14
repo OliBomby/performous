@@ -1,4 +1,4 @@
-use super::ffi::{Entry, Event};
+use super::ffi::{Entry, Event, Folder};
 use std::fs::{self, ReadDir};
 use std::io;
 use std::path::PathBuf;
@@ -24,6 +24,39 @@ pub fn scan(root: &[u8]) -> io::Result<Box<Scan>> {
     Ok(Box::new(Scan {
         stack: vec![fs::read_dir(path(root)?)?],
     }))
+}
+
+/// The path picker lists one level, following directory symlinks. Keep
+/// names in native filesystem order, including non-UTF-8 names on Unix.
+pub fn folders(root: &[u8], hidden: bool) -> io::Result<Vec<Folder>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path(root)?)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if !hidden && name.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() || (kind.is_symlink() && entry.path().is_dir()) {
+            names.push(name);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        // std::filesystem::path compares UTF-16 code units on Windows.
+        names.sort_unstable_by(|a, b| a.encode_wide().cmp(b.encode_wide()));
+    }
+    #[cfg(not(windows))]
+    names.sort_unstable();
+    Ok(names
+        .into_iter()
+        .map(|name| Folder {
+            name: name.into_encoded_bytes(),
+        })
+        .collect())
 }
 
 fn candidate(name: &[u8]) -> bool {

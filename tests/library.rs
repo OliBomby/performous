@@ -163,3 +163,41 @@ fn directory_symlinks_preserve_duplicates_and_stop_at_ten() {
     }
     panic!("failed to stop following directory links");
 }
+
+#[test]
+fn folder_picker_follows_native_name_order_and_hidden_setting() {
+    let dir = Temp::new();
+    for name in ["z", "z2", "A", ".hidden", "Cø", "日本語"] {
+        fs::create_dir(dir.0.join(name)).unwrap();
+    }
+    fs::write(dir.0.join("file.txt"), "").unwrap();
+    let root = dir.0.as_os_str().as_encoded_bytes();
+    let names = |hidden| {
+        performous_core::library::folders(root, hidden)
+            .unwrap()
+            .into_iter()
+            .map(|folder| String::from_utf8(folder.name).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(false), ["A", "Cø", "z", "z2", "日本語"]);
+    assert_eq!(names(true), [".hidden", "A", "Cø", "z", "z2", "日本語"]);
+    let missing = dir.0.join("missing");
+    assert!(
+        performous_core::library::folders(missing.as_os_str().as_encoded_bytes(), true).is_err()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn folder_picker_preserves_unix_bytes_and_skips_broken_links() {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let dir = Temp::new();
+    let name = std::ffi::OsStr::from_bytes(b"\xfe");
+    fs::create_dir(dir.0.join(name)).unwrap();
+    symlink("missing", dir.0.join("broken")).unwrap();
+    symlink(&dir.0, dir.0.join("loop")).unwrap();
+    let names = performous_core::library::folders(dir.0.as_os_str().as_bytes(), false).unwrap();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[0].name, b"loop");
+    assert_eq!(names[1].name, b"\xfe");
+}

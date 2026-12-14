@@ -1,4 +1,7 @@
 #include "screen_paths.hh"
+#include "performous-core/src/library.rs.h"
+#include "log.hh"
+#include <algorithm>
 
 #include "configuration.hh"
 #include "controllers.hh"
@@ -55,73 +58,49 @@ void ScreenPaths::manageEvent(input::NavEvent const& ev) {
 
 void ScreenPaths::generateMenuFromPath(fs::path path) {
 	m_menu.clear();
-	bool folderInConfig = false;
-	ConfigItem::StringList& sl = config["paths/songs"].sl();
-	ConfigItem::StringList::iterator position = sl.begin();
-	for(unsigned int i=0; i<sl.size(); i++) {
-		std::string pathstring = path.string();
-		if(sl.at(i) == pathstring) {
-			folderInConfig = true;
-			position = sl.begin() + i;
-			break;
-		}
-	}
-	bool showHiddenfolders = config["paths/showhiddenfolders"].b();
-	if(showHiddenfolders) {
-		m_menu.add(MenuOption(_("Hide hidden folders"),_("Hide hidden folders"))).call([this, sl, path]() {
-			config["paths/showhiddenfolders"].b() = false;
-			generateMenuFromPath(path);
-		});
-	} else {
-		m_menu.add(MenuOption(_("Show hidden folders"),_("Show hidden folders"))).call([this, sl, path]() {
-			config["paths/showhiddenfolders"].b() = true;
-			generateMenuFromPath(path);
-		});
-	}
-
-	if(folderInConfig) {
-		m_menu.add(MenuOption(_("Remove this folder"),_("Remove current folder from song folders"))).call([this, sl, path, position]() {
-			config["paths/songs"].sl().erase(position); //WHY the fuck is this const??
-			generateMenuFromPath(path);
-			//Reload internal, but that crashes!! rely on the user to press ctrl+r in song selection screen
-		});
-	} else {
-		m_menu.add(MenuOption(_("Add this folder"),_("Add current folder to song folders"))).call([this, sl, path]() {
-			config["paths/songs"].sl().push_back(path.string()); //WHY the fuck is this const??
-			generateMenuFromPath(path);
-			//Reload internal, but that crashes!! rely on the user to press ctrl+r in song selection screen
-		});
-	}
-	auto parent = path.parent_path();
-	if (!parent.empty() && parent != path)
-		m_menu.add(MenuOption(_(".."),_("Go to parent folder"))).call([this, sl, path]() {
-					generateMenuFromPath(path.parent_path());
+	auto const& folders = config["paths/songs"].sl();
+	auto const name = path.string();
+	bool const configured = std::find(folders.begin(), folders.end(), name) != folders.end();
+	bool const hidden = config["paths/showhiddenfolders"].b();
+	auto const visibility = hidden ? _("Hide hidden folders") : _("Show hidden folders");
+	m_menu.add(MenuOption(visibility, visibility)).call([this, path, hidden]() {
+		config["paths/showhiddenfolders"].b() = !hidden;
+		generateMenuFromPath(path);
 	});
 
-	// Extract list of all directories
-	std::list<fs::path> directories;
-	for (const auto &di : fs::directory_iterator(path)) {
-		auto &p = di.path();
-		if (fs::is_directory(p) && (showHiddenfolders || p.filename().c_str()[0] != '.')) {
-			directories.emplace_back(p);
+	auto label = configured ? _("Remove this folder") : _("Add this folder");
+	auto comment = configured ? _("Remove current folder from song folders") : _("Add current folder to song folders");
+	m_menu.add(MenuOption(label, comment)).call([this, path, configured]() {
+		// Ctrl+R can replace the vector while the menu stays open.
+		auto& list = config["paths/songs"].sl();
+		auto it = std::find(list.begin(), list.end(), path.string());
+		if (configured) {
+			if (it != list.end()) list.erase(it);
+		} else if (it == list.end()) {
+			list.push_back(path.string());
 		}
+		generateMenuFromPath(path);
+	});
+	auto parent = path.parent_path();
+	if (!parent.empty() && parent != path) {
+		m_menu.add(MenuOption(_(".."), _("Go to parent folder"))).call([this, parent]() {
+			generateMenuFromPath(parent);
+		});
 	}
 
-	// sort the directory list
-	directories.sort(
-			[] (const auto &a, const auto &b) {
-				const auto &an = a.filename();
-				const auto &bn = b.filename();
-				/* If two entries have the same name, take the address of object as
-				 * sort criterion as they can only be equal IIF they are the same */
-				if (an == bn)
-					return &a < &b;
-				return an < bn;
+	try {
+		auto root = path.u8string();
+		auto entries = library::folders({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()}, hidden);
+		for (auto const& entry: entries) {
+			auto filename = std::string(reinterpret_cast<char const*>(entry.name.data()), entry.name.size());
+			auto child = path / fs::u8path(filename);
+			m_menu.add(MenuOption(child.string(), _("Open folder"))).call([this, child]() {
+				generateMenuFromPath(child);
 			});
-
-	// Add entries to menu
-	for (const auto &p : directories) {
-		m_menu.add(MenuOption(p.string(), _("Open folder"))).call([this, p] { generateMenuFromPath(p); });
+		}
+	} catch (std::exception const& e) {
+		// The folder may disappear between listing it and opening it.
+		SpdLogger::warn(LogSystem::FILESYSTEM, "Cannot list folders in {}: {}", path, e.what());
 	}
 }
 

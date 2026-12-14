@@ -2,7 +2,7 @@
 mod cache;
 mod scan;
 pub use cache::{read_cache, save_cache};
-pub use scan::{Scan, scan};
+pub use scan::{Scan, folders, scan};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "library")]
@@ -69,7 +69,12 @@ pub mod ffi {
         message: String,
     }
 
+    struct Folder {
+        name: Vec<u8>,
+    }
+
     extern "Rust" {
+        fn folders(root: &[u8], hidden: bool) -> Result<Vec<Folder>>;
         fn read_cache(path: &str) -> Result<Cache>;
         fn save_cache(path: &str, headers: Vec<Header>) -> Result<()>;
         type Scan;
