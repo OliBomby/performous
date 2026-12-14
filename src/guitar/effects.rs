@@ -2,11 +2,12 @@
 //! the second read when a kick or a timing marker reaches its target.
 use super::{
     Animation, Guitar, WINDOW,
-    ffi::{TailRow, Tint, Vertex},
-    fret_y,
+    ffi::{DrumFill, RenderedFret, TailRow, Tint, Vertex},
+    fret_alpha, fret_y, head,
 };
 
 pub struct Effects {
+    hits: Vec<[Animation; 5]>,
     pressed: [Animation; 10],
     flames: [Vec<Animation>; 5],
     error: Animation,
@@ -19,6 +20,7 @@ pub struct Effects {
 
 pub fn new_effects() -> Box<Effects> {
     Box::new(Effects {
+        hits: Vec::new(),
         pressed: std::array::from_fn(|_| Animation::new(0., 5.)),
         flames: std::array::from_fn(|_| Vec::new()),
         error: Animation::new(0., 2.),
@@ -213,7 +215,106 @@ impl Effects {
         }
     }
 
-    pub fn note_color(
+    pub fn reset_hits(&mut self, count: usize) {
+        self.hits.clear();
+        let animation = Animation::new(0., 1.5);
+        self.hits
+            .resize(count, std::array::from_fn(|_| animation.clone()));
+    }
+
+    /// The fill is drawn first, then its bonus pad and the visible chords.
+    /// The caller reuses the same output allocation across frames.
+    pub fn prepare_notes(
+        &mut self,
+        engine: &Guitar,
+        time: f64,
+        joining: bool,
+        out: &mut Vec<RenderedFret>,
+    ) -> DrumFill {
+        out.clear();
+        if time.is_nan() {
+            return DrumFill::default();
+        }
+        let mut fill = DrumFill::default();
+        if let Some(span) = engine.visible_fill(time) {
+            fill = DrumFill {
+                visible: true,
+                begin: span.begin - time,
+                end: span.end - time,
+            };
+            if engine.drums && (!engine.bre || engine.fill_index() + 1 != engine.fills().len()) {
+                let mut color = if f64::from(engine.state.fill_hits) >= 6. * span.length() {
+                    engine.fret_tint(4, span.end)
+                } else {
+                    Tint {
+                        channels: [0.7, 0.7, 0.7, 1.],
+                    }
+                };
+                let head = head(fill.end, fill.end, false, 0., 0.);
+                color.channels[3] = head.alpha;
+                out.push(RenderedFret {
+                    fret: 4,
+                    begin: fill.end,
+                    color,
+                    head,
+                    ..Default::default()
+                });
+            }
+        }
+        if self.hits.len() != engine.chords().len() {
+            self.reset_hits(engine.chords().len());
+        }
+        engine.visit_visible(time, |note| {
+            let chord = &engine.chords()[note.chord];
+            let fret = note.fret;
+            let event = chord.event[fret as usize];
+            let glow = engine.glow(event) as f32;
+            let whammy = engine.whammy(event) as f32;
+            let mut color = self.note_color(engine, fret, chord.begin, glow, joining);
+            let hit = glow > 0.5;
+            let fade = &mut self.hits[note.chord][fret as usize];
+            if hit && note.end < 0.1 && fade.get() == 0. {
+                fade.target = 1.;
+            }
+            let animation = fade.get();
+            let glow = hit || animation > 0.;
+            let begin = f64::from(note.begin);
+            if engine.drums && fret == 0 {
+                if !glow {
+                    color.channels[3] = fret_alpha(note.begin);
+                    out.push(RenderedFret {
+                        kick: true,
+                        begin,
+                        color,
+                        ..Default::default()
+                    });
+                }
+                return;
+            }
+            let head = head(begin, f64::from(note.end), hit, animation, note.release);
+            color.channels[3] = head.alpha;
+            let cap = if note.tap {
+                0.3_f32.max(engine.correctness() as f32)
+            } else {
+                0.
+            };
+            out.push(RenderedFret {
+                fret,
+                begin,
+                head,
+                color,
+                glow,
+                whammy,
+                cap,
+                cap_scale: (1. - animation) as f32,
+                kick: false,
+            });
+        });
+        self.finish_glow(engine);
+        fill
+    }
+
+    fn note_color(
         &mut self,
         engine: &Guitar,
         fret: u32,
@@ -238,7 +339,7 @@ impl Effects {
         c
     }
 
-    pub fn finish_glow(&mut self, engine: &Guitar) {
+    fn finish_glow(&mut self, engine: &Guitar) {
         if self.sum[3] > 0. {
             let factor = (engine.correctness() / f64::from(self.sum[3])) as f32;
             for v in &mut self.sum {
@@ -305,6 +406,72 @@ pub fn tail_strip(x: f32, rows: &[TailRow], color: Tint, whammy: f32, out: &mut 
 mod tests {
     use super::*;
     use crate::{animation::WALL, guitar::new_guitar};
+
+    #[test]
+    fn hit_kick_disappears_and_the_other_pad_shrinks_until_track_change() {
+        use super::super::ffi::{Chord, Settings};
+        WALL.set(0);
+        let mut engine = new_guitar(true, false, false);
+        engine.chart.chords.push(Chord {
+            begin: 2.,
+            end: 2.,
+            fret: [true, true, false, false, false],
+            polyphony: 2,
+            ..Default::default()
+        });
+        let mut fx = new_effects();
+        let mut notes = Vec::new();
+        fx.reset_hits(1);
+        fx.prepare_notes(&engine, 1.5, true, &mut notes);
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].kick);
+        assert_eq!(notes[0].begin, 0.5);
+        assert_eq!(notes[1].color.channels[..3], [0.5; 3]);
+        engine.input(2., 0, 1., 0., Settings::default());
+        engine.input(2., 1, 1., 0., Settings::default());
+        fx.prepare_notes(&engine, 2., false, &mut notes);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].glow);
+        assert_eq!(notes[0].head.scale, 1.);
+        WALL.set(100_000_000);
+        fx.prepare_notes(&engine, 2.1, false, &mut notes);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].head.scale, 0.85);
+        assert_eq!(notes[0].color.channels[3], 0.85);
+        fx.reset_hits(1);
+        fx.prepare_notes(&engine, 2.1, false, &mut notes);
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[1].head.scale, 1.);
+    }
+
+    #[test]
+    fn drum_fill_ends_with_the_bonus_pad_except_at_a_big_rock_ending() {
+        use super::super::ffi::Span;
+        WALL.set(0);
+        let mut engine = new_guitar(true, false, false);
+        engine.chart.fills.push(Span { begin: 3., end: 5. });
+        engine.fill = Some(0);
+        let mut fx = new_effects();
+        let mut notes = Vec::new();
+        assert!(!fx.prepare_notes(&engine, 1.49, false, &mut notes).visible);
+        let fill = fx.prepare_notes(&engine, 1.5, false, &mut notes);
+        assert!(fill.visible);
+        assert_eq!((fill.begin, fill.end), (1.5, 3.5));
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].fret, 4);
+        assert_eq!(notes[0].color.channels[..3], [0.7; 3]);
+        engine.state.fill_hits = 12.;
+        fx.prepare_notes(&engine, 4.5, false, &mut notes);
+        assert_eq!(notes[0].color, engine.fret_tint(4, 5.));
+        engine.bre = true;
+        fx.prepare_notes(&engine, 4.5, false, &mut notes);
+        assert!(notes.is_empty());
+        assert!(
+            !fx.prepare_notes(&engine, f64::NAN, false, &mut notes)
+                .visible
+        );
+        assert!(notes.is_empty());
+    }
 
     #[test]
     fn neck_glow_preserves_the_reference_rounding_between_frames() {

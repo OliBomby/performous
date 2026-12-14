@@ -15,12 +15,7 @@ GuitarEngine::GuitarEngine(Listener& listener, bool drums, bool proMode, bool so
 
 bool GuitarEngine::setDifficulty(instrument::Part const& track, Difficulty level) {
 	if (!hasDifficulty(track, level)) return false;
-	bool ok = m_core->select({track.frets.data(), track.frets.size()}, static_cast<unsigned>(level));
-	m_animation.clear();
-	std::array<AnimValue, 5> row;
-	row.fill(AnimValue(0.0, 1.5));
-	m_animation.resize(chords().size(), row);
-	return ok;
+	return m_core->select({track.frets.data(), track.frets.size()}, static_cast<unsigned>(level));
 }
 
 void GuitarEngine::resetScore() { m_core->reset_score(); }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "controllers.hh"
 #include "notes.hh"
 #include "playevent.hh"
@@ -12,7 +11,6 @@
 #include <vector>
 
 #include "performous-core/src/guitar.rs.h"
-#include <array>
 
 /// Gameplay rules and scoring of guitar, bass and drums tracks, without graphics, audio or config.
 /// Feed it the song time and input events; it reports what happened through a Listener.
@@ -27,10 +25,6 @@ class GuitarEngine {
 		COUNT
 	};
 	static constexpr double maxTolerance = 0.15; // Maximum error in seconds
-	static constexpr float drumfill_min_rate = 6.0; // The rate of hits per second required to complete a drum fill
-	// The visible part of the neck. Some rules use the same window (see updateLookahead).
-	static constexpr float past = -0.2f; // Relative time from cursor that is considered past (out of screen)
-	static constexpr float future = 1.5f; // Relative time from cursor that is considered future (out of screen)
 	static unsigned basePitch(Difficulty level);
 	/// Does the track have notes for this difficulty level?
 	static bool hasDifficulty(instrument::Part const& track, Difficulty level);
@@ -66,7 +60,6 @@ class GuitarEngine {
 	// State
 	Settings settings{};
 	instrument::Guitar const& core() const { return *m_core; }
-	void visible(double time, rust::Vec<instrument::Fret>& out) const { m_core->visible(time, out); }
 	/// Random part (0..1) of the whammy value, replaceable so that a recorded game can be replayed exactly
 	std::function<double()> whammyNoise = [] { return std::rand() / double(RAND_MAX); };
 	Difficulty difficulty() const { return static_cast<Difficulty>(m_core->state().level); }
@@ -74,7 +67,6 @@ class GuitarEngine {
 	auto solos() const { return m_core->solos(); }
 	auto drumfills() const { return m_core->fills(); }
 	auto drumfillIt() const { return drumfills().begin() + static_cast<std::ptrdiff_t>(m_core->fill_index()); }
-	float drumfillHits() const { return m_core->state().fill_hits; }
 	double getNotesBeginTime() const { return chords().empty() ? getInf() : chords().front().begin; }
 	bool pressed(unsigned num) const { return m_core->pressed(num); }
 	bool solo() const { return m_core->state().solo; }
@@ -88,9 +80,6 @@ class GuitarEngine {
 	int longestStreak() const { return m_core->state().longest; }
 	double whammy() const { return m_core->state().whammy; }
 	bool proMode() const { return m_proMode; }
-	double glow(size_t event) const { return m_core->glow(event); }
-	double whammy(size_t event) const { return m_core->whammy(event); }
-	AnimValue& hitAnimation(size_t chord, unsigned fret) { return m_animation[chord][fret]; }
 
   private:
 	void notify(rust::Slice<instrument::Notification const> effects);
@@ -98,5 +87,4 @@ class GuitarEngine {
 	bool m_drums;
 	bool m_proMode;
 	rust::Box<instrument::Guitar> m_core;
-	std::vector<std::array<AnimValue, 5>> m_animation;
 };

@@ -18,8 +18,6 @@ namespace {
 	_("Kids") _("Easy") _("Medium") _("Hard") _("Expert")
 	#endif
 	const float g_angle = 1.4f; // How many radians to rotate the fretboards
-	const float future = GuitarEngine::future;
-	const float drumfill_min_rate = GuitarEngine::drumfill_min_rate;
 
 	Color toColor(instrument::Tint tint) {
 		auto const& c = tint.channels;
@@ -87,7 +85,11 @@ void GuitarGraph::finalizeTrackChange() {
 bool GuitarGraph::selectLevel(int level) {
 	auto const& band = m_song.chart.band;
 	auto const& track = band.parts.at(band.part_index(m_tracks->current()));
-	if (!m_engine.setDifficulty(track, Difficulty(level))) return false;
+	bool selected = m_engine.setDifficulty(track, Difficulty(level));
+	// A supported but unusable track rebuilds the previous difficulty.
+	if (selected || GuitarEngine::hasDifficulty(track, Difficulty(level)))
+		m_effects->reset_hits(m_engine.chords().size());
+	if (!selected) return false;
 	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
 	return true;
 }
@@ -172,40 +174,9 @@ void GuitarGraph::onErrorMeter(double error) { m_effects->timing(error); }
 
 void GuitarGraph::drawNotes(double time) {
 	glutil::UseDepthTest depthtest;
-	auto const& drumfills = m_engine.drumfills();
-	auto const dfIt = m_engine.drumfillIt();
-	// Draw drum fills / Big Rock Endings
-	bool drumfill = dfIt != drumfills.end() && dfIt->begin - time <= future;
-	if (drumfill) {
-		drawDrumfill(dfIt->begin - time, dfIt->end - time);
-		// If it is a drum fill (not BRE), draw the final note
-		if (m_drums && (!m_song.chart.has_bre || (dfIt != (--drumfills.end())))) {
-			Color c(0.7f, 0.7f, 0.7f);
-			if (m_engine.drumfillHits() >= drumfill_min_rate * (dfIt->end - dfIt->begin))
-				c = toColor(m_engine.core().fret_tint(4, dfIt->end));
-			drawNote(4, c, dfIt->end - time, dfIt->end - time, 0.0f, false, false, 0.0, 0.0);
-		}
-	}
-	if (time != time) return;  // Check that time is not NaN
-
-	m_engine.visible(time, m_visible);
-	auto chords = m_engine.chords();
-	for (auto const& note: m_visible) {
-		auto const& chord = chords[note.chord];
-		auto fret = note.fret;
-		auto event = chord.event[fret];
-		float glow = 0.0f;
-		float whammy = 0.0f;
-		if (event > 0) {
-			glow = static_cast<float>(m_engine.glow(event));
-			whammy = static_cast<float>(m_engine.whammy(event));
-		}
-		auto c = toColor(m_effects->note_color(m_engine.core(), fret, chord.begin, glow, joining(time)));
-		auto& hitAnim = m_engine.hitAnimation(note.chord, fret);
-		if (glow > 0.5f && note.end < 0.1f && hitAnim.get() == 0.0) hitAnim.setTarget(1.0);
-		drawNote(fret, c, note.begin, note.end, whammy, note.tap, glow > 0.5f, hitAnim.get(), note.release);
-	}
-	m_effects->finish_glow(m_engine.core());
+	auto fill = m_effects->prepare_notes(m_engine.core(), time, joining(time), m_visible);
+	if (fill.visible) drawDrumfill(fill.begin, fill.end);
+	for (auto const& note: m_visible) drawNote(note);
 }
 
 float GuitarGraph::neckWidth() const {
@@ -287,32 +258,24 @@ void GuitarGraph::draw(double time) {
 	m_recorder->draw(time);
 }
 
-/// Draws a single note
-/// The times passed are normalized to [past, future]
-void GuitarGraph::drawNote(unsigned fret, Color color, double tBeg, double tEnd, float whammy, bool tappable, bool hit, double hitAnim, double releaseTime) {
+void GuitarGraph::drawNote(instrument::RenderedFret const& note) {
 	auto& window = m_game.getWindow();
-	float x = getFretX(fret);
-	unsigned drumsKickButtonId = to_underlying(input::ButtonId::DRUMS_KICK);
-	if (m_drums && fret == drumsKickButtonId) { // Bass drum? That's easy
-		if (hit || hitAnim > 0) return;	// Hide it if it's hit
-		color.a = instrument::fret_alpha(static_cast<float>(tBeg));
-		{
-			ColorTrans c(window, color);
-			drawBar(tBeg, 0.015f);
-		}
+	auto color = toColor(note.color);
+	if (note.kick) {
+		ColorTrans c(window, color);
+		drawBar(note.begin, 0.015f);
 		return;
 	}
-	auto head = instrument::head(tBeg, tEnd, hit, hitAnim, releaseTime);
-	color.a = head.alpha;
+	float x = getFretX(note.fret);
+	auto const& head = note.head;
 	if (head.sustain) {
-		bool glow = hit || hitAnim > 0.0;
-		UseTexture tblock(window, glow ? m_tail_glow : m_tail);
-		instrument::tail(head, glow, m_audio.getPosition(), whammy, m_strip);
+		UseTexture tblock(window, note.glow ? m_tail_glow : m_tail);
+		instrument::tail(head, note.glow, m_audio.getPosition(), note.whammy, m_strip);
 		// Share the original RNG sequence with the controller and menu.
 		for (auto& row: m_strip) if (row.shake) {
 			for (auto& v: row.noise) v = float(std::rand()) / float(RAND_MAX) - 0.5f;
 		}
-		instrument::tail_strip(x, {m_strip.data(), m_strip.size()}, {{color.r, color.g, color.b, color.a}}, whammy, m_vertices);
+		instrument::tail_strip(x, {m_strip.data(), m_strip.size()}, {{color.r, color.g, color.b, color.a}}, note.whammy, m_vertices);
 		glDisable(GL_DEPTH_TEST);
 		drawStrip(m_vertices);
 		glEnable(GL_DEPTH_TEST);
@@ -323,11 +286,9 @@ void GuitarGraph::drawNote(unsigned fret, Color color, double tBeg, double tEnd,
 		m_fretObj.draw(window, x, head.y, 0.0f, head.scale);
 	}
 	// Hammer note caps
-	if (tappable) {
-		float l = std::max(0.3f, static_cast<float>(m_engine.correctness()));
-		float s = static_cast<float>(1.0f - hitAnim);
-		ColorTrans c(window, Color(l, l, l, s));
-		m_tappableObj.draw(window, x, head.cap, 0.0f, s);
+	if (note.cap > 0.0f) {
+		ColorTrans c(window, Color(note.cap, note.cap, note.cap, note.cap_scale));
+		m_tappableObj.draw(window, x, head.cap, 0.0f, note.cap_scale);
 	}
 }
 

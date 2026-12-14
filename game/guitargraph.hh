@@ -37,7 +37,7 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void onChordPassed(double time) override;
 
 	// Reuse geometry buffers between frames.
-	rust::Vec<instrument::Fret> m_visible;
+	rust::Vec<instrument::RenderedFret> m_visible;
 	rust::Vec<textures::Vertex> m_vertices;
 	rust::Vec<instrument::TailRow> m_strip;
 
@@ -70,7 +70,7 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates
 	void drawNotes(double time);  ///< Frets etc.
 	void drawBar(double time, float h);
-	void drawNote(unsigned fret, Color, double tBeg, double tEnd, float whammy = 0.0f, bool tappable = false, bool hit = false, double hitAnim = 0.0, double releaseTime = 0.0);
+	void drawNote(instrument::RenderedFret const& note);
 	void drawDrumfill(double tBeg, double tEnd);
 	void drawInfo(double time);
 	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_menu.lefty); }

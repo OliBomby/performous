@@ -1,22 +1,38 @@
 //! Fretboard geometry, in the same precision as the shader inputs.
 use super::{
     FUTURE, Guitar, PAST, WINDOW,
-    ffi::{Fret, Head, NeckBeat, TailRow},
+    ffi::{Head, NeckBeat, Span, TailRow},
 };
 
 const SCALE: f32 = 25.0;
 const HALF: f32 = 0.5;
 const TEXTURE_STEP: f32 = -0.5;
 
+pub struct Fret {
+    pub chord: usize,
+    pub fret: u32,
+    pub begin: f32,
+    pub end: f32,
+    pub release: f64,
+    pub tap: bool,
+}
+
 impl Guitar {
+    pub(super) fn visible_fill(&self, time: f64) -> Option<Span> {
+        self.fill_span()
+            .filter(|s| s.begin - time <= f64::from(FUTURE))
+    }
+
     pub fn visible(&self, time: f64, out: &mut Vec<Fret>) {
         out.clear();
+        self.visit_visible(time, |note| out.push(note));
+    }
+
+    pub(super) fn visit_visible(&self, time: f64, mut emit: impl FnMut(Fret)) {
         if !time.is_finite() {
             return;
         }
-        let fill = self
-            .fill_span()
-            .filter(|s| s.begin - time <= f64::from(FUTURE));
+        let fill = self.visible_fill(time);
         for (index, c) in self
             .chart
             .chords
@@ -46,7 +62,7 @@ impl Guitar {
                 if !active || (rewind && released) {
                     continue;
                 }
-                out.push(Fret {
+                emit(Fret {
                     chord: index,
                     fret: fret as u32,
                     begin,
