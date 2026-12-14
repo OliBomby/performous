@@ -7,7 +7,7 @@ mod prompts;
 use crate::animation::Animation;
 use ffi::{Key, Order, Tracks};
 pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
-pub use preview::{background, cover_art, poll_library};
+pub use preview::{Artwork, artwork, background, cover_art, poll_library};
 pub use prompts::{Screen, screen};
 use std::cmp::Reverse;
 
@@ -182,6 +182,10 @@ pub mod ffi {
         amount: i32,
     }
     extern "Rust" {
+        type Artwork;
+        fn artwork() -> Box<Artwork>;
+        fn slot(self: &mut Artwork, file: &[u8]) -> Result<usize>;
+        fn clear(self: &mut Artwork);
         type Screen;
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);

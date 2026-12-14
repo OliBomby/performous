@@ -1,10 +1,11 @@
 #pragma once
 
+#include "assets.hh"
 #include "song.hh"
 #include "texture.hh"
 #include "performous-core/src/browser.rs.h"
 
-#include <unordered_map>
+#include <vector>
 
 // Each screen keeps its original texture lifetime and reload order.
 class SongCovers {
@@ -17,6 +18,7 @@ public:
 	}
 
 	void clear() {
+		m_art->clear();
 		m_loaded.clear();
 		m_singing.reset();
 		m_instrument.reset();
@@ -24,18 +26,20 @@ public:
 		m_band.reset();
 	}
 
-	Texture& load(fs::path const& path) {
-		auto it = m_loaded.find(path);
-		if (it == m_loaded.end()) it = m_loaded.emplace(path, std::make_unique<Texture>(path)).first;
-		return *it->second;
+	Texture& load(assets::Name const& path) {
+		auto slot = m_art->slot({path.bytes.data(), path.bytes.size()});
+		if (slot >= m_loaded.size()) m_loaded.resize(slot + 1);
+		auto& texture = m_loaded[slot];
+		if (!texture) texture = std::make_unique<Texture>(assets::path(path));
+		return *texture;
 	}
 
 	Texture& get(Song const& song) {
 		using browser::CoverArt;
-		switch (browser::cover_art(!song.cover.empty(), !song.background.empty(), song.hasDance(),
+		switch (browser::cover_art(!song.chart.cover.bytes.empty(), !song.chart.background.bytes.empty(), song.hasDance(),
 			song.hasDrums(), !song.chart.band.parts.empty())) {
-			case CoverArt::Cover: return load(song.cover);
-			case CoverArt::Background: return load(song.background);
+			case CoverArt::Cover: return load(song.chart.cover);
+			case CoverArt::Background: return load(song.chart.background);
 			case CoverArt::Dance: return *m_dance;
 			case CoverArt::Band: return *m_band;
 			case CoverArt::Instrument: return *m_instrument;
@@ -45,6 +49,7 @@ public:
 	}
 
 private:
-	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_loaded;
+	rust::Box<browser::Artwork> m_art = browser::artwork();
+	std::vector<std::unique_ptr<Texture>> m_loaded;
 	std::unique_ptr<Texture> m_singing, m_instrument, m_band, m_dance;
 };

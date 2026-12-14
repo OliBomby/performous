@@ -2,6 +2,7 @@
 
 #include "configuration.hh"
 #include "fs.hh"
+#include "assets.hh"
 #include "log.hh"
 #include "song.hh"
 #include "i18n.hh"
@@ -137,7 +138,7 @@ void GuitarGraph::saveReport() {
 	options.lefty = m_menu.lefty;
 	options.pro = m_engine.proMode();
 	options.bre = m_song.chart.has_bre;
-	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options);
+	writeReport(*m_recorder, m_song.chart.midi.bytes.empty() ? m_song.filename : assets::path(m_song.chart.midi), options);
 }
 
 void GuitarGraph::onStarpowerActivated() {

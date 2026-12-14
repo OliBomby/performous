@@ -216,7 +216,7 @@ impl Music {
             && self.stems.iter().zip(&other.stems).all(|(a, b)| {
                 a.name == b.name
                     && (a.file == b.file
-                        || matches!((path(&a.file),path(&b.file)), (Ok(a),Ok(b)) if a == b))
+                        || matches!((super::native_path(&a.file), super::native_path(&b.file)), (Ok(a), Ok(b)) if a == b))
             })
     }
 
@@ -274,5 +274,89 @@ impl Music {
             self.entry("Preview").clear();
         }
         Ok(result)
+    }
+}
+
+// Preserve the spelling used by the song in the cache, even when it
+// contains parent components. A rooted Windows name inherits the base
+// drive. A drive-relative name instead inherits the base directory.
+fn resolve(base: &std::path::Path, hint: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Path};
+        let file = Path::new(hint);
+        if !file.has_root() {
+            if let (Some(Component::Prefix(drive)), Some(Component::Prefix(root))) =
+                (file.components().next(), base.components().next())
+            {
+                let mut path = PathBuf::from(drive.as_os_str());
+                path.push(base.strip_prefix(root.as_os_str()).unwrap_or(base));
+                path.push(file.strip_prefix(drive.as_os_str()).unwrap_or(file));
+                return path;
+            }
+        }
+    }
+    base.join(hint)
+}
+
+impl super::ffi::Chart {
+    pub fn import_metadata(
+        &mut self,
+        root: &[u8],
+        meta: &mut super::ffi::Metadata,
+    ) -> io::Result<()> {
+        self.info.take_metadata(meta);
+        self.timeline.preview = meta.preview_start;
+        let mut folder = path(root)?;
+        if !folder.is_absolute() {
+            folder = std::env::current_dir()?.join(folder);
+        }
+        for (dest, hint) in [
+            (&mut self.cover, &meta.cover),
+            (&mut self.video, &meta.video),
+            (&mut self.background, &meta.background),
+        ] {
+            if !hint.is_empty() {
+                *dest = resolve(&folder, hint).into();
+            }
+        }
+        for (track, hint) in [
+            ("background", &meta.audio),
+            ("Instrumental", &meta.instrumental),
+            ("Vocals", &meta.vocals),
+        ] {
+            if !hint.is_empty() {
+                *self.music.entry(track) =
+                    resolve(&folder, hint).into_os_string().into_encoded_bytes();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn discover_media(&mut self, root: &[u8]) -> io::Result<Discovery> {
+        let paths = [
+            &mut self.cover,
+            &mut self.background,
+            &mut self.video,
+            &mut self.midi,
+        ];
+        let fields = paths
+            .each_ref()
+            .map(|name| MediaPath { bytes: &name.bytes });
+        let result = self.music.discover(root, &fields)?;
+        for asset in &result.found {
+            if asset.slot < paths.len() {
+                paths[asset.slot].bytes.clone_from(&asset.file);
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn preview_background(&self) -> &[u8] {
+        if self.background.bytes.is_empty() {
+            &self.cover.bytes
+        } else {
+            &self.background.bytes
+        }
     }
 }

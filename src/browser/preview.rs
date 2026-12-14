@@ -153,3 +153,30 @@ mod tests {
         assert_eq!(picker.backdrop(512.0, 1.0).left, 0.1);
     }
 }
+
+/// Stable indices for the renderer's textures. Both the playlist and
+/// browser keep a separate cache, with the original screen lifetimes.
+#[derive(Default)]
+pub struct Artwork {
+    files: std::collections::HashMap<std::path::PathBuf, usize>,
+}
+
+pub fn artwork() -> Box<Artwork> {
+    Box::default()
+}
+
+impl Artwork {
+    pub fn slot(&mut self, file: &[u8]) -> std::io::Result<usize> {
+        let path = crate::library::native_path(file)?;
+        if let Some(&slot) = self.files.get(path) {
+            return Ok(slot);
+        }
+        let slot = self.files.len();
+        self.files.insert(path.into(), slot);
+        Ok(slot)
+    }
+
+    pub fn clear(&mut self) {
+        self.files.clear();
+    }
+}

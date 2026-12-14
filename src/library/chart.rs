@@ -15,6 +15,10 @@ pub fn empty_chart(random_index: i32) -> Chart {
         warnings: String::new(),
         info: Default::default(),
         music: Default::default(),
+        cover: Default::default(),
+        background: Default::default(),
+        video: Default::default(),
+        midi: Default::default(),
         timeline: charts::timeline(),
         vocals: charts::vocal_parts(0),
         band: Default::default(),
@@ -41,6 +45,18 @@ impl Header {
             warnings: String::new(),
             info: self.info.clone(),
             music: super::ffi::Music::restore(&self.music),
+            cover: super::ffi::Name {
+                bytes: self.cover.as_bytes().into(),
+            },
+            background: super::ffi::Name {
+                bytes: self.background.as_bytes().into(),
+            },
+            video: super::ffi::Name {
+                bytes: self.video.as_bytes().into(),
+            },
+            midi: super::ffi::Name {
+                bytes: self.midi.as_bytes().into(),
+            },
             timeline,
             vocals: charts::vocal_parts(self.vocals),
             band: guitar::cached_band(self.keyboard, self.drums, self.guitars),
@@ -93,13 +109,13 @@ impl Chart {
         };
     }
 
-    pub fn export_row(&self, cover: &[u8]) -> Result<ExportSong, Utf8Error> {
+    pub fn export_row(&self) -> Result<ExportSong, Utf8Error> {
         Ok(ExportSong {
             artist_key: str::from_utf8(&self.keys.by_artist)?.into(),
             title_key: str::from_utf8(&self.keys.by_title)?.into(),
             artist: self.info.artist.clone(),
             title: self.info.title.clone(),
-            cover: cover.into(),
+            cover: self.cover.bytes.clone(),
         })
     }
 
@@ -121,6 +137,10 @@ impl Chart {
             by_title: by_title.into(),
             info: self.info.clone(),
             music: self.music.cache_slots()?,
+            cover: str::from_utf8(&self.cover.bytes)?.into(),
+            background: str::from_utf8(&self.background.bytes)?.into(),
+            video: str::from_utf8(&self.video.bytes)?.into(),
+            midi: str::from_utf8(&self.midi.bytes)?.into(),
             preview_start: self.timeline.preview,
             has_bpm: tempo.is_some(),
             bpm: tempo.map_or(0., |first| 15. / first.step),

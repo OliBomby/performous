@@ -1,23 +1,27 @@
 use super::ffi::{Entry, Event, Folder};
 use std::fs::{self, ReadDir};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct Scan {
     stack: Vec<ReadDir>,
 }
 
 #[cfg(unix)]
-pub(crate) fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn native_path(bytes: &[u8]) -> io::Result<&Path> {
     use std::os::unix::ffi::OsStrExt;
-    Ok(std::ffi::OsStr::from_bytes(bytes).into())
+    Ok(Path::new(std::ffi::OsStr::from_bytes(bytes)))
 }
 
 #[cfg(not(unix))]
-pub(crate) fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn native_path(bytes: &[u8]) -> io::Result<&Path> {
     std::str::from_utf8(bytes)
-        .map(PathBuf::from)
+        .map(Path::new)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+}
+
+pub(crate) fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+    native_path(bytes).map(Path::to_path_buf)
 }
 
 pub fn scan(root: &[u8]) -> io::Result<Box<Scan>> {

@@ -1,5 +1,6 @@
 #include "common.hh"
 
+#include "game/assets.hh"
 #include "game/song.hh"
 #include "game/songparser-ini.hh"
 #include "game/songparser-sm.hh"
@@ -157,5 +158,5 @@ TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     EXPECT_EQ("Pinball Wizard", std::string(song.chart.info.title));
     EXPECT_EQ("The Who", std::string(song.chart.info.artist));
     EXPECT_EQ("Classic Rock", std::string(song.chart.info.genre));
-    EXPECT_EQ("video-example.webm", song.video.filename().string());
+    EXPECT_EQ("video-example.webm", assets::path(song.chart.video).filename().string());
 }

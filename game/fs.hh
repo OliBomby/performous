@@ -70,22 +70,6 @@ struct fmt::formatter<std::filesystem::path>: formatter<std::string_view>
 	}
 };
 
-// Reimplment boost's absolute function with 2 parameters, according to its documentation:
-// https://www.boost.org/doc/libs/1_51_0/libs/filesystem/doc/reference.html#absolute
-static inline fs::path absolute(const fs::path& p, const fs::path& base) {
-	if (p.has_root_directory()) {
-		if (p.has_root_name())
-			return p;
-		else
-			return fs::absolute(base).root_name() / p;
-	} else {
-		if (p.has_root_name())
-			return p.root_name() / fs::absolute(base).root_directory() / fs::absolute(base).relative_path() / p.relative_path();
-		else
-			return fs::absolute(base) / p;
-	}
-}
-
 std::list<std::string> getThemes();  ///< Find all theme folders and return theme names.
 
 fs::path findFile(fs::path const& filename);  ///< Look for the specified file in theme and data folders.

@@ -15,10 +15,6 @@ library::Header Song::cacheHeader() const {
 	auto h = chart.cache_header();
 	h.folder = path.u8string();
 	h.filename = filename.u8string();
-	h.cover = cover.u8string();
-	h.background = background.u8string();
-	h.midi = midifilename.u8string();
-	h.video = video.u8string();
 	return h;
 }
 
@@ -26,10 +22,6 @@ Song::Song(library::Header const& h, int randomIndex):
   chart(h.restore(randomIndex)) {
 	path = fs::u8path(std::string(h.folder));
 	filename = fs::u8path(std::string(h.filename));
-	cover = fs::u8path(std::string(h.cover));
-	background = fs::u8path(std::string(h.background));
-	video = fs::u8path(std::string(h.video));
-	midifilename = fs::u8path(std::string(h.midi));
 	collateUpdate();
 }
 

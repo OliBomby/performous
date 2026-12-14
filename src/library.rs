@@ -11,15 +11,20 @@ mod scan;
 mod store;
 pub use cache::{read_cache, save_cache};
 pub use media::discover;
-pub(crate) use scan::path;
 pub use scan::{Scan, folders, scan};
+pub(crate) use scan::{native_path, path};
 pub use store::{Progress, Refresh, Store, progress, refresh, store};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Name = crate::assets::ffi::Name;
         include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type Metadata = crate::charts::ffi::Metadata;
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
         #[namespace = "charts"]
@@ -86,6 +91,10 @@ pub mod ffi {
         warnings: String,
         info: SongInfo,
         music: Music,
+        cover: Name,
+        background: Name,
+        video: Name,
+        midi: Name,
         timeline: Timeline,
         vocals: VocalParts,
         band: Band,
@@ -190,11 +199,9 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn discover(
-            self: &mut Music,
-            root: &[u8],
-            pictures_and_midi: &[MediaPath],
-        ) -> Result<Discovery>;
+        fn import_metadata(self: &mut Chart, root: &[u8], meta: &mut Metadata) -> Result<()>;
+        fn discover_media(self: &mut Chart, root: &[u8]) -> Result<Discovery>;
+        fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
         fn same_files(self: &Music, other: &Music) -> bool;
@@ -208,7 +215,7 @@ pub mod ffi {
         fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
         fn cache_header(self: &Chart) -> Result<Header>;
-        fn export_row(self: &Chart, cover: &[u8]) -> Result<ExportSong>;
+        fn export_row(self: &Chart) -> Result<ExportSong>;
         fn drop_notes(self: &mut Chart);
         fn read_cache(path: &str) -> Result<Cache>;
         type Progress;

@@ -69,10 +69,6 @@ public:
 	library::Chart chart;
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
-	fs::path midifilename; ///< name of midi file in FoF format
-	fs::path cover; ///< cd cover
-	fs::path background; ///< background image
-	fs::path video; ///< video
 
 	// Functions only below this line
 	Song(library::Header const& cached, int randomIndex);

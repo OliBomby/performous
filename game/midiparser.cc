@@ -1,6 +1,7 @@
 #include "midiparser.hh"
 #include "midifile.hh"
 #include "song.hh"
+#include "assets.hh"
 #include "songparserutil.hh"
 #include "unicode.hh"
 #include "rust/cxx.h"
@@ -31,7 +32,7 @@ namespace {
 void MidiParser::parseHeader(Song& song) {
 	song.chart.vocals.tracks.clear();
 	song.chart.band.parts.clear();
-	MidiFileParser midi(song.midifilename);
+	MidiFileParser midi(assets::path(song.chart.midi));
 	for (auto const& track: midi.tracks) {
 		std::string name(track.name);
 		if (name.empty() || !track.playable()) continue;
@@ -47,7 +48,7 @@ void MidiParser::parseHeader(Song& song) {
 void MidiParser::parseNotes(Song& song) {
 	song.chart.vocals.tracks.clear();
 	song.chart.band.parts.clear();
-	MidiFileParser midi(song.midifilename);
+	MidiFileParser midi(assets::path(song.chart.midi));
 	auto const& file = midi.file;
 	auto arrangement = file.arrangement(song.chart.info.start);
 	song.chart.timeline.append_beats(std::move(arrangement.beats));
@@ -57,7 +58,7 @@ void MidiParser::parseNotes(Song& song) {
 	song.chart.band.parts = std::move(arrangement.instruments);
 	if (file.has_bre) song.chart.has_bre = true;
 	if (arrangement.reversed > 0)
-		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", arrangement.reversed, song.midifilename.string());
+		SpdLogger::notice(LogSystem::SONGPARSER, "MIDI Parser -- Skipping {} reversed notes in {}", arrangement.reversed, assets::path(song.chart.midi).string());
 	for (auto const& section: file.sections) {
 		auto name = UnicodeUtil::toTitle(rawText(section.name));
 		std::replace(name.begin(), name.end(), '_', ' ');

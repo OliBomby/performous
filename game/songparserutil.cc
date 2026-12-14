@@ -4,21 +4,12 @@
 #include "performous-core/src/charts.rs.h"
 #include "performous-core/src/library.rs.h"
 
-#include <array>
 #include <fmt/format.h>
 
 namespace SongParserUtil {
 
 	void importMetadata(Song& song, charts::Metadata& meta) {
-		song.chart.info.take_metadata(meta);
-		song.chart.timeline.preview = meta.preview_start;
-		auto file = [&](rust::String const& name) { return absolute(fs::u8path(std::string(name)), song.path); };
-		if (!meta.cover.empty()) song.cover = file(meta.cover);
-		if (!meta.video.empty()) song.video = file(meta.video);
-		if (!meta.background.empty()) song.background = file(meta.background);
-		if (!meta.audio.empty()) song.chart.music.set_track(TrackName::BGMUSIC, assets::bytes(file(meta.audio).u8string()));
-		if (!meta.instrumental.empty()) song.chart.music.set_track(TrackName::INSTRUMENTAL, assets::bytes(file(meta.instrumental).u8string()));
-		if (!meta.vocals.empty()) song.chart.music.set_track(TrackName::VOCAL_LEAD, assets::bytes(file(meta.vocals).u8string()));
+		song.chart.import_metadata(assets::bytes(song.path.u8string()), meta);
 	}
 
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
@@ -37,14 +28,7 @@ namespace SongParserUtil {
 	}
 
 	void guessFiles(Song& song) {
-		std::array<fs::path*, 4> fields = {&song.cover, &song.background, &song.video, &song.midifilename};
-		std::array<std::string, 4> names;
-		std::array<library::MediaPath, 4> paths;
-		for (std::size_t i = 0; i < fields.size(); ++i) {
-			names[i] = fields[i]->u8string();
-			paths[i].bytes = assets::bytes(names[i]);
-		}
-		auto files = song.chart.music.discover(assets::bytes(song.path.u8string()), {paths.data(), paths.size()});
+		auto files = song.chart.discover_media(assets::bytes(song.path.u8string()));
 		if (!files.scanned) return;
 		std::string logMissing, logFound;
 		for (auto const& asset: files.missing) {
@@ -54,7 +38,6 @@ namespace SongParserUtil {
 		for (auto const& asset: files.found) {
 			auto path = assets::path({asset.file.data(), asset.file.size()});
 			fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, path.filename());
-			if (asset.slot < fields.size()) *fields[asset.slot] = std::move(path);
 		}
 
 		if (logFound.empty() && logMissing.empty()) {
@@ -77,7 +60,7 @@ namespace SongParserUtil {
 
 	void finishHeader(Song& song) {
 		guessFiles(song);
-		if (!song.midifilename.empty()) MidiParser::parseHeader(song);
+		if (!song.chart.midi.bytes.empty()) MidiParser::parseHeader(song);
 		song.chart.finish_header();
 	}
 }

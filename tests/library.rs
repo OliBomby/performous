@@ -541,7 +541,9 @@ fn sort_keys_keep_delimiters_and_native_filename_bytes() {
     assert_eq!(saved.title_only, "Été");
     assert_eq!(saved.by_artist, "A__B,The__Été__曲/song.ini");
     assert_eq!(saved.by_title, "Été__A__B,The__曲/song.ini");
-    let row = chart.export_row(b"\xff.jpg").unwrap();
+    chart.cover.bytes = b"\xff.jpg".to_vec();
+    let row = chart.export_row().unwrap();
+    chart.cover.bytes.clear();
     assert_eq!(row.artist, "The A__B");
     assert_eq!(row.artist_key, saved.by_artist);
     assert_eq!(row.title_key, saved.by_title);
@@ -549,7 +551,7 @@ fn sort_keys_keep_delimiters_and_native_filename_bytes() {
     chart.collate(b"A", b"B", b"\xff.txt");
     assert_eq!(chart.keys.by_title, b"B__A__\xff.txt");
     assert!(chart.cache_header().is_err());
-    assert!(chart.export_row(&[]).is_err());
+    assert!(chart.export_row().is_err());
 }
 
 #[test]
@@ -639,4 +641,85 @@ fn music_opens_native_names_and_checks_utf8_at_cache_write() {
     chart.music.set_track("background", b"song\xff.ogg");
     assert_eq!(chart.music.track("background"), b"song\xff.ogg");
     assert!(chart.cache_header().is_err());
+}
+
+#[test]
+fn explicit_and_discovered_media_survive_cache_and_export() {
+    use performous_core::{charts::ffi::Metadata, library::empty_chart};
+    let dir = Temp::new();
+    let root = dir.0.as_os_str().as_encoded_bytes();
+    for file in [
+        "song.ogg",
+        "my clip.avi",
+        "z.mp4",
+        "cover.png",
+        "背景.jpg",
+        "notes.mid",
+    ] {
+        fs::write(dir.0.join(file), "").unwrap();
+    }
+    let mut meta = Metadata {
+        title: "Test".into(),
+        audio: "song.ogg".into(),
+        video: "my clip.avi".into(),
+        background: dir.0.join("背景.jpg").to_str().unwrap().into(),
+        preview_start: 17.5,
+        video_gap: 1.25,
+        ..Default::default()
+    };
+    let mut chart = empty_chart(0);
+    chart.import_metadata(root, &mut meta).unwrap();
+    assert_eq!(chart.info.title, "Test");
+    assert_eq!(chart.timeline.preview, 17.5);
+    assert_eq!(chart.info.video_gap, 1.25);
+    let result = chart.discover_media(root).unwrap();
+    assert_eq!(result.missing.len(), 0);
+    assert_eq!(result.found.len(), 2);
+    let cached = chart.cache_header().unwrap();
+    let restored = cached.restore(9);
+    for (name, file) in [
+        (&restored.cover, "cover.png"),
+        (&restored.background, "背景.jpg"),
+        (&restored.video, "my clip.avi"),
+        (&restored.midi, "notes.mid"),
+    ] {
+        assert_eq!(name.bytes, dir.0.join(file).as_os_str().as_encoded_bytes());
+    }
+    assert_eq!(restored.export_row().unwrap().cover, restored.cover.bytes);
+    assert_eq!(
+        restored.music.backing_audio(),
+        dir.0.join("song.ogg").as_os_str().as_encoded_bytes()
+    );
+}
+
+#[test]
+fn missing_explicit_movie_is_reported_without_picking_a_different_movie() {
+    let dir = Temp::new();
+    fs::write(dir.0.join("other.avi"), "").unwrap();
+    let missing = dir.0.join("specified.avi");
+    let mut chart = performous_core::library::empty_chart(0);
+    chart.video.bytes = missing.as_os_str().as_encoded_bytes().to_vec();
+    let result = chart
+        .discover_media(dir.0.as_os_str().as_encoded_bytes())
+        .unwrap();
+    assert_eq!(result.missing.len(), 1);
+    assert_eq!(result.missing[0].file, chart.video.bytes);
+    assert_eq!(chart.video.bytes, missing.as_os_str().as_encoded_bytes());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_media_resolves_drive_relative_root_relative_and_absolute_names() {
+    use performous_core::{charts::ffi::Metadata, library::empty_chart};
+    let mut chart = empty_chart(0);
+    let mut meta = Metadata {
+        cover: r"\images\pic.jpg".into(),
+        background: r"D:background.jpg".into(),
+        video: r"E:\images\film.avi".into(),
+        ..Default::default()
+    };
+    chart.import_metadata(br"C:\Songs\Demo", &mut meta).unwrap();
+    assert_eq!(chart.cover.bytes, br"C:\images\pic.jpg");
+    assert_eq!(chart.background.bytes, br"D:\Songs\Demo\background.jpg");
+    assert_eq!(chart.video.bytes, br"E:\images\film.avi");
 }

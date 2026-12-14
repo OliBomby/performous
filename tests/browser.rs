@@ -504,3 +504,18 @@ fn playlist_popup_clamps_both_axes_and_keeps_browser_shortcuts() {
         assert_eq!(picker.menu, u32::from(action != Action::ViewQueue));
     }
 }
+
+#[test]
+fn artwork_slots_are_shared_by_native_path_and_reset_per_screen() {
+    let mut art = performous_core::browser::artwork();
+    assert_eq!(art.slot(b"songs/album.jpg").unwrap(), 0);
+    assert_eq!(art.slot("songs/夜.jpg".as_bytes()).unwrap(), 1);
+    assert_eq!(art.slot(b"songs//album.jpg").unwrap(), 0);
+    assert_eq!(art.slot(b"songs/ALBUM.jpg").unwrap(), 2);
+    #[cfg(unix)]
+    assert_eq!(art.slot(b"songs/\xff.jpg").unwrap(), 3);
+    #[cfg(windows)]
+    assert_eq!(art.slot(br"songs\album.jpg").unwrap(), 0);
+    art.clear();
+    assert_eq!(art.slot("songs/夜.jpg".as_bytes()).unwrap(), 0);
+}

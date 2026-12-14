@@ -339,7 +339,7 @@ void Songs::dumpSongs_internal() {
 	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
 	for (auto const& item: svec) {
 		auto const& song = item.song;
-		auto row = song->chart.export_row(assets::bytes(song->cover.u8string()));
+		auto row = song->chart.export_row();
 		auto artist = icu::StringPiece(row.artist_key.data(), static_cast<std::int32_t>(row.artist_key.size()));
 		keys.emplace_back(icu::UnicodeString::fromUTF8(artist), metadata.size());
 		metadata.push_back(std::move(row));

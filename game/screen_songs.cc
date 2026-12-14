@@ -2,6 +2,7 @@
 
 #include "audio.hh"
 #include "configuration.hh"
+#include "assets.hh"
 #include "database.hh"
 #include "i18n.hh"
 #include "log.hh"
@@ -148,9 +149,9 @@ void ScreenSongs::update() {
 	}
 	m_audio.playMusic(getGame(), m_playing, true, 1.0, pstart, m_previewBeats);
 	if (song) {
-		fs::path const& background = song->background.empty() ? song->cover : song->background;
-		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(background); } catch (std::exception const&) {}
-		if (!song->video.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->video, song->chart.info.video_gap);
+		auto background = song->chart.preview_background();
+		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
+		if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(assets::path(song->chart.video), song->chart.info.video_gap);
 	}
 }
 
@@ -189,7 +190,7 @@ void ScreenSongs::drawJukebox() {
 		Song& song = m_songs.current();
 		// Draw the cover
 		Texture* cover = nullptr;
-		if (!song.cover.empty()) cover = &m_covers.load(song.cover);
+		if (!song.chart.cover.bytes.empty()) cover = &m_covers.load(song.chart.cover);
 		if (cover && !cover->empty()) {
 			Texture& s = *cover;
 			s.dimensions.left(theme->song.dimensions.x1()).top(theme->song.dimensions.y2() + 0.05f).fitInside(0.15f, 0.15f);
