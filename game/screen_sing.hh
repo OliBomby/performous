@@ -56,6 +56,7 @@ class ScreenSing: public Screen {
 	  */
 	void activateNextScreen();
 	void instrumentLayout(double time);
+	void drawInstruments(double time);
 	void tryJoin(input::Source source);
 	void grade();
 	sing::Playback playback(double time) const;

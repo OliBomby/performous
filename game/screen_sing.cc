@@ -70,6 +70,13 @@ void ScreenSing::enter() {
 		return;
 	}
 	if (!m_song->chart.warnings.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
+	// A language change requires leaving the stage. Resolve the labels
+	// once, including the empty Instrumental key inserted on first mix.
+	if (m_song->hasControllers()) {
+		for (auto const& stem: m_song->chart.music.stems)
+			m_stage->translate_stem(stem.name, _(std::string(stem.name)));
+		m_stage->translate_stem("Instrumental", _("Instrumental"));
+	}
 	// Startup delay for instruments is longer than for singing only
 	double setup_delay = sing::setup_delay(m_song->hasControllers());
 	m_audio.pause();
@@ -206,13 +213,13 @@ void ScreenSing::exit() {
 
 /// Manages the instrument drawing
 void ScreenSing::instrumentLayout(double time) {
-	auto& music = m_song->chart.music;
 	m_stage->begin_mix();
 	bool mute = config["audio/mute_vocals_track"].b();
-	if (!m_song->hasControllers()) {
-		m_audio.output().apply_mix(m_stage->vocal_mix(music, mute));
-		return;
-	}
+	if (m_song->hasControllers()) drawInstruments(time);
+	m_audio.output().mix_stage(*m_stage, m_song->chart, mute);
+}
+
+void ScreenSing::drawInstruments(double time) {
 	auto& window = getGame().getWindow();
 	m_instruments.erase(std::remove_if(m_instruments.begin(), m_instruments.end(),
 		[](auto const& i) { return i->dead(); }), m_instruments.end());
@@ -232,12 +239,6 @@ void ScreenSing::instrumentLayout(double time) {
 		instrument->draw(time);
 		m_stage->instrument(instrument->getTrack(), instrument->correctness(), instrument->getWhammy());
 	}
-	rust::Vec<rust::String> localized;
-	if (!m_instruments.empty()) {
-		localized.reserve(music.stems.size());
-		for (auto& stem: music.stems) localized.emplace_back(_(stem.name.c_str()));
-	}
-	m_audio.output().apply_mix(m_stage->band_mix(music, mute, {localized.data(), localized.size()}));
 }
 
 void ScreenSing::activateNextScreen()

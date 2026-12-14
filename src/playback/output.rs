@@ -47,6 +47,7 @@ struct Sample {
 }
 
 enum Command {
+    Mix(crate::sing::Stream),
     Fade(String, f64),
     Bend(String, f64),
     FadeOut(f64),
@@ -166,24 +167,25 @@ impl Output {
             time.toggle_center();
         }
     }
-    pub fn apply_mix(&self, streams: Vec<crate::sing::ffi::Stream>) {
-        if streams.is_empty() {
-            return;
-        }
-        let mut controls = self.controls();
-        for stream in streams {
-            if stream.apply_bend {
-                controls
-                    .commands
-                    .push(Command::Fade(stream.name.clone(), stream.volume));
-                controls
-                    .commands
-                    .push(Command::Bend(stream.name, stream.bend));
-            } else {
-                controls
-                    .commands
-                    .push(Command::Fade(stream.name, stream.volume));
-            }
+    pub fn mix_stage(
+        &self,
+        stage: &mut crate::sing::Stage,
+        chart: &mut crate::library::ffi::Chart,
+        mute: bool,
+    ) {
+        let streams = if chart.has_controllers() {
+            stage.band_mix(&mut chart.music, mute)
+        } else {
+            stage.vocal_mix(&mut chart.music, mute)
+        };
+        self.apply_mix(streams);
+    }
+
+    pub fn apply_mix(&self, streams: &[crate::sing::Stream]) {
+        if !streams.is_empty() {
+            self.controls()
+                .commands
+                .extend(streams.iter().cloned().map(Command::Mix));
         }
     }
 
@@ -297,6 +299,12 @@ impl Output {
                         .and_then(|list| list.iter_mut().find(|s| s.name == name))
                     {
                         sample.effect.trigger();
+                    }
+                }
+                (Command::Mix(stream), Some(song)) => {
+                    song.mixer.track_level(&stream.name, stream.volume);
+                    if let Some(pitch) = stream.bend {
+                        song.mixer.pitch_bend(&stream.name, pitch);
                     }
                 }
                 (Command::Fade(track, level), Some(song)) => song.mixer.track_level(&track, level),

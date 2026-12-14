@@ -4,6 +4,9 @@ mod controls;
 mod frame;
 pub use controls::{join_attempt, shortcut_edit};
 mod menu;
+mod mix;
+use mix::Level;
+pub use mix::Stream;
 mod presentation;
 use crate::input::{
     self,
@@ -21,8 +24,6 @@ pub mod ffi {
         #[namespace = "settings"]
         type Edit = crate::settings::ffi::Edit;
         include!("performous-core/src/library.rs.h");
-        #[namespace = "library"]
-        type Music = crate::library::ffi::Music;
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/charts.rs.h");
@@ -162,19 +163,6 @@ pub mod ffi {
         center: f32,
         width: f32,
     }
-    struct Stream {
-        name: String,
-        volume: f64,
-        bend: f64,
-        apply_bend: bool,
-    }
-    #[derive(Debug, Copy, Clone)]
-    struct Mix {
-        instrumental: bool,
-        vocals: bool,
-        mute: bool,
-        single: bool,
-    }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {
         Ignore,
@@ -269,6 +257,7 @@ pub mod ffi {
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn status(self: &mut Stage, chart: &Chart, hud: &Hud) -> Status;
         fn finish_frame(self: &mut Stage, hud: &Hud, empty: bool) -> Outcome;
+        #[derive(ExternType)]
         type Stage;
         fn stage() -> Box<Stage>;
         fn choose_parts(
@@ -302,13 +291,7 @@ pub mod ffi {
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
         fn instrument(self: &mut Stage, name: &str, correctness: f64, whammy: f64);
-        fn vocal_mix(self: &Stage, music: &mut Music, mute: bool) -> Vec<Stream>;
-        fn band_mix(
-            self: &Stage,
-            music: &mut Music,
-            mute: bool,
-            localized: &[String],
-        ) -> Vec<Stream>;
+        fn translate_stem(self: &mut Stage, name: &str, label: String);
     }
 }
 
@@ -323,6 +306,8 @@ pub struct Stage {
     fading: bool,
     show_autoplay: bool,
     levels: HashMap<String, Level>,
+    labels: HashMap<String, String>,
+    streams: Vec<Stream>,
 }
 
 pub fn stage() -> Box<Stage> {
@@ -335,6 +320,8 @@ impl Stage {
         self.fading = false;
         self.notes = None;
         self.levels.clear();
+        self.labels.clear();
+        self.streams.clear();
         // The alternating autoplay message persists between songs.
     }
 
@@ -572,94 +559,4 @@ pub fn lane(index: usize, count: usize) -> Lane {
 
 pub fn help_alpha(time: f64) -> f32 {
     (-1.0 - 2.0 * time).clamp(0.0, 1.0) as f32
-}
-
-#[derive(Default)]
-struct Level {
-    count: u32,
-    volume: f64,
-    bend: f64,
-}
-
-impl Stage {
-    pub fn begin_mix(&mut self) {
-        for level in self.levels.values_mut() {
-            *level = Level::default();
-        }
-    }
-
-    pub fn instrument(&mut self, name: &str, correctness: f64, whammy: f64) {
-        let level = match self.levels.get_mut(name) {
-            Some(level) => level,
-            None => self.levels.entry(name.into()).or_default(),
-        };
-        level.count += 1;
-        level.volume += correctness;
-        level.bend += whammy;
-    }
-
-    pub fn vocal_mix(&self, music: &mut Music, mute: bool) -> Vec<Stream> {
-        if music.entry("Instrumental").is_empty() {
-            return Vec::new();
-        }
-        let mix = Mix {
-            instrumental: true,
-            vocals: !music.entry("Vocals").is_empty(),
-            mute,
-            single: false,
-        };
-        ["background", "Instrumental", "Vocals"]
-            .into_iter()
-            .map(|name| self.stream(mix, name, name))
-            .collect()
-    }
-
-    pub fn band_mix(&self, music: &mut Music, mute: bool, localized: &[String]) -> Vec<Stream> {
-        let mix = Mix {
-            instrumental: !music.track("Instrumental").is_empty(),
-            vocals: !music.track("Vocals").is_empty(),
-            mute,
-            single: music.stems.len() <= 1,
-        };
-        let streams = music
-            .stems
-            .iter()
-            .enumerate()
-            .map(|(i, stem)| {
-                let label = localized.get(i).unwrap_or(&stem.name);
-                self.stream(mix, &stem.name, label)
-            })
-            .collect();
-        // Looking up the instrumental while processing the last (background)
-        // entry in the original map adds a missing key for the next frame.
-        if music.stems.last().is_some_and(|s| s.name == "background") {
-            music.entry("Instrumental");
-        }
-        streams
-    }
-
-    pub fn stream(&self, mix: Mix, name: &str, localized: &str) -> Stream {
-        let mut result = Stream {
-            name: name.into(),
-            volume: 1.0,
-            bend: 0.0,
-            apply_bend: false,
-        };
-        if let Some(level) = self.levels.get(localized).filter(|level| level.count > 0) {
-            result.volume = level.volume / f64::from(level.count);
-            if mix.single {
-                result.volume = result.volume.max(0.333);
-            }
-            result.apply_bend = true;
-            result.bend = level.bend;
-        }
-        let background = !mix.vocals && !mix.mute;
-        match name {
-            "Vocals" => result.volume = f64::from(!mix.mute),
-            "background" if mix.instrumental && !background => result.volume = 0.0,
-            "Instrumental" if background => result.volume = 0.0,
-            _ => {}
-        }
-        result
-    }
 }

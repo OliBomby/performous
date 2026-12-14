@@ -123,40 +123,6 @@ fn results_use_instrument_tail_and_wait_for_fade() {
 }
 
 #[test]
-fn stream_mix_averages_correctness_sums_bends_and_selects_stems() {
-    let mut scene = stage();
-    let mut mix = Mix {
-        instrumental: true,
-        vocals: false,
-        mute: false,
-        single: false,
-    };
-    scene.instrument("Gitarre", 0.125, 0.5);
-    scene.instrument("Gitarre", 0.375, 0.75);
-    let s = scene.stream(mix, "Guitar", "Gitarre");
-    assert_eq!((s.volume, s.bend, s.apply_bend), (0.25, 1.25, true));
-    mix.single = true;
-    assert_eq!(scene.stream(mix, "Guitar", "Gitarre").volume, 0.333);
-    scene.begin_mix();
-    let s = scene.stream(mix, "Guitar", "Gitarre");
-    assert_eq!((s.volume, s.apply_bend), (1.0, false));
-    let volume = |mix, name| scene.stream(mix, name, name).volume;
-    for (vocals, mute, expected) in [
-        (false, false, [1., 0., 1.]),
-        (true, false, [0., 1., 1.]),
-        (true, true, [0., 1., 0.]),
-        (false, true, [0., 1., 0.]),
-    ] {
-        mix.vocals = vocals;
-        mix.mute = mute;
-        assert_eq!(
-            ["background", "Instrumental", "Vocals"].map(|n| volume(mix, n)),
-            expected
-        );
-    }
-}
-
-#[test]
 fn join_rules_distinguish_hints_modifiers_and_dance_seeking() {
     let tracks = Tracks {
         guitars: true,
@@ -262,26 +228,44 @@ fn stream_commands_use_the_frame_start_tracks_before_inserting_instrumental() {
     let mut music = Music::default();
     music.set_track("background", b"song.ogg");
     scene.instrument("Musik", 0.1, 0.8);
-    let first = scene.band_mix(&mut music, false, &["Musik".into()]);
+    scene.translate_stem("background", "Musik".into());
+    let first = scene.band_mix(&mut music, false);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].name, "background");
+    assert_eq!(first[0].name.as_ref(), "background");
     assert_eq!(first[0].volume, 0.333);
-    assert_eq!(first[0].bend, 0.8);
-    assert!(first[0].apply_bend);
+    assert_eq!(first[0].bend, Some(0.8));
     assert_eq!(music.stems.len(), 2);
-    let second = scene.band_mix(&mut music, false, &["Instrumental".into(), "Musik".into()]);
-    assert_eq!(second[0].name, "Instrumental");
+    let second = scene.band_mix(&mut music, false);
+    assert_eq!(second[0].name.as_ref(), "Instrumental");
     assert_eq!(second[0].volume, 0.);
     assert_eq!(second[1].volume, 0.1);
     assert!(scene.vocal_mix(&mut music, false).is_empty());
     music.set_track("Instrumental", b"inst.ogg");
     let vocal = scene.vocal_mix(&mut music, true);
     assert_eq!(
-        vocal.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        vocal.iter().map(|s| s.name.as_ref()).collect::<Vec<_>>(),
         ["background", "Instrumental", "Vocals"]
     );
     assert_eq!(
         vocal.iter().map(|s| s.volume).collect::<Vec<_>>(),
         [0., 1., 0.]
     );
+}
+
+#[test]
+fn instrument_mix_reuses_names_and_commands_across_steady_frames() {
+    use performous_core::library::ffi::Music;
+    let mut scene = stage();
+    let mut music = Music::default();
+    music.set_track("Guitar", b"guitar.ogg");
+    scene.instrument("Guitar", 0.125, 0.5);
+    let first = scene.band_mix(&mut music, false);
+    let pointer = first.as_ptr();
+    let name = first[0].name.as_ptr();
+    assert_eq!(first[0].volume, 0.333);
+    scene.begin_mix();
+    let second = scene.band_mix(&mut music, false);
+    assert_eq!((second[0].volume, second[0].bend), (1., None));
+    assert_eq!(second.as_ptr(), pointer);
+    assert_eq!(second[0].name.as_ptr(), name);
 }

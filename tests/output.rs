@@ -171,7 +171,11 @@ fn mixed_instrument_commands_reach_the_active_song() {
     let mut scene = stage();
     scene.instrument("Gitarre", 0.125, 0.5);
     scene.instrument("Gitarre", 0.375, -0.5);
-    bus.apply_mix(scene.band_mix(&mut music, false, &["Begleitung".into(), "Gitarre".into()]));
+    scene.translate_stem("guitar", "Gitarre".into());
+    scene.translate_stem("background", "Begleitung".into());
+    bus.apply_mix(scene.band_mix(&mut music, false));
+    // The queued command outlives the stage's cache.
+    scene.reset();
     bus.update(false);
     let mut frame = [0.; 2];
     assert!(bus.music(&mut frame));
