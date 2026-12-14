@@ -66,3 +66,26 @@ fn lyric_zoom_keeps_centers_and_clips_to_the_original_screen_edge() {
     assert_eq!(size.width, 0.48f32 - 0.4);
     assert_eq!(text_layout(&mut [], 0.0, 0, false, 1000.0).height, 0.0);
 }
+
+#[test]
+fn tab_stops_measure_only_nonempty_fields_within_the_original_limits() {
+    use performous_core::graph::{cells, font, tab_stops};
+    let text = "heading\n\n夏\t\t42\n\tb\tc\t\n";
+    let mut cols = cells(text.as_bytes());
+    assert_eq!(
+        cols.iter()
+            .map(|c| &text[c.start..c.start + c.len])
+            .collect::<Vec<_>>(),
+        ["夏", "42", "b", "c"]
+    );
+    for (cell, width) in cols.iter_mut().zip([10.25, 8.0, 5.0, 9.5]) {
+        cell.width = width;
+    }
+    let tabs = tab_stops(&cols, 2.0, 3.0);
+    assert_eq!(&tabs.positions[..tabs.count], &[24, 46]);
+    assert_eq!(cells("foo\tbar\n".repeat(33).as_bytes()).len(), 64);
+    assert_eq!(cells("foo\t".repeat(33).as_bytes()).len(), 32);
+    let font = font("middle", "bolder", "italic", 30.0, 0.75, 1.5).unwrap();
+    assert_eq!((font.alignment, font.weight, font.style), (1, 800, 2));
+    assert_eq!((font.absolute_size, font.border), (92160.0, 2.25));
+}

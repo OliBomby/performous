@@ -1,179 +1,85 @@
 #include "text_renderer.hh"
+#include "performous-core/src/graph.rs.h"
+#include "rust/cxx.h"
 
 #include <pango/pangocairo.h>
-#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
+#include <string_view>
 
 namespace {
-	PangoAlignment parseAlignment(std::string const& fontalign) {
-		if (fontalign == "start") return PANGO_ALIGN_LEFT;
-		if (fontalign == "center" || fontalign == "middle") return PANGO_ALIGN_CENTER;
-		if (fontalign == "end") return PANGO_ALIGN_RIGHT;
-		throw std::logic_error("Unknown font alignment '" + fontalign + "'");
-	}
+	static_assert(PANGO_SCALE == 1024 && PANGO_WEIGHT_NORMAL == 400 && PANGO_WEIGHT_BOLD == 700 && PANGO_WEIGHT_ULTRABOLD == 800);
+	static_assert(PANGO_ALIGN_LEFT == 0 && PANGO_ALIGN_CENTER == 1 && PANGO_ALIGN_RIGHT == 2);
+	static_assert(PANGO_STYLE_NORMAL == 0 && PANGO_STYLE_OBLIQUE == 1 && PANGO_STYLE_ITALIC == 2);
 
-	PangoWeight parseWeight(std::string const& fontweight) {
-		if (fontweight == "normal") return PANGO_WEIGHT_NORMAL;
-		if (fontweight == "bold") return PANGO_WEIGHT_BOLD;
-		if (fontweight == "bolder") return PANGO_WEIGHT_ULTRABOLD;
-		throw std::logic_error("Unknown font weight '" + fontweight + "'");
-	}
+	struct Layout {
+		notegraph::Font font;
+		std::unique_ptr<PangoLayout, decltype(&g_object_unref)> layout{nullptr, g_object_unref};
 
-	PangoStyle parseStyle(std::string const& fontstyle) {
-		if (fontstyle == "normal") return PANGO_STYLE_NORMAL;
-		if (fontstyle == "italic") return PANGO_STYLE_ITALIC;
-		if (fontstyle == "oblique") return PANGO_STYLE_OBLIQUE;
-		throw std::logic_error("Unknown font style '" + fontstyle + "'");
-	}
+		Layout(TextStyle const& style, float factor):
+			font(notegraph::font(style.fontalign, style.fontweight, style.fontstyle, style.fontsize, style.stroke_width, factor))
+		{
+			std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>
+				desc(pango_font_description_new(), pango_font_description_free);
+			pango_font_description_set_weight(desc.get(), static_cast<PangoWeight>(font.weight));
+			pango_font_description_set_style(desc.get(), static_cast<PangoStyle>(font.style));
+			pango_font_description_set_family(desc.get(), style.fontfamily.c_str());
+			pango_font_description_set_absolute_size(desc.get(), font.absolute_size);
+			std::unique_ptr<PangoContext, decltype(&g_object_unref)>
+				context(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
+			layout.reset(pango_layout_new(context.get()));
+			pango_layout_set_alignment(layout.get(), static_cast<PangoAlignment>(font.alignment));
+			pango_layout_set_font_description(layout.get(), desc.get());
+		}
 
-	void alignFactor(float& factor) {
-		factor *= 2.0f;  // HACK to improve text quality without affecting compatibility with old versions
-	}
-}
+		Size extents(std::string_view text) {
+			if (text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+				throw std::length_error("Text exceeds the Pango layout limit");
+			pango_layout_set_text(layout.get(), text.data(), static_cast<int>(text.size()));
+			PangoRectangle rect;
+			pango_layout_get_pixel_extents(layout.get(), nullptr, &rect);
+			return {static_cast<float>(rect.width) + font.border, static_cast<float>(rect.height) + font.border};
+		}
 
-
-/**
-  * \brief   Split the given text about the given token, populating the extents array with substring positions
-  *
-  * \returns The number of extents found
-  */
-size_t TextRenderer::tokenSplitter( const std::string &text, char token, std::array<TextExtent,MAX_COLUMNS> &extents )
-{
-    size_t extentCount = 0;
-    size_t tokenStart = 0;
-    size_t tokenEnd;
-
-    // Iterate through the text, finding tokens
-    while ((tokenEnd = text.find(token, tokenStart)) != std::string::npos) {
-        if (tokenStart != tokenEnd) {  // Avoid empty tokens
-            extents[extentCount] = { tokenStart, tokenEnd-tokenStart };
-            extentCount += 1;
-        }
-        tokenStart = tokenEnd + 1;
-        if ( extentCount == MAX_COLUMNS )
-            break;  // exhausted extents array
-    }
-    if (tokenStart < text.size() && extentCount < MAX_COLUMNS)
-    {
-        extents[extentCount] = { tokenStart, text.size()-tokenStart };
-        extentCount += 1;
-    }
-
-    return extentCount;
-}
-
-
-/**
-  * \details   Given a block of text, which possibly contains newlines, and _some_ tab-separated columns,
-  *            measure the width of each column in pixels.  Iterate over each line, determining the
-  *            width of each column, and keep track of the maximum width seen for each column.  
-  *
-  * \note      Since typically we have a mix of single items lines and multi-item lines, we only 
-  *            consider lines with tab-delimiters for measuring column widths.
-  *
-  * \param text    The text to measure
-  * \param style   The style to use for measuring
-  * \param m       The quality multiplier, typically doubles bitmap size
-  * \param columns An array, into which we pack the maximum column widths
-  *
-  * \returns   The maximum number of columns over every line
-  */
-size_t TextRenderer::measureColumns(const std::string& text, const TextStyle& style, float m, std::array<float,MAX_COLUMNS>& columnWidths)
-{
-    std::array<TextExtent,MAX_COLUMNS> lines;   // positions of substrings in text
-    std::array<TextExtent,MAX_COLUMNS> columns;
-
-    std::string line, colText;
-    line.reserve(256);   
-    colText.reserve(128);
-    std::fill(columnWidths.begin(), columnWidths.end(), 0.0f);
-
-    size_t maxCols = 0;         // maximum count of columns in any line
-
-    // Loop through the text, finding lines, and then columns in those lines.
-    size_t lineCount = tokenSplitter(text, '\n', lines);  // split text into lines
-    for (size_t i=0; i<lineCount; i++)
-    {
-        size_t lineStart = lines[i].first;
-        size_t lineLength = lines[i].second;
-        line = text.substr(lineStart, lineLength);
-
-        // We're only interested in lines with multiple columns
-        if (strchr(line.c_str(), '\t') != nullptr)
-        {
-            size_t colCount = tokenSplitter(line, '\t', columns);  // split line into column
-            for (size_t j=0; j<colCount; j++)
-            {
-                size_t colStart = columns[j].first;
-                size_t colLength = columns[j].second;
-                colText = line.substr(colStart, colLength);
-
-				// Measure this column's text width in pixels, keep the maximum width
-				auto size = measure(colText, style, m);
-                float factoredSize = m * size.getWidth(); // multiply by m, as bitmap size is m-times bigger
-                columnWidths[j] = std::max(factoredSize, columnWidths[j]);
+		void tabs(std::string const& text, TextStyle const& style) {
+			if (text.find('\t') == std::string::npos) return;
+			// Column measurement historically applies the quality multiplier twice.
+			// Use a single measurement layout for all the cells and the spacer.
+			Layout measurement(style, font.scale);
+			auto cells = notegraph::cells({reinterpret_cast<std::uint8_t const*>(text.data()), text.size()});
+			for (auto& cell: cells) {
+				auto part = std::string_view(text).substr(cell.start, cell.len);
+				cell.width = measurement.extents(part).width / measurement.font.scale;
 			}
-			maxCols = std::max(maxCols, colCount);
-        }
-    }
-
-    return maxCols;
+			auto spacer = measurement.extents("WWWW").width / measurement.font.scale;
+			auto stops = notegraph::tab_stops({cells.data(), cells.size()}, font.scale, spacer);
+			std::unique_ptr<PangoTabArray, decltype(&pango_tab_array_free)>
+				tabs(pango_tab_array_new(static_cast<int>(stops.count), TRUE), pango_tab_array_free);
+			for (std::size_t i = 0; i < stops.count; ++i)
+				pango_tab_array_set_tab(tabs.get(), static_cast<int>(i), PANGO_TAB_LEFT, stops.positions[i]);
+			pango_layout_set_tabs(layout.get(), tabs.get());
+		}
+	};
 }
-
 
 OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style, float m) {
-	alignFactor(m);
-
-	// Setup font settings
-	auto alignment = parseAlignment(style.fontalign);
-	std::shared_ptr<PangoFontDescription> desc(pango_font_description_new(), pango_font_description_free);
-	pango_font_description_set_weight(desc.get(), parseWeight(style.fontweight));
-	pango_font_description_set_style(desc.get(), parseStyle(style.fontstyle));
-	pango_font_description_set_family(desc.get(), style.fontfamily.c_str());
-	pango_font_description_set_absolute_size(desc.get(), style.fontsize * PANGO_SCALE * m);
-	auto border = style.stroke_width * m;
-	// Setup Pango context and layout
-	std::shared_ptr<PangoContext> ctx(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
-	std::shared_ptr<PangoLayout> layout(pango_layout_new(ctx.get()), g_object_unref);
-	pango_layout_set_alignment(layout.get(), alignment);
-	pango_layout_set_font_description(layout.get(), desc.get());
-
-	// IFF the text has columns (like the historical hiscores table) nicely format the columns
-	std::array<float,MAX_COLUMNS> colWidths;
-	bool hasColumns = (strchr(text.c_str(),'\t') != nullptr);
-	if (hasColumns)
-	{
-		size_t numTabs = measureColumns(text, style, m, colWidths);
-		// Pango defines tab-stops only for extra columns, so the first tab-stop is the pixel location of the second column. 
-		// There is no concept of a first-column tab-stop (or justification)
-		float position = 0.0f;
-		const float SPACER = TextRenderer().measure("WWWW", style, m).getWidth();  // Can't be a constant, needs to match font & screen DPI, etc.
-		PangoTabArray *tabArray = pango_tab_array_new(static_cast<int>(numTabs), TRUE);  // positions in pixels
-		for (size_t i=0; i<numTabs; i++) {
-			position += colWidths[i] + SPACER;
-			pango_tab_array_set_tab(tabArray, static_cast<int>(i), PANGO_TAB_LEFT, static_cast<int>(position+0.5f));
-		}
-		pango_layout_set_tabs(layout.get(), tabArray);
-		pango_tab_array_free(tabArray);
-	}
-
-	pango_layout_set_text(layout.get(), text.c_str(), -1);  // Measuring changes the layout text, set it finally
-
-	// Compute text extents
-	auto width = 0.f;
-	auto height = 0.f;
-	{
-		PangoRectangle rec;
-		pango_layout_get_pixel_extents(layout.get(), nullptr, &rec);
-		width = static_cast<float>(rec.width) + border;  // Add twice half a border for margins
-		height = static_cast<float>(rec.height) + border;
-	}
+	Layout shaped(style, m);
+	shaped.tabs(text, style);
+	auto& layout = shaped.layout;
+	auto const border = shaped.font.border;
+	auto const [width, height] = shaped.extents(text);
+	if (!std::isfinite(width) || !std::isfinite(height) || width < 0 || height < 0 ||
+		width >= Bitmap::maxDimension + 1 || height >= Bitmap::maxDimension + 1)
+		throw std::runtime_error("Invalid text bitmap dimensions");
 
 	// Create Cairo surface and drawing context
-	std::shared_ptr<cairo_surface_t> surface(
+	std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
 	  cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(width), static_cast<int>(height)),
 	  cairo_surface_destroy);
-	std::shared_ptr<cairo_t> dc(cairo_create(surface.get()), cairo_destroy);
+	if (cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS)
+		throw std::runtime_error(cairo_status_to_string(cairo_surface_status(surface.get())));
+	std::unique_ptr<cairo_t, decltype(&cairo_destroy)> dc(cairo_create(surface.get()), cairo_destroy);
 	// Keep things sharp and fast, we scale with OpenGL anyway...
 	cairo_set_antialias(dc.get(), CAIRO_ANTIALIAS_FAST);
 	cairo_push_group_with_content (dc.get(), CAIRO_CONTENT_COLOR_ALPHA);
@@ -192,7 +98,6 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 		// Use proper line-joins and caps.
 		cairo_set_line_join (dc.get(), style.LineJoin());
 		cairo_set_line_cap (dc.get(), style.LineCap());
-		cairo_set_line_join (dc.get(), style.LineJoin());
 		cairo_set_miter_limit(dc.get(), style.stroke_miterlimit);
 		cairo_set_line_width(dc.get(), border);
 		cairo_set_source_rgba(dc.get(), style.stroke_col.r, style.stroke_col.g, style.stroke_col.b, style.stroke_col.a);
@@ -200,7 +105,10 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 	}
 	cairo_pop_group_to_source(dc.get());
 	cairo_set_operator(dc.get(),CAIRO_OPERATOR_OVER);
-	cairo_paint (dc.get());
+	cairo_paint(dc.get());
+	if (cairo_status(dc.get()) != CAIRO_STATUS_SUCCESS)
+		throw std::runtime_error(cairo_status_to_string(cairo_status(dc.get())));
+	cairo_surface_flush(surface.get());
 	// Load into m_texture (OpenGL texture)
 	Bitmap bitmap(cairo_image_surface_get_data(surface.get()));
 	bitmap.fmt = pix::Format::INT_ARGB;
@@ -212,35 +120,11 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 	texture->load(bitmap, true);
 
 	// We don't want text quality multiplier m to affect rendering size...
-	return OpenGLText(text, texture, width / m, height / m);
+	return OpenGLText(text, texture, width / shaped.font.scale, height / shaped.font.scale);
 }
 
-Size TextRenderer::measure(const std::string& text, const TextStyle& style, float m) {
-	alignFactor(m);
-
-	// Setup font settings
-	auto alignment = parseAlignment(style.fontalign);
-	std::shared_ptr<PangoFontDescription> desc(pango_font_description_new(), pango_font_description_free);
-	pango_font_description_set_weight(desc.get(), parseWeight(style.fontweight));
-	pango_font_description_set_style(desc.get(), parseStyle(style.fontstyle));
-	pango_font_description_set_family(desc.get(), style.fontfamily.c_str());
-	pango_font_description_set_absolute_size(desc.get(), style.fontsize * PANGO_SCALE * m);
-	auto border = style.stroke_width * m;
-	// Setup Pango context and layout
-	std::shared_ptr<PangoContext> ctx(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
-	std::shared_ptr<PangoLayout> layout(pango_layout_new(ctx.get()), g_object_unref);
-	pango_layout_set_alignment(layout.get(), alignment);
-	pango_layout_set_font_description(layout.get(), desc.get());
-	pango_layout_set_text(layout.get(), text.c_str(), -1);
-
-	// Compute text extents
-	PangoRectangle rec;
-	pango_layout_get_pixel_extents(layout.get(), nullptr, &rec);
-
-	auto const width = static_cast<float>(rec.width) + border;  // Add twice half a border for margins
-	auto const height = static_cast<float>(rec.height) + border;
-
-	// We don't want text quality multiplier m to affect rendering size...
-	return {width / m, height / m};
+Size TextRenderer::measure(std::string const& text, TextStyle const& style, float m) {
+	Layout measurement(style, m);
+	auto size = measurement.extents(text);
+	return {size.width / measurement.font.scale, size.height / measurement.font.scale};
 }
-

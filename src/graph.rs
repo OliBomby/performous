@@ -1,6 +1,8 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
 mod lyrics;
+mod text;
+pub use text::{cells, font, tab_stops};
 mod theme;
 use crate::animation::remainder;
 use crate::vocals::{frequency_to_note, pitch_difference};
@@ -11,6 +13,28 @@ pub use theme::{text_layout, text_theme};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "notegraph")]
 pub mod ffi {
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Font {
+        alignment: i32,
+        weight: i32,
+        style: i32,
+        scale: f32,
+        absolute_size: f32,
+        border: f32,
+    }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct Cell {
+        start: usize,
+        len: usize,
+        column: usize,
+        width: f32,
+    }
+    #[derive(Debug, Default)]
+    struct TabStops {
+        positions: [i32; 32],
+        count: usize,
+    }
+
     #[derive(Debug, Default, Copy, Clone)]
     struct TextPart {
         width: f32,
@@ -159,6 +183,16 @@ pub mod ffi {
             previous: f64,
             fade: f64,
         ) -> ScoreLayout;
+        fn font(
+            anchor: &str,
+            weight: &str,
+            style: &str,
+            size: f32,
+            stroke: f32,
+            factor: f32,
+        ) -> Result<Font>;
+        fn cells(text: &[u8]) -> Vec<Cell>;
+        fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
         fn text_layout(
             parts: &mut [TextPart],
             left: f32,
