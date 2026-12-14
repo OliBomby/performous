@@ -58,12 +58,22 @@ or packaging procedure for the desktop executable, dependencies and data.
   score admission, queries, winner selection, awards and bar placement.
   The host still reads and writes XML, calls ICU for collation and search,
   resolves picture paths and draws the results.
+* Rust walks song directories, lists folders, reads and writes the JSON
+  header cache and controls browser selection, category filters, sort
+  order, input, jukebox transitions, cover motion and instrument sprites.
+  The host supplies live metadata and native filesystem path comparisons.
+  Each preview publishes detected beats to its own Rust timeline. The
+  audio callback no longer accesses the screen or edits the selected song.
+* Rust holds menu selection paths and calculates scrolling layouts for
+  the intro, playlist and folder picker. Playlist input, auto-advance,
+  timestamp captions and cover spacing are in Rust. The host still builds
+  translated options, calls their actions and draws the text and textures.
 * Rust reads binary MIDI and handles tempo conversion, MIDI track mapping,
   note processing for UltraStar, SingStar and StepMania and parts of INI
-  parsing. The C++ loaders still coordinate file discovery, metadata,
+  parsing. The C++ loaders still coordinate library updates, metadata,
   encodings, XML traversal and construction of the shared song model.
 * The remaining C++ host includes startup, input devices, screens, OpenGL,
-  fonts, FFmpeg and PortAudio integration, configuration, song library,
+  fonts, FFmpeg and PortAudio integration, configuration, song objects,
   database adapters, networking and the web server. The web frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock and
   opaque shared song references. Rust denies unsafe code outside the bridge
@@ -75,6 +85,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   changes. MPEG-TS seeks skip predictive frames until the next keyframe.
   Sustain and fill tessellation limits interior rows to 65,536 to stop
   malformed timestamps from producing unbounded loops.
+  Cache entries requesting more than 65,536 vocal tracks are skipped.
+  Beat extrapolation before the first detection is bounded by the number
+  of analysis hops in the preview. Invalid playlist durations contribute
+  zero seconds to later timestamps.
 * The replay unit test uses the repository's recorded games and deterministic
   timestamps. It checks hashes of the original engine's frame-by-frame score,
   streak, longest streak and instrument meter. Run it alongside the native
@@ -185,10 +199,88 @@ logical CPU on a shared host. These operations exclude file I/O and drawing.
 | Submit 8,000 scores | 92.660 ms | 1.900 ms |
 | Read 4,000 best scores | 78.640 ms | 0.149 ms |
 
+### Song library and menu checks through `f1690168`
+
+Temporary Linux comparison drivers replayed scripted events against
+`d7ed6e21` and the mixed build. OpenGL readbacks at 640×360 matched byte
+for byte in each of these fixed-clock runs.
+
+| Screen and inputs | Matching RGBA samples |
+| --- | ---: |
+| Intro, game and graphics submenus, setting changes and back navigation | 59/59 |
+| Folder picker, hidden folders, add, remove, scrolling and opening a child | 59/59 |
+| Playlist with 12 songs, moving and removing songs, scrolling and overlay menus | 59/59 |
+| Browser, song navigation, sorting, filters and playlist popup | 38/38 |
+
+These are samples and include repeated frames. The drivers fixed the
+playlist background and excluded the web server notice. The browser test
+waited for textures and held the idle timer below the preview threshold.
+With unsynchronized previews and texture loading, early frames varied
+even between runs of the reference. Separate comparisons covered 100,000
+beat pulses and 517,750 cover transforms. The earlier singing and results
+comparisons also matched again after preview isolation.
+
+On a 32-song library, 20 sorted or filtered web responses matched as
+parsed JSON, 100 concurrent searches returned the expected results and
+the cache files were identical. Injecting six damaged cache entries into
+the mixed build still produced the reference cache after a rescan.
+The web frontend was unchanged.
+
+### Browser latency at `cbf9f5c2`
+
+A temporary driver used 512 generated UltraStar songs. It compared all
+11 orders in both directions, seven filter states and eight queries.
+All 13,365 lines of song titles and selection state matched. Each process
+ran on logical CPUs 4 and 5. The driver changed to a different order
+before timing each call to `sortSpecificChange` with a steady clock.
+Five paired runs alternated launch order, with nine measurements per
+order per run. Values are median and nearest-rank p95 in microseconds
+over 45 calls. They exclude config saving, input polling and drawing.
+
+| Order | Original median | Mixed median | Original p95 | Mixed p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Random | 23.41 | 14.61 | 30.32 | 18.27 |
+| Title | 28.26 | 25.21 | 34.59 | 35.47 |
+| Artist | 20.31 | 21.01 | 27.55 | 26.45 |
+| Edition | 33.61 | 16.77 | 41.54 | 26.62 |
+| Genre | 8.44 | 7.28 | 8.65 | 10.39 |
+| Path | 168.39 | 171.23 | 238.18 | 247.21 |
+| Language | 31.36 | 14.84 | 46.69 | 20.40 |
+| Score | 1,271.26 | 60.36 | 5,280.82 | 125.91 |
+| Most sung | 1,229.83 | 45.02 | 5,275.70 | 60.44 |
+| File time | 11,239.54 | 11,321.49 | 17,626.57 | 15,705.16 |
+| Creator | 24.86 | 28.18 | 39.77 | 43.29 |
+
+Artist, path, file time and creator sorts had slower medians. Title,
+genre, path and creator had slower p95 values. File time includes hundreds
+of filesystem calls and debug messages and varied considerably between
+runs. Repeat on dedicated hardware with representative real libraries.
+
+### Stability checks at `f1690168`
+
+All 66 Rust tests passed on Linux with Rust 1.88 and the installed stable
+toolchain. The Windows build passed 64 Rust tests under Wine on a full
+rerun after a Wine connection reset during the first run. Two filesystem
+tests are Unix-only. All 282 native tests passed on Linux in release and
+sanitizer builds. The Windows executable passed 282 native tests under
+Wine, entered singing and exited normally. The Linux GUI checks used Xvfb
+and virtual audio, with address and undefined behavior sanitizers on the
+native host and leak detection disabled for GUI runs.
+
+* The changing-resolution video test entered singing, toggled the synth
+  and vocals, sought in both directions, restarted, reloaded and quit.
+* Resetting the path configuration while the Remove option was visible
+  and then selecting it completed without an invalid iterator access.
+* The final stress run completed 360 web requests during 59 music starts,
+  rapid navigation and two library reloads. No sanitizer errors were
+  reported. Earlier checks identified an invalid stream cast in cpprest
+  replies. The host now sends typed byte streams. Quitting with an occupied
+  server port interrupted the retry wait and exited normally.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 281 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 282 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.
