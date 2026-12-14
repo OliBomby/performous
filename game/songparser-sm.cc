@@ -11,17 +11,14 @@ void SmSongParser::parse(Song& song) {
 	bool const full = song.loadStatus == Song::LoadStatus::HEADER;
 	try {
 		if (full) prepareNotes(song);
-		std::vector<charts::Tempo> tempos;
-		for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
+		auto const& tempos = song.timeline.tempos;
 		auto chart = charts::stepmania(m_content, line, {tempos.data(), tempos.size()}, full);
 		if (!full) importMetadata(song, chart.meta);
 		if (song.title.empty() || song.artist.empty()) throw std::runtime_error("Required header fields missing");
-		song.m_bpms.clear();
-		for (auto const& t: chart.tempos)
-			song.m_bpms.emplace_back(t.begin, t.tick, static_cast<float>(15.0 / t.step));
+		song.timeline.tempos = std::move(chart.tempos);
 		song.danceTracks = charts::dance_tracks(std::move(chart.tracks), std::move(chart.stops));
 		if (full) {
-			song.beats.insert(song.beats.end(), chart.beats.begin(), chart.beats.end());
+			song.timeline.append_beats(std::move(chart.beats));
 			song.loadStatus = Song::LoadStatus::FULL;
 		} else {
 			song.dropNotes();

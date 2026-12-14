@@ -47,8 +47,8 @@ library::Header Song::cacheHeader() const {
 		auto it = music.find(*musicTracks[i]);
 		if (it != music.end()) h.music[i] = it->second.u8string();
 	}
-	h.has_bpm = !m_bpms.empty();
-	if (h.has_bpm) h.bpm = 15.0 / m_bpms.front().step;
+	h.has_bpm = !timeline.tempos.empty();
+	if (h.has_bpm) h.bpm = 15.0 / timeline.tempos.front().step;
 	h.vocals = vocalTracks.size();
 	h.keyboard = hasKeyboard();
 	h.drums = hasDrums();
@@ -98,9 +98,7 @@ Song::Song(library::Header const& h, int randomIndex):
 
 	instrumentTracks = instrument::cached_band(h.keyboard, h.drums, h.guitars);
 	if (h.dance) danceTracks = charts::cached_dance();
-	if (h.has_bpm) {
-		m_bpms.push_back(BPM(0, 0, static_cast<float>(h.bpm)));
-	}
+	if (h.has_bpm) timeline.cached_bpm(h.bpm);
 	collateUpdate();
 }
 

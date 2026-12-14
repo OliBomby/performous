@@ -33,10 +33,7 @@ namespace SongParserUtil {
 	}
 
 	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
-		std::vector<charts::Tempo> tempos;
-		tempos.reserve(song.m_bpms.size());
-		for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
-		auto result = voice.normalize({tempos.data(), tempos.size()});
+		auto result = voice.normalize({song.timeline.tempos.data(), song.timeline.tempos.size()});
 		track.noteMin = voice.low;
 		track.noteMax = voice.high;
 		track.beginTime = result.begin;
@@ -64,12 +61,6 @@ namespace SongParserUtil {
 			"\n{}Negative notes found, minimum pitch={}. Will transpose the entire song by {} octaves to compensate.",
 			SpdLogger::newLineDec, voice.low - result.shift, result.shift / 12);
 		SpdLogger::debug(LogSystem::SONGPARSER, msg);
-	}
-
-	void initialBPM(Song& song, float bpm, double gap) {
-		auto tempo = charts::initial_tempo(bpm, gap);
-		if (!song.m_bpms.empty()) song.m_bpms.pop_back();
-		song.m_bpms.emplace_back(tempo.begin, tempo.tick, bpm);
 	}
 
 	void guessFiles(Song& song) {
@@ -118,12 +109,7 @@ namespace SongParserUtil {
 
 	void prepareNotes(Song& song) {
 		guessFiles(song);
-		if (!song.m_bpms.empty()) {
-			double gap = song.m_bpms.front().begin;
-			float bpm = static_cast<float>(15.0 / song.m_bpms.front().step);
-			song.m_bpms.clear();
-			initialBPM(song, bpm, gap);
-		}
+		song.timeline.prepare_tempos();
 	}
 
 	void finishHeader(Song& song) {

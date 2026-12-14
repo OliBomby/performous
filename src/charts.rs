@@ -192,6 +192,8 @@ pub mod ffi {
     }
 
     struct Timeline {
+        tempos: Vec<Tempo>,
+        beats: Vec<f64>,
         sections: Vec<Section>,
         preview: f64,
         duration: f64,
@@ -205,6 +207,10 @@ pub mod ffi {
 
     extern "Rust" {
         fn timeline() -> Timeline;
+        fn initial_bpm(self: &mut Timeline, bpm: f32, gap: f64) -> Result<()>;
+        fn cached_bpm(self: &mut Timeline, bpm: f64);
+        fn prepare_tempos(self: &mut Timeline) -> Result<()>;
+        fn append_beats(self: &mut Timeline, beats: Vec<f64>);
         fn needs_duration(self: &Timeline) -> bool;
         fn needs_preview_duration(self: &Timeline, band: bool) -> bool;
         fn preview_start(self: &mut Timeline, band: bool, duration: f64) -> f64;
@@ -212,7 +218,7 @@ pub mod ffi {
         fn clock_text(self: &Timeline, seconds: u32) -> String;
         fn together(tracks: &[Melody]) -> Voice;
         fn normalize(self: &mut Voice, tempos: &[Tempo]) -> Result<Summary>;
-        fn initial_tempo(bpm: f32, gap: f64) -> Result<Tempo>;
+
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn format(raw: &[u8], text: &str) -> Result<Format>;
         fn ini_header(input: &str, line: &mut u32) -> Result<Metadata>;

@@ -69,14 +69,6 @@ public:
 	fs::path path; ///< path of songfile
 	fs::path filename; ///< name of songfile
 	fs::path midifilename; ///< name of midi file in FoF format
-	struct BPM {
-		BPM (double _begin, double _ts, float bpm) :
-		begin (_begin), step (0.25 * 60.0 / bpm), ts (_ts) {}
-		double begin;  // Time in seconds
-		double step;  // Seconds per quarter note
-		double ts;
-	};
-	std::vector<BPM> m_bpms;
 	std::vector<std::string> category; ///< category of song
 	std::string genre; ///< genre
 	std::string tags; ///< tags
@@ -103,8 +95,6 @@ public:
 	double end = 0.0; ///< end of song
 	int year = 0; ///< year song was released
 	charts::Timeline timeline = charts::timeline();
-	using Beats = std::vector<double>;
-	Beats beats; ///< related to instrument and dance
 	bool hasBRE = false; ///< is there a Big Rock Ending? (used for drums only)
 	std::string b0rked; ///< Is something broken? (so that user can be notified)
 	int randomIdx = 0; ///< sorting index used for random order

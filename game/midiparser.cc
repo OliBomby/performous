@@ -40,7 +40,7 @@ void MidiParser::parseHeader(Song& song) {
 			song.instrumentTracks.add_header(name);
 	}
 	auto bpm = 6e7 / midi.tempochanges.front().value;
-	SongParserUtil::initialBPM(song, static_cast<float>(bpm), 0.0);
+	song.timeline.initial_bpm(static_cast<float>(bpm), 0.0);
 	SpdLogger::debug(LogSystem::SONGPARSER, "MIDI Parser --  Got a BPM: {}", bpm);
 }
 
@@ -50,7 +50,7 @@ void MidiParser::parseNotes(Song& song) {
 	MidiFileParser midi(song.midifilename);
 	auto const& file = midi.file;
 	auto arrangement = file.arrangement(song.start);
-	song.beats.insert(song.beats.end(), arrangement.beats.begin(), arrangement.beats.end());
+	song.timeline.append_beats(std::move(arrangement.beats));
 	for (auto const& track: midi.tracks) {
 		if (track.vocal && !track.name.empty()) addVocals(song, file, track, std::string(track.name));
 	}

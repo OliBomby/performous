@@ -18,7 +18,7 @@ void XmlSongParser::parse(Song& song) {
 			auto header = charts::xml_header(xml, _("Together"));
 			song.artist = std::string(header.artist);
 			song.title = std::string(header.title);
-			initialBPM(song, header.bpm, 0.0);
+			song.timeline.initial_bpm(header.bpm, 0.0);
 			song.vocalTracks.clear();
 			for (auto const& singer: header.singers)
 				song.insertVocalTrack(std::string(singer.id), VocalTrack(std::string(singer.name)));
@@ -27,8 +27,7 @@ void XmlSongParser::parse(Song& song) {
 		}
 
 		prepareNotes(song);
-		std::vector<charts::Tempo> tempos;
-		for (auto const& t: song.m_bpms) tempos.push_back({t.ts, t.begin, t.step});
+		auto const& tempos = song.timeline.tempos;
 		auto tracks = charts::xml_notes(xml, {tempos.data(), tempos.size()}, song.vocalTracks.size());
 		// Form the combined line before the individual singers are normalized.
 		auto together = song.vocalTracks.find("Together");

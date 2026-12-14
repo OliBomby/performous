@@ -37,7 +37,7 @@ void TxtSongParser::parse(Song& song) {
 				song.loadStatus = Song::LoadStatus::PARSERERROR;
 				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
 			}
-			if (meta.bpm != 0.0f) initialBPM(song, meta.bpm, meta.gap);
+			if (meta.bpm != 0.0f) song.timeline.initial_bpm(meta.bpm, meta.gap);
 			finishHeader(song);
 			return;
 		}
@@ -47,9 +47,7 @@ void TxtSongParser::parse(Song& song) {
 		readingNotes = true;
 		auto parsed = charts::ultrastar({body.data(), body.size()}, line, meta.bpm, meta.gap, meta.relative);
 		readingNotes = false;
-		song.m_bpms.clear();
-		for (auto const& t: parsed.tempos)
-			song.m_bpms.emplace_back(t.begin, t.tick, static_cast<float>(15.0 / t.step));
+		song.timeline.tempos = std::move(parsed.tempos);
 		for (auto n: parsed.short_notes)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
 		for (auto const& warning: parsed.warnings) {

@@ -1005,6 +1005,23 @@ This improved the previous Rust measurements. Median and p95 were still
 0.125 and 0.17 ms above the original. The checkpoints exclude the final
 log write. GPU, display and input latency require separate measurements.
 
+### Song tempos and beat arrays
+
+The live Rust timeline owns tempo changes and beats. UltraStar and
+StepMania transfer their tempo vectors directly. XML and vocal
+normalization borrow the stored tempos. The first beat source transfers
+its buffer and later sources append in their original order. Cached BPM
+still rounds to single precision, with validation deferred to note load.
+
+The expanded chart comparison matched 26,449 records, including the 204
+tempo entries checked in hexadecimal floating point. The paired browser
+run matched two mono analysis buffers and 38 frames. The duet, instrument,
+lyric and results runs matched 52, 414, 56 and 48 frames respectively.
+Linux passed 254 Rust tests on stable, release and 1.88, plus Clippy.
+All 297 desktop tests passed on Linux release, ASan/UBSan and Windows
+under Wine. The changing-format song, decoder repetitions and concurrent
+library refreshes passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

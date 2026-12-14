@@ -124,8 +124,7 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker->jukebox());
 	if (m_previewBeats) {
-		auto beats = m_previewBeats->take();
-		m_previewSong->beats.insert(m_previewSong->beats.end(), beats.begin(), beats.end());
+		m_previewSong->timeline.append_beats(m_previewBeats->take());
 	}
 	if (!m_picker->ready()) return;
 	m_songs.update();
@@ -145,7 +144,7 @@ void ScreenSongs::update() {
 	m_previewSong = song;
 	m_previewBeats.reset();
 	if (song && pstart > 0.0 && !song->hasControllers()) {
-		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->beats.empty());
+		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->timeline.beats.empty());
 	}
 	m_audio.playMusic(getGame(), m_playing, true, 1.0, pstart, m_previewBeats);
 	if (song) {
@@ -265,11 +264,11 @@ void ScreenSongs::drawCovers() {
 	rust::Slice<double const> beats;
 	if (auto song = m_songs.currentPtr(); song && song->music == m_playing) {
 		layout.controllers = song->hasControllers();
-		if (layout.controllers || !song->beats.empty()) {
+		if (layout.controllers || !song->timeline.beats.empty()) {
 			layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
-			beats = {song->beats.data(), song->beats.size()};
-		} else if (!song->m_bpms.empty()) {
-			layout.quarter = song->m_bpms.front().step;
+			beats = {song->timeline.beats.data(), song->timeline.beats.size()};
+		} else if (!song->timeline.tempos.empty()) {
+			layout.quarter = song->timeline.tempos.front().step;
 		}
 	}
 	auto covers = m_picker->carousel(layout, beats);

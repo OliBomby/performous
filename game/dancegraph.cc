@@ -158,7 +158,7 @@ void DanceGraph::draw(double time) {
 void DanceGraph::drawBeats(double time) {
 	auto& window = m_game.getWindow();
 	UseTexture tex(window, m_beat);
-	dance::beat_strip(time, {m_song.beats.data(), m_song.beats.size()}, m_layout, m_beats);
+	dance::beat_strip(time, {m_song.timeline.beats.data(), m_song.timeline.beats.size()}, m_layout, m_beats);
 	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
 }
 

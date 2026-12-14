@@ -226,7 +226,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 	// Draw the neck
 	{
 		UseTexture tex(m_game.getWindow(), *m_neck);
-		m_engine.core().neck_strip(time, {m_song.beats.data(), m_song.beats.size()}, m_vertices);
+		m_engine.core().neck_strip(time, {m_song.timeline.beats.data(), m_song.timeline.beats.size()}, m_vertices);
 		drawStrip(m_vertices);
 	}
 

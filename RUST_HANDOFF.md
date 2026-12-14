@@ -64,8 +64,12 @@ The most recent completed changes are as follows.
   a seek. Stop also wakes the decoder at EOF.
 
 * `89a74100` selects the macOS targets for Cargo and merges universal
-  archives. The Rust desktop now owns each native screen together with
+  archives. In `08233cde` the Rust desktop owns each native screen with
   its registered name. Lookup returns a borrowed view for callbacks.
+
+* `e85699cf` moves profiler checkpoints and reporting to Rust. Song tempos
+  and beat arrays now live on `song.timeline` alongside section and
+  preview data. Keep the tempo conversion through f32 for cache entries.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
@@ -79,18 +83,19 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The audio queue changes passed 249 Rust tests on stable, release and 1.88.
+The timeline changes passed 254 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 297 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 six decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 244 tests under Wine. A full desktop run of the
+Windows Rust suite runs under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
-1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs. Miri was unavailable. Wine is
-partial coverage. The later 512-song benchmark improved all eleven sort
+1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
+The software-rendered intro frame median was 6.62 ms versus 6.495 ms
+on the original, with p95 at 7.14 versus 6.97 ms. Miri was unavailable.
+Wine is partial coverage. The later 512-song benchmark improved all eleven sort
 orders at the median and p95. Live preview beats can differ when the
 audio callback receives different amounts of preloaded data. Native Windows
-and macOS, long sessions, all visuals
-and action latency remain open. No absolute stability or parity claims.
+and macOS, long sessions, all visuals and action latency remain open. No absolute stability or parity claims.
 
 The CMake module cross-built the Rust desktop archive for Apple Silicon,
 Intel and universal macOS using Rust 1.88. Both extracted slices matched.
