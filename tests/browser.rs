@@ -37,6 +37,44 @@ fn orders_preserve_ties_until_the_final_reversal() {
 }
 
 #[test]
+fn text_prefix_ties_and_repeated_selections_keep_byte_order() {
+    let titles: [&[u8]; 10] = [
+        b"abcdefghy",
+        b"abcdefghx",
+        b"abcdefgh",
+        b"abcdefghx",
+        b"abc\0\0",
+        b"abc",
+        b"abc\0",
+        b"",
+        b"\xff",
+        b"\x80",
+    ];
+    for mode in [1, 2] {
+        let mut browser = new_browser(mode);
+        for descending in [false, true] {
+            let mut keys: Vec<_> = titles
+                .iter()
+                .enumerate()
+                .map(|(index, text)| Key {
+                    index,
+                    selected: matches!(index, 1 | 3),
+                    number: 0,
+                    text,
+                })
+                .collect();
+            browser.arrange(&mut keys, descending);
+            let mut expected = [7, 5, 6, 4, 2, 1, 3, 0, 9, 8];
+            if descending {
+                expected.reverse();
+            }
+            assert_eq!(browser.visible(), expected);
+            assert_eq!(browser.target(), if descending { 3 } else { 5 });
+        }
+    }
+}
+
+#[test]
 fn wrap_navigation_and_reset_on_missing_selection() {
     let mut browser = new_browser(999);
     browser.navigate(-100, true);

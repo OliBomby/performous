@@ -254,6 +254,26 @@ impl Browser {
         // The text comparators use std::string byte order. ICU is used for
         // search and XML export. Native path ordering is supplied by the host.
         match self.order {
+            Order::Title | Order::Artist => {
+                // Compare compact prefixes before following pointers into the
+                // song library. Resolve prefix ties with the full byte string,
+                // including short keys with embedded or trailing zeroes.
+                let mut ranks: Vec<_> = keys
+                    .iter()
+                    .enumerate()
+                    .map(|(i, key)| {
+                        let mut bytes = [0; 8];
+                        let n = key.text.len().min(bytes.len());
+                        bytes[..n].copy_from_slice(&key.text[..n]);
+                        (u64::from_be_bytes(bytes), i)
+                    })
+                    .collect();
+                ranks.sort_by(|&(a, i), &(b, j)| {
+                    a.cmp(&b).then_with(|| keys[i].text.cmp(keys[j].text))
+                });
+                self.store(ranks.iter().map(|&(_, i)| &keys[i]), descending);
+                return;
+            }
             Order::Path => (),
             Order::Random => keys.sort_by_key(|key| key.number),
             Order::Score | Order::MostSung | Order::FileTime => {
@@ -261,13 +281,29 @@ impl Browser {
             }
             _ => keys.sort_by_key(|key| key.text),
         }
+        self.store(keys.iter(), descending);
+    }
+
+    fn store<'a, 'b: 'a>(
+        &mut self,
+        rows: impl DoubleEndedIterator<Item = &'a Key<'b>>,
+        descending: bool,
+    ) {
+        self.visible.clear();
+        let mut target = None;
+        let mut append = |key: &Key<'_>| {
+            if key.selected {
+                target.get_or_insert(self.visible.len());
+            }
+            self.visible.push(key.index);
+        };
         // Descending reverses even equal-key runs in the original browser.
         if descending {
-            keys.reverse();
+            rows.rev().for_each(&mut append);
+        } else {
+            rows.for_each(append);
         }
-        self.target = keys.iter().position(|key| key.selected).unwrap_or_default();
-        self.visible.clear();
-        self.visible.extend(keys.iter().map(|key| key.index));
+        self.target = target.unwrap_or_default();
     }
 
     pub fn visible(&self) -> &[usize] {

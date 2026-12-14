@@ -374,7 +374,6 @@ void Songs::arrange(SongCollection const& source, bool refresh, bool descending)
 			auto time = fs::last_write_time(song->path, ec);
 			key.number = ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
 			if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->path, ec.message());
-			else SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", song->path, key.number);
 		} else if (order == Order::MostSung || order == Order::Score) {
 			try {
 				key.number = order == Order::Score ? m_database.getHiscore(song) : m_database.scoreCount(song);
@@ -383,6 +382,12 @@ void Songs::arrange(SongCollection const& source, bool refresh, bool descending)
 			}
 		}
 		keys.push_back(key);
+	}
+	if (order == Order::FileTime) {
+		// Read timestamps together before waking the asynchronous logger.
+		for (auto const& key: keys) {
+			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", source[key.index]->path, key.number);
+		}
 	}
 	if (order == Order::Path) {
 		std::stable_sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
