@@ -1246,6 +1246,26 @@ and MinGW under Wine each passed 301 desktop tests. The sanitizer
 build completed 1,000 reload cycles. Wine passed 263 Rust tests and a
 song run. Both macOS archive slices matched.
 
+### Shader blocks and OpenGL diagnostics
+
+The Rust display code defines the four uniform records and computes their
+offsets once using the driver's alignment. A 16-byte alignment requires
+368 bytes. A 256-byte alignment requires 800. The C++ adapter checks
+record sizes and offsets at compile time. The nested draw diagnostics
+reuse names and checkpoint buffers on each render thread and format
+the parent chain only on error. A temporary desktop probe triggered
+five invalid-enum errors at different nesting levels. The original and
+ported desktop logged the same five messages after removing timestamps.
+
+All 59 stereo frames, four loading frames, 66 staff frames, 132 vocal
+and results frames, 414 instrument frames and the 12,893,664-byte
+two-microphone vertex capture matched the reference. Linux passed
+270 Rust tests on stable, release and 1.88, 63 library tests without
+default features and Clippy. All 301 desktop tests passed on Linux
+release, ASan/UBSan and MinGW under Wine. The sanitizer build completed
+1,000 reload cycles. Wine passed 265 Rust tests and a song run. The two
+macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

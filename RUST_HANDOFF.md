@@ -100,9 +100,13 @@ The most recent completed changes are as follows.
   before removing inactive singers. The two-mic replay uses a single
   shared part and compares the score and wave overlays.
 
-* All draws use Rust vertex data. The pitch wave mesh stores ranges for
+* In `525cc1ee` all draws use Rust vertex data. The pitch wave mesh stores ranges for
   strips longer than three vertices. The two-mic comparison matched
   all 267,562 staff vertices, including colors and texture coordinates.
+
+* `src/display/uniforms.rs` defines the shader blocks, driver-dependent
+  offsets and per-thread OpenGL diagnostic context. Keep the GL error
+  read at each original scope boundary and checkpoint.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -115,11 +119,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The vertex changes passed 268 Rust tests on stable, release and 1.88.
+The shader changes passed 270 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 263 tests under Wine. A full desktop run of the
+Windows Rust suite passed 265 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms

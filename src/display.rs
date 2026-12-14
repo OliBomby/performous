@@ -1,5 +1,8 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
+mod uniforms;
+pub use uniforms::{dance_note, diagnostic, stereo_params, uniforms};
+
 use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
 
 #[allow(unsafe_code)]
@@ -42,7 +45,50 @@ pub mod ffi {
     struct Matrix {
         values: [f32; 16],
     }
+    struct Uniforms {
+        color: usize,
+        stereo: usize,
+        lyrics: usize,
+        dance: usize,
+        size: usize,
+    }
+    #[derive(Default)]
+    struct Matrices {
+        projection: Matrix,
+        model_view: Matrix,
+        normal: Matrix,
+        color: Matrix,
+    }
+    struct StereoParams {
+        separation: f32,
+        depth: f32,
+        padding: [f32; 2],
+    }
+    struct LyricColors {
+        fill: [f32; 4],
+        stroke: [f32; 4],
+        new_fill: [f32; 4],
+        new_stroke: [f32; 4],
+    }
+    struct DanceNote {
+        kind: i32,
+        glow: f32,
+        clock: f32,
+        scale: f32,
+        position: [f32; 2],
+        padding: [f32; 2],
+    }
+    #[derive(PartialEq, Eq)]
+    enum Diagnostic {
+        Enter,
+        Checkpoint,
+        Leave,
+    }
     extern "Rust" {
+        fn uniforms(alignment: u32) -> Uniforms;
+        fn stereo_params(separation: f32) -> StereoParams;
+        fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
+        fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
         fn place(monitors: &[Rect], requested: Rect) -> Result<Placement>;
         fn drawable(width: i32, height: i32) -> Extent;
         fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;

@@ -37,7 +37,6 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	rust::Box<dance::View> m_view = dance::new_view();
 	rust::Vec<dance::Arrow> m_visible;
 	rust::Vec<textures::Vertex> m_beats;
-	glutil::danceNoteUniforms m_uniforms;
 
 	// DanceEngine::Listener
 	void onStop() override;

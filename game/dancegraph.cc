@@ -137,13 +137,9 @@ void DanceGraph::draw(double time) {
 		// Arrows on cursor
 		{
 			UseShader us(getShader(window, "dancenote"));
-			m_uniforms.clock = static_cast<float>(time);
-			m_uniforms.noteType = 0;
-			m_uniforms.scale = m_layout.scale;
 			for (unsigned arrow_i = 0; arrow_i < m_pads; ++arrow_i) {
-				m_uniforms.hitAnim = m_view->brightness(arrow_i);
-				m_uniforms.position = glmath::vec2(m_layout.x[arrow_i], m_layout.cursor);
-				glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
+				auto note = display::dance_note(0, m_view->brightness(arrow_i), time, m_layout.scale, m_layout.x[arrow_i], m_layout.cursor);
+				glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(note), &note);
 				drawArrow(static_cast<int>(arrow_i), m_arrows_cursor);
 			}
 		}
@@ -168,12 +164,8 @@ void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, do
 	auto panel = static_cast<int>(note.panel);
 	{
 		UseShader us(getShader(window, "dancenote"));
-		m_uniforms.hitAnim = feedback.glow;
-		m_uniforms.clock = static_cast<float>(time);
-		m_uniforms.scale = m_layout.scale;
-		m_uniforms.noteType = arrow.kind;
-		m_uniforms.position = glmath::vec2(arrow.x, arrow.y);
-		glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
+		auto block = display::dance_note(arrow.kind, feedback.glow, time, m_layout.scale, arrow.x, arrow.y);
+		glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(block), &block);
 		if (arrow.kind == 2) {
 			drawArrow(panel, m_arrows_hold, true);
 			if (arrow.length > 0) {

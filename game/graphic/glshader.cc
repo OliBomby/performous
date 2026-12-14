@@ -44,10 +44,11 @@ void Shader::bindUniformBlocks() {
 		ec.check("glUniformBlockBinding()");
 		glUniformBlockBinding(program, index, binding);
 	};
-	bind("shaderMatrices", 7, shaderMatrices::offset(), sizeof(shaderMatrices));
-	bind("stereoParams", 8, stereo3dParams::offset(), sizeof(stereo3dParams));
-	bind("lyricColors", 9, lyricColorUniforms::offset(), sizeof(lyricColorUniforms));
-	bind("danceNote", 10, danceNoteUniforms::offset(), sizeof(danceNoteUniforms));
+	auto const& blocks = glutil::uniforms();
+	bind("shaderMatrices", 7, 0, sizeof(display::Matrices));
+	bind("stereoParams", 8, blocks.stereo, sizeof(display::StereoParams));
+	bind("lyricColors", 9, blocks.lyrics, sizeof(display::LyricColors));
+	bind("danceNote", 10, blocks.dance, sizeof(display::DanceNote));
 }
 
 Shader::Shader(std::string const& name): name(name), program(0) {}

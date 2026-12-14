@@ -53,9 +53,6 @@ class Window {
 	GLuint const& VBO() const { return Window::m_vbo; }
 	FBO& getFBO();
 
-	/// Store value of GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT.
-	static GLint bufferOffsetAlignment;
-
 	/// Construct a new shader or return an existing one by name
 	Shader& shader(std::string const& name);
 	/// Compiles and links all shaders.
@@ -89,9 +86,7 @@ class Window {
 	static GLuint m_ubo;
 	static GLuint m_vao;
 	static GLuint m_vbo;
-	glutil::stereo3dParams m_stereoUniforms;
-	glutil::shaderMatrices m_matrixUniforms;
-	glutil::lyricColorUniforms m_lyricColorUniforms;
+	display::Matrices m_matrixUniforms{};
 	std::unique_ptr<FBO> m_fbo;
 	int m_windowX = 0;
 	int m_windowY = 0;

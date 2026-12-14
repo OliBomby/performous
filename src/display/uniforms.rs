@@ -1,0 +1,164 @@
+//! Uniform blocks use the shader's column-major order and std140 sizes.
+//! The driver may require additional alignment *between* blocks.
+use super::ffi::{DanceNote, Diagnostic, LyricColors, Matrices, StereoParams, Uniforms};
+use std::cell::RefCell;
+use std::mem::{offset_of, size_of};
+
+pub fn uniforms(alignment: u32) -> Uniforms {
+    let alignment = alignment.max(1) as usize;
+    let align = |end: usize| end.div_ceil(alignment) * alignment;
+    let stereo = align(size_of::<Matrices>());
+    let lyrics = align(stereo + size_of::<StereoParams>());
+    let dance = align(lyrics + size_of::<LyricColors>());
+    Uniforms {
+        color: offset_of!(Matrices, color),
+        stereo,
+        lyrics,
+        dance,
+        size: dance + size_of::<DanceNote>(),
+    }
+}
+
+pub fn stereo_params(separation: f32) -> StereoParams {
+    StereoParams {
+        separation,
+        depth: super::stereo_depth(),
+        padding: [7., 13.],
+    }
+}
+
+pub fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote {
+    DanceNote {
+        kind,
+        glow,
+        clock: time as f32,
+        scale,
+        position: [x, y],
+        padding: [7., 13.],
+    }
+}
+
+// Keep storage at the deepest nesting reached. The usual error-free path
+// updates only the current level and does not format the entire call chain.
+#[derive(Default)]
+struct Trace {
+    levels: Vec<(String, String)>,
+    depth: usize,
+}
+
+impl Trace {
+    fn check(&mut self, action: Diagnostic, label: &str, error: u32) -> String {
+        if action == Diagnostic::Enter {
+            if self.depth == self.levels.len() {
+                self.levels.push(Default::default());
+            }
+            let (name, stage) = &mut self.levels[self.depth];
+            label.clone_into(name);
+            stage.clear();
+            self.depth += 1;
+        }
+        let Some((current, parents)) = self.levels[..self.depth].split_last_mut() else {
+            return String::new();
+        };
+        let mut message = String::new();
+        if error != 0 {
+            for (name, stage) in parents {
+                message.push_str(name);
+                if !stage.is_empty() {
+                    message.push_str(" after ");
+                    message.push_str(stage);
+                }
+                message.push_str(": ");
+            }
+            message.push_str(&current.0);
+            message.push(' ');
+            message.push_str(match action {
+                Diagnostic::Enter => "before starting",
+                Diagnostic::Leave => "after finishing",
+                _ => label,
+            });
+            message.push_str(": ");
+            message.push_str(match error {
+                0x0500 => "Invalid enum",
+                0x0501 => "Invalid value",
+                0x0502 => "Invalid operation",
+                0x0503 => "Stack overflow",
+                0x0504 => "Stack underflow",
+                0x0505 => "Out of memory",
+                0x0506 => "FBO is not complete",
+                _ => "Unknown error",
+            });
+        }
+        match action {
+            Diagnostic::Leave => self.depth -= 1,
+            Diagnostic::Checkpoint => label.clone_into(&mut current.1),
+            _ => {}
+        }
+        message
+    }
+}
+
+thread_local! {
+    static TRACE: RefCell<Trace> = RefCell::default();
+}
+
+pub fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String {
+    TRACE.with_borrow_mut(|trace| trace.check(action, label, error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Diagnostic as D;
+
+    #[test]
+    fn block_layout_includes_driver_gaps_and_internal_padding() {
+        let small = uniforms(16);
+        assert_eq!(
+            (
+                small.color,
+                small.stereo,
+                small.lyrics,
+                small.dance,
+                small.size
+            ),
+            (192, 256, 272, 336, 368)
+        );
+        let large = uniforms(256);
+        assert_eq!(
+            (large.stereo, large.lyrics, large.dance, large.size),
+            (256, 512, 768, 800)
+        );
+        let note = dance_note(4, 0.3, 1.25, 2., -0.1, 0.4);
+        assert_eq!(note.position, [-0.1, 0.4]);
+        assert_eq!(note.clock, 1.25);
+        assert_eq!(note.padding, stereo_params(0.5).padding);
+    }
+
+    #[test]
+    fn nested_errors_show_the_last_checkpoint_of_each_outer_draw() {
+        assert_eq!(
+            diagnostic(D::Enter, "Window", 0x0500),
+            "Window before starting: Invalid enum"
+        );
+        assert!(diagnostic(D::Checkpoint, "setup", 0).is_empty());
+        assert!(diagnostic(D::Enter, "Texture", 0).is_empty());
+        assert_eq!(
+            diagnostic(D::Checkpoint, "bind", 0x0506),
+            "Window after setup: Texture bind: FBO is not complete"
+        );
+        assert_eq!(
+            diagnostic(D::Enter, "Quad", 0x0501),
+            "Window after setup: Texture after bind: Quad before starting: Invalid value"
+        );
+        assert!(diagnostic(D::Leave, "", 0).is_empty());
+        assert_eq!(
+            diagnostic(D::Leave, "", 0x0502),
+            "Window after setup: Texture after finishing: Invalid operation"
+        );
+        assert_eq!(
+            diagnostic(D::Leave, "", 1),
+            "Window after finishing: Unknown error"
+        );
+    }
+}

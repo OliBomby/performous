@@ -21,7 +21,6 @@
 GLuint Window::m_ubo = 0;
 GLuint Window::m_vao = 0;
 GLuint Window::m_vbo = 0;
-GLint Window::bufferOffsetAlignment = -1;
 
 namespace {
 	float s_width;
@@ -213,7 +212,7 @@ void Window::initBuffers() {
 	// Allocate the UBO storage once, for all uniform blocks. Its initial contents are undefined;
 	// createShaders() writes defaults into any block that is not otherwise written before use.
 	glBindBuffer(GL_UNIFORM_BUFFER, Window::m_ubo);
-	glBufferData(GL_UNIFORM_BUFFER, glutil::danceNoteUniforms::offset() + glutil::danceNoteUniforms::size(), nullptr, GL_DYNAMIC_DRAW);
+	glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
 
 	GLsizei stride = sizeof(glutil::VertexInfo);
 	glBindBuffer(GL_ARRAY_BUFFER, Window::m_vbo);
@@ -234,23 +233,23 @@ void Window::blank() {
 
 void Window::updateStereo(float sepFactor) {
 	try {
-		m_stereoUniforms.sepFactor = sepFactor;
-		m_stereoUniforms.z0 = display::stereo_depth();
-		glBufferSubData(GL_UNIFORM_BUFFER, m_stereoUniforms.offset(), m_stereoUniforms.size(), &m_stereoUniforms);
+		auto stereo = display::stereo_params(sepFactor);
+		glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().stereo, sizeof(stereo), &stereo);
 	} catch(...) {}  // Not fatal if 3d shader is missing
 }
 
 void Window::updateColor() {
-	m_matrixUniforms.colorMatrix = Global::color;
-	glBufferSubData(GL_UNIFORM_BUFFER, (glutil::shaderMatrices::offset() + static_cast<GLint>(offsetof(glutil::shaderMatrices, colorMatrix))), sizeof(glmath::mat4), &m_matrixUniforms.colorMatrix);
+	auto& color = m_matrixUniforms.color;
+	std::copy_n(glm::value_ptr(Global::color), color.values.size(), color.values.begin());
+	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().color, sizeof(color), &color);
 }
 
 void Window::updateLyricHighlight(glmath::vec4 const& fill, glmath::vec4 const& stroke, glmath::vec4 const& newFill, glmath::vec4 const& newStroke) {
-	m_lyricColorUniforms.origFill = fill;
-	m_lyricColorUniforms.origStroke = stroke;
-	m_lyricColorUniforms.newFill = newFill;
-	m_lyricColorUniforms.newStroke = newStroke;
-	glBufferSubData(GL_UNIFORM_BUFFER, m_lyricColorUniforms.offset(), m_lyricColorUniforms.size(), &m_lyricColorUniforms);
+	auto rgba = [](glmath::vec4 const& color) {
+		return std::array<float, 4>{color.r, color.g, color.b, color.a};
+	};
+	display::LyricColors colors{rgba(fill), rgba(stroke), rgba(newFill), rgba(newStroke)};
+	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().lyrics, sizeof(colors), &colors);
 }
 
 void Window::clearLyricHighlight() {
@@ -259,12 +258,11 @@ void Window::clearLyricHighlight() {
 }
 
 void Window::updateTransforms() {
-	using namespace glmath;
-	mat4 normal(Global::modelview);
-	m_matrixUniforms.projMatrix = Global::projection;
-	m_matrixUniforms.mvMatrix = Global::modelview;
-	m_matrixUniforms.normalMatrix = normal;
-	glBufferSubData(GL_UNIFORM_BUFFER, m_matrixUniforms.offset(), m_matrixUniforms.size(), &m_matrixUniforms);
+	auto& m = m_matrixUniforms;
+	std::copy_n(glm::value_ptr(Global::projection), m.projection.values.size(), m.projection.values.begin());
+	std::copy_n(glm::value_ptr(Global::modelview), m.model_view.values.size(), m.model_view.values.begin());
+	m.normal = m.model_view;
+	glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(m), &m);
 }
 
 void Window::render(Game &game, std::function<void (void)> drawFunc) {
