@@ -1,8 +1,7 @@
-//! Shared XML input, libxml-compatible escaping, and replacement on successful write.
+//! Shared XML input and libxml-compatible escaping.
 use crate::library::path;
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
-use std::path::Path;
+use std::fs;
+use std::io::{self, Write};
 
 pub fn read_xml(filename: &[u8]) -> io::Result<Vec<u8>> {
     let path = path(filename)?;
@@ -38,28 +37,4 @@ pub(crate) fn escape(out: &mut impl Write, text: &str, attribute: bool) -> io::R
         start = index + 1;
     }
     out.write_all(&text.as_bytes()[start..])
-}
-
-pub(crate) fn replace(
-    dest: &Path,
-    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
-) -> io::Result<()> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut temp = dest.as_os_str().to_os_string();
-    temp.push(format!(".{}.tmp", std::process::id()));
-    let file = File::create_new(&temp)?;
-    let result = (|| {
-        let mut out = BufWriter::new(file);
-        write(&mut out)?;
-        out.flush()?;
-        out.get_ref().sync_all()?;
-        drop(out);
-        fs::rename(&temp, dest)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
 }

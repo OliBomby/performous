@@ -1,6 +1,6 @@
 ﻿#include "svg.hh"
 
-#include "svg_cache.hh"
+#include "assets.hh"
 #include "performous-core/src/settings.rs.h"
 #include "image.hh"
 #include "log.hh"
@@ -17,7 +17,19 @@
 void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 	float factor = settings::svg_lod();
 	// Try to load a cached PNG instead
-	if (svgCache::loadSVG(bitmap, filename, factor)) return;
+	fs::path cache;
+	try {
+		auto relative = fs::relative(filename.parent_path(), PathCache::getShareDir());
+		auto name = images::svg_cache_path(assets::bytes(PathCache::getCacheDir().u8string()),
+			assets::bytes(relative.u8string()), assets::bytes(filename.u8string()), factor);
+		cache = assets::path({name.data(), name.size()});
+		if (images::cache_current(assets::bytes(filename.u8string()), assets::bytes(cache.u8string()))) {
+			loadPNG(bitmap, cache);
+			return;
+		}
+	} catch (std::exception const& error) {
+		SpdLogger::debug(LogSystem::IMAGE, "Skipping SVG cache for {}: {}", filename, error.what());
+	}
 	SpdLogger::debug(LogSystem::IMAGE, "Loading SVG file, path={}.", filename);
 	// Open the SVG file in librsvg
 #if !GLIB_CHECK_VERSION(2, 36, 0)   // Avoid deprecation warnings
@@ -70,8 +82,10 @@ void loadSVG(Bitmap& bitmap, fs::path const& filename) {
 	images::rgba_from_bgra({bitmap.buf.data(), bitmap.buf.size()});
 	bitmap.fmt = pix::Format::CHAR_RGBA;
 	// Write to cache so that it can be loaded faster the next time
-	fs::path cache_filename = svgCache::constructSVGCacheFileName(filename, factor);
-	fs::create_directories(cache_filename.parent_path());
-	writePNG(cache_filename, bitmap);
-
+	if (cache.empty()) return;
+	try {
+		images::save_svg_cache(assets::bytes(cache.u8string()), size, {bitmap.buf.data(), bitmap.buf.size()});
+	} catch (std::exception const& error) {
+		SpdLogger::warn(LogSystem::IMAGE, "Unable to cache {}: {}", filename, error.what());
+	}
 }

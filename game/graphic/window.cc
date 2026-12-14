@@ -1,4 +1,6 @@
 #include "window.hh"
+#include "assets.hh"
+#include "performous-core/src/image.rs.h"
 
 #include "color_trans.hh"
 #include "configuration.hh"
@@ -432,7 +434,7 @@ void Window::view(unsigned num) {
 	// Setup views (with black bars for cropping)
 	int nativeW;
 	int nativeH;
-	if (std::stoi(SDL_GetHint("SDL_HINT_VIDEO_HIGHDPI_DISABLED")) == 1) {
+	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
 		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
 	}
 	else { SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH); }
@@ -543,7 +545,7 @@ void Window::resize() {
 	// Get actual resolution
 	int nativeW, nativeH;
 
-	if (std::stoi(SDL_GetHint("SDL_HINT_VIDEO_HIGHDPI_DISABLED")) == 1) {
+	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
 		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
 	}
 	else {
@@ -566,33 +568,20 @@ void Window::resize() {
 }
 
 void Window::screenshot() {
-	Bitmap img;
 	int nativeW;
 	int nativeH;
-	if (std::stoi(SDL_GetHint("SDL_HINT_VIDEO_HIGHDPI_DISABLED")) == 1) {
+	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
 		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
 	}
 	else {
 		SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH);
 	}
-	img.width = static_cast<unsigned>(nativeW);
-	img.height = static_cast<unsigned>(nativeH);
-	unsigned stride = (img.width * 3 + 3) & ~3u;  // Rows are aligned to 4 byte boundaries
-	textures::resize_pixels(img.buf, std::size_t{stride} * img.height);
-	img.fmt = pix::Format::RGB;
-	img.linearPremul = true; // Not really, but this will use correct gamma.
-	img.bottomFirst = true;
-	// Get pixel data from OpenGL
-	glReadPixels(0, 0, img.width, img.height, GL_RGB, GL_UNSIGNED_BYTE, img.data());
-	// Compose filename with first available number
-	fs::path filename;
-	for (unsigned i = 1;; ++i) {
-		filename = PathCache::getHomeDir() / ("Performous_" + std::to_string(i) + ".png");
-		if (!fs::exists(filename)) break;
-	}
-	// Save to disk
-	writePNG(filename.string(), img, stride);
-	SpdLogger::info(LogSystem::OPENGL, "Screenshot taken, file={} ({}x{}).", filename, img.width, img.height);
+	auto pixels = images::screenshot_buffer(nativeW, nativeH);
+	glReadPixels(0, 0, nativeW, nativeH, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+	auto path = images::save_screenshot(assets::bytes(PathCache::getHomeDir().u8string()),
+		{static_cast<unsigned>(nativeW), static_cast<unsigned>(nativeH)}, {pixels.data(), pixels.size()});
+	SpdLogger::info(LogSystem::OPENGL, "Screenshot taken, file={} ({}x{}).",
+		assets::path({path.data(), path.size()}), nativeW, nativeH);
 }
 
 Window::SDLSystem::SDLSystem() {

@@ -3,7 +3,8 @@ use super::{
     ffi::{CoverError, ExportSong},
     path,
 };
-use crate::xml::{escape, replace};
+use crate::output::replace_file;
+use crate::xml::escape;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -35,7 +36,7 @@ pub fn export_songs(folder: &[u8], songs: &[ExportSong]) -> io::Result<Vec<Cover
     fs::create_dir_all(dir.join("covers"))?;
     let file = dir.join("songlist.xml");
     let mut errors = Vec::new();
-    replace(&file, |out| {
+    replace_file(&file, |out| {
         writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
         if songs.is_empty() {
             return writeln!(out, "<songlist size=\"0\"/>");

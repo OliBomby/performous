@@ -3,14 +3,11 @@
 #include "log.hh"
 
 #include <jpeglib.h>
-#include <png.h>
 #include <webp/decode.h>
 
-#include <fstream>
-#include <iostream>
 #include <string>
 #include <cstring>
-#include <algorithm>
+#include <csetjmp>
 
 namespace {
 	rust::Vec<std::uint8_t> readFile(fs::path const& filename) {
@@ -19,20 +16,6 @@ namespace {
 		} catch (std::exception const&) {
 			throw std::runtime_error("File cannot be read: " + filename.string());
 		}
-	}
-
-	void writePngHelper(png_structp pngPtr, png_bytep data, png_size_t length) {
-		static_cast<std::ostream*>(png_get_io_ptr(pngPtr))->write((char*)data, static_cast<std::streamsize>(length));
-	}
-
-	static void writePNG_internal(png_structp pngPtr, png_infop infoPtr, std::ofstream& file, unsigned w, unsigned h, int colorType, std::vector<png_bytep>& rows) {
-		// There must be no objects initialized within this function because longjmp will mess them up
-		if (setjmp(png_jmpbuf(pngPtr))) throw std::runtime_error("Writing PNG failed");
-		png_set_write_fn(pngPtr, &file, writePngHelper, nullptr);
-		png_set_IHDR(pngPtr, infoPtr, w, h, 8, colorType, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
-		png_write_info(pngPtr, infoPtr);
-		png_write_image(pngPtr, &rows[0]);
-		png_write_end(pngPtr, nullptr);
 	}
 
 	struct my_jpeg_error_mgr {
@@ -82,50 +65,6 @@ namespace {
 		src->next_input_byte = static_cast<JOCTET*>(buffer);
 	}
 	#endif
-}
-
-void writePNG(fs::path const& filename, Bitmap const& img, unsigned stride) {
-	auto name = filename.string();
-	// We use PNG in a non-standard way, with premultiplied alpha, signified by .premul.png extension.
-	SpdLogger::debug(LogSystem::IMAGE, "Saving PNG file, path={}", name);
-
-	std::vector<png_bytep> rows(img.height);
-	// Determine color type and bytes per pixel
-	unsigned char bpp;
-	int colorType;
-	switch (img.fmt) {
-		case pix::Format::RGB: bpp = 3; colorType = PNG_COLOR_TYPE_RGB; break;
-		case pix::Format::CHAR_RGBA: bpp = 4; colorType = PNG_COLOR_TYPE_RGBA; break;
-		case pix::Format::BGR:
-		case pix::Format::INT_ARGB:
-		default:
-			// Byte order would need to be changed for other formats and we don't currently need them...
-			throw std::logic_error("Unsupported pixel format in writePNG_internal");
-	}
-	// Construct row pointers
-	bool reverse = img.bottomFirst;
-	if (stride == 0) stride = img.width * bpp;
-	unsigned pos = reverse ? img.height * stride : -stride;
-	for (unsigned y = 0; y < img.height; ++y) {
-		pos += (reverse ? -stride : stride);
-		rows[y] = (png_bytep)(&img.data()[pos]);
-	}
-	// Initialize libpng structures
-	png_structp pngPtr = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-	if (!pngPtr) throw std::runtime_error("png_create_read_struct failed");
-	png_infop infoPtr = nullptr;
-	struct Cleanup {
-		png_structpp pngPP;
-		png_infopp infoPP;
-		Cleanup(png_structp& pngP, png_infop& infoP): pngPP(&pngP), infoPP(&infoP) {}
-		~Cleanup() { png_destroy_write_struct(pngPP, infoPP); }
-	} cleanup(pngPtr, infoPtr);
-	infoPtr = png_create_info_struct(pngPtr);
-	if (!infoPtr) throw std::runtime_error("png_create_info_struct failed");
-	png_set_gAMA(pngPtr, infoPtr, img.linearPremul ? 1.0f : 2.2f);
-	// Write file
-	std::ofstream file(name, std::ios::binary);
-	writePNG_internal(pngPtr, infoPtr, file, img.width, img.height, colorType, rows);
 }
 
 void loadPNG(Bitmap& bitmap, fs::path const& filename) {

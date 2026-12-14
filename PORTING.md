@@ -98,10 +98,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   through atomic values. Playlist changes no longer access the screen
   manager from the web thread.
 * Rust handles installation discovery, theme lookup, background scanning,
-  PNG decoding, image signatures, mesh loading, texture jobs, pixel ownership
+  PNG decoding and encoding, image signatures, mesh loading, texture jobs, pixel ownership
   and camera frame exchange. The host still obtains the Windows roaming
   directory and applies weak canonicalization. libjpeg, libwebp, librsvg,
-  PNG output, OpenCV and the OpenGL upload calls remain native.
+  OpenCV and the OpenGL upload calls remain native.
 * Rust creates the vertex strips used for textures, dance arrows, pad icons,
   necks, tails, drum fills, flames and accuracy meters. The host supplies
   the same C random sequence for whammy and still issues draw calls.
@@ -389,6 +389,10 @@ native host and leak detection disabled for GUI runs.
   hashes, dimensions and format flags. Six paired runs pinned to the same
   two CPUs gave median batch times of 678 ms in C++ and 200 ms with the
   Rust decoder. This measures decoding into memory, before GPU upload.
+* Three in-game screenshots and 13 new SVG cache files matched the original
+  on dimensions, pixel format, gamma and decoded RGBA pixels. The compressed
+  bytes and file sizes can differ. Cache failures leave rendered pixels
+  usable. Screenshots reserve the first free filename before encoding.
 * All 23 native queue tests passed for 30 consecutive runs. They include
   removal before and during decoding, shutdown, repeated filenames and
   decoder and upload exceptions. Camera tests use synthetic padded BGR

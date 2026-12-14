@@ -186,6 +186,6 @@ impl Records {
     }
 
     pub fn save(&self, filename: &[u8]) -> io::Result<()> {
-        crate::xml::replace(&crate::library::path(filename)?, |out| self.write(out))
+        crate::output::replace_file(&crate::library::path(filename)?, |out| self.write(out))
     }
 }

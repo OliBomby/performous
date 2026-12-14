@@ -2,7 +2,7 @@
 use crate::library::path;
 use ffi::{Area, Kind, Size};
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Write};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "images")]
@@ -45,6 +45,16 @@ pub mod ffi {
         fn open_png(filename: &[u8]) -> Result<Box<Png>>;
         fn size(self: &Png) -> Size;
         fn decode(self: &mut Png, pixels: &mut [u8]) -> Result<()>;
+        fn screenshot_buffer(width: i32, height: i32) -> Result<Vec<u8>>;
+        fn save_screenshot(home: &[u8], size: Size, pixels: &[u8]) -> Result<Vec<u8>>;
+        fn save_svg_cache(filename: &[u8], size: Size, pixels: &[u8]) -> Result<()>;
+        fn svg_cache_path(
+            root: &[u8],
+            relative: &[u8],
+            source: &[u8],
+            factor: f32,
+        ) -> Result<Vec<u8>>;
+        fn cache_current(source: &[u8], cache: &[u8]) -> bool;
         fn svg_size(width: f64, height: f64, factor: f32, round: bool) -> Result<Size>;
         fn rgba_from_bgra(pixels: &mut [u8]);
         fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool;
@@ -240,4 +250,105 @@ pub fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool {
         pixels.copy_within(src..src + len, row * len);
     }
     true
+}
+
+impl Size {
+    // GL_PACK_ALIGNMENT defaults to four bytes for RGB readback.
+    fn rgb_stride(self) -> usize {
+        (self.width as usize * 3 + 3) & !3
+    }
+
+    fn validate(self, pixels: &[u8], stride: usize) -> io::Result<()> {
+        if pixels.len() != stride * self.height as usize {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Wrong pixel buffer size",
+            ));
+        }
+        Ok(())
+    }
+
+    fn encoder<W: Write>(self, output: W, color: png::ColorType) -> io::Result<png::Writer<W>> {
+        let mut encoder = png::Encoder::new(output, self.width, self.height);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        // Both the original GL screenshots and linear premultiplied cache carry gAMA 1.0.
+        encoder.set_source_gamma(png::ScaledFloat::from_scaled(100_000));
+        Ok(encoder.write_header()?)
+    }
+}
+
+pub fn screenshot_buffer(width: i32, height: i32) -> io::Result<Vec<u8>> {
+    let size = checked_size(width as u32, height as u32)?;
+    let mut pixels = Vec::new();
+    crate::textures::resize_pixels(&mut pixels, size.rgb_stride() * height as usize)
+        .map_err(io::Error::other)?;
+    Ok(pixels)
+}
+
+pub fn save_screenshot(home: &[u8], size: Size, pixels: &[u8]) -> io::Result<Vec<u8>> {
+    let home = path(home)?;
+    checked_size(size.width, size.height)?;
+    let stride = size.rgb_stride();
+    size.validate(pixels, stride)?;
+    let filename = crate::output::numbered(
+        &home,
+        |n| format!("Performous_{n}.png"),
+        |out| {
+            let mut png = size.encoder(out, png::ColorType::Rgb)?;
+            let mut rows = png.stream_writer()?;
+            for row in pixels.chunks_exact(stride).rev() {
+                rows.write_all(&row[..size.width as usize * 3])?;
+            }
+            rows.finish()?;
+            png.finish()?;
+            Ok(())
+        },
+    )?;
+    Ok(filename.into_os_string().into_encoded_bytes())
+}
+
+pub fn cache_current(source: &[u8], cache: &[u8]) -> bool {
+    fn modified(name: &[u8]) -> io::Result<std::time::SystemTime> {
+        let meta = path(name)?.metadata()?;
+        if !meta.is_file() {
+            return Err(io::Error::other("Expected a regular file"));
+        }
+        meta.modified()
+    }
+    let Ok(cached) = modified(cache) else {
+        return false;
+    };
+    modified(source).is_ok_and(|time| time <= cached)
+}
+
+pub fn save_svg_cache(filename: &[u8], size: Size, pixels: &[u8]) -> io::Result<()> {
+    checked_size(size.width, size.height)?;
+    size.validate(pixels, size.width as usize * 4)?;
+    crate::output::replace_cache(&path(filename)?, |out| {
+        let mut writer = size.encoder(out, png::ColorType::Rgba)?;
+        writer.write_image_data(pixels)?;
+        Ok(writer.finish()?)
+    })
+}
+
+pub fn svg_cache_path(
+    root: &[u8],
+    relative: &[u8],
+    source: &[u8],
+    factor: f32,
+) -> io::Result<Vec<u8>> {
+    let source = path(source)?;
+    let mut filename = source
+        .file_name()
+        .ok_or_else(|| io::Error::other("Missing SVG filename"))?
+        .to_owned();
+    filename.push(format!(".cache_{factor:.2}.premul.png"));
+    Ok(path(root)?
+        .join("misc")
+        .join(path(relative)?)
+        .join(filename)
+        .into_os_string()
+        .into_encoded_bytes())
 }

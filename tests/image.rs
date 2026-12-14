@@ -216,3 +216,81 @@ fn crop_moves_overlapping_rows_in_place_and_rejects_bad_extents_before_writing()
         }
     }
 }
+
+fn check_png(file: &std::path::Path, color: ColorType, expected: &[u8]) {
+    let reader = std::io::BufReader::new(fs::File::open(file).unwrap());
+    let mut png = png::Decoder::new(reader).read_info().unwrap();
+    assert_eq!(png.info().color_type, color);
+    assert_eq!(png.info().bit_depth, BitDepth::Eight);
+    assert_eq!(png.info().gama_chunk.unwrap().into_scaled(), 100_000);
+    let mut decoded = vec![0; png.output_buffer_size().unwrap()];
+    png.next_frame(&mut decoded).unwrap();
+    assert_eq!(decoded, expected);
+    png.finish().unwrap();
+}
+
+#[test]
+fn screenshots_skip_used_numbers_and_drop_rgb_padding_before_writing() {
+    use performous_core::image::{save_screenshot, screenshot_buffer};
+    let home = Temp::new();
+    fs::create_dir(&home.0).unwrap();
+    let first = home.0.join("Performous_1.png");
+    fs::write(&first, b"saved").unwrap();
+    let size = Size {
+        width: 2,
+        height: 2,
+    };
+    assert!(screenshot_buffer(-1, 2).is_err());
+    assert!(screenshot_buffer(0, 2).is_err());
+    assert!(screenshot_buffer(16385, 2).is_err());
+    let mut pixels = screenshot_buffer(2, 2).unwrap();
+    pixels.copy_from_slice(&[7, 8, 9, 10, 11, 12, 77, 88, 1, 2, 3, 4, 5, 6, 99, 111]);
+    assert!(save_screenshot(home.name(), size, &pixels[..15]).is_err());
+    let second = home.0.join("Performous_2.png");
+    assert_eq!(
+        save_screenshot(home.name(), size, &pixels).unwrap(),
+        second.as_os_str().as_encoded_bytes()
+    );
+    assert_eq!(fs::read(first).unwrap(), b"saved");
+    check_png(
+        &second,
+        ColorType::Rgb,
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    );
+    fs::remove_dir_all(&home.0).unwrap();
+}
+
+#[test]
+fn cache_keeps_premultiplied_rgba_and_ignores_stale_or_missing_files() {
+    use performous_core::image::{cache_current, save_svg_cache, svg_cache_path};
+    let root = Temp::new();
+    let source = Temp::new();
+    let name = svg_cache_path(root.name(), b"theme", "art/星.svg".as_bytes(), 1.2751).unwrap();
+    let file = root
+        .0
+        .join("misc")
+        .join("theme")
+        .join("星.svg.cache_1.28.premul.png");
+    assert_eq!(name, file.as_os_str().as_encoded_bytes());
+    fs::write(&source.0, b"<svg/>").unwrap();
+    assert!(!cache_current(source.name(), &name));
+    let size = Size {
+        width: 1,
+        height: 2,
+    };
+    let pixels = [0, 0, 0, 0, 1, 5, 7, 8];
+    save_svg_cache(&name, size, &pixels).unwrap();
+    assert!(cache_current(source.name(), &name));
+    assert!(save_svg_cache(&name, size, &pixels[..7]).is_err());
+    check_png(&file, ColorType::Rgba, &pixels);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    assert!(!cache_current(source.name(), &name));
+    save_svg_cache(&name, size, &[128; 8]).unwrap();
+    check_png(&file, ColorType::Rgba, &[128; 8]);
+    fs::remove_dir_all(&root.0).unwrap();
+}

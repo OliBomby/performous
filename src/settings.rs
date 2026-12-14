@@ -1,7 +1,8 @@
 //! Schema, system defaults and user overrides in order of precedence.
 mod live;
 use crate::number::{integer, number};
-use crate::xml::{escape, replace};
+use crate::output::replace_file;
+use crate::xml::escape;
 pub use live::{
     attenuate, difficulty, effect_volume, music_volume, playlist_timeout, publish, round_trip,
     svg_lod,
@@ -427,7 +428,7 @@ pub fn save(path: &[u8], entries: &[Output]) -> io::Result<()> {
         }
         return Ok(());
     }
-    replace(&crate::library::path(path)?, |out| {
+    replace_file(&crate::library::path(path)?, |out| {
         write_entries(out, entries)
     })
 }
