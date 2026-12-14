@@ -1499,3 +1499,29 @@ and 302 desktop tests under Wine. Both macOS Rust archive slices matched
 their individual builds. The portable Windows folder and ZIP matched
 across 725 files. The portable app opened and entered a song with both
 log files locked and in a separate run with Unicode song names.
+
+### Frame control and input delivery
+
+At `e2fba520` Rust sequences the desktop frame, profiling, event delivery,
+rendering and pacing. The host still handles SDL, OpenGL, exceptions and
+the browser lock. A scripted run through the browser, gameplay, seeks
+and reload recorded 2,938 frame profiles. A 620-block audio capture
+matched all 317,440 reference samples. In four alternating runs of 420
+software-rendered intro frames each after 60 warmup frames, the median
+of the run medians was 7.13 ms on the reference and 7.20 ms on the port.
+The corresponding p95 values were 7.99 and 8.12 ms and p99 values were
+9.63 and 8.64 ms. This leaves action and frame performance parity open.
+
+At `8be64ed4` joystick and MIDI events enter the same Rust input path as
+keyboard events. Source and event descriptions matched 66,049 reference
+strings across axis, hat, key and MIDI input. Keyboard replay matched
+89,055 device and 2,317 navigation lines. Hardware profile replay matched
+3,277 device events and 4,531 messages with the default XML, then 2,865
+and 4,356 with overrides.
+
+Linux passed 288 Rust tests in stable debug, release and Rust 1.88 builds,
+303 CTest cases and 302 native tests with ASan and UBSan. The format
+change playback run exited normally. Both macOS Rust archive slices
+matched the individual builds. Windows x64 under Wine passed 284 Rust
+and 302 desktop tests. The release app entered gameplay with log files
+locked and with Unicode song names.

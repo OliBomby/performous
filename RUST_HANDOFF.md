@@ -142,8 +142,16 @@ The most recent completed changes are as follows.
   invalid UTF-8. Use `bash /tmp/withdisplay 107 bash /tmp/compareexport`
   to compare the exported XML, player database and cache.
 
+* `382c1756`, `c907543f` and `9b83c1a4` cover the negative countdown,
+  missing AVI timestamps, end-of-stream fade and frame buffer reuse.
+  Keep the supplied video.avi and video2.avi local and out of packages.
+  The small generated fixture under testing/replays covers both issues.
+* `e2fba520` moves the frame sequence to `src/game/frames.rs`. Keep the
+  browser lock on the host. `8be64ed4` passes joystick and MIDI input
+  directly to the Rust router and formats the diagnostic strings in Rust.
+
 Continue moving screen logic, media and host ownership to Rust. Important
-areas include game startup and main loop, screen drawing, song objects
+areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server dispatcher also remains. Preserve the web frontend. Finish the Rust
@@ -154,9 +162,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `f208c53e`. All 725 files matched the staging copy. Linux release
-passed 302 desktop tests. Windows under Wine passed 301 GoogleTests and
-278 Rust tests. Both log files can be held open during launch without
+from `8be64ed4`. All 725 files matched the staging copy. Linux release
+passed 303 CTest cases. Windows under Wine passed 302 GoogleTests and
+284 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
@@ -219,7 +227,7 @@ before use and adapt them to changed interfaces.
   `bash /tmp/keytiming` or `bash /tmp/keysingle`. The earlier direct
   keyboard injection scripts predate removal of the native keyboard class.
   `bash /tmp/instreplay` checks guitar, drum and dance screens.
-  `bash /tmp/checkmapped` injects hardware names and compares assignments
+  `bash /tmp/checkmappedinput` injects hardware names and compares assignments
   with and without a custom controllers.xml.
 * `bash /tmp/packedbuild` compares a 575-note test song. Run
   `bash /tmp/voicetimes` afterward without background builds for timing.
