@@ -453,3 +453,38 @@ fn keyboard_delivery_consumes_repeats_and_preserves_a_chord_until_release() {
     assert_eq!(nav.event.button, GENERIC_UP);
     assert_eq!(nav.message, " all instruments disabled.");
 }
+
+#[test]
+fn raw_devices_keep_instance_channel_time_and_log_labels() {
+    let motion = joystick_motion(-1, 255, i16::MIN, 407);
+    assert_eq!(motion.source.device, u32::MAX);
+    assert_eq!(motion.time, 407);
+    assert_eq!(
+        motion.describe().unwrap(),
+        "(Joystick 4294967295) axis hw=255 value=-1"
+    );
+    assert_eq!(
+        joystick_hat(5, 0, 9, 0).describe().unwrap(),
+        "(Joystick 5) hat hw=0 upleft"
+    );
+    assert_eq!(
+        joystick_hat(5, 2, 0, 0).describe().unwrap(),
+        "(Joystick 5) hat hw=2 centered"
+    );
+    let mut button = joystick_button(42, 3, false, 45);
+    assert_eq!(button.value, 0.);
+    assert_eq!(button.source, SOURCE);
+    assert_eq!(button.button, GENERIC_UNASSIGNED);
+    button.button = GUITAR_PICK_UP;
+    button.device = DevType::GUITAR;
+    assert_eq!(
+        button.describe().unwrap(),
+        "(Joystick 42) GUITAR PICK_UP (NavButton::UP) value=3"
+    );
+    let note = midi_note(0x7f2a91).event(8, 491);
+    assert_eq!(note.time, 491);
+    assert_eq!(
+        note.describe().unwrap(),
+        "(MIDI device 8, channel 2) button hw=42 1"
+    );
+}

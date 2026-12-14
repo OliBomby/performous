@@ -10,52 +10,21 @@
 #include <SDL_joystick.h>
 #include <SDL_keyboard.h>
 
-#include <iterator>
 #include <map>
 #include <regex>
 #include <stdexcept>
 #include <string>
 
-namespace input {
-	std::string SourceId::toString() const {
-		switch (type) {
-			case SourceType::NONE: return "(None)";
-			case SourceType::KEYBOARD: return fmt::format("(Keyboard {}, instrument {})", device, channel);
-			case SourceType::JOYSTICK: return fmt::format("(Joystick {})", device);
-			case SourceType::MIDI: return fmt::format("(MIDI device {}, channel {})", device, channel);
-			case SourceType::N: break;
-		}
-		throw std::logic_error("Unknown SOURCETYPE in controllers.cc SourceId operator<<");
+template <>
+struct fmt::formatter<input::InputEvent>: formatter<std::string_view> {
+	template <typename FormatContext>
+	auto format(input::InputEvent const& event, FormatContext& ctx) const {
+		auto text = event.describe();
+		return formatter<std::string_view>::format({text.data(), text.size()}, ctx);
 	}
-	std::string Event::toString() const {
-		std::string ret{source.toString().append(" ")};
-		// Print hw button info if the event is not assigned to a function, otherwise print assignments
-		if (button == ButtonId::GENERIC_UNASSIGNED) {
-			if (hwIsAxis.matches(hw)) {
-				fmt::format_to(std::back_inserter(ret), "axis hw={} value={}", hw - hwIsAxis.min, value);
-			}
-			else if (hwIsHat.matches(hw)) {
-				std::string dir;
-				unsigned val = static_cast<unsigned>(value);
-				if (val & SDL_HAT_UP) dir.append("up");
-				if (val & SDL_HAT_DOWN) dir.append("down");
-				if (val & SDL_HAT_LEFT) dir.append("left");
-				if (val & SDL_HAT_RIGHT) dir.append("right");
-				fmt::format_to(std::back_inserter(ret), fmt::runtime("hat hw={} {}"), hw - hwIsHat.min, dir.empty() ? "centered" : dir);
-			}
-			else {
-				fmt::format_to(std::back_inserter(ret), "button hw={} {}", hw, value);
-			}
-		}
-		else {
-			auto label = button_debug(devType, to_underlying(button.id));
-			if (label.empty()) throw std::logic_error("Invalid Button value in controllers.cc buttonDebug");
-			// The original mapped-event diagnostic prints the hardware number.
-			fmt::format_to(std::back_inserter(ret), "{} value={}", std::string_view(label.data(), label.size()), hw);
-		}
-		return ret;
-	}
+};
 
+namespace input {
 	namespace {
 		Source sourceOf(SourceId id) {
 			return {id.type, id.device, id.channel};
@@ -88,6 +57,16 @@ namespace input {
 			event.time = timestamp(ev.time);
 			return event;
 		}
+	}
+
+	std::string SourceId::toString() const {
+		try { return std::string(sourceOf(*this).describe()); }
+		catch (rust::Error const& e) { throw std::logic_error(e.what()); }
+	}
+
+	std::string Event::toString() const {
+		try { return std::string(toInput(*this).describe()); }
+		catch (rust::Error const& e) { throw std::logic_error(e.what()); }
 	}
 
 	struct Controllers::Impl {
@@ -158,8 +137,8 @@ namespace input {
 		void process(Time now) {
 			for (auto& typehw: m_hw) {
 				while (true) {
-					Event event;
-					event.time = now;
+					InputEvent event{};
+					event.time = ticks(now);
 					if (!typehw.second->process(event)) break;
 					pushHWEvent(event);
 				}
@@ -183,8 +162,8 @@ namespace input {
 				return key.event.button != to_underlying(ButtonId::GENERIC_UNASSIGNED);
 			}
 			for (auto& typehw: m_hw) {
-				Event event;
-				event.time = t;
+				InputEvent event{};
+				event.time = ticks(t);
 				if (typehw.second->process(event, sdlEv)) { pushHWEvent(event); return true; }
 			}
 			return false;
@@ -206,22 +185,20 @@ namespace input {
 			}
 		}
 
-		void pushHWEvent(Event const& event) {
-			auto input = toInput(event);
+		void pushHWEvent(InputEvent const& input) {
 			auto batch = m_router->route_device(input, *m_bindings);
 			if (batch.state == SourceState::Unknown) {
-				assign(event.source);
+				assign(sourceOf(input.source));
 				batch = m_router->route_device(input, *m_bindings);
 			}
 			if (batch.state == SourceState::Missing) return;
 			for (std::size_t i = 0; i < batch.count; ++i) logInput(batch.events[i]);
-			if (!batch.mapped) SpdLogger::warn(LogSystem::CONTROLLERS, "Controller event {} not mapped.", event);
-			else if (batch.count == 0) SpdLogger::info(LogSystem::CONTROLLERS, "Controller event {} ignored.", event);
+			if (!batch.mapped) SpdLogger::warn(LogSystem::CONTROLLERS, "Controller event {} not mapped.", input);
+			else if (batch.count == 0) SpdLogger::info(LogSystem::CONTROLLERS, "Controller event {} ignored.", input);
 		}
 
 		static void logInput(InputEvent const& input) {
-			auto ev = fromInput(input);
-			SpdLogger::info(LogSystem::CONTROLLERS, "Processing controller event {}.", ev);
+			SpdLogger::info(LogSystem::CONTROLLERS, "Processing controller event {}.", input);
 		}
 	};
 
@@ -245,19 +222,3 @@ namespace input {
 		m_events->push(toInput(ev));
 	}
 }
-
-template <>
-struct fmt::formatter<input::SourceId>: formatter<std::string_view> {
-	template <typename FormatContext>
-	auto format(const input::SourceId& id, FormatContext& ctx) const {
-		return formatter<std::string_view>::format(id.toString(), ctx);
-	}
-};
-
-template <>
-struct fmt::formatter<input::Event>: formatter<std::string_view> {
-	template <typename FormatContext>
-	auto format(const input::Event& ev, FormatContext& ctx) const {
-		return formatter<std::string_view>::format(ev.toString(), ctx);
-	}
-};

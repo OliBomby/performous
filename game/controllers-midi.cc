@@ -35,16 +35,14 @@ namespace input {
 			if (!info || !info->name) return "Unknown MIDI device";
 			return fmt::format("{}: {}", dev, info->name);
 		}
-		bool process(Event& event) override {
+		bool process(InputEvent& event) override {
 			PmEvent ev;
 			for (auto it = m_streams.begin(); it != m_streams.end();++it) {
 				if (Pm_Read(*it->second, &ev, 1) != 1) continue;
 				auto note = midi_note(static_cast<std::uint32_t>(ev.message));
 				if (!note.channel) continue;
 				SpdLogger::info(LogSystem::CONTROLLERS, "MIDI note ON/OFF event: ch={}, note={}, vel={}", note.channel, note.note, note.velocity);
-				event.value = note.value;
-				event.source = SourceId(SourceType::MIDI, it->first, note.channel);
-				event.hw = note.note;
+				event = note.event(it->first, event.time);
 				return true;
 			}
 			return false;

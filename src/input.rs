@@ -4,6 +4,8 @@ mod assignments;
 pub use assignments::{Bindings, bindings};
 mod devices;
 pub use devices::{EventQueue, queue};
+mod hardware;
+pub use hardware::{joystick_button, joystick_hat, joystick_motion};
 mod keyboard;
 pub use keyboard::{Key, Keyboard, keyboard};
 mod profiles;
@@ -170,8 +172,12 @@ pub mod ffi {
         mapped: bool,
     }
     extern "Rust" {
-        fn button_debug(device: DevType, id: u32) -> &'static str;
-        fn joystick_axis(raw: i16) -> f64;
+        fn describe(self: &Source) -> Result<String>;
+        fn describe(self: &InputEvent) -> Result<String>;
+        fn joystick_button(instance: i32, index: u8, down: bool, time: i64) -> InputEvent;
+        fn joystick_motion(instance: i32, index: u8, raw: i16, time: i64) -> InputEvent;
+        fn joystick_hat(instance: i32, index: u8, value: u8, time: i64) -> InputEvent;
+        fn event(self: &MidiNote, device: u32, time: i64) -> InputEvent;
         fn midi_note(message: u32) -> MidiNote;
         fn parse_profiles(text: &str) -> Result<Profiles>;
         type Bindings;

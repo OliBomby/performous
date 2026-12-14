@@ -35,9 +35,6 @@ namespace input {
 	};
 
 	typedef unsigned HWButton;
-	static const MinMax<HWButton> hwIsAxis(0x10000000u, 0x1000FFFFu);
-	static const MinMax<HWButton> hwIsHat(0x11000000u, 0x1100FFFFu);
-	
 	/// Each controller has unique SourceId that can be used for telling players apart etc.
 	struct SourceId {
 		SourceId(SourceType type = SourceType::NONE, unsigned device = 0, unsigned channel = 0): type(type), device(device), channel(channel) {
@@ -120,11 +117,9 @@ namespace input {
 		virtual ~Hardware() {}
 		/// Get the name of a specific device of this type
 		virtual std::string getName(int) const { return std::string(); }
-		/// Return an Event and true if any are available. The Event is pre-initialized with current time.
-		virtual bool process(Event&) { return false; }
-		/// Convert an SDL event into Event. The Event is pre-initialized with event's time. Returns false if SDL_Event was not handled.
-		virtual bool process(Event&, SDL_Event const&) { return false; }
-		// Note: process functions are expected to return Event with source, hw and value set and possibly with time adjusted.
+		/// The caller supplies the steady-clock timestamp for this poll.
+		virtual bool process(InputEvent&) { return false; }
+		virtual bool process(InputEvent&, SDL_Event const&) { return false; }
 		typedef std::shared_ptr<Hardware> ptr;
 	};
 	

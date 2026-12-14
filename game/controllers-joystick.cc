@@ -32,25 +32,17 @@ namespace input {
 			char const* name = joy ? SDL_JoystickName(joy) : nullptr;
 			return name ? name : "Unknown joystick";  // SDL returns NULL for unknown devices; std::string(NULL) throws
 		}
-		bool process(Event& event, SDL_Event const& sdlEv) override {
-			SDL_JoystickID which;
+		bool process(InputEvent& event, SDL_Event const& sdlEv) override {
 			if (sdlEv.type == SDL_JOYBUTTONDOWN || sdlEv.type == SDL_JOYBUTTONUP) {
-				which = sdlEv.jbutton.which;
-				event.hw = sdlEv.jbutton.button;
-				event.value = (sdlEv.type == SDL_JOYBUTTONDOWN ? 1.0 : 0.0);
-			}
-			else if (sdlEv.type == SDL_JOYAXISMOTION) {
-				which = sdlEv.jaxis.which;
-				event.hw = hwIsAxis.min + sdlEv.jaxis.axis;
-				event.value = joystick_axis(sdlEv.jaxis.value);
-			}
-			else if (sdlEv.type == SDL_JOYHATMOTION) {
-				which = sdlEv.jhat.which;
-				event.hw = hwIsHat.min + sdlEv.jhat.hat;
-				event.value = sdlEv.jhat.value;
-			}
-			else return false;
-			event.source = SourceId(SourceType::JOYSTICK, static_cast<unsigned>(which));
+				auto const& button = sdlEv.jbutton;
+				event = joystick_button(button.which, button.button, sdlEv.type == SDL_JOYBUTTONDOWN, event.time);
+			} else if (sdlEv.type == SDL_JOYAXISMOTION) {
+				auto const& axis = sdlEv.jaxis;
+				event = joystick_motion(axis.which, axis.axis, axis.value, event.time);
+			} else if (sdlEv.type == SDL_JOYHATMOTION) {
+				auto const& hat = sdlEv.jhat;
+				event = joystick_hat(hat.which, hat.hat, hat.value, event.time);
+			} else return false;
 			return true;
 		}
 		typedef std::shared_ptr<SDL_Joystick> JoyPtr;
