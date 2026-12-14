@@ -405,6 +405,13 @@ were 65.9 and 55.8 µs. The slowest block took 179 and 198 µs respectively.
 These are local observations with background builds running and exclude
 device latency. They do not establish end-to-end performance parity.
 
+A 1.5-second stereo WAV failed to start in both the C++ reference and
+the first Rust version. After 500 callbacks both were still preloading
+with zero non-silent blocks. A decoder waiting at EOF cannot supply more
+samples. Accepting its final buffer at EOF produced 281 non-silent blocks
+and completed playback. A new seek clears the old EOF state. The longer
+620-block comparison still matched byte for byte after this change.
+
 ### Web service checks
 
 * The Rust HTTP server replaces cpprest. A local comparison of 21 requests

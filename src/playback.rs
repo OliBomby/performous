@@ -184,6 +184,7 @@ impl Stream {
             Action::Stop
         } else if b.seek {
             b.seek = false;
+            b.eof = None;
             b.write = b.read;
             Action::Seek
         } else {
@@ -234,7 +235,9 @@ impl Stream {
         let b = self.lock();
         let buffered = b.write - b.read;
         let size = b.data.len() as i64;
-        buffered > size / 16 && buffered <= size
+        // A short clip (or a preview close to the end of a song) can never
+        // reach the normal watermark once the decoder is waiting at EOF.
+        (buffered > size / 16 && buffered <= size) || (!b.seek && b.eof.is_some())
     }
 
     pub fn read(&self, output: &mut [f32], position: i64, volume: f32) -> bool {

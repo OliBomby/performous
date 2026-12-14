@@ -219,3 +219,29 @@ fn preview_rejects_bad_detector_values_and_unbounded_extrapolation() {
     assert!(beats.len() <= 2_160_128 / 768 + 1);
     assert_eq!(beats.last(), Some(&1.0));
 }
+
+#[test]
+fn short_clips_finish_preloading_at_eof_and_seeks_wait_for_new_data() {
+    let buffer = playback::stream(256, 4);
+    buffer.write(&[32767; 12], 0);
+    assert!(!buffer.prepare(0));
+    std::thread::scope(|s| {
+        let decoder = s.spawn(|| buffer.request(true));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !buffer.prepare(0) {
+            if std::time::Instant::now() >= deadline {
+                buffer.stop();
+                panic!("short clip stuck waiting for more samples");
+            }
+            std::thread::yield_now();
+        }
+        let mut frame = [0.; 4];
+        assert!(buffer.read(&mut frame, 0, 1.));
+        assert_eq!(frame, [1.; 4]);
+        assert!(!buffer.prepare(0));
+        assert_eq!(decoder.join().unwrap().action, Action::Seek);
+        assert!(!buffer.prepare(0));
+        buffer.write(&[16384; 18], 0);
+        assert!(buffer.prepare(0));
+    });
+}
