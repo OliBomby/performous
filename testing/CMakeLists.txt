@@ -124,6 +124,14 @@ if(GTest_FOUND)
 
 	gtest_discover_tests(performous_test PROPERTIES TEST_DISCOVERY_TIMEOUT 30)
 
+	# The test host starts the real desktop logger before GoogleTest runs.
+	# Directories at the log paths simulate unavailable files even as root.
+	set(blocked_logs "${CMAKE_CURRENT_BINARY_DIR}/blocked-logs")
+	file(MAKE_DIRECTORY "${blocked_logs}/infolog.txt" "${blocked_logs}/profiler.txt")
+	add_test(NAME Logging.StartupWithUnavailableFiles
+		COMMAND performous_test --gtest_list_tests
+		WORKING_DIRECTORY "${blocked_logs}")
+
 	# Media formats
 	foreach(lib PangoCairo LibRSVG AVFormat SWResample SWScale ZLIB JPEG WebP)
 		find_package(${lib} ${${lib}_REQUIRED_VERSION} REQUIRED)

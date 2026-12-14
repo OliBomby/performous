@@ -1385,6 +1385,41 @@ the native random draws and file clock values. On Linux, 280 Rust tests
 passed on stable, release and 1.88. Both Linux and MinGW under Wine passed
 301 desktop tests. All 26,449 chart records and 204 tempos matched.
 
+### Windows 11 x64 portable build
+
+Run `mise run windows:build` on x86-64 Linux. The cross preset enables
+OpenCV webcam capture, PortMidi hardware input and the web server. The
+staged directory is `build/windows-x64-linux-install`. Copy the directory
+as a unit and run `Performous.exe` from it. The installer provides both
+lowercase and original-case DLL names to CMake during discovery on Linux.
+Only the runtime files are installed.
+
+The release from `6ede8e57` ran under Wine with the Windows version set
+to 11, no development DLL search path and no data root override. With
+both existing log files held open by other processes, the game preserved
+their contents, loaded a song, entered singing and exited normally. A
+subsequent unlocked launch rotated the logs and entered singing again.
+The portable package still uses the C++ host. Physical Windows audio,
+MIDI, camera, controller and GPU checks remain open.
+
+Linux passed 281 Rust tests on stable, release and 1.88, 68 core tests
+without the web feature and 302 desktop tests including the new startup
+case. The Linux sanitizer host passed the same tests and 1,000 reloads.
+The Windows target passed 277 Rust tests and 301 GoogleTest cases under
+Wine. It also reached test discovery in the blocked-log working directory.
+Both slices of the universal macOS Rust archive matched. The reference
+and Rust logs agreed on 8,002 diagnostic records after removing timestamps.
+
+At `06fc0208` all 674 captured frames matched, including instrument
+gameplay and duets. The `6ede8e57` mixer matched all 317,440 samples in
+620 blocks. Under ASan/UBSan, three 32-song loads with six damaged cache
+entries and 360 concurrent local queries rebuilt the reference JSON
+after normalizing the fixture directory. Five paired 512-song runs
+matched all 13,365 browser records, 10,240 timestamp messages and cache
+bytes. All eleven p95 sort times improved in this run. Ten medians
+improved and one moved from 8.50 to 8.51 µs. Tail latency varies between
+runs, so repeat these comparisons on target hardware.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

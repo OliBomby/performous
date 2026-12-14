@@ -127,10 +127,16 @@ The most recent completed changes are as follows.
   and enabled MIDI, webcam and web support in the Linux cross preset.
   The portable folder and ZIP in the project root are build products.
   Keep them out of source control.
-* Live charts also carry format, status, random order, timestamp,
+* In `06fc0208` live charts also carry format, status, random order, timestamp,
   warning text and flags for broken tracks and Big Rock Endings.
   Rebuild the sort probe with `python /tmp/statebench.py ''` before
   using `/tmp/bs5`.
+
+* In `6ede8e57` Rust handles stderr line assembly and severity. The host
+  still owns the file descriptors, spdlog formatting and asynchronous
+  queue. Test unavailable log files with the CTest case
+  `Logging.StartupWithUnavailableFiles`. Keep the Windows log sharing test
+  in `tests/assets.rs` running on a Windows target.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
