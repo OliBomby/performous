@@ -1,4 +1,4 @@
-//! Live controls keep each scalar in its native width. The UI can borrow
+//! Live controls keep numeric widths and raw native text. The UI can borrow
 //! the active slot directly, while mixer and loader threads read snapshots.
 use super::{ffi::*, publish, step_float, step_integer, step_option};
 
@@ -27,7 +27,18 @@ impl Scalar {
 }
 
 pub fn control(entry: &mut Entry) -> Control {
+    fn take_fields(value: &mut Value) -> Vec<Field> {
+        std::mem::take(&mut value.strings)
+            .into_iter()
+            .map(|s| Field {
+                bytes: s.into_bytes(),
+            })
+            .collect()
+    }
     Control {
+        text: take_fields(&mut entry.current),
+        system_text: take_fields(&mut entry.system),
+        factory_text: take_fields(&mut entry.factory),
         current: scalar(&entry.kind, entry.current.numeric),
         system: scalar(&entry.kind, entry.system.numeric),
         factory: scalar(&entry.kind, entry.factory.numeric),
@@ -43,7 +54,7 @@ impl Control {
         }
     }
 
-    pub fn advance(&mut self, kind: &str, direction: i32, bounds: Bounds, options: usize) {
+    pub fn advance(&mut self, kind: &str, direction: i32, bounds: Bounds) {
         let Bounds {
             minimum,
             maximum,
@@ -79,21 +90,65 @@ impl Control {
                     maximum as f32,
                 )
             }
-            "option_list" => self.selection = step_option(self.selection, direction, options),
+            "option_list" => {
+                self.selection = step_option(self.selection, direction, self.text.len())
+            }
             _ => {}
         }
     }
 
-    fn baseline(&self, factory: bool) -> Scalar {
-        if factory { self.factory } else { self.system }
-    }
-
     pub fn is_default(&self, factory: bool) -> bool {
-        self.current == self.baseline(factory)
+        if factory {
+            self.current == self.factory && self.text == self.factory_text
+        } else {
+            self.current == self.system && self.text == self.system_text
+        }
     }
 
     pub fn reset(&mut self, factory: bool) {
-        self.current = self.baseline(factory);
+        let (value, fields) = if factory {
+            (self.factory, &self.factory_text)
+        } else {
+            (self.system, &self.system_text)
+        };
+        self.current = value;
+        self.text.clone_from(fields);
+    }
+
+    pub fn make_system(&mut self) {
+        self.system = self.current;
+        self.system_text.clone_from(&self.text);
+    }
+
+    pub fn contains(&self, bytes: &[u8]) -> bool {
+        self.text.iter().any(|field| field.bytes == bytes)
+    }
+
+    pub fn matches_list(&self, fields: &[Field]) -> bool {
+        self.text == fields
+    }
+
+    pub fn append(&mut self, bytes: &[u8]) {
+        self.text.push(Field {
+            bytes: bytes.to_owned(),
+        });
+    }
+
+    pub fn stored_value(&self, name: &str, kind: &str) -> Result<Output, std::str::Utf8Error> {
+        let strings = self
+            .text
+            .iter()
+            .map(|field| std::str::from_utf8(&field.bytes).map(str::to_owned))
+            .collect::<Result<_, _>>()?;
+        Ok(Output {
+            name: name.into(),
+            kind: kind.into(),
+            value: Value {
+                numeric: self.current.number(kind),
+                strings,
+            },
+            selection: usize::from(self.selection),
+        })
     }
 
     pub fn add_label(&mut self, label: &str) -> u16 {
@@ -111,8 +166,8 @@ impl Control {
         true
     }
 
-    pub fn select_option(&mut self, index: u16, count: usize) {
+    pub fn select_option(&mut self, index: u16) {
         // The native unsigned upper bound is 65535 on an empty list.
-        self.selection = index.min(count.wrapping_sub(1) as u16);
+        self.selection = index.min(self.text.len().wrapping_sub(1) as u16);
     }
 }

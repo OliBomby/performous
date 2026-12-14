@@ -20,6 +20,9 @@ pub use store::{Progress, Refresh, Store, progress, refresh, store};
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Control = crate::settings::ffi::Control;
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Name = crate::assets::ffi::Name;
@@ -251,7 +254,13 @@ pub mod ffi {
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
         fn same_files(self: &Music, other: &Music) -> bool;
         fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
-        fn activation(self: &Directory, index: usize, configured: bool) -> FolderAction;
+        fn choose(
+            self: &Directory,
+            index: usize,
+            path: &[u8],
+            folders: &mut Control,
+            hidden: &mut bool,
+        );
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn empty_chart(random_index: i32) -> Chart;
         fn restore(self: &Header, random_index: i32) -> Chart;

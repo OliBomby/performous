@@ -1,6 +1,6 @@
 #include "screen_paths.hh"
 #include "log.hh"
-#include <algorithm>
+#include "assets.hh"
 
 #include "configuration.hh"
 #include "controllers.hh"
@@ -65,23 +65,15 @@ namespace {
 
 void ScreenPaths::chooseFolder(std::size_t index) {
 	auto path = target(m_directory.rows.at(index));
-	auto& folders = config["paths/songs"].sl();
-	auto it = std::find(folders.begin(), folders.end(), path.string());
-	switch (m_directory.activation(index, it != folders.end())) {
-		case Action::Show: config["paths/showhiddenfolders"].b() = true; break;
-		case Action::Hide: config["paths/showhiddenfolders"].b() = false; break;
-		case Action::Add: folders.push_back(path.string()); break;
-		case Action::Remove: folders.erase(it); break;
-		default: break;
-	}
+	m_directory.choose(index, assets::bytes(path.string()), config["paths/songs"].listControl(),
+		config["paths/showhiddenfolders"].b());
 	generateMenuFromPath(std::move(path));
 }
 
 void ScreenPaths::generateMenuFromPath(fs::path path) {
 	m_menu.reset();
 	m_labels.clear();
-	auto const& folders = config["paths/songs"].sl();
-	bool configured = std::find(folders.begin(), folders.end(), path.string()) != folders.end();
+	bool configured = config["paths/songs"].listControl().contains(assets::bytes(path.string()));
 	auto root = path.u8string();
 	auto parent = path.parent_path().u8string();
 	m_directory = library::directory({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()},

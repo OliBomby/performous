@@ -75,8 +75,16 @@ pub mod ffi {
         maximum: f64,
         step: f64,
     }
+    // Native paths and device rules may contain bytes outside UTF-8.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    struct Field {
+        bytes: Vec<u8>,
+    }
     #[derive(Debug, Default)]
     struct Control {
+        text: Vec<Field>,
+        system_text: Vec<Field>,
+        factory_text: Vec<Field>,
         current: Scalar,
         system: Scalar,
         factory: Scalar,
@@ -103,12 +111,17 @@ pub mod ffi {
         fn scalar(kind: &str, value: f64) -> Scalar;
         fn number(self: &Scalar, kind: &str) -> f64;
         fn notify(self: &Control, name: &str, kind: &str);
-        fn advance(self: &mut Control, kind: &str, direction: i32, bounds: Bounds, options: usize);
+        fn advance(self: &mut Control, kind: &str, direction: i32, bounds: Bounds);
         fn is_default(self: &Control, factory: bool) -> bool;
         fn reset(self: &mut Control, factory: bool);
+        fn make_system(self: &mut Control);
+        fn contains(self: &Control, bytes: &[u8]) -> bool;
+        fn matches_list(self: &Control, fields: &[Field]) -> bool;
+        fn append(self: &mut Control, bytes: &[u8]);
+        fn stored_value(self: &Control, name: &str, kind: &str) -> Result<Output>;
         fn add_label(self: &mut Control, label: &str) -> u16;
         fn select_label(self: &mut Control, label: &str) -> bool;
-        fn select_option(self: &mut Control, index: u16, count: usize);
+        fn select_option(self: &mut Control, index: u16);
         fn format_number(value: f64, multiplier: f64, step: f64) -> String;
         fn language_id(name: &str) -> u16;
     }

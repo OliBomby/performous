@@ -47,6 +47,27 @@ impl Directory {
         Ok(())
     }
 
+    // The configuration uses the host's narrow path encoding, which can
+    // differ from the UTF-8 filesystem path used to browse on Windows.
+    pub fn choose(
+        &self,
+        index: usize,
+        path: &[u8],
+        folders: &mut crate::settings::ffi::Control,
+        hidden: &mut bool,
+    ) {
+        let found = folders.text.iter().position(|field| field.bytes == path);
+        match (self.activation(index, found.is_some()), found) {
+            (Action::Add, None) => folders.append(path),
+            (Action::Remove, Some(pos)) => {
+                folders.text.remove(pos);
+            }
+            (Action::Show, _) => *hidden = true,
+            (Action::Hide, _) => *hidden = false,
+            _ => {}
+        }
+    }
+
     pub fn activation(&self, index: usize, configured: bool) -> Action {
         // Resetting the configuration can replace the list without closing
         // this menu. Never turn a stale Add into a Remove, or vice versa.

@@ -155,11 +155,11 @@ TEST(UnitTest_ConfigItem, sl) {
 
     EXPECT_THAT(item.sl(), IsEmpty());
 
-    item.sl() = std::vector<std::string>{ "A" };
+    item.setValue(ConfigItem::StringList{ "A" });
 
     EXPECT_THAT(item.sl(), ElementsAre("A"));
 
-    item.sl() = std::vector<std::string>{ "A", "B", "C" };
+    item.setValue(ConfigItem::StringList{ "A", "B", "C" });
 
     EXPECT_THAT(item.sl(), ElementsAre("A", "B", "C"));
 }
@@ -398,7 +398,9 @@ TEST(UnitTest_ConfigItem, nativePathChangesPreserveFactoryAndSystemLists) {
     EXPECT_THAT(item.sl(), ElementsAre("custom"));
     item.reset();
     EXPECT_THAT(item.sl(), ElementsAre("shared"));
-    item.sl().push_back("local");
+    auto list = item.sl();
+    list.push_back("local");
+    item.setValue(list);
     item.makeSystem();
     item.reset(true);
     EXPECT_THAT(item.sl(), ElementsAre("base"));

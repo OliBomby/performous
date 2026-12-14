@@ -2,7 +2,6 @@
 
 #include "performous-core/src/settings.rs.h"
 
-#include <variant>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,11 +34,11 @@ class ConfigItem {
 	unsigned short const& ui() const; ///< Access unsigned integer item
 	bool& b(); ///< Access boolean item
 	float& f(); ///< Access floating-point item
-	std::string& s(); ///< Access string item
+	std::string s() const; ///< Access string item
 	std::string s(std::string const& defaultValue) const; ///< Access string item
-	StringList& sl(); ///< Access stringlist item
-	OptionList& ol(); ///< Access optionlist item
-	std::string& so(); ///< Access currently selected string option
+	StringList sl() const; ///< Access stringlist item
+	OptionList ol() const; ///< Access optionlist item
+	std::string so() const; ///< Access currently selected string option
 	void select(unsigned short index); ///< Set optionlist selected item index
 	void reset(bool factory = false); ///< Reset to default
 	void makeSystem(); ///< Make current value the system default (used when saving system config)
@@ -50,7 +49,9 @@ class ConfigItem {
 	std::string const& getLongDesc() const { return m_longDesc; } ///< get the long description for this ConfigItem
 	void setLongDescription(std::string const& text) { m_longDesc = text; }
 	void setValue(double value) { m_control.current = settings::scalar(m_type, value); publish(); }
-	void setValue(StringList value) { m_text = std::move(value); }
+	void setValue(StringList const& value);
+	settings::Control& listControl() { verifyType("string_list"); return m_control; }
+	settings::Output storedValue(std::string const& name) const { return m_control.stored_value(name, m_type); }
 	void setDefaultValue(double value) { m_control.system = settings::scalar(m_type, value); }
 	void setFactoryDefaultValue(double value) { m_control.factory = settings::scalar(m_type, value); }
 	std::string const getValue() const; ///< Get a human-readable representation of the current value
@@ -82,10 +83,6 @@ class ConfigItem {
 	std::string m_longDesc;
 
 	settings::Control m_control{};
-	// Paths and device rules may contain native bytes. Keep the mutable
-	// std::string references until their desktop consumers move to Rust.
-	using Text = std::variant<std::string, StringList>;
-	Text m_text, m_systemText, m_factoryText;
 	std::string m_oldValue; ///< A previous value, as output by getValue().
 	std::function<std::string(ConfigItem const&)> m_getValue;
 };

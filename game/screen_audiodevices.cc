@@ -129,7 +129,7 @@ bool ScreenAudioDevices::save(bool skip_ui_config) {
 	if (!skip_ui_config) {
 		ConfigItem::StringList lines;
 		for (auto const& line: m_assignment->config()) lines.emplace_back(std::string(line));
-		config["audio/devices"].sl() = std::move(lines);
+		config["audio/devices"].setValue(lines);
 	}
 	writeConfig(getGame(), false);
 	m_audio.restart();

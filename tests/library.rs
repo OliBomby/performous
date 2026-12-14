@@ -894,3 +894,31 @@ fn refresh_visits_repeated_roots_in_order_and_stops_before_the_next_file() {
     let data = read_cache(file.to_str().unwrap()).unwrap();
     state.index_cache(data, || panic!("cancelled load consumed a random value"));
 }
+
+#[test]
+fn folder_picker_updates_live_paths_without_duplicating_or_removing_stale_rows() {
+    use performous_core::library::directory;
+    use performous_core::settings::ffi::Control;
+    let mut list = Control::default();
+    let mut hidden = false;
+    let path = b"native-\xff";
+    let add = directory(b"", b"", false, false);
+    add.choose(0, path, &mut list, &mut hidden);
+    assert!(hidden);
+    add.choose(1, path, &mut list, &mut hidden);
+    add.choose(1, path, &mut list, &mut hidden);
+    assert_eq!(list.text.len(), 1);
+    assert!(list.contains(path));
+    let remove = directory(b"", b"", true, true);
+    remove.choose(0, path, &mut list, &mut hidden);
+    assert!(!hidden);
+    list.append(b"other");
+    list.append(path);
+    remove.choose(1, path, &mut list, &mut hidden);
+    assert_eq!(list.text[0].bytes, b"other");
+    assert_eq!(list.text[1].bytes, path);
+    remove.choose(1, path, &mut list, &mut hidden);
+    remove.choose(1, path, &mut list, &mut hidden);
+    assert_eq!(list.text.len(), 1);
+    assert!(!list.contains(path));
+}

@@ -196,18 +196,18 @@ namespace {
 
 	struct SortWords {
 		std::locale locale;
-		ConfigItem::StringList terms;
+		rust::Vec<settings::Field> terms;
 		rust::Box<catalog::Prefixes> prefixes;
 		std::optional<std::regex> expression;
 
-		static rust::Box<catalog::Prefixes> prepare(ConfigItem::StringList const& words, std::locale const& locale) {
+		static rust::Box<catalog::Prefixes> prepare(rust::Vec<settings::Field> const& words, std::locale const& locale) {
 			rust::Vec<rust::String> names;
 			names.reserve(words.size());
-			for (auto const& word: words) names.push_back(rust::String(word));
+			for (auto const& word: words) names.emplace_back(std::string(word.bytes.begin(), word.bytes.end()));
 			return catalog::prefixes(std::move(names), alphabet(locale));
 		}
 
-		SortWords(std::locale const& current, ConfigItem::StringList const& words):
+		SortWords(std::locale const& current, rust::Vec<settings::Field> const& words):
 		  locale(current), terms(words), prefixes(prepare(terms, locale)) {
 			auto pattern = prefixes->pattern();
 			if (!pattern.empty()) expression.emplace(std::string(pattern), std::regex_constants::icase);
@@ -220,10 +220,10 @@ std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist
 	// rules alive for any readers during a language or configuration change.
 	static std::shared_ptr<SortWords const> cache;
 	auto rules = std::atomic_load(&cache);
-	auto const& terms = config["game/sorting_ignore"].sl();
+	auto const& terms = config["game/sorting_ignore"].listControl();
 	std::locale current;
-	if (!rules || rules->locale != current || rules->terms != terms) {
-		rules = std::make_shared<SortWords>(current, terms);
+	if (!rules || rules->locale != current || !terms.matches_list({rules->terms.data(), rules->terms.size()})) {
+		rules = std::make_shared<SortWords>(current, terms.text);
 		std::atomic_store(&cache, rules);
 	}
 	auto keyFor = [&](std::string_view value) {

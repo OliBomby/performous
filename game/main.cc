@@ -372,9 +372,10 @@ public:
 	}
 
 	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {
-		auto& list = config[std::string(name)].sl();
-		list.clear();
-		for (auto const& value: values) list.emplace_back(value.bytes.begin(), value.bytes.end());
+		auto& list = config[std::string(name)].listControl();
+		list.text.clear();
+		list.text.reserve(values.size());
+		for (auto const& value: values) list.append({value.bytes.data(), value.bytes.size()});
 	}
 
 	void joystick_test() noexcept override { jstestLoop(); }

@@ -1,5 +1,6 @@
 #include "configitem.hh"
 
+#include "assets.hh"
 #include "i18n.hh"
 #include <fmt/format.h>
 #include <stdexcept>
@@ -11,15 +12,6 @@ ConfigItem::ConfigItem(settings::Entry entry):
   m_step(entry.step), m_min(entry.minimum), m_max(entry.maximum), m_multiplier(entry.multiplier),
   m_unit(entry.unit), m_keyName(entry.name), m_type(entry.kind),
   m_shortDesc(entry.short_desc), m_longDesc(entry.long_desc), m_control(settings::control(entry)) {
-	if (m_type == "string" || m_type == "string_list" || m_type == "option_list") {
-		auto text = [&](settings::Value const& value) -> Text {
-			if (m_type == "string") return std::string(value.strings.at(0));
-			return StringList(value.strings.begin(), value.strings.end());
-		};
-		m_text = text(entry.current);
-		m_systemText = text(entry.system);
-		m_factoryText = text(entry.factory);
-	}
 	publish();
 }
 
@@ -27,34 +19,31 @@ ConfigItem::ConfigItem(bool value): m_type("bool") { m_control.current.flag = va
 ConfigItem::ConfigItem(int value): m_type("int") { m_control.current.integer = value; }
 ConfigItem::ConfigItem(unsigned short value): m_type("uint") { m_control.current.count = value; }
 ConfigItem::ConfigItem(float value): m_type("float") { m_control.current.decimal = value; }
-ConfigItem::ConfigItem(std::string value): m_type("string"), m_text(std::move(value)) {}
-ConfigItem::ConfigItem(OptionList opts): m_type("option_list"), m_text(std::move(opts)) {}
+ConfigItem::ConfigItem(std::string value): m_type("string") { m_control.append(assets::bytes(value)); }
+ConfigItem::ConfigItem(OptionList opts): m_type("option_list") { setValue(opts); }
 
 void ConfigItem::publish() const {
 	m_control.notify(m_keyName, m_type);
 }
 
 ConfigItem& ConfigItem::incdec(int dir) {
-	m_control.advance(m_type, dir, {m_min, m_max, m_step}, m_type == "option_list" ? ol().size() : 0);
+	m_control.advance(m_type, dir, {m_min, m_max, m_step});
 	publish();
 	return *this;
 }
 
 void ConfigItem::reset(bool factory) {
 	m_control.reset(factory);
-	m_text = factory ? m_factoryText : m_systemText;
 	publish();
 }
 
 void ConfigItem::makeSystem() {
-	m_control.system = m_control.current;
-	m_systemText = m_text;
+	m_control.make_system();
 }
 
 bool ConfigItem::isDefault(bool factory) const {
 	if (m_type == "option_list") return false;
-	if (m_type == "string" || m_type == "string_list") return m_text == (factory ? m_factoryText : m_systemText);
-	if (m_type == "bool" || m_type == "int" || m_type == "uint" || m_type == "float")
+	if (m_type == "string" || m_type == "string_list" || m_type == "bool" || m_type == "int" || m_type == "uint" || m_type == "float")
 		return m_control.is_default(factory);
 	throw std::logic_error("ConfigItem::is_default doesn't know type '" + m_type + "'");
 }
@@ -93,33 +82,48 @@ float& ConfigItem::f() {
 	verifyType("float");
 	return m_control.current.decimal;
 }
-std::string& ConfigItem::s() {
+namespace {
+	std::string nativeString(settings::Field const& field) {
+		return {field.bytes.begin(), field.bytes.end()};
+	}
+	ConfigItem::StringList nativeList(rust::Vec<settings::Field> const& fields) {
+		ConfigItem::StringList list;
+		list.reserve(fields.size());
+		for (auto const& field: fields) list.push_back(nativeString(field));
+		return list;
+	}
+}
+
+void ConfigItem::setValue(StringList const& list) {
+	m_control.text.clear();
+	m_control.text.reserve(list.size());
+	for (auto const& value: list) m_control.append(assets::bytes(value));
+}
+
+std::string ConfigItem::s() const {
 	verifyType("string");
-	return std::get<std::string>(m_text);
+	return nativeString(m_control.text.at(0));
 }
 std::string ConfigItem::s(std::string const& defaultValue) const {
-	verifyType("string");
-
-	auto const result = std::get<std::string>(m_text);
-
+	auto result = s();
 	return result.empty() ? defaultValue : result;
 }
-ConfigItem::StringList& ConfigItem::sl() {
+ConfigItem::StringList ConfigItem::sl() const {
 	verifyType("string_list");
-	return std::get<StringList>(m_text);
+	return nativeList(m_control.text);
 }
-ConfigItem::OptionList& ConfigItem::ol() {
+ConfigItem::OptionList ConfigItem::ol() const {
 	verifyType("option_list");
-	return std::get<OptionList>(m_text);
+	return nativeList(m_control.text);
 }
-std::string& ConfigItem::so() {
+std::string ConfigItem::so() const {
 	verifyType("option_list");
-	return std::get<OptionList>(m_text).at(m_control.selection);
+	return nativeString(m_control.text.at(m_control.selection));
 }
 
 void ConfigItem::select(unsigned short index) {
 	verifyType("option_list");
-	m_control.select_option(index, ol().size());
+	m_control.select_option(index);
 }
 
 std::string const ConfigItem::getValue() const {
@@ -130,13 +134,13 @@ std::string const ConfigItem::getValue() const {
 	if (m_type == "bool")
 		return m_control.current.flag ? _("Enabled") : _("Disabled");
 	if (m_type == "string")
-		return std::get<std::string>(m_text);
+		return s();
 	if (m_type == "string_list") {
-		StringList const& sl = std::get<StringList>(m_text);
-		return sl.size() == 1 ? "{" + sl[0] + "}" : fmt::format(_("{:d} items"), sl.size());
+		auto const& fields = m_control.text;
+		return fields.size() == 1 ? "{" + nativeString(fields[0]) + "}" : fmt::format(_("{:d} items"), fields.size());
 	}
 	if (m_type == "option_list")
-		return std::get<OptionList>(m_text).at(m_control.selection);
+		return so();
 
 	throw std::logic_error("ConfigItem::getValue doesn't know type '" + m_type + "'");
 }

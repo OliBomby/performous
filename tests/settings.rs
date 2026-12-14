@@ -177,9 +177,9 @@ fn live_scalar_storage_preserves_both_defaults_and_native_widths() {
             maximum: entry.maximum,
             step: entry.step,
         };
-        live.advance(&entry.kind, 1, bounds, 0);
+        live.advance(&entry.kind, 1, bounds);
         live.system = live.current;
-        live.advance(&entry.kind, -1, bounds, 0);
+        live.advance(&entry.kind, -1, bounds);
         live.reset(false);
         assert!(live.is_default(false));
         live.reset(true);
@@ -206,14 +206,66 @@ fn live_option_lists_wrap_independently_of_clamped_enumerations() {
     assert_eq!(live.add_label("C"), 1);
     assert!(!live.select_label("A"));
     assert!(live.select_label("B"));
-    live.advance("uint", 1, bounds, 0);
+    live.advance("uint", 1, bounds);
     assert_eq!(live.current.count, 1);
-    live.advance("option_list", -1, bounds, 3);
+    live.text.resize(3, Field::default());
+    live.advance("option_list", -1, bounds);
     assert_eq!(live.selection, 2);
-    live.advance("option_list", 1, bounds, 3);
+    live.advance("option_list", 1, bounds);
     assert_eq!(live.selection, 0);
-    live.select_option(8, 2);
+    live.text.truncate(2);
+    live.select_option(8);
     assert_eq!(live.selection, 1);
-    live.select_option(8, 0);
+    live.text.clear();
+    live.select_option(8);
     assert_eq!(live.selection, 8);
+}
+
+#[test]
+fn live_text_overrides_keep_the_native_bytes_until_xml_output() {
+    let value = |s: &str| Value {
+        strings: vec![s.into()],
+        ..Default::default()
+    };
+    let mut entry = Entry {
+        kind: "string_list".into(),
+        current: value("user"),
+        system: value("shared"),
+        factory: value("base"),
+        ..Default::default()
+    };
+    let mut live = control(&mut entry);
+    assert!(!live.is_default(false));
+    live.reset(false);
+    assert_eq!(live.text[0].bytes, b"shared");
+    live.append(b"/music/\xff");
+    assert!(!live.is_default(false));
+    assert!(live.stored_value("paths/songs", "string_list").is_err());
+    live.make_system();
+    live.reset(true);
+    assert_eq!(live.text[0].bytes, b"base");
+    assert!(live.is_default(true));
+    live.reset(false);
+    assert_eq!(live.text[1].bytes, b"/music/\xff");
+    assert!(live.is_default(false));
+}
+
+#[test]
+fn live_schema_values_retain_text_selection_and_numeric_types_on_save() {
+    let mut loader = settings();
+    loader
+        .apply(include_str!("../data/config/schema.xml"), Layer::Schema)
+        .unwrap();
+    for mut entry in loader.finish().items {
+        let expected = entry.current.clone();
+        let mut live = control(&mut entry);
+        if entry.kind == "option_list" && live.text.len() > 1 {
+            live.select_option(1);
+        }
+        let stored = live.stored_value(&entry.name, &entry.kind).unwrap();
+        assert_eq!(stored.name, entry.name);
+        assert_eq!(stored.kind, entry.kind);
+        assert_eq!(stored.value, expected);
+        assert_eq!(stored.selection, usize::from(live.selection));
+    }
 }

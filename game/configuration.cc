@@ -61,15 +61,12 @@ void writeConfig(Game& game, bool system) {
 	for (auto& elem : config) {
 		ConfigItem& item = elem.second;
 		auto const name = elem.first;
-		auto const type = item.getType();
 
 		if (item.isDefault(system) && name != "audio/backend" && name != "graphic/stereo3d") {
 			continue; // No need to save settings with default values
 		}
 
-		settings::Output entry{};
-		entry.name = name;
-		entry.kind = type;
+		auto entry = item.storedValue(name);
 		if (name == "audio/backend") {
 			std::string currentBackEnd = Audio::backendConfig().getOldValue();
 			int oldValue = PaHostApiNameToHostApiTypeId(currentBackEnd);
@@ -101,17 +98,6 @@ void writeConfig(Game& game, bool system) {
 			else {
 				entry.value.numeric = currentLanguageId;
 			}
-		}
-		else if (type == "int") entry.value.numeric = item.i();
-		else if (type == "uint") entry.value.numeric = item.ui();
-		else if (type == "bool") entry.value.numeric = item.b();
-		else if (type == "float") entry.value.numeric = item.f();
-		else if (type == "string") entry.value.strings.push_back(rust::String(item.s()));
-		else if (type == "string_list" || type == "option_list") {
-			entry.selection = item.getSelection();
-			auto const& options = type == "option_list" ? item.ol() : item.sl();
-			entry.value.strings.reserve(options.size());
-			for (auto const& option: options) entry.value.strings.push_back(rust::String(option));
 		}
 		values.push_back(std::move(entry));
 	}

@@ -144,19 +144,19 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 }
 
 TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
-	auto& terms = config["game/sorting_ignore"].sl();
+	auto& terms = config["game/sorting_ignore"];
 	auto keys = [] { return UnicodeUtil::collate("The Band", "LA Song"); };
 	auto original = keys();
 	EXPECT_EQ("Band,The", original.first);
 	EXPECT_EQ("LA Song", original.second);
-	terms = {"La"};
+	terms.setValue(ConfigItem::StringList{"La"});
 	auto changed = keys();
 	EXPECT_EQ("The Band", changed.first);
 	EXPECT_EQ("Song,LA", changed.second);
-	terms = {"T.e", "L[Aa]"};
+	terms.setValue(ConfigItem::StringList{"T.e", "L[Aa]"});
 	auto expression = keys();
 	EXPECT_EQ("Band,The", expression.first);
 	EXPECT_EQ("Song,LA", expression.second);
-	terms = {"The"};
+	terms.setValue(ConfigItem::StringList{"The"});
 	EXPECT_EQ(original, keys());
 }
