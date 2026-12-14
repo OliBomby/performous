@@ -190,6 +190,9 @@ The most recent completed changes are as follows.
   `fa0baa61` moves platform defaults and audio device reports. `11aefa25`
   imports profiles and high scores in Rust and protects the catalog's
   broken-song flag when rescan and gameplay overlap.
+* `661004c3` retains OpenGL texture filters between movie uploads.
+  `79cfc21f` removes the native event and queue copies. Use the shared
+  Rust input actions and device claims for screen and instrument tests.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
@@ -203,9 +206,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `1075540f`. All 725 files matched the staging copy. Linux release
-passed 311 CTest cases. Windows under Wine passed 310 GoogleTests and
-332 Rust tests. Both log files can be held open during launch without
+from `79cfc21f`. All 725 files matched the staging copy. Linux release
+passed 312 CTest cases. Windows under Wine passed 311 GoogleTests and
+341 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
@@ -247,7 +250,7 @@ before use and adapt them to changed interfaces.
   builds and runs the Windows desktop tests and a song through Wine.
 * `bash /tmp/qformattest` exercises changing AAC channels and rates.
   `bash /tmp/effectmix` compares audio blocks. `bash /tmp/infotimeline`
-  compares 26,449 lines of chart data. `bash /tmp/instreplay` checks guitar,
+  compares 26,449 lines of chart data. `bash /tmp/ctrlinstreplay` checks guitar,
   drums and dance frames, scores and events. `bash /tmp/checkscreens`
   checks 215 menu and browser frames. `bash /tmp/rechecklyrics` regenerates
   the vocal comparison and `bash /tmp/progscore` then checks 48 results
@@ -263,12 +266,12 @@ before use and adapt them to changed interfaces.
   runs the sanitizer suite, video playback, repeated decoder tests and
   concurrent local song queries during reloading. The desktop tests
   require the factory linked by CMake.
-* `bash /tmp/checkkeys` compares SDL keyboard delivery and device queues.
+* `bash /tmp/ctrlcheckkeys` compares SDL keyboard delivery and device queues.
   Copy /tmp/keyframes0/devices to /tmp/keyreference before running
   `bash /tmp/keytiming` or `bash /tmp/keysingle`. The earlier direct
   keyboard injection scripts predate removal of the native keyboard class.
-  `bash /tmp/instreplay` checks guitar, drum and dance screens.
-  `bash /tmp/checkmappedinput` injects hardware names and compares assignments
+  `bash /tmp/ctrlinstreplay` checks guitar, drum and dance screens.
+  `bash /tmp/ctrlcheckmappedinput` injects hardware names and compares assignments
   with and without a custom controllers.xml.
 * `bash /tmp/packedbuild` compares a 575-note test song. Run
   `bash /tmp/voicetimes` afterward without background builds for timing.

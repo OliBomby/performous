@@ -1855,3 +1855,44 @@ accepted an empty picture element. The reference crashed on that element
 so its input omitted it. Both inputs produced the same saved database.
 The guitar, drums and dance comparisons matched 38 menu frames, 100
 gameplay frames and 100 score states apiece.
+
+### Movie uploads and desktop input
+
+At `661004c3`, Rust chooses the filters and tracks when the image mode
+or mip limit changes. OpenGL keeps per-texture wrapping and filtering
+between frames. The byte order of each upload is still explicit. All
+164 reference video frames matched, including fades and rewind. In both
+local AVI files, the Linux trace recorded 75 consecutive frames from
+31 to 34 seconds of preview and 150 from 1 to 7 seconds of gameplay.
+Separate audio and video trace labels showed one seek per stream on
+rewind. With compilers idle, the earlier Windows `1075540f` trace under
+Wine also delivered every frame in those intervals for both files.
+
+Four paired intro runs, each with 60 warmup frames and 360 measured
+frames on Linux software rendering, gave the following medians across
+runs for the sum of the six frame profiler checkpoints.
+
+| Build | Median (ms) | p95 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Original | 9.025 | 10.365 | 11.275 |
+| `661004c3` | 8.677 | 9.900 | 11.205 |
+
+One pair had slower timings for the port. These measurements cover the
+intro screen on this host. They do not measure display or input latency.
+
+At `79cfc21f`, the desktop passes Rust navigation actions directly to
+all eight screens. The practice and instrument screens consume the same
+Rust event queues owned by the input router. Rust resolves first presses,
+join attempts and practice samples, including releases, repeats and
+wrong buttons in a batch. The replay generator sends the same event
+type, preserving the unassigned button for rejoin.
+
+The original and port matched across 89,055 keyboard device and
+navigation records and 2,317 log entries. Simulated hardware matched
+3,277 records and 4,531 messages with the supplied mappings, then
+2,865 records and 4,356 messages with an override. The guitar, drum
+and dance replays each matched 38 menu frames, 100 gameplay frames
+and 100 score states. Linux passed 345 tests on stable, release and
+Rust 1.88, Clippy with warnings denied, 312 desktop tests and 311
+sanitizer tests. The Windows Rust suite passed 341 tests under Wine.
+Both macOS Rust archive slices matched the separate architecture builds.
