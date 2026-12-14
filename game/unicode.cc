@@ -39,7 +39,7 @@ icu::UnicodeString Converter::convertToUTF16(std::string_view sv) {
 
 Converter& UnicodeUtil::getConverter(std::string const& s) {
 	std::scoped_lock l{m_convertersMutex};
-	return m_converters.try_emplace(s, Converter(s)).first->second;
+	return m_converters.try_emplace(s, s).first->second;
 }
 
 std::string UnicodeUtil::getCharset (std::string_view& str) {
@@ -83,13 +83,13 @@ std::string UnicodeUtil::convertToUTF8 (std::string_view str, std::string _filen
 	}
 	switch(toCase) {
 		case CaseMapping::UPPER:
-			ustring.toUpper(TranslationEngine::getIcuLocale());
+			ustring.toUpper(*TranslationEngine::getIcuLocale());
 			break;
 		case CaseMapping::LOWER:
-			ustring.toLower(TranslationEngine::getIcuLocale());
+			ustring.toLower(*TranslationEngine::getIcuLocale());
 			break;
 		case CaseMapping::TITLE:
-			ustring.toTitle(0, TranslationEngine::getIcuLocale(), 0);
+			ustring.toTitle(0, *TranslationEngine::getIcuLocale(), 0);
 			break;
 		case CaseMapping::NONE:
 			break;

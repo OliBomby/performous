@@ -22,10 +22,7 @@ fs::path userConfFile;
 
 namespace {
 	std::string getValue_language(ConfigItem const& item) {
-		unsigned short autoLanguageType = 1337;
-		unsigned short val = LanguageToLanguageId(item.getEnumName()); // In the case of the language, val is the real value while the selection is the enum case for its cosmetic name.
-		std::string languageName = (val != autoLanguageType) ? item.getEnumName() : "Auto";
-		return languageName;
+		return std::string(settings::language_value(item.getEnumName()));
 	}
 	std::string getValue_audio_backend(ConfigItem const& item) {
 		if (item.getName() != "audio/backend")
@@ -86,17 +83,12 @@ void writeConfig(Game& game, bool system) {
 			}
 		}
 		else if (name == "game/language") {
-			auto currentLanguageStr = TranslationEngine::getCurrentLanguage().second;
-			auto newLanguagestr = item.getEnumName();
-			auto currentLanguageId = LanguageToLanguageId(currentLanguageStr);
-			auto newLanguageId = LanguageToLanguageId(newLanguagestr);
-			if ((newLanguagestr == "Auto" || currentLanguageId != newLanguageId) && !config["game/language"].getOldValue().empty()) {
-				entry.value.numeric = newLanguageId;
-				config["game/language"].selectEnum(newLanguagestr);
-				TranslationEngine::setLanguage(newLanguagestr, true);
-			}
-			else {
-				entry.value.numeric = currentLanguageId;
+			auto label = item.getEnumName();
+			auto selection = settings::language_setting(TranslationEngine::currentName(), label, !item.getOldValue().empty());
+			entry.value.numeric = selection.id;
+			if (selection.apply) {
+				item.selectEnum(label);
+				TranslationEngine::setLanguage(label, true);
 			}
 		}
 		values.push_back(std::move(entry));
@@ -153,10 +145,6 @@ namespace {
 	}
 }
 
-unsigned short LanguageToLanguageId(std::string const& name) {
-	return settings::language_id(name);
-}
-
 void readConfig() {
 	// Find config schema
 	fs::path schemaFile = PathCache::getSchemaFilename();
@@ -185,10 +173,10 @@ void populateBackends(const std::list<std::string>& backendList) {
 	backendConfig.setOldValue(backendConfig.getEnumName());
 }
 
-void populateLanguages(const std::map<std::string, std::string>& languages) {
+void populateLanguages(rust::Slice<settings::Language const> languages) {
 	ConfigItem& languageConfig = config["game/language"];
 	for (auto const& language : languages) {
-		languageConfig.addEnum(language.second);
+		languageConfig.addEnum(std::string(language.name));
 	}
 	languageConfig.selectEnum(languageConfig.getValue());
 	languageConfig.setOldValue(languageConfig.getEnumName());

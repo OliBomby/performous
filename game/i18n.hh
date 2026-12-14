@@ -18,20 +18,13 @@ class TranslationEngine {
 public:
 	TranslationEngine();
 
-	static void initializeAllLanguages();
 	static void setLanguage(const std::string& language, bool fromSettings = false);
-	static std::string getLanguageByHumanReadableName(const std::string& language);
-	static std::string getLanguageByKey(const std::string& languageKey);
-	static std::string getCurrentLanguageCode();
-	static std::pair<std::string, std::string> const& getCurrentLanguage();
-	static std::map<std::string, std::string> GetAllLanguages(bool refresh = false);
-	static icu::Locale& getIcuLocale() { return *m_icuLocale; }
+	static std::string const& currentName() { return m_currentName; }
+	static std::shared_ptr<icu::Locale const> getIcuLocale() { return std::atomic_load(&m_icuLocale); }
 
 private:
 	static std::vector<std::string> getLocalePaths();
-	static std::pair<std::string, std::string> m_currentLanguage;
-	static std::string m_package;
+	static std::string m_currentName;
 	static boost::locale::generator m_gen;
-	static std::unique_ptr<icu::Locale> m_icuLocale;
-	static std::map<std::string, std::string> m_languages;
+	static std::shared_ptr<icu::Locale const> m_icuLocale;
 };

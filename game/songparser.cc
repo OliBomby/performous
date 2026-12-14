@@ -29,7 +29,8 @@ namespace {
 		rust::String section_title(Bytes bytes) const override { return UnicodeUtil::toTitle(text(bytes)); }
 		rust::String together() const override { return _("Together"); }
 		bool turkic() const override {
-			auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
+			auto locale = TranslationEngine::getIcuLocale();
+			auto language = std::string_view(locale->getLanguage());
 			return language == "tr" || language == "az";
 		}
 	};

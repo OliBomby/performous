@@ -1,10 +1,14 @@
 //! Schema, system defaults and user overrides in order of precedence.
 mod control;
+mod language;
 mod live;
 use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
 pub use control::{control, scalar};
+pub use language::{
+    language_id, language_key, language_setting, language_value, languages, select_language,
+};
 pub use live::{
     attenuate, difficulty, effect_volume, music_volume, normalize_songs, playlist_timeout, publish,
     round_trip, svg_lod,
@@ -91,6 +95,17 @@ pub mod ffi {
         labels: Vec<String>,
         selection: u16,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    struct Language {
+        key: String,
+        name: String,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    struct LanguageSetting {
+        id: u16,
+        apply: bool,
+    }
+
     extern "Rust" {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
@@ -122,7 +137,11 @@ pub mod ffi {
         fn select_label(self: &mut Control, label: &str) -> bool;
         fn select_option(self: &mut Control, index: u16);
         fn format_number(value: f64, multiplier: f64, step: f64) -> String;
-        fn language_id(name: &str) -> u16;
+        fn languages() -> Vec<Language>;
+        fn language_key(name: &str, system: &str) -> String;
+        fn language_value(name: &str) -> &str;
+        fn select_language(value: &str, from_settings: bool, system: &str) -> Language;
+        fn language_setting(current: &str, selected: &str, initialized: bool) -> LanguageSetting;
     }
 }
 
@@ -474,30 +493,4 @@ pub fn save(path: &[u8], entries: &[Output]) -> io::Result<()> {
     replace_file(&crate::library::path(path)?, |out| {
         write_entries(out, entries)
     })
-}
-
-pub fn language_id(name: &str) -> u16 {
-    const LANGUAGES: [&str; 17] = [
-        "Asturian",
-        "Danish",
-        "German",
-        "English",
-        "Spanish",
-        "Persian",
-        "Finnish",
-        "French",
-        "Hungarian",
-        "Italian",
-        "Japanese",
-        "Dutch",
-        "Polish",
-        "Portuguese",
-        "Slovak",
-        "Swedish",
-        "Chinese",
-    ];
-    LANGUAGES
-        .iter()
-        .position(|&s| s == name)
-        .map_or(1337, |i| i as u16 + 1)
 }

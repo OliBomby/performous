@@ -2,4 +2,4 @@
 // dependencies (audio/graphics stack) that aren't needed to test song parsing.
 #include "configuration.hh"
 
-void populateLanguages(const std::map<std::string, std::string>&) {}
+void populateLanguages(rust::Slice<settings::Language const>) {}
