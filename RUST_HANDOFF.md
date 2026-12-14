@@ -150,6 +150,11 @@ The most recent completed changes are as follows.
   browser lock on the host. `8be64ed4` passes joystick and MIDI input
   directly to the Rust router and formats the diagnostic strings in Rust.
 
+* At `a7af4917`, `099324c2` and `02b15e55`, the chart holds the stem list and
+  media paths. Keep the two separate file orders in `src/library/media.rs`.
+  MIDI header and gameplay import are in `src/midi.rs`. The INI adapter
+  supplies converted text. Use `bash /tmp/musicmix` for the playback probe.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -162,9 +167,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `8be64ed4`. All 725 files matched the staging copy. Linux release
+from `02b15e55`. All 725 files matched the staging copy. Linux release
 passed 303 CTest cases. Windows under Wine passed 302 GoogleTests and
-284 Rust tests. Both log files can be held open during launch without
+293 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
@@ -205,8 +210,8 @@ before use and adapt them to changed interfaces.
   video with seeking and restarting. `bash /tmp/withdisplay 105 bash /tmp/wpl`
   builds and runs the Windows desktop tests and a song through Wine.
 * `bash /tmp/qformattest` exercises changing AAC channels and rates.
-  `bash /tmp/effectmix` compares audio blocks. `bash /tmp/packedtimeline`
-  compares 26,449 lines of chart data. `bash /tmp/cplay ''` checks guitar,
+  `bash /tmp/effectmix` compares audio blocks. `bash /tmp/infotimeline`
+  compares 26,449 lines of chart data. `bash /tmp/instreplay` checks guitar,
   drums and dance frames, scores and events. `bash /tmp/checkscreens`
   checks 215 menu and browser frames. `bash /tmp/rechecklyrics` regenerates
   the vocal comparison and `bash /tmp/progscore` then checks 48 results
@@ -233,7 +238,7 @@ before use and adapt them to changed interfaces.
   `bash /tmp/voicetimes` afterward without background builds for timing.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
-  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/voicemix`
+  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/musicmix`
   compare other singing frames and the mix with guide tones and rests.
 * `bash /tmp/transformdesktop` rebuilds the temporary desktop probes,
   including the two-microphone vertex and uniform captures. Keep the

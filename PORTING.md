@@ -1525,3 +1525,32 @@ change playback run exited normally. Both macOS Rust archive slices
 matched the individual builds. Windows x64 under Wine passed 284 Rust
 and 302 desktop tests. The release app entered gameplay with log files
 locked and with Unicode song names.
+
+### Live music, artwork and MIDI
+
+In `a7af4917`, `099324c2` and `02b15e55`, the live chart owns its song
+stems, video, cover, background and MIDI paths. The browser snapshots
+the stems before loading controller notes. Preserve empty entries, the
+14 JSON slots and the separate priority order for discovery. The stage
+queues fades and bends together. The adapter opens the streams in lexical
+order and preserves the platform's hash order for floating point addition.
+Rust indexes cover textures by native path. The screen owns the GL
+objects. MIDI header and gameplay loading reopen the file independently.
+The host still runs charset detection for lyrics and title case for sections.
+
+The 32-song export matched the original cache, song list and database.
+All 317,440 samples in the audio replay and 26,449 chart records matched.
+Guitar, drums and dance each matched 38 menu frames, 100 gameplay frames
+and 100 score checkpoints. Stable and Rust 1.88 debug builds and the
+release build each passed 297 Rust tests on Linux. Clippy passed with
+warnings denied. Linux passed 303 CTest cases. Windows x64 under Wine
+passed 293 Rust tests, including drive-relative, rooted and absolute
+media names, and 302 native tests. Both macOS Rust archive slices
+matched the separate builds. The portable Windows folder and ZIP at
+`02b15e55` matched across 725 files. Log sharing and Unicode song entry
+also passed.
+
+The updated media lookup still opened both supplied clips in gameplay.
+The Linux desktop delivered 150 consecutive uploads per clip in the
+six-second gameplay sample. Preview delivered 72 and 75 frames in three
+seconds. The two slow 1080p uploads took 38 and 59 ms on software GL.
