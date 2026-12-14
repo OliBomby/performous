@@ -4,7 +4,7 @@ fn main() {
     let bridges = include_str!("src/bridges.txt").lines();
     #[cfg(feature = "webserver")]
     let bridges = bridges.chain(["src/http.rs"]);
-    // Only the CMake desktop targets link a native FFmpeg factory.
+    // CMake links the desktop codecs and image decoder.
     println!("cargo:rerun-if-env-changed=PERFORMOUS_DESKTOP");
     let mut build = cxx_build::bridges(bridges.clone());
     if std::env::var_os("PERFORMOUS_DESKTOP").is_none() {
@@ -16,6 +16,7 @@ fn main() {
         .compile("performous-bridge");
     println!("cargo:rerun-if-changed=game/chrono.hh");
     println!("cargo:rerun-if-changed=game/codec.hh");
+    println!("cargo:rerun-if-changed=game/texturedecode.hh");
     println!("cargo:rerun-if-changed=game/framehost.hh");
     println!("cargo:rerun-if-changed=game/screen.hh");
     println!("cargo:rerun-if-changed=game/song_fwd.hh");

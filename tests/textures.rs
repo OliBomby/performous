@@ -277,3 +277,28 @@ fn streamed_storage_reuses_only_compatible_base_images_and_grows_on_resize() {
     assert!(image.upload(0, 0, Format { repr: 99 }, false, 0).is_err());
     assert_eq!(image.width, 1280);
 }
+
+#[test]
+fn texture_worker_returns_failed_tickets_and_joins_cleanly() {
+    use performous_core::textures::worker;
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+    let worker = worker().unwrap();
+    let queue = worker.jobs();
+    let first = queue.enqueue(b"first.missing").unwrap();
+    let second = queue.enqueue(b"second.missing").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut frames = Vec::new();
+    while frames.len() < 2 && Instant::now() < deadline {
+        frames.extend(queue.take_ready());
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        frames.iter().map(|f| f.ticket).collect::<Vec<_>>(),
+        [first, second]
+    );
+    assert!(frames.iter().all(|f| f.pixels.is_empty()));
+    drop(worker);
+}

@@ -1,6 +1,7 @@
 #include "common.hh"
 
 #include "game/texturejobqueue.hh"
+#include "game/texturedecode.hh"
 
 #include <chrono>
 #include <condition_variable>
@@ -66,6 +67,16 @@ namespace {
 	}
 }
 
+// The test executable supplies its own decoder at link time. Set the
+// fixture callback before publishing any jobs and clear it after joining.
+static std::function<void(Bitmap&, fs::path const&)> testDecoder;
+
+void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& frame) {
+	Bitmap bitmap;
+	testDecoder(bitmap, assets::path(path));
+	frame = std::move(bitmap).release(0);
+}
+
 class TextureJobQueueTest : public ::testing::Test {
 protected:
 	/// The fake loader. Files named "slow*" wait at the gate; files named "missing*" fail, leaving the bitmap empty.
@@ -84,9 +95,14 @@ protected:
 		bitmap.height = 1;
 	}
 
+	void SetUp() override {
+		testDecoder = [this](Bitmap& bitmap, fs::path const& name) { load(bitmap, name); };
+	}
+
 	void TearDown() override {
 		gate.open();  // Never leave the worker stuck in a load, even after a failed assertion
 		queue.reset();
+		testDecoder = {};
 	}
 
 	/// An apply function that records the file of the bitmap it is given, under the given label
@@ -122,7 +138,7 @@ protected:
 
 	Gate gate;
 	std::vector<std::string> applied;  ///< Only touched on the test thread, by apply functions
-	std::unique_ptr<TextureJobQueue> queue = std::make_unique<TextureJobQueue>([this](Bitmap& bitmap, fs::path const& name) { load(bitmap, name); });
+	std::unique_ptr<TextureJobQueue> queue = std::make_unique<TextureJobQueue>();
 
 private:
 	std::mutex m_mutex;
@@ -329,7 +345,7 @@ TEST_F(TextureJobQueueTest, aQueueIsDestroyedPromptlyRightAfterConstruction) {
 	// wake-up fixed in 51ced498, but that race's window is only a few instructions wide and this test does not reliably
 	// hit it: what prevents it is that m_quit is set, and checked before waiting, under the lock.
 	for (int i = 0; i < 500; ++i) {
-		ASSERT_TRUE(destroysInTime(std::make_unique<TextureJobQueue>([](Bitmap&, fs::path const&) {}))) << "hung on attempt " << i;
+		ASSERT_TRUE(destroysInTime(std::make_unique<TextureJobQueue>())) << "hung on attempt " << i;
 	}
 }
 

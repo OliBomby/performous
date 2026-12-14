@@ -5,12 +5,14 @@ mod geometry;
 pub use geometry::{solid, song_icon};
 mod mesh;
 mod upload;
+mod worker;
 pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
 pub use mesh::load_obj;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
 pub use upload::video_levels;
+pub use worker::{Worker, worker};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "textures")]
@@ -122,6 +124,13 @@ pub mod ffi {
         timestamp: f64,
         format: Format,
     }
+    // SAFETY: the decoder is synchronous and retains neither the path
+    // nor the raster. The worker exclusively owns the raster during I/O.
+    unsafe extern "C++" {
+        include!("texturedecode.hh");
+        fn decode_texture(path: &[u8], frame: &mut Raster) -> Result<()>;
+    }
+
     extern "Rust" {
         fn video_levels(width: u32, screen_width: f32, stereo: bool) -> u8;
         fn upload(
@@ -159,13 +168,12 @@ pub mod ffi {
         fn shutdown(self: &Camera);
 
         type Jobs;
-        fn new_jobs() -> Box<Jobs>;
+        type Worker;
+        fn worker() -> Result<Box<Worker>>;
+        fn jobs(self: &Worker) -> &Jobs;
         fn enqueue(self: &Jobs, path: &[u8]) -> Result<u64>;
         fn cancel(self: &Jobs, ticket: u64);
-        fn wait(self: &Jobs) -> Load;
-        fn finish(self: &Jobs, raster: Raster);
         fn take_ready(self: &Jobs) -> Vec<Raster>;
-        fn stop(self: &Jobs);
         fn resize_pixels(pixels: &mut Vec<u8>, size: usize) -> Result<()>;
     }
 }

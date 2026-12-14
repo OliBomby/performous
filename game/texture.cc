@@ -7,6 +7,7 @@
 #include "screen.hh"
 #include "svg.hh"
 #include "texturejobqueue.hh"
+#include "texturedecode.hh"
 #include "util.hh"
 
 #include <cctype>
@@ -19,9 +20,9 @@ Shader& getShader(Window& window, std::string const& name) {
 	return window.shader(name);  // FIXME
 }
 
-namespace {
-/// Load a file from disk into a buffer
-void load(Bitmap& bitmap, fs::path const& name) {
+void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& frame) {
+	auto name = assets::path(path);
+	Bitmap bitmap;
 	try {
 		if (!fs::is_regular_file(name))
 		{
@@ -43,11 +44,13 @@ void load(Bitmap& bitmap, fs::path const& name) {
 		}
 	}
 	catch (std::exception& e) {
-		bitmap = Bitmap();
 		SpdLogger::error(LogSystem::IMAGE, "Error loading texture, exception={}", e.what());
+		return;
 	}
+	frame = std::move(bitmap).release(0);
 }
 
+namespace {
 /// The one loader, created and destroyed by TextureLoader. Only used in this file.
 std::unique_ptr<TextureJobQueue> gTextureLoader = nullptr;
 }  // namespace
@@ -56,7 +59,7 @@ static_assert(std::is_same_v<TextureLoader::Ticket, TextureJobQueue::Ticket>, "t
 
 TextureLoader::TextureLoader() {
 	if (gTextureLoader) throw std::logic_error("Texture Loader initialized twice. There can be only one.");
-	gTextureLoader = std::make_unique<TextureJobQueue>(load);
+	gTextureLoader = std::make_unique<TextureJobQueue>();
 }
 
 TextureLoader::~TextureLoader() { gTextureLoader.reset(); }
