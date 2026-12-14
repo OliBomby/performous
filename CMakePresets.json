@@ -17,7 +17,9 @@
         "CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE": "PRE_TEST",
         "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/${presetName}-install",
         "PERFORMOUS_WERROR": "OFF",
-        "ENABLE_WEBSERVER": "OFF",
+        "ENABLE_WEBSERVER": "ON",
+        "ENABLE_MIDI": "ON",
+        "ENABLE_WEBCAM": "ON",
         "SELF_BUILT_AUBIO": "ALWAYS",
         "SELF_BUILT_CED": "ALWAYS"
       }

@@ -17,3 +17,5 @@ out/*
 profiler*.txt
 infolog*.txt
 /target/
+/Performous-Windows-11-x64/
+/Performous-Windows-11-x64.zip

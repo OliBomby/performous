@@ -4,7 +4,8 @@ set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL objdump)
 set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "@CMAKE_OBJDUMP@")
 set(destination "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
 
-# CMake looks up PE imports in lowercase, even on a case-sensitive host.
+# On Linux, CMake can find a DLL by its lowercase name and then open it
+# using the original spelling in that same directory. Provide both.
 set(alias_dir "@CMAKE_CURRENT_BINARY_DIR@/runtime-dll-aliases")
 file(MAKE_DIRECTORY "${alias_dir}")
 file(GLOB target_dlls "${runtime_root}/bin/*.dll")
@@ -12,6 +13,7 @@ foreach(dll IN LISTS target_dlls)
   get_filename_component(name "${dll}" NAME)
   string(TOLOWER "${name}" alias)
   if(NOT name STREQUAL alias)
+    file(CREATE_LINK "${dll}" "${alias_dir}/${name}" SYMBOLIC COPY_ON_ERROR)
     file(CREATE_LINK "${dll}" "${alias_dir}/${alias}" SYMBOLIC COPY_ON_ERROR)
   endif()
 endforeach()
