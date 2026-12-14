@@ -249,10 +249,10 @@ pub mod ffi {
             changes: &mut Vec<Adjustment>,
         ) -> Result<()>;
         fn discover_media(self: &mut Chart, root: &[u8]) -> Result<Discovery>;
+        fn has_controllers(self: &Chart) -> bool;
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
-        fn same_files(self: &Music, other: &Music) -> bool;
         fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
         fn choose(
             self: &Directory,

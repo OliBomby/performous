@@ -112,7 +112,18 @@ pub mod ffi {
         orders: [String; 11],
         playlist: [String; 5],
     }
+    #[derive(Debug, Default)]
+    struct PreviewStart {
+        seconds: f64,
+        analyze: bool,
+    }
+
     extern "C++" {
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Music = crate::library::ffi::Music;
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -202,6 +213,12 @@ pub mod ffi {
         fn handle(self: &mut Screen, button: NavButton, axis: NavMenu, context: Context)
         -> Command;
         fn shortcut(self: &mut Screen, scancode: u32, modifier: bool) -> Shortcut;
+        fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
+        fn playing(self: &Screen) -> &Music;
+        fn stop_preview(self: &mut Screen);
+        fn requires_duration(self: &Screen, chart: &Chart) -> bool;
+        fn begin_preview(self: &Screen, chart: &mut Chart, duration: f64) -> PreviewStart;
+        fn follow_beats(self: &Screen, chart: &Chart, layout: &mut Carousel) -> bool;
         fn ready(self: &Screen) -> bool;
         fn preview_due(self: &Screen, paused: bool) -> bool;
         fn step_preview(self: &Screen, ended: bool) -> Preview;

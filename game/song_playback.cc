@@ -16,9 +16,3 @@ double Song::getDurationSeconds() {
 	}
 	return chart.timeline.duration;
 }
-
-double Song::getPreviewStart() {
-	bool const band = chart.format == charts::Format::Ini;
-	double duration = chart.timeline.needs_preview_duration(band) ? getDurationSeconds() : chart.timeline.duration;
-	return chart.timeline.preview_start(band, duration);
-}

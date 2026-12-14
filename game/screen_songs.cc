@@ -56,7 +56,7 @@ void ScreenSongs::exit() {
 	m_songbg.reset();
 	m_songbg_default.reset();
 	m_songbg_ground.reset();
-	m_playing.stems.clear();
+	m_picker->stop_preview();
 	m_previewSong.reset();
 	m_previewBeats.reset();
 }
@@ -133,21 +133,22 @@ void ScreenSongs::update() {
 		? m_picker->step_preview(m_audio.output().ended()) : browser::Preview::Keep;
 	if (action != browser::Preview::Keep) m_songs.advance(1);
 	auto song = m_songs.currentPtr();
-	// A finished preview must restart even when the next entry uses the same files.
-	if (action != browser::Preview::Restart && (song ? m_playing.same_files(song->chart.music) : m_playing.stems.empty())) return;
-	// Loading controller charts may add files. Play the header's set, as before.
-	auto music = song ? song->chart.music : library::Music{};
-	if (song && song->hasControllers()) { song->loadNotes(); } // Needed for BPM info.
-	m_playing = std::move(music);
-	// Clear the old content and load new content if available
-	m_songbg.reset(); m_video.reset();
-	double pstart = (!m_picker->jukebox() && song ? song->getPreviewStart() : 0.0);
+	static const library::Music silence{};
+	if (!m_picker->select_preview(action, song ? song->chart.music : silence)) return;
+	if (song && song->hasControllers()) song->loadNotes();
+	m_songbg.reset();
+	m_video.reset();
+	browser::PreviewStart start{};
+	if (song) {
+		double duration = m_picker->requires_duration(song->chart) ? song->getDurationSeconds() : song->chart.timeline.duration;
+		start = m_picker->begin_preview(song->chart, duration);
+	}
 	m_previewSong = song;
 	m_previewBeats.reset();
-	if (song && pstart > 0.0 && !song->hasControllers()) {
-		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->chart.timeline.beats.empty());
+	if (start.analyze) {
+		m_previewBeats = std::make_shared<PreviewBeats>(start.seconds, !song->chart.timeline.beats.empty());
 	}
-	m_audio.playMusic(getGame(), m_playing, true, 1.0, pstart, m_previewBeats);
+	m_audio.playMusic(getGame(), m_picker->playing(), true, 1.0, start.seconds, m_previewBeats);
 	if (song) {
 		auto background = song->chart.preview_background();
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
@@ -263,14 +264,9 @@ void ScreenSongs::drawCovers() {
 	browser::Carousel layout{static_cast<std::size_t>(m_songs.currentId()),
 		m_songs.size(), virtH(), 0.0, false, 0.0};
 	rust::Slice<double const> beats;
-	if (auto song = m_songs.currentPtr(); song && song->chart.music.same_files(m_playing)) {
-		layout.controllers = song->hasControllers();
-		if (layout.controllers || !song->chart.timeline.beats.empty()) {
-			layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
-			beats = {song->chart.timeline.beats.data(), song->chart.timeline.beats.size()};
-		} else if (!song->chart.timeline.tempos.empty()) {
-			layout.quarter = song->chart.timeline.tempos.front().step;
-		}
+	if (auto song = m_songs.currentPtr(); song && m_picker->follow_beats(song->chart, layout)) {
+		layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
+		beats = {song->chart.timeline.beats.data(), song->chart.timeline.beats.size()};
 	}
 	auto covers = m_picker->carousel(layout, beats);
 	for (std::size_t i = 0; i < covers.count; ++i) {

@@ -48,7 +48,6 @@ private:
 	std::unique_ptr<Texture> m_songbg, m_songbg_ground, m_songbg_default;
 	std::unique_ptr<Video> m_video;
 	std::unique_ptr<ThemeSongs> theme;
-	library::Music m_playing;
 	SongPtr m_previewSong;
 	std::shared_ptr<PreviewBeats> m_previewBeats;
 	std::unique_ptr<Texture> m_instrumentList;

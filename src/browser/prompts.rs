@@ -4,6 +4,7 @@ use super::{ffi::Labels, preview::Timers};
 
 #[derive(Default)]
 pub struct Screen {
+    pub(super) playing: crate::library::ffi::Music,
     pub(super) timers: Timers,
     pub(super) popup: Option<crate::menu::ffi::State>,
     pub menu: u32,

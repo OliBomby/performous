@@ -70,6 +70,10 @@ impl Header {
 }
 
 impl Chart {
+    pub fn has_controllers(&self) -> bool {
+        !self.dance.tracks.is_empty() || !self.band.parts.is_empty()
+    }
+
     pub fn detect(&mut self, raw: &[u8], text: &str) -> Result<Format, &'static str> {
         self.format = charts::format(raw, text)?;
         Ok(self.format)

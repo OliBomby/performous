@@ -90,8 +90,7 @@ public:
 	bool hasGuitars() const { return chart.band.has_guitars(); }
 	bool hasVocals() const { return !chart.vocals.tracks.empty(); }
 	bool hasDuet() const { return chart.vocals.tracks.size() > 1; }
-	bool hasControllers() const { return !chart.dance.tracks.empty() || !chart.band.parts.empty(); }
-	double getPreviewStart();
+	bool hasControllers() const { return chart.has_controllers(); }
 
 private:
 	void collateUpdate();   ///< Rebuild collate variables (used for sorting) from other strings
