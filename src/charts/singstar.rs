@@ -1,4 +1,4 @@
-//! SingStar sentences, with charset and namespace handling provided by libxml.
+//! Convert SingStar sentences to timed vocal tracks and sections.
 use super::ffi::{Melody, Section, Sentence, Syllable, Tempo, Voice};
 use super::seconds;
 

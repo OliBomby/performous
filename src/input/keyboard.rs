@@ -1,0 +1,174 @@
+use super::*;
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub struct Keyboard {
+    pressed: BTreeSet<u32>,
+    modes: Option<Modes>,
+    modifiers: u16,
+}
+
+pub fn keyboard() -> Box<Keyboard> {
+    Box::default()
+}
+
+impl Keyboard {
+    pub fn idle(&self) -> bool {
+        self.pressed.is_empty()
+    }
+
+    fn set_modes(&mut self, next: Modes) -> String {
+        let old = self.modes.replace(next);
+        let mut message = String::new();
+        for (name, previous, current) in [
+            ("guitar", old.is_some_and(|m| m.guitar), next.guitar),
+            ("keytar", old.is_some_and(|m| m.keytar), next.keytar),
+            ("drumkit", old.is_some_and(|m| m.drumkit), next.drumkit),
+            ("dancepad", old.is_some_and(|m| m.dancepad), next.dancepad),
+        ] {
+            if !next.enabled && previous {
+                return " all instruments disabled.".into();
+            }
+            if previous != current {
+                message.push(' ');
+                message.push_str(name);
+                message.push_str(if current { " enabled." } else { " disabled." });
+            }
+        }
+        message
+    }
+
+    pub fn key(
+        &mut self,
+        scancode: u32,
+        down: bool,
+        modifiers: u16,
+        shortcut: u16,
+        modes: Modes,
+    ) -> Key {
+        // Freeze both the modifiers and the layout across a chord, including
+        // the final release, even if a screen switch disables instruments.
+        let mut message = String::new();
+        if self.idle() {
+            const LEFT_ALT: u16 = 0x0100;
+            self.modifiers = modifiers & (shortcut | LEFT_ALT);
+            message = self.set_modes(modes);
+        }
+        let (device, button) = if self.modifiers == 0 {
+            self.modes
+                .and_then(|m| m.instrument(scancode))
+                .unwrap_or_else(|| (DevType::GENERIC, navigation(scancode)))
+        } else if self.modifiers == shortcut {
+            (
+                DevType::GENERIC,
+                match scancode {
+                    UP => GENERIC_VOLUME_UP,
+                    DOWN => GENERIC_VOLUME_DOWN,
+                    P => GENERIC_PAUSE,
+                    _ => GENERIC_UNASSIGNED,
+                },
+            )
+        } else {
+            (DevType::GENERIC, GENERIC_UNASSIGNED)
+        };
+        if button != GENERIC_UNASSIGNED {
+            // Different keys can alias the same numbered button.
+            if down {
+                self.pressed.insert(button);
+            } else {
+                self.pressed.remove(&button);
+            }
+        }
+        Key {
+            device,
+            button,
+            message,
+        }
+    }
+}
+
+// SDL2 scancodes are USB keyboard usage IDs, independent of the keyboard layout.
+const P: u32 = 19;
+const ENTER: u32 = 40;
+const RIGHT: u32 = 79;
+const LEFT: u32 = 80;
+const DOWN: u32 = 81;
+const UP: u32 = 82;
+const KP_ENTER: u32 = 88;
+
+impl Modes {
+    fn instrument(self, code: u32) -> Option<(DevType, u32)> {
+        if !self.enabled {
+            return None;
+        }
+        if self.guitar {
+            let button = match code {
+                42 => GUITAR_WHAMMY,       // Backspace
+                49 | 56 => GUITAR_GODMODE, // Backslash or slash
+                229 => GUITAR_PICK_UP,     // Right shift
+                ENTER | KP_ENTER => GUITAR_PICK_DOWN,
+                58 | 30 | 29 => GUITAR_GREEN, // F1, 1, Z
+                59 | 31 | 27 => GUITAR_RED,   // F2, 2, X
+                60 | 32 | 6 => GUITAR_YELLOW, // F3, 3, C
+                61 | 33 | 25 => GUITAR_BLUE,  // F4, 4, V
+                62 | 34 | 5 => GUITAR_ORANGE, // F5, 5, B
+                _ => GENERIC_UNASSIGNED,
+            };
+            if button != GENERIC_UNASSIGNED {
+                return Some((DevType::GUITAR, button));
+            }
+        }
+        if self.keytar && (64..=69).contains(&code) {
+            // F7..F12
+            return Some((DevType::KEYTAR, code - 64));
+        }
+        if self.drumkit {
+            let button = match code {
+                37 => DRUMS_YELLOW_CYMBAL, // 8
+                38 => DRUMS_BLUE_CYMBAL,   // 9
+                39 => DRUMS_GREEN_CYMBAL,  // 0
+                24 => DRUMS_RED,           // U
+                12 => DRUMS_YELLOW_TOM,    // I
+                18 => DRUMS_BLUE_TOM,      // O
+                P => DRUMS_GREEN_TOM,
+                44 => DRUMS_KICK, // Space
+                _ => GENERIC_UNASSIGNED,
+            };
+            if button != GENERIC_UNASSIGNED {
+                return Some((DevType::DRUMS, button));
+            }
+        }
+        if self.dancepad {
+            let button = match code {
+                LEFT | 92 => DANCEPAD_LEFT,
+                DOWN | 90 | 93 => DANCEPAD_DOWN,
+                UP | 96 => DANCEPAD_UP,
+                RIGHT | 94 => DANCEPAD_RIGHT,
+                89 => DANCEPAD_DOWN_LEFT,
+                91 => DANCEPAD_DOWN_RIGHT,
+                95 => DANCEPAD_UP_LEFT,
+                97 => DANCEPAD_UP_RIGHT,
+                _ => return None,
+            };
+            return Some((DevType::DANCEPAD, button));
+        }
+        None
+    }
+}
+
+fn navigation(code: u32) -> u32 {
+    match code {
+        UP => GENERIC_UP,
+        DOWN => GENERIC_DOWN,
+        LEFT => GENERIC_LEFT,
+        RIGHT => GENERIC_RIGHT,
+        ENTER | KP_ENTER => GENERIC_START,
+        41 => GENERIC_CANCEL,
+        75 => GENERIC_MOREUP,
+        78 => GENERIC_MOREDOWN,
+        72 => GENERIC_PAUSE,
+        74 => GENERIC_HOME,
+        77 => GENERIC_END,
+        _ => GENERIC_UNASSIGNED,
+    }
+}

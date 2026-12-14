@@ -18,7 +18,7 @@ namespace input {
 			for (int dev = 0; dev < Pm_CountDevices(); ++dev) {
 				try {
 					PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
-					if (!info->input) continue;  // Not an input device
+					if (!info || !info->input) continue;  // Not an input device
 					if (info->opened) continue;  // Already opened
 					std::string name = getName(dev);
 					if (!regex_search(name, re)) continue;
@@ -32,23 +32,19 @@ namespace input {
 		}
 		std::string getName(int dev) const override {
 			PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
-			if (!info) throw std::logic_error("Invalid MIDI device requested in Midi::getName");
+			if (!info || !info->name) return "Unknown MIDI device";
 			return fmt::format("{}: {}", dev, info->name);
 		}
 		bool process(Event& event) override {
 			PmEvent ev;
 			for (auto it = m_streams.begin(); it != m_streams.end();++it) {
 				if (Pm_Read(*it->second, &ev, 1) != 1) continue;
-				auto evnt = static_cast<unsigned char>(Pm_MessageStatus(ev.message) & 0xF0);
-				auto note = static_cast<unsigned char>(Pm_MessageData1(ev.message));
-				auto vel  = static_cast<unsigned char>(Pm_MessageData2(ev.message));
-				unsigned chan = (ev.message & 0x0F) + 1;  // It is conventional to use one-based indexing
-				if (evnt == 0x80 /* NOTE OFF */) { evnt = static_cast<unsigned char>(0x90); vel = 0; }  // Translate NOTE OFF into NOTE ON with zero-velocity
-				if (evnt != 0x90 /* NOTE ON */) continue;  // Ignore anything that isn't NOTE ON/OFF
-				SpdLogger::info(LogSystem::CONTROLLERS, "MIDI note ON/OFF event: ch={}, note={}, vel={}", chan, unsigned(note), unsigned(vel));
-				event.value = vel / 127.0;
-				event.source = SourceId(SourceType::MIDI, it->first, chan);
-				event.hw = static_cast<unsigned>(note);
+				auto note = midi_note(static_cast<std::uint32_t>(ev.message));
+				if (!note.channel) continue;
+				SpdLogger::info(LogSystem::CONTROLLERS, "MIDI note ON/OFF event: ch={}, note={}, vel={}", note.channel, note.note, note.velocity);
+				event.value = note.value;
+				event.source = SourceId(SourceType::MIDI, it->first, note.channel);
+				event.hw = note.note;
 				return true;
 			}
 			return false;

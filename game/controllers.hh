@@ -10,7 +10,7 @@
 
 #include <climits>
 #include <cstdint>
-#include <deque>
+#include "performous-core/src/input.rs.h"
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -18,18 +18,6 @@
 #include <vector>
 
 namespace input {
-	enum class SourceType { NONE, JOYSTICK, MIDI, KEYBOARD, N };
-	enum class DevType : unsigned { GENERIC, VOCALS, GUITAR, DRUMS, KEYTAR, PIANO, DANCEPAD, N };
-	/// Generalized mapping of navigation actions
-	enum class NavButton {
-		NONE /* No NavEvent emitted */, SOME /* Major gameplay button with no direct nav function, used for joining instruments */,
-		START, CANCEL, PAUSE,
-		REPEAT = 0x80 /* Anything after this is auto-repeating */,
-		UP, DOWN, LEFT, RIGHT, MOREUP, MOREDOWN, VOLUME_UP, VOLUME_DOWN, HOME, END
-	};
-	/// Alternative orientation-agnostic mapping where A axis is the one that is easiest to access (e.g. guitar pick) and B might not be available on all devices
-	enum class NavMenu { NONE, A_PREV, A_NEXT, B_PREV, B_NEXT };
-
 	enum class ButtonId : unsigned {
 		// Button constants for each DevType
 		#define DEFINE_BUTTON(devtype, button, num, nav) devtype##_##button = num,
@@ -90,8 +78,7 @@ namespace input {
 	
 	/// A handle for receiving device events
 	class Device {
-		typedef std::deque<Event> Events;
-		Events m_events;
+		rust::Box<EventQueue> m_events = queue();
 	public:
 		Device(const Device&) = delete;
   		const Device& operator=(const Device&) = delete;

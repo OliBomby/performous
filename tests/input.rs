@@ -1,0 +1,224 @@
+use performous_core::input::{ffi::*, *};
+
+const MODES: Modes = Modes {
+    enabled: true,
+    guitar: true,
+    keytar: true,
+    drumkit: true,
+    dancepad: true,
+};
+
+const SOURCE: Source = Source {
+    kind: SourceType::JOYSTICK,
+    device: 42,
+    channel: 0,
+};
+const RAW: InputEvent = InputEvent {
+    source: SOURCE,
+    device: DevType::GENERIC,
+    hw: 0,
+    button: GENERIC_UNASSIGNED,
+    nav: NavButton::NONE,
+    value: 1.0,
+    time: 1_000_000_000,
+};
+const EMPTY: Action = Action {
+    source: SOURCE,
+    device: DevType::GENERIC,
+    button: NavButton::NONE,
+    menu: NavMenu::NONE,
+    time: 0,
+    repeat: 0,
+};
+
+#[test]
+fn keyboard_keeps_chords_stable_through_screen_and_modifier_changes() {
+    let mut keys = keyboard();
+    let disabled = Modes {
+        enabled: false,
+        guitar: false,
+        keytar: false,
+        drumkit: false,
+        dancepad: false,
+    };
+    let shortcut = 0xc0;
+    let fret = keys.key(29, true, 0, shortcut, MODES);
+    assert_eq!((fret.device, fret.button), (DevType::GUITAR, GUITAR_GREEN));
+    assert!(!keys.idle());
+    for (code, down, button) in [
+        (40, true, GUITAR_PICK_DOWN),
+        (29, false, GUITAR_GREEN),
+        (40, false, GUITAR_PICK_DOWN),
+    ] {
+        let key = keys.key(code, down, shortcut, shortcut, disabled);
+        assert!(key.message.is_empty());
+        assert_eq!((key.device, key.button), (DevType::GUITAR, button));
+    }
+    assert!(keys.idle());
+    let up = keys.key(82, true, shortcut, shortcut, disabled);
+    assert_eq!(up.message, " all instruments disabled.");
+    assert_eq!(up.button, GENERIC_VOLUME_UP);
+    assert_eq!(
+        keys.key(82, false, 0, shortcut, MODES).button,
+        GENERIC_VOLUME_UP
+    );
+    assert_eq!(
+        keys.key(82, true, 0x100, shortcut, MODES).button,
+        GENERIC_UNASSIGNED
+    );
+    assert_eq!(keys.key(82, true, 0, shortcut, MODES).button, DANCEPAD_UP);
+}
+
+#[test]
+fn midi_and_joystick_preserve_ranges_and_release_semantics() {
+    assert_eq!(joystick_axis(i16::MIN), -1.0);
+    assert_eq!(joystick_axis(i16::MAX), 1.0);
+    for v in -33..=32 {
+        assert_eq!(joystick_axis(v), 0.0);
+    }
+    assert!(joystick_axis(-34) < 0.0 && joystick_axis(33) > 0.0);
+    let note = midi_note(0x7f_24_99);
+    assert_eq!(
+        (note.channel, note.note, note.velocity, note.value),
+        (10, 36, 127, 1.0)
+    );
+    assert_eq!(midi_note(0x10_24_9f).channel, 16);
+    assert_eq!(midi_note(0x40_24_90).value, 64.0 / 127.0);
+    assert_eq!(midi_note(0x40_24_80).velocity, 0);
+    assert_eq!(midi_note(0x00_24_90).value, 0.0);
+    assert_eq!(midi_note(0x40_24_a0).channel, 0);
+}
+
+#[test]
+fn shipped_profiles_load_and_diagnose_malformed_bindings() {
+    let shipped = parse_profiles(include_str!("../data/config/controllers.xml")).unwrap();
+    assert_eq!(shipped.definitions.len(), 27);
+    let mapping = r#"<controllers><joystick><controller type="guitar" name="test">
+    <mapping><button map="green"/></mapping></controller></joystick></controllers>"#;
+    let err = parse_profiles(mapping).err().unwrap();
+    assert_eq!(
+        err,
+        "2 element button Mandatory attribute hw is missing or invalid"
+    );
+    let profiles =
+        parse_profiles(&mapping.replace("map=\"green\"", "hw=\"4\" map=\"bad-key\"")).unwrap();
+    assert_eq!(
+        profiles.warnings,
+        ["Unknown button name=BAD_KEY in controllers.xml."]
+    );
+    assert_eq!(
+        profiles.definitions[0].mappings[0].buttons[0],
+        GENERIC_UNASSIGNED
+    );
+}
+
+#[test]
+fn profiles_apply_inclusive_filters_override_mappings_and_prefer_device_buttons() {
+    let defs = parse_profiles(
+        r#"<controllers><joystick><controller type="dancepad" name="dance">
+    <device min="1" max="42" regex="Pad" latency="0,052"/>
+    <channel min="0" max="2"/>
+    <mapping><button hw="1" map="up"/><button hw="1" map="down-left"/>
+    <hat hw="0" up="up" down="down" left="left" right="right"/></mapping>
+    </controller></joystick></controllers>"#,
+    )
+    .unwrap();
+    let def = &defs.definitions[0];
+    assert!(def.matches(SOURCE));
+    assert!(def.matches(Source {
+        device: 1,
+        channel: 2,
+        ..SOURCE
+    }));
+    assert!(!def.matches(Source {
+        channel: 3,
+        ..SOURCE
+    }));
+    assert!(!def.matches(Source {
+        device: 43,
+        ..SOURCE
+    }));
+    assert!(!def.matches(Source {
+        kind: SourceType::MIDI,
+        ..SOURCE
+    }));
+    let mut router = router();
+    let button = router.route(InputEvent { hw: 1, ..RAW }, def);
+    assert_eq!(button.events[0].button, DANCEPAD_DOWN_LEFT);
+    let hat = InputEvent {
+        hw: HAT,
+        value: 9.0,
+        ..RAW
+    };
+    let diagonal = router.route(hat, def);
+    assert_eq!(diagonal.count, 4);
+    let values = diagonal.events[..4]
+        .iter()
+        .map(|e| (e.button, e.value))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [
+            (DANCEPAD_UP, 1.0),
+            (DANCEPAD_DOWN, 0.0),
+            (DANCEPAD_LEFT, 1.0),
+            (DANCEPAD_RIGHT, 0.0)
+        ]
+    );
+    assert_eq!(diagonal.events[0].time, 948_000_000);
+    let dup = router.route(hat, def);
+    assert!(dup.mapped && dup.count == 0);
+    assert!(!router.route(RAW, def).mapped);
+    assert_eq!(router.route(InputEvent { value: 8.0, ..hat }, def).count, 1);
+}
+
+#[test]
+fn guitar_axis_routes_in_order_and_repeats_once_per_frame_after_a_stall() {
+    let defs = parse_profiles(
+        r#"<controllers><joystick><controller type="guitar" name="test">
+    <mapping><axis hw="2" map="whammy" negative="pick-up" positive="pick-down"/></mapping>
+    </controller></joystick></controllers>"#,
+    )
+    .unwrap();
+    let def = &defs.definitions[0];
+    let mut router = router();
+    router.process(RAW.time);
+    let axis = InputEvent {
+        hw: AXIS + 2,
+        value: -0.75,
+        ..RAW
+    };
+    let batch = router.route(axis, def);
+    assert_eq!(batch.count, 3);
+    assert_eq!(batch.events[0].nav, NavButton::NONE);
+    assert_eq!(batch.events[1].value, 0.0);
+    assert_eq!(batch.events[2].value, 0.75);
+    let mut nav = EMPTY;
+    assert!(router.next_action(&mut nav));
+    assert_eq!(
+        (nav.menu, nav.button, nav.repeat),
+        (NavMenu::A_PREV, NavButton::UP, 0)
+    );
+    for ms in [50, 100, 150, 201, 251, 301, 351, 400] {
+        router.process(RAW.time + ms * 1_000_000);
+        assert!(!router.next_action(&mut nav));
+    }
+    for (index, ms) in (401..=2501).step_by(50).enumerate() {
+        router.process(RAW.time + ms * 1_000_000);
+        if router.next_action(&mut nav) {
+            if index == 0 {
+                assert_eq!(nav.repeat, 1);
+            }
+            if nav.repeat == 2 {
+                assert_eq!(nav.time, RAW.time + 582_818_181);
+            }
+        }
+        assert!(!router.next_action(&mut nav));
+    }
+    assert!(nav.repeat >= 10);
+    router.route(InputEvent { value: 0.0, ..axis }, def);
+    for ms in (2510..3000).step_by(10) {
+        router.process(RAW.time + ms * 1_000_000);
+    }
+    assert!(!router.next_action(&mut nav));
+}
