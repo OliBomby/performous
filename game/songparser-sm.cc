@@ -39,15 +39,6 @@ void SmSongParser::parse(Song& song) {
 	}
 }
 
-/// 'Magick' to check if this file looks like correct format
-bool SmSongParser::check(std::string const& data) {
-	if (data.size() < 2 || data[0] != '#' || data[1] < 'A' || data[1] > 'Z') return false;
-	for (char ch: data) {
-		if (ch == '\n') return false;
-		if (ch == ';') return true;
-	}
-	return false;
-}
 
 /// Parse header data for Songs screen
 void SmSongParser::smParseHeader(Song& song) {

@@ -29,10 +29,6 @@ void IniSongParser::parse(Song& song) {
 	}
 }
 
-/// 'Magick' to check if this file looks like correct format
-bool IniSongParser::check(std::string const& data) {
-	return charts::is_ini(data);
-}
 
 /// Parse header data for Songs screen
 void IniSongParser::iniParseHeader(Song& song) {

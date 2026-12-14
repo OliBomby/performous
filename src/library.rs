@@ -1,7 +1,10 @@
 //! Discovery and header caching for the song library.
 mod cache;
+mod media;
 mod scan;
 pub use cache::{read_cache, save_cache};
+pub use media::discover;
+pub(crate) use scan::path;
 pub use scan::{Scan, folders, scan};
 
 #[allow(unsafe_code)]
@@ -73,7 +76,22 @@ pub mod ffi {
         name: Vec<u8>,
     }
 
+    struct MediaPath<'a> {
+        bytes: &'a [u8],
+    }
+    struct Asset {
+        slot: usize,
+        file: Vec<u8>,
+    }
+    #[derive(Default)]
+    struct Discovery {
+        scanned: bool,
+        found: Vec<Asset>,
+        missing: Vec<usize>,
+    }
+
     extern "Rust" {
+        fn discover(root: &[u8], fields: &[MediaPath]) -> Result<Discovery>;
         fn folders(root: &[u8], hidden: bool) -> Result<Vec<Folder>>;
         fn read_cache(path: &str) -> Result<Cache>;
         fn save_cache(path: &str, headers: Vec<Header>) -> Result<()>;

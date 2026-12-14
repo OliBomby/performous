@@ -1,5 +1,7 @@
 //! Text song charts. The host supplies UTF-8 after charset detection.
 mod singstar;
+mod source;
+pub use source::{format, read_chart};
 mod ultrastar;
 use regex::Regex;
 pub use singstar::singstar;
@@ -9,6 +11,14 @@ pub use ultrastar::ultrastar;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "charts")]
 pub mod ffi {
+    #[derive(Debug, PartialEq, Eq)]
+    enum Format {
+        Xml,
+        Sm,
+        Txt,
+        Ini,
+    }
+
     struct Field {
         line: u32,
         key: String,
@@ -89,6 +99,8 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
+        fn format(raw: &[u8], text: &str) -> Result<Format>;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],

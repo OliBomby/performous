@@ -12,9 +12,6 @@ public:
 	explicit XmlSongParser(std::string content);
 	void parse(Song&) override;
 
-	/// 'Magick' to check if the data looks like this format
-	static bool check(std::string const& data);
-
 private:
 	void xmlParseHeader(Song&);
 	void xmlParse(Song&);

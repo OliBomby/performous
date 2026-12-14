@@ -201,3 +201,75 @@ fn folder_picker_preserves_unix_bytes_and_skips_broken_links() {
     assert_eq!(names[0].name, b"loop");
     assert_eq!(names[1].name, b"\xfe");
 }
+
+#[test]
+fn media_priority_explicit_paths_and_fallbacks() {
+    use performous_core::library::{discover, ffi::MediaPath};
+    let dir = Temp::new();
+    for file in [
+        "album.png",
+        "X [CO].JPG",
+        "file.bg.webp",
+        "a.mp4",
+        "z.mkv",
+        "notes.MID",
+        "z.mid",
+        "Drums_1.ogg",
+        "Drums_2.ogg",
+        "drums_3.aac",
+        "drums_4.opus",
+        "keys.m4a",
+        "preview.mp3",
+        "rhythm.ogg",
+        "Vocals_1.ogg",
+        "vocals.ogg",
+        "vocals_2.ogg",
+        "song.ogg",
+        "z.ogg",
+    ] {
+        fs::write(dir.0.join(file), "").unwrap();
+    }
+    let mut fields = std::array::from_fn::<_, 17, _>(|_| MediaPath { bytes: &[] });
+    let missing = dir.0.join("missing.avi");
+    fields[2].bytes = missing.as_os_str().as_encoded_bytes();
+    let result = discover(dir.0.as_os_str().as_encoded_bytes(), &fields).unwrap();
+    assert_eq!(result.missing, [2]);
+    for (slot, name) in [
+        (0, "album.png"),
+        (1, "file.bg.webp"),
+        (3, "notes.MID"),
+        (4, "preview.mp3"),
+        (6, "rhythm.ogg"),
+        (7, "Drums_1.ogg"),
+        (8, "Drums_2.ogg"),
+        (9, "drums_3.aac"),
+        (10, "drums_4.opus"),
+        (11, "keys.m4a"),
+        (14, "Vocals_1.ogg"),
+        (15, "vocals_2.ogg"),
+        (16, "song.ogg"),
+    ] {
+        assert_eq!(
+            result.found.iter().find(|f| f.slot == slot).unwrap().file,
+            dir.0.join(name).as_os_str().as_encoded_bytes()
+        );
+    }
+    assert!(result.found.iter().all(|asset| asset.slot != 2));
+}
+
+#[test]
+fn chart_read_size_and_format_precedence() {
+    use performous_core::charts::{ffi::Format, format, read_chart};
+    let dir = Temp::new();
+    let file = dir.0.join("song.txt");
+    let path = file.as_os_str().as_encoded_bytes();
+    for len in [0, 9, 10, 100000, 100001] {
+        fs::write(&file, vec![b'a'; len]).unwrap();
+        assert_eq!(read_chart(path).is_ok(), (10..=100000).contains(&len));
+    }
+    assert_eq!(format(b"<?", "<?xml").unwrap(), Format::Xml);
+    assert_eq!(format(b"", "#TITLE:test;\n").unwrap(), Format::Sm);
+    assert_eq!(format(b"", "#TITLE:test\n;\n[song]").unwrap(), Format::Txt);
+    assert_eq!(format(b"", "intro\n[song]\n").unwrap(), Format::Ini);
+    assert!(format(b"", "#ARTIST:foo\0").is_err());
+}

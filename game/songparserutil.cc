@@ -10,8 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <regex>
-#include <set>
+#include "performous-core/src/library.rs.h"
+#include <array>
 #include <stdexcept>
 #include <string>
 
@@ -104,67 +104,35 @@ namespace SongParserUtil {
 	}
 
 	void guessFiles(Song& song) {
-		// List of fields containing filenames, and auto-matching regexps, in order of priority
-		const std::vector<std::pair<fs::path*, char const*> > fields = {
-			{ &song.cover, R"((cover|album|label|banner|bn|\[co\])\.(png|jpeg|jpg|webp|svg)$)" },
-			{ &song.background, R"((background|bg|\[bg\])\.(png|jpeg|jpg|webp|svg)$)" },
-			{ &song.cover, R"(\.(png|jpeg|jpg|webp|svg)$)" },
-			{ &song.background, R"(\.(png|jpeg|jpg|webp|svg)$)" },
-			{ &song.video, R"(\.(avi|mpg|mpeg|flv|mov|mp4|mkv|m4v|webm)$)" },
-			{ &song.midifilename, R"(^notes\.mid$)" },
-			{ &song.midifilename, R"(\.mid$)" },
-			{ &song.music[TrackName::PREVIEW], R"(^preview\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::GUITAR], R"(^guitar\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::BASS], R"(^(bass|rhythm)\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::DRUMS], R"(^drums(_1)?\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::DRUMS_SNARE], R"(^drums_2\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::DRUMS_CYMBALS], R"(^drums_3\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::DRUMS_TOMS], R"(^drums_4\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::KEYBOARD], R"(^key(board|s)\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::GUITAR_COOP], R"(^guitar_coop\.(mp3|m4a|ogg|opus|aac)$)"},
-			{ &song.music[TrackName::GUITAR_RHYTHM], R"(^guitar_rhythm\.(mp3|m4a|ogg|opus|aac)$)"},
-			{ &song.music[TrackName::VOCAL_LEAD], R"(^vocals_1\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::VOCAL_LEAD], R"(^vocals\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::VOCAL_BACKING], R"(^vocals_2\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::BGMUSIC], R"(^song(s)?\.(mp3|m4a|ogg|opus|aac)$)" },
-			{ &song.music[TrackName::BGMUSIC], R"(\.(mp3|m4a|ogg|opus|aac)$)" },
+		using namespace TrackName;
+		std::array<fs::path*, 17> fields = {
+			&song.cover, &song.background, &song.video, &song.midifilename,
+			&song.music[PREVIEW], &song.music[GUITAR], &song.music[BASS], &song.music[DRUMS],
+			&song.music[DRUMS_SNARE], &song.music[DRUMS_CYMBALS], &song.music[DRUMS_TOMS],
+			&song.music[KEYBOARD], &song.music[GUITAR_COOP], &song.music[GUITAR_RHYTHM],
+			&song.music[VOCAL_LEAD], &song.music[VOCAL_BACKING], &song.music[BGMUSIC]
 		};
-
+		auto bytes = [](std::string const& s) {
+			return rust::Slice<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(s.data()), s.size());
+		};
+		std::array<std::string, 17> names;
+		std::array<library::MediaPath, 17> paths;
+		for (std::size_t i = 0; i < fields.size(); ++i) {
+			names[i] = fields[i]->u8string();
+			paths[i].bytes = bytes(names[i]);
+		}
+		auto files = library::discover(bytes(song.path.u8string()), {paths.data(), paths.size()});
+		if (!files.scanned) return;
 		std::string logMissing, logFound;
-
-		// Run checks, remove bogus values and construct regexps
-		bool missing = false;
-		for (auto const& p : fields) {
-			const fs::path& file = *p.first;
-			if (file.empty()) {
-				missing = true;
-			} else if (!is_regular_file(file)) {
-				fmt::format_to(std::back_inserter(logMissing), "\n    {}{}", SpdLogger::newLineDec, file.filename());
-				missing = true;
-			}
+		for (auto slot: files.missing)
+			fmt::format_to(std::back_inserter(logMissing), "\n    {}{}", SpdLogger::newLineDec, fields.at(slot)->filename());
+		for (auto const& asset: files.found) {
+			auto& field = *fields.at(asset.slot);
+			field = fs::u8path(std::string(reinterpret_cast<char const*>(asset.file.data()), asset.file.size()));
+			fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, field.filename());
 		}
-
-		if (!missing) {
-			return;	// All OK!
-		}
-		// Try matching all files in song folder with any field
-		std::set<fs::path> files(fs::directory_iterator{ song.path }, fs::directory_iterator{});
-		for (unsigned i = 0; i < fields.size(); ++i) {
-			fs::path& field = *fields[i].first;
-			if (field.empty()) {
-				auto const regexp = std::regex(fields[i].second, std::regex_constants::icase);
-				for (fs::path const& f : files) {
-					std::string name = f.filename().string();  // File basename
-					if (!regex_search(name, regexp)) {
-						continue;  // No match for current file
-					}
-					field = f;
-					fmt::format_to(std::back_inserter(logFound), "\n    {}{}", SpdLogger::newLineDec, f.filename());
-				}
-			}
-			files.erase(field);  // Remove from available options
-		}
-		song.music[TrackName::PREVIEW].clear();  // We don't currently support preview tracks (TODO: proper handling in audio.cc).
+		// The audio backend does not play preview tracks yet.
+		song.music[PREVIEW].clear();
 
 		if (logFound.empty() && logMissing.empty()) {
 			return;

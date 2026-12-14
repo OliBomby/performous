@@ -36,10 +36,6 @@ void TxtSongParser::parse(Song& song) {
 	}
 }
 
-/// 'Magick' to check if this file looks like correct format
-bool TxtSongParser::check(std::string const& data) {
-	return data.size() >= 2 && data[0] == '#' && data[1] >= 'A' && data[1] <= 'Z';
-}
 
 /// Parse header data for Songs screen
 void TxtSongParser::txtParseHeader(Song& song) {

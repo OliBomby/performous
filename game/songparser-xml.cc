@@ -32,11 +32,6 @@ void XmlSongParser::parse(Song& song) {
 	}
 }
 
-/// 'Magick' to check if this file looks like correct format
-bool XmlSongParser::check(std::string const& data) {
-	static const std::string header = "<?";
-	return data.compare(0, header.size(), header) == 0;
-}
 
 namespace {
 	/// Value of a mandatory attribute; throws (instead of dereferencing null) when a song file omits it

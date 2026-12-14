@@ -13,9 +13,6 @@ public:
 	explicit SmSongParser(std::string content);
 	void parse(Song&) override;
 
-	/// 'Magick' to check if the data looks like this format
-	static bool check(std::string const& data);
-
 private:
 	/// Parses the entire file, including notes; parse() drops the notes again for a header-only pass.
 	void smParseHeader(Song&);

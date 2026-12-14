@@ -8,13 +8,13 @@ pub struct Scan {
 }
 
 #[cfg(unix)]
-fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn path(bytes: &[u8]) -> io::Result<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     Ok(std::ffi::OsStr::from_bytes(bytes).into())
 }
 
 #[cfg(not(unix))]
-fn path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn path(bytes: &[u8]) -> io::Result<PathBuf> {
     std::str::from_utf8(bytes)
         .map(PathBuf::from)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))

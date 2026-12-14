@@ -12,9 +12,6 @@ public:
 	explicit TxtSongParser(std::string content);
 	void parse(Song&) override;
 
-	/// 'Magick' to check if the data looks like this format
-	static bool check(std::string const& data);
-
 private:
 	void txtParseHeader(Song&);
 	void txtParse(Song&);
