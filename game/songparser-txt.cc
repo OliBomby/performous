@@ -9,28 +9,14 @@ using namespace SongParserUtil;
 
 TxtSongParser::TxtSongParser(std::string content) : m_content(std::move(content)) {}
 
-namespace {
-	void importVoice(Song& song, std::string const& name, charts::Voice& voice) {
-		if (voice.notes.empty()) {
-			song.chart.vocals.erase(name);
-			return;
-		}
-		SongParserUtil::importNotes(song, song.getVocalTrack(name), voice);
-	}
-}
-
 void TxtSongParser::parse(Song& song) {
 	unsigned line = 0;
 	bool readingNotes = false;
 	bool const full = song.chart.status == library::LoadStatus::Header;
 	try {
 		auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
-		auto meta = charts::txt_header(m_content, line, full, language == "tr" || language == "az");
-		song.chart.vocals.txt_singers(meta, full);
-
+		auto meta = song.chart.read_txt_header(m_content, assets::bytes(song.path.u8string()), line, language == "tr" || language == "az");
 		if (!full) {
-			importMetadata(song, meta);
-			if (song.chart.info.title.empty() || song.chart.info.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
 			auto audio = assets::path(song.chart.music.backing_audio());
 			if (!fs::exists(audio)) {
 				song.chart.status = library::LoadStatus::ParserError;
@@ -42,31 +28,24 @@ void TxtSongParser::parse(Song& song) {
 		}
 
 		guessFiles(song);
-		auto body = std::string_view(m_content).substr(meta.body);
 		readingNotes = true;
-		auto parsed = charts::ultrastar({body.data(), body.size()}, line, meta.bpm, meta.gap, meta.relative);
+		auto parsed = song.chart.read_txt_notes(m_content, meta, line);
 		readingNotes = false;
-		song.chart.timeline.tempos = std::move(parsed.tempos);
 		for (auto n: parsed.short_notes)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}, line {}) -- Notes must have positive durations.", song.filename, n);
 		for (auto const& warning: parsed.warnings) {
-			song.chart.add_warning(warning);
 			SpdLogger::notice(LogSystem::SONGPARSER, "TXT Parser ({}) -- {}.", song.filename, warning);
 		}
 		for (unsigned i = 0; i < parsed.skipped_breaks; ++i)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Phrase formed by a single syllable is most likely our fault, We'll skip the break.", song.filename);
 		for (unsigned i = 0; i < parsed.overlaps; ++i)
 			SpdLogger::info(LogSystem::SONGPARSER, "TXT Parser ({}) -- Will try to fix overlap (most likely between both singers) with a linebreak.", song.filename);
-		importVoice(song, TrackName::VOCAL_LEAD, parsed.lead);
-		importVoice(song, DUET_P2, parsed.second);
-		if (song.hasDuet()) {
-			song.chart.vocals.duet();
-			importVoice(song, DUET_BOTH, parsed.duet);
-		}
-		song.chart.status = library::LoadStatus::Full;
+		importVocals(song, [&](auto& changes) { song.chart.install_lyrics(std::move(parsed), changes); });
 	} catch (SongParserException const&) {
 		throw;
 	} catch (rust::Error const& e) {
+		if (std::string_view(e.what()) == "Required header fields missing")
+			throw SongParserException(song, e.what(), 0);
 		if (readingNotes || std::string_view(e.what()) == "Invalid txt format, should be #key:value")
 			throw SongParserException(song, e.what(), line);
 		throw SongParserException(song, fmt::format("Caught exception={}", e.what()), line, false);

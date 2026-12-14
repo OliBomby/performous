@@ -26,7 +26,8 @@ namespace {
 			text.emplace_back(UnicodeUtil::convertToUTF8(rawText(lyric.text)));
 		try {
 			auto voice = file.voice(track, std::move(text), song.chart.info.start);
-			SongParserUtil::importNotes(song, vocal, voice);
+			auto summary = vocal.import_voice(voice, {song.chart.timeline.tempos.data(), song.chart.timeline.tempos.size()});
+			reportCorrection(song, summary, voice.low);
 		} catch (rust::Error const& e) {
 			throw SongParserException(song, e.what());
 		}
@@ -57,7 +58,7 @@ void IniSongParser::parse(Song& song) {
 			importMidi(song);
 			song.chart.status = library::LoadStatus::Full;
 		} else {
-			iniParseHeader(song);
+			song.chart.read_ini(m_content, assets::bytes(song.path.u8string()), m_linenum);
 			finishHeader(song);
 		}
 	}
@@ -66,16 +67,5 @@ void IniSongParser::parse(Song& song) {
 	}
 	catch (std::exception& e) {
 		throw SongParserException(song, fmt::format("Caught exception={}", e.what()), m_linenum, false);
-	}
-}
-
-/// Parse header data for Songs screen
-void IniSongParser::iniParseHeader(Song& song) {
-	song.chart.vocals.tracks.clear();
-	song.chart.band.parts.clear();
-	auto meta = charts::ini_header(m_content, m_linenum);
-	importMetadata(song, meta);
-	if (song.chart.info.title.empty() || song.chart.info.artist.empty()) {
-		throw std::runtime_error("Required header fields missing");
 	}
 }

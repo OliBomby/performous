@@ -759,3 +759,71 @@ fn midi_browser_and_gameplay_use_the_same_chart_and_reopen_the_file() {
     assert!(midi::read_notes(&mut chart).is_err());
     assert!(chart.band.parts.is_empty());
 }
+
+#[test]
+fn live_stepmania_discards_header_steps_and_installs_notes_on_demand() {
+    use performous_core::library::{empty_chart, ffi::LoadStatus};
+    let text = "#TITLE:T;\n#ARTIST:A;\n#BPMS:0=120;\n#NOTES:\ndance-single:\nname:\nEasy:\n1:\n0:\n1000\n0100\n;\n";
+    let mut chart = empty_chart(0);
+    chart.read_sm(text, b".", &mut 0).unwrap();
+    assert_eq!(chart.status, LoadStatus::Header);
+    assert_eq!(chart.info.title, "T");
+    assert!(chart.dance.tracks[0].arrows.is_empty());
+    assert!(chart.timeline.beats.is_empty());
+    chart.timeline.prepare_tempos().unwrap();
+    chart.read_sm(text, b".", &mut 0).unwrap();
+    assert_eq!(chart.dance.tracks[0].arrows.len(), 2);
+    assert_eq!(chart.status, LoadStatus::Full);
+    assert!(!chart.timeline.beats.is_empty());
+}
+
+#[test]
+fn live_xml_combines_both_unmodified_voices_before_normalization() {
+    use performous_core::library::{empty_chart, ffi::LoadStatus};
+    let text = r#"<MELODY Resolution="Demisemiquaver" Tempo="75">
+<!--Artist: A--><!--Title: B-->
+<TRACK Name="P1" Artist="A"><SENTENCE Singer="Solo 1"><NOTE MidiNote="55" Duration="6" Lyric="a"/></SENTENCE></TRACK>
+<TRACK Name="P2" Artist="B"><SENTENCE Singer="Solo 2"><NOTE MidiNote="0" Duration="6" Lyric=""/><NOTE MidiNote="56" Duration="3" Lyric="b"/></SENTENCE></TRACK>
+</MELODY>"#;
+    let mut chart = empty_chart(0);
+    chart.read_xml_header(text, "Together").unwrap();
+    chart.finish_header();
+    chart.read_xml_notes(text, &mut Vec::new()).unwrap();
+    assert_eq!(chart.status, LoadStatus::Full);
+    assert_eq!(chart.vocals.tracks.len(), 3);
+    let joint = &chart.vocals.named("Together").line;
+    assert!(joint.text.contains('a'));
+    assert!(joint.text.contains('b'));
+
+    // The original importer assigns melodies in sorted ID order. A
+    // lowercase ID sorts after Together, so the first melody owns that slot.
+    let lower = text.replace("Name=\"P", "Name=\"p");
+    chart.read_xml_header(&lower, "Together").unwrap();
+    chart.read_xml_notes(&lower, &mut Vec::new()).unwrap();
+    assert_eq!(chart.vocals.named("Together").line.text, "a ");
+    assert_eq!(chart.vocals.named("p1").line.text, "b ");
+}
+
+#[test]
+fn live_txt_preserves_duet_ids_and_discards_empty_singer_slots() {
+    use performous_core::library::{empty_chart, ffi::LoadStatus};
+    let mut chart = empty_chart(0);
+    for (body, expected) in [
+        ("P1\n: 0 2 9 a\nP 2\nR 4 3 10 b\nP3\nG 9 2 4 c\nE", 3),
+        (": 0 2 9 a\nE", 1),
+    ] {
+        chart.status = LoadStatus::Header;
+        let input = format!("#ARTIST:A\n#TITLE:T\n#BPM:120\n{body}");
+        let mut line = 0;
+        let meta = chart
+            .read_txt_header(&input, b".", &mut line, false)
+            .unwrap();
+        let lyrics = chart.read_txt_notes(&input, &meta, &mut line).unwrap();
+        chart.install_lyrics(lyrics, &mut Vec::new()).unwrap();
+        assert_eq!(chart.status, LoadStatus::Full);
+        assert_eq!(chart.vocals.tracks.len(), expected);
+        if expected == 3 {
+            assert_eq!(chart.vocals.named("Both singers").id, "Both singers");
+        }
+    }
+}

@@ -4,12 +4,24 @@
 
 #include <string>
 
-namespace charts { struct Voice; struct Metadata; }
-
 namespace SongParserUtil {
-	void importMetadata(Song& song, charts::Metadata& meta);
-	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice);
-	const std::string DUET_P2 = "Duet singer";	// FIXME
+	void reportCorrection(Song const& song, charts::Summary const& result, float low);
+
+	// A later vocal can fail normalization. Keep diagnostics already
+	// generated for the earlier singers in that case.
+	template<class Import> void importVocals(Song& song, Import import) {
+		rust::Vec<library::Adjustment> changes;
+		auto log = [&] {
+			for (auto const& c: changes) reportCorrection(song, c.summary, c.low);
+		};
+		try {
+			import(changes);
+		} catch (...) {
+			log();
+			throw;
+		}
+		log();
+	}
 	const std::string DUET_BOTH = "Both singers";	// FIXME
 	void guessFiles(Song& song);
 	void finishHeader(Song& song);

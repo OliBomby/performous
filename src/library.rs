@@ -1,6 +1,7 @@
 //! Discovery and header caching for the song library.
 mod cache;
 mod chart;
+mod import;
 pub use chart::empty_chart;
 mod directory;
 mod export;
@@ -25,6 +26,10 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type Metadata = crate::charts::ffi::Metadata;
+        #[namespace = "charts"]
+        type Summary = crate::charts::ffi::Summary;
+        #[namespace = "charts"]
+        type Lyrics = crate::charts::ffi::Lyrics;
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
         #[namespace = "charts"]
@@ -79,6 +84,10 @@ pub mod ffi {
         by_title: Vec<u8>,
         artist_len: usize,
         title_len: usize,
+    }
+    struct Adjustment {
+        summary: Summary,
+        low: f32,
     }
     struct Chart {
         keys: Collation,
@@ -199,7 +208,29 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn import_metadata(self: &mut Chart, root: &[u8], meta: &mut Metadata) -> Result<()>;
+        fn read_ini(self: &mut Chart, text: &str, root: &[u8], line: &mut u32) -> Result<()>;
+        fn read_sm(self: &mut Chart, text: &str, root: &[u8], line: &mut u32) -> Result<()>;
+        fn read_xml_header(self: &mut Chart, xml: &str, together: &str) -> Result<()>;
+        fn read_xml_notes(self: &mut Chart, xml: &str, changes: &mut Vec<Adjustment>)
+        -> Result<()>;
+        fn read_txt_header(
+            self: &mut Chart,
+            text: &str,
+            root: &[u8],
+            line: &mut u32,
+            turkic: bool,
+        ) -> Result<Metadata>;
+        fn read_txt_notes(
+            self: &mut Chart,
+            text: &str,
+            meta: &Metadata,
+            line: &mut u32,
+        ) -> Result<Lyrics>;
+        fn install_lyrics(
+            self: &mut Chart,
+            lyrics: Lyrics,
+            changes: &mut Vec<Adjustment>,
+        ) -> Result<()>;
         fn discover_media(self: &mut Chart, root: &[u8]) -> Result<Discovery>;
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];

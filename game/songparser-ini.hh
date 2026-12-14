@@ -6,15 +6,13 @@
 #include <string>
 
 /// Parses the Frets on Fire INI song format. INI songs have no notes of their own — the note
-/// data lives in a companion MIDI file referenced by the header (see MidiParser).
+/// data lives in a companion MIDI file referenced by the header.
 class IniSongParser : public ISongParser {
 public:
 	explicit IniSongParser(std::string content);
 	void parse(Song&) override;
 
 private:
-	void iniParseHeader(Song&);
-
 	std::string m_content;
 	unsigned m_linenum = 0;
 };

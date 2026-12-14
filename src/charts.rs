@@ -278,14 +278,9 @@ pub mod ffi {
         fn preview_start(self: &mut Timeline, band: bool, duration: f64) -> f64;
         fn seek(self: &Timeline, position: f64, forward: bool) -> Seek;
         fn clock_text(self: &Timeline, seconds: u32) -> String;
-        fn together(tracks: &[Melody]) -> Voice;
         fn vocal_part(id: &str, name: &str) -> VocalPart;
         fn vocal_parts(count: usize) -> VocalParts;
-        fn txt_singers(self: &mut VocalParts, meta: &Metadata, full: bool);
-        fn duet(self: &mut VocalParts);
-        fn xml_singers(self: &mut VocalParts, singers: Vec<Singer>);
         fn insert(self: &mut VocalParts, track: VocalPart);
-        fn erase(self: &mut VocalParts, id: &str);
         fn find(self: &VocalParts, id: &str) -> usize;
         fn resolve(self: &VocalParts, id: &str) -> usize;
         fn at_index(self: &mut VocalParts, index: usize) -> &mut VocalPart;
@@ -299,36 +294,17 @@ pub mod ffi {
         fn syllable(self: &VocalLine, index: usize) -> &str;
 
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
-        fn take_metadata(self: &mut SongInfo, source: &mut Metadata);
         fn description(self: &SongInfo) -> String;
         fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;
-        fn ini_header(input: &str, line: &mut u32) -> Result<Metadata>;
-        fn txt_header(input: &str, line: &mut u32, full: bool, turkic: bool) -> Result<Metadata>;
-        fn stepmania(
-            input: &str,
-            line: &mut u32,
-            cached: &[Tempo],
-            full: bool,
-        ) -> Result<DanceChart>;
         fn xml_encoding(bytes: &[u8]) -> String;
-        fn xml_header(text: &str, together: &str) -> Result<XmlHeader>;
-        fn xml_notes(text: &str, tempos: &[Tempo], voices: usize) -> Result<Vec<Melody>>;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],
             player: u32,
             players: u32,
         ) -> Result<Melody>;
-        fn ultrastar(
-            input: &str,
-            line: &mut u32,
-            bpm: f32,
-            gap: f64,
-            relative: bool,
-        ) -> Result<Lyrics>;
         fn is_ini(input: &str) -> bool;
         fn ini_fields(input: &str, line: &mut u32) -> Vec<Field>;
-        fn dance_tracks(tracks: Vec<Steps>, stops: Vec<Stop>) -> DanceTracks;
         fn cached_dance() -> DanceTracks;
         fn drop_steps(self: &mut DanceTracks);
         fn find_steps(self: &DanceTracks, mode: &str, level: u32) -> usize;

@@ -8,12 +8,7 @@
 
 namespace SongParserUtil {
 
-	void importMetadata(Song& song, charts::Metadata& meta) {
-		song.chart.import_metadata(assets::bytes(song.path.u8string()), meta);
-	}
-
-	void importNotes(Song const& song, VocalTrack& track, charts::Voice& voice) {
-		auto result = track.import_voice(voice, {song.chart.timeline.tempos.data(), song.chart.timeline.tempos.size()});
+	void reportCorrection(Song const& song, charts::Summary const& result, float low) {
 		if (result.corrections.empty() && result.shift == 0.0f) return;
 		auto msg = fmt::format("SongParser, processing song={} - {}({}).", song.chart.info.artist, song.chart.info.title, song.filename);
 		for (auto const& c: result.corrections) {
@@ -23,7 +18,7 @@ namespace SongParserUtil {
 		}
 		if (result.shift != 0.0f) fmt::format_to(std::back_inserter(msg),
 			"\n{}Negative notes found, minimum pitch={}. Will transpose the entire song by {} octaves to compensate.",
-			SpdLogger::newLineDec, voice.low - result.shift, result.shift / 12);
+			SpdLogger::newLineDec, low - result.shift, result.shift / 12);
 		SpdLogger::debug(LogSystem::SONGPARSER, msg);
 	}
 
