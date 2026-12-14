@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+class Players;
+
 class Hiscore {
 public:
 	void load(saved::Records const& records);
@@ -24,6 +26,7 @@ public:
 
 	using HiscoreVector = std::vector<HiscoreItem>;
 
+	std::string panel(SongId song, Players const& players, std::string const& dateFormat) const;
 	unsigned getHiscore(unsigned songid) const;
 	std::vector<HiscoreItem> getHiscores(unsigned songid) const;
 	std::size_t scoreCount(SongId id) const { return m_hiscore->for_song(id, currentLevel()).size(); }

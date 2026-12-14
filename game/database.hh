@@ -53,7 +53,6 @@ public: // methods for database management
 
 	/**A facade for Players::addPlayer.*/
 	void addPlayer(std::string const& name, std::string const& picture = "", std::optional<PlayerId> id = std::nullopt);
-	Players const& getPlayers() const;
 	/**A facade for SongItems::addSong.*/
 	void addSong(std::shared_ptr<Song> s);
 	/**A facade for Hiscore::addHiscore.
@@ -68,7 +67,7 @@ public: // methods for database queries
 	 */
 	bool reachedHiscore(std::shared_ptr<Song> s) const;
 
-	std::vector<HiscoreItem> queryPerSongHiscore(std::shared_ptr<Song> s, std::string const& track = {}) const;
+	std::string scorePanel(SongPtr const& song, std::string const& dateFormat) const;
 
 	bool hasHiscore(Song const& s) const;
 	unsigned getHiscore(Song const& s) const;

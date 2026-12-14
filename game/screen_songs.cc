@@ -3,7 +3,6 @@
 #include "audio.hh"
 #include "configuration.hh"
 #include "database.hh"
-#include "hiscore.hh"
 #include "i18n.hh"
 #include "platform.hh"
 #include "screen_sing.hh"
@@ -13,11 +12,6 @@
 #include "util.hh"
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
-
-#include <iostream>
-#include <iomanip>
-#include <mutex>
-#include <sstream>
 
 ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
   Screen(game, name), m_audio(audio), m_songs(songs), m_database(database)
@@ -237,7 +231,7 @@ void ScreenSongs::draw() {
 		Song& song = m_songs.current();
 		// Format the song information text
 		songText = fmt::format("{}: {}", song.artist, song.title);
-		hiscore = getHighScoreText();
+		hiscore = m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so());
 		// Escaped bytes of UTF-8 must be used here for compatibility with Windows (MSVC, mingw)
 		char const* VERT_ARROW = "\xe2\x86\x95";  // ↕
 		char const* HORIZ_ARROW = "\xe2\x86\x94";  // ↔
@@ -272,54 +266,6 @@ void ScreenSongs::draw() {
 	if (m_menu.isOpen()) m_menu.drawOverlay(getGame().getWindow(), *m_menuTheme);
 }
 
-
-/**
-  * \brief    Renders the Song's high score table of historical player scores.
-  *
-  * \note     Columns score/player/datestamp are simply tab delimited at this stage, 
-  *           newlines between scores.   We rely on the string->bitmap rendering to 
-  *           align these into columns later.
-  */
-std::string ScreenSongs::getHighScoreText() const {
-	auto const scores = m_database.queryPerSongHiscore(m_songs.currentPtr());
-	auto const datetimeFormat = config["game/datetime_format"].so();
-	auto const maxLines = 8;
-
-	// Reorder hiscores by track / score
-	std::map<std::string, std::multiset<HiscoreItem>> scoresByTrack;
-	for (auto const& hi: scores)
-		scoresByTrack[hi.track].insert(hi);
-
-	auto const playerFormatter = [this](std::string& string, auto const& playerId) {
-		const auto player = m_database.getPlayers().lookup(playerId);
-		fmt::format_to(std::back_inserter(string), "{: <}", player.value_or(fmt::format("Unknown player ID: {}", playerId)));
-	};
-	auto const timeFormatter = [datetimeFormat](std::string& string, auto const& unixtime) {
-		if(unixtime.count()) {
-			std::string formatted = timeFormat(unixtime, datetimeFormat);
-			std::replace(formatted.begin(), formatted.end(), ' ', '\t');  // time & date display in columns
-			fmt::format_to(std::back_inserter(string), " \t{}", formatted);
-		}
-	};
-	std::string ret;
-	auto n = 0;
-	for (auto const& [track, scores]: scoresByTrack) {
-		fmt::format_to(std::back_inserter(ret), "{}:\n", track);  // The part of the song played, e.g: "Vocals"
-		// One line for each player score
-		for (auto const& score: scores) {
-			fmt::format_to(std::back_inserter(ret), "{:>10L}\t", score.score);   // score
-			playerFormatter(ret, score.playerid);                                // player name
-			timeFormatter(ret, score.unixtime);                                  // date-stamp
-			ret.append("\n");
-		}
-		ret.append("\n");
-		if(++n == maxLines) {
-			break;
-		}
-	}
-
-	return ret;
-}
 
 void ScreenSongs::drawCovers() {
 	auto& window = getGame().getWindow();

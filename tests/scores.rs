@@ -113,3 +113,56 @@ fn awards_use_strict_thresholds_and_the_first_winner_of_a_tie() {
     assert_eq!(scores::bar(5000, 0, 1).x, 0.0);
     assert_eq!(scores::bar(5000, 0, 3).x, -scores::bar(5000, 2, 3).x);
 }
+
+#[test]
+fn browser_groups_eight_tracks_without_limiting_players_or_reordering_ties() {
+    let mut history = scores::history();
+    for (track, score, player) in [
+        ("Vocals", 5000, 3),
+        ("Bass", 3000, 4),
+        ("Vocals", 9000, 7),
+        ("Vocals", 5000, 2),
+    ] {
+        history
+            .insert(
+                Entry {
+                    track: track.into(),
+                    timestamp: if player == 7 { 123 } else { 0 },
+                    ..entry(score, player)
+                },
+                0,
+            )
+            .unwrap();
+    }
+    let mut text = String::new();
+    for line in history.panel(0, 1) {
+        let item = &history.entries()[line.index];
+        line.append(
+            &mut text,
+            item,
+            &format!("{:>10}", item.score),
+            item.player == 7,
+            "Zoë 夏",
+            "10:30  25 Dec",
+        );
+    }
+    assert_eq!(
+        text,
+        "Bass:\n      3000\tUnknown player ID: 4\n\nVocals:\n      9000\tZoë 夏 \t10:30\t\t25\tDec\n      5000\tUnknown player ID: 3\n      5000\tUnknown player ID: 2\n\n"
+    );
+    for i in 1..=7 {
+        history
+            .insert(
+                Entry {
+                    track: format!("Guitar {i}"),
+                    ..entry(6000, 1)
+                },
+                0,
+            )
+            .unwrap();
+    }
+    let rows = history.panel(0, 1);
+    assert_eq!(rows.len(), 8);
+    assert_eq!(history.entries()[rows[7].index].track, "Guitar 7");
+    assert!(history.panel(0, 2).is_empty());
+}

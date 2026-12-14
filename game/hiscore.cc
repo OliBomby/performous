@@ -1,6 +1,8 @@
 #include "hiscore.hh"
 
 #include "configuration.hh"
+#include "players.hh"
+#include "util.hh"
 #include "rust/cxx.h"
 
 #include <stdexcept>
@@ -46,6 +48,18 @@ Hiscore::HiscoreVector Hiscore::queryHiscore(std::optional<PlayerId> playerid, s
 	highscores::Filter filter{currentLevel(), playerid.has_value(), playerid.value_or(0),
 		songid.has_value(), songid.value_or(0), max.value_or(0)};
 	return collect(*m_hiscore, m_hiscore->query(filter, track));
+}
+
+std::string Hiscore::panel(SongId song, Players const& players, std::string const& dateFormat) const {
+	auto entries = m_hiscore->entries();
+	rust::String text;
+	for (auto const& line: m_hiscore->panel(song, currentLevel())) {
+		auto const& entry = entries.at(line.index);
+		auto name = players.lookup(entry.player);
+		auto date = entry.timestamp ? timeFormat(std::chrono::seconds(entry.timestamp), dateFormat) : std::string{};
+		line.append(text, entry, fmt::format("{:>10L}", entry.score), name.has_value(), name ? rust::Str(*name) : rust::Str{}, date);
+	}
+	return std::string(text);
 }
 
 bool Hiscore::hasHiscore(const SongId& songid) const {

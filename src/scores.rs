@@ -55,7 +55,23 @@ pub mod ffi {
         x: f32,
         fraction: f32,
     }
+    struct PanelRow {
+        index: usize,
+        first: bool,
+        last: bool,
+    }
+
     extern "Rust" {
+        fn panel(self: &History, song: u32, level: u16) -> Vec<PanelRow>;
+        fn append(
+            self: &PanelRow,
+            text: &mut String,
+            entry: &Entry,
+            score: &str,
+            known: bool,
+            player: &str,
+            date: &str,
+        );
         type History;
         fn history() -> Box<History>;
         fn entries(self: &History) -> &[Entry];
@@ -107,6 +123,23 @@ impl History {
 
     pub fn for_song(&self, song: u32, level: u16) -> &[usize] {
         self.by_song.get(&(song, level)).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn panel(&self, song: u32, level: u16) -> Vec<ffi::PanelRow> {
+        // The input is already in score order. A stable sort by track keeps
+        // equal scores in insertion order, including across saved games.
+        let mut order = self.for_song(song, level).to_vec();
+        let track = |i: usize| self.entries[i].track.as_str();
+        order.sort_by_key(|&i| track(i));
+        let mut rows = Vec::with_capacity(order.len());
+        for group in order.chunk_by(|&a, &b| track(a) == track(b)).take(8) {
+            rows.extend(group.iter().enumerate().map(|(i, &index)| ffi::PanelRow {
+                index,
+                first: i == 0,
+                last: i + 1 == group.len(),
+            }));
+        }
+        rows
     }
 
     pub fn top(&self, song: u32, level: u16) -> u32 {
@@ -187,6 +220,40 @@ impl History {
             matches.truncate(limit);
         }
         matches
+    }
+}
+
+impl ffi::PanelRow {
+    // The host formats numbers and dates using the active native locale.
+    pub fn append(
+        &self,
+        text: &mut String,
+        entry: &Entry,
+        score: &str,
+        known: bool,
+        player: &str,
+        date: &str,
+    ) {
+        use std::fmt::Write;
+        if self.first {
+            text.push_str(&entry.track);
+            text.push_str(":\n");
+        }
+        text.push_str(score);
+        text.push('\t');
+        if known {
+            text.push_str(player);
+        } else {
+            let _ = write!(text, "Unknown player ID: {}", entry.player);
+        }
+        if entry.timestamp != 0 {
+            text.push_str(" \t");
+            text.extend(date.chars().map(|ch| if ch == ' ' { '\t' } else { ch }));
+        }
+        text.push('\n');
+        if self.last {
+            text.push('\n');
+        }
     }
 }
 

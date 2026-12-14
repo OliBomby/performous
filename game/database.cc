@@ -52,10 +52,6 @@ void Database::addPlayer(std::string const& name, std::string const& picture, st
 	m_players.addPlayer(name, picture, id);
 }
 
-Players const& Database::getPlayers() const {
-	return m_players;
-}
-
 void Database::addSong(std::shared_ptr<Song> s) {
 	m_songs.addSong(s);
 }
@@ -93,16 +89,9 @@ bool Database::reachedHiscore(std::shared_ptr<Song> s) const {
 	return m_hiscores.reachedHiscore(score, songid.value(), level, track);
 }
 
-std::vector<HiscoreItem> Database::queryPerSongHiscore(std::shared_ptr<Song> s, std::string const& track) const {
-	auto const maybe_songid = m_songs.lookup(s);
-
-	if (!maybe_songid) {
-		return {}; // song not yet in database.
-	}
-
-	auto const songid = maybe_songid.value();
-
-	return m_hiscores.queryHiscore(std::nullopt, songid, track, std::nullopt);
+std::string Database::scorePanel(SongPtr const& song, std::string const& dateFormat) const {
+	auto id = m_songs.lookup(song);
+	return id ? m_hiscores.panel(*id, m_players, dateFormat) : std::string{};
 }
 
 bool Database::hasHiscore(Song const& s) const {

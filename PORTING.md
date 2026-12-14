@@ -562,6 +562,15 @@ from the isolated output callback comparison matched. The virtual device
 does not measure hardware latency. The shared menu renderer bounds the
 microphone icon lookup even when every microphone slot is occupied.
 
+The browser builds its high-score table from Rust history indices, limiting
+the display to eight tracks and preserving ties and tab stops. The native
+adapter still formats localized scores and calendar times. With 160 scores
+over 32 songs, including tied scores, missing players and zero timestamps,
+all 38 sampled browser frames and the saved database matched the reference.
+All 217 Rust and 292 Linux desktop tests passed. Before the high-score
+change the 291-test sanitizer build also completed a changing-resolution
+video session with seeks, restart, reload and shutdown under Xvfb.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

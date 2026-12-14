@@ -1,5 +1,6 @@
 #include "game/configuration.hh"
 #include "game/hiscore.hh"
+#include "game/players.hh"
 #include <gtest/gtest.h>
 
 namespace {
@@ -58,4 +59,18 @@ TEST_F(ScoreHistory, InvalidEntriesAreRejected) {
 	EXPECT_THROW(scores.addHiscore(5000, 1, 1, 0, ""), std::runtime_error);
 	scores.addHiscore(1999, 1, 1, 0, "Vocals");
 	EXPECT_EQ(scores.size(), 0u);
+}
+
+TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
+	Hiscore scores;
+	Players players;
+	players.addPlayer("River", "", 4u);
+	scores.addHiscore({5000, 4, 12, 0, "Vocals", std::chrono::seconds(4567)});
+	scores.addHiscore({5000, 9, 12, 0, "Vocals", std::chrono::seconds(0)});
+	scores.addHiscore({2500, 4, 12, 0, "Bass", std::chrono::seconds(0)});
+	scores.addHiscore({8000, 4, 12, 1, "Vocals", std::chrono::seconds(0)});
+	EXPECT_EQ(scores.panel(12, players, "%%  Date"),
+		"Bass:\n      2500\tRiver\n\nVocals:\n      5000\tRiver \t%\t\tDate\n"
+		"      5000\tUnknown player ID: 9\n\n");
+	EXPECT_TRUE(scores.panel(99, players, "").empty());
 }
