@@ -303,13 +303,27 @@ const DRUMS: [&str; 5] = [
     "drum cymbal",
 ];
 
+const GUITAR_MISSES: [&str; 6] = [
+    "guitar fail1",
+    "guitar fail2",
+    "guitar fail3",
+    "guitar fail4",
+    "guitar fail5",
+    "guitar fail6",
+];
+
+pub fn miss_sample(drums: bool, fret: u32) -> &'static str {
+    let names: &[&str] = if drums { &DRUMS } else { &GUITAR_MISSES };
+    names[fret as usize % names.len()]
+}
+
 pub fn practice_sample(
     device: crate::input::ffi::DevType,
     button: u32,
     value: f64,
 ) -> &'static str {
     if device == crate::input::ffi::DevType::DRUMS && value != 0.0 {
-        DRUMS[(button & 0xff) as usize % DRUMS.len()]
+        miss_sample(true, button & 0xff)
     } else {
         ""
     }
@@ -323,10 +337,10 @@ pub fn samples() -> Vec<Sample> {
             filename: format!("sounds/{}.ogg", name.replace(' ', "_")),
         });
     }
-    for i in 1..=6 {
+    for name in GUITAR_MISSES {
         list.push(Sample {
-            name: format!("guitar fail{i}"),
-            filename: format!("sounds/guitar_fail{i}.ogg"),
+            name: name.into(),
+            filename: format!("sounds/{}.ogg", name.replace(' ', "_")),
         });
     }
     list.push(Sample {

@@ -80,11 +80,11 @@ public:
 	virtual void draw(double time) = 0;
 	virtual void engine() = 0;
 	virtual void process(input::Event const&) {}
-	virtual std::string getTrack() const = 0;
-	virtual std::string getDifficultyString() const = 0;
-	virtual std::string getModeId() const = 0;
-	virtual void changeTrack(int dir = 1) = 0;
-	virtual void changeDifficulty(int dir = 1) = 0;
+	std::string getTrack() const;
+	std::string getDifficultyString() const;
+	std::string getModeId() const;
+	void changeTrack(int dir = 1);
+	void changeDifficulty(int dir = 1);
 
 	// General shared functions
 	bool dead() const { return m_player.dead(); }
@@ -119,6 +119,17 @@ public:
 	typedef std::vector<Popup> Popups;
 	Popups m_popups;
 	Menu m_menu;
+
+	rust::Box<instrument::Tracks> m_tracks;
+	virtual int currentLevel() const = 0;
+	virtual bool selectLevel(int level) = 0;
+	virtual void finalizeTrackChange() = 0;
+	virtual void resetPerformance() = 0;
+	void setTrack(std::string const& name);
+	bool selectDifficulty(instrument::Search search, int delta = 0);
+	void setupJoinMenu();
+	void updateJoinMenu();
+	void adjustSelection();
 
 	// Shared functions for derived classes
 	void drawPopups();

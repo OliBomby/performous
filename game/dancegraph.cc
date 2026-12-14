@@ -11,7 +11,6 @@ namespace {
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
 	_("Beginner") _("Easy") _("Medium") _("Hard") _("Challenge")
 	#endif
-	const std::string diffv[] = { "Beginner", "Easy", "Medium", "Hard", "Challenge" };
 
 	#if 0 // Translation keys selected by the Rust dance renderer.
 	_("Perfect!") _("Excellent!-") _("Great!-") _(" Good!- ") _("  OK!-  ") _("Late!-")
@@ -32,127 +31,34 @@ DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device
   m_arrows_hold(findFile("arrows_hold.svg")),
   m_mine(findFile("mine.svg"))
 {
-	if(m_song.danceTracks.empty())
-		throw std::runtime_error("Could not find any dance tracks.");
-	changeTrack(0); // Get an initial game mode and notes for it
-	setupJoinMenu(); // Finally setup the menu
-}
-
-
-void DanceGraph::setupJoinMenu() {
-	m_menu.clear();
-	updateJoinMenu();
-	// Populate root menu
-	m_menu.add(MenuOption(_("Ready!"), _("Start performing!")));
-	{ // Create track selector
-		ConfigItem::OptionList ol;
-		unsigned short i = 0, cur = 0;
-		// Add tracks to option list
-		for (auto it = m_song.danceTracks.begin(); it != m_song.danceTracks.end(); ++it, ++i) {
-			ol.push_back(it->first);
-			if (m_gamingMode == it->first) cur = i; // Find the index of current track
-		}
-		m_selectedTrack = ConfigItem(ol); // Create a ConfigItem from the option list
-		m_selectedTrack.select(cur); // Set the selection to current level
-		m_menu.add(MenuOption("", _("Select track"))).changer(m_selectedTrack); // MenuOption that cycles the options
-		m_menu.back().setDynamicName(m_trackOpt); // Set the title to be dynamic
+	std::vector<unsigned> levels;
+	for (auto const& [name, track]: song.danceTracks) {
+		levels.clear();
+		for (auto const& level: track) levels.push_back(static_cast<unsigned>(level.first));
+		m_tracks->add_track(name, {levels.data(), levels.size()});
 	}
-	{ // Create difficulty opt
-		ConfigItem::OptionList ol;
-		unsigned short i = 0, cur = 0;
-		// Add difficulties to the option list
-		for (auto level = 0; level < to_underlying(DanceDifficulty::COUNT); ++level) {
-			if (difficulty(DanceDifficulty(level), true)) {
-				ol.push_back(std::to_string(level));
-				if (DanceDifficulty(level) == m_level) cur = i;
-				++i;
-			}
-		}
-		m_selectedDifficulty = ConfigItem(ol); // Create a ConfigItem from the option list
-		m_selectedDifficulty.select(cur); // Set the selection to current level
-		m_menu.add(MenuOption("", _("Select difficulty"))).changer(m_selectedDifficulty); // MenuOption that cycles the options
-		m_menu.back().setDynamicName(m_difficultyOpt); // Set the title to be dynamic
-	}
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
-}
-
-void DanceGraph::updateJoinMenu() {
-	m_trackOpt = getTrack();
-	m_difficultyOpt = getDifficultyString();
-}
-
-/// Attempt to select next/previous game mode
-void DanceGraph::changeTrack(int direction) {
-	// Cycling
-	if (direction == 0) {
-		m_curTrackIt = m_song.danceTracks.find("dance-single");
-		if (m_curTrackIt == m_song.danceTracks.end())
-			m_curTrackIt = m_song.danceTracks.begin();
-	} else if (direction > 0) {
-		++m_curTrackIt;
-		if (m_curTrackIt == m_song.danceTracks.end()) m_curTrackIt = m_song.danceTracks.begin();
-	} else if (direction < 0) {
-		if (m_curTrackIt == m_song.danceTracks.begin()) m_curTrackIt = (--m_song.danceTracks.end());
-		else --m_curTrackIt;
-	}
+	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();
-}
-
-/// Attempt to select a specific game mode
-void DanceGraph::setTrack(const std::string& track) {
-	auto it = m_song.danceTracks.find(track);
-	if (it == m_song.danceTracks.end()) return;
-	m_curTrackIt = it;
-	finalizeTrackChange();
+	setupJoinMenu();
 }
 
 void DanceGraph::finalizeTrackChange() {
-	// Determine how many arrow lines are needed
-	m_gamingMode = m_curTrackIt->first;
-	m_layout = dance::layout(m_gamingMode);
+	m_layout = dance::layout(m_tracks->current());
 	m_pads = m_layout.panels;
-	if (m_pads == 0) throw std::runtime_error("Unknown track " + m_gamingMode);
-
-	changeDifficulty(0); // Construct new notes
+	if (m_pads == 0) throw std::runtime_error("Unknown track " + std::string(m_tracks->current()));
+	changeDifficulty(0);
 	setupJoinMenu();
-	m_menu.select(1); // Restore selection to the track item
+	m_menu.select(1);
 }
 
-/// Get the track string
-std::string DanceGraph::getTrack() const {
-	return _(m_gamingMode.c_str());
-}
-
-/// Get the difficulty as displayable string
-std::string DanceGraph::getDifficultyString() const {
-	return _(diffv[to_underlying(m_level)].c_str());
-}
-
-/// Get a string id for track and difficulty
-std::string DanceGraph::getModeId() const {
-	return m_gamingMode + " - " + diffv[to_underlying(m_level)] + (isKeyboard() ? " (kbd)" : "");
-}
-
-/// Attempt to change the difficulty by a step
-void DanceGraph::changeDifficulty(int delta) {
-	int newLevel = to_underlying(m_level) + delta;
-	if(newLevel >= to_underlying(DanceDifficulty::COUNT) || newLevel < 0) return; // Out of bounds
-	auto it = m_song.danceTracks.find(m_gamingMode);
-	if(it->second.find((DanceDifficulty)newLevel) != it->second.end())
-		difficulty((DanceDifficulty)newLevel);
-	else
-		changeDifficulty(delta + (delta < 0 ? -1 : 1));
-}
-
-/// Select a difficulty and construct steps and score normalizer for it
-bool DanceGraph::difficulty(DanceDifficulty level, bool check_only) {
-	// TODO: error handling
-	DanceDifficultyMap const& ddm = m_song.danceTracks.find(m_gamingMode)->second;
-	if (ddm.find(level) == ddm.end()) return false;	else if (check_only) return true;
-	m_engine.setNotes(ddm.find(level)->second.notes);
+bool DanceGraph::selectLevel(int level) {
+	auto const& modes = m_song.danceTracks.at(std::string(m_tracks->current()));
+	auto it = modes.find(DanceDifficulty(level));
+	if (it == modes.end()) return false;
+	m_engine.setNotes(it->second.notes);
 	m_view->reset_hits(m_engine.notes().size());
-	m_level = level;
-	m_recorder->chart(m_gamingMode, static_cast<unsigned>(to_underlying(level)));
+	m_level = it->first;
+	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
 	updateJoinMenu();
 	return true;
 }
@@ -172,13 +78,7 @@ void DanceGraph::engine() {
 		applyMenu(control);
 		if (control.dispatch == instrument::Dispatch::Adjust) {
 			difficulty_changed = true;
-			// See if anything changed
-			if (m_selectedTrack.so() != m_gamingMode) setTrack(m_selectedTrack.so());
-			else if (std::stoi(m_selectedDifficulty.so()) != to_underlying(m_level))
-				difficulty(DanceDifficulty(std::stoi(m_selectedDifficulty.so())));
-			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder->rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK? */ }
-			// Sync dynamic stuff
-			updateJoinMenu();
+			adjustSelection();
 		} else if (control.dispatch == instrument::Dispatch::Play) {
 			m_recorder->input(control.button, ev.value, 0.0);
 			m_engine.input(time, control.panel, ev.pressed());

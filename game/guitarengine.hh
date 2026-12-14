@@ -32,7 +32,6 @@ class GuitarEngine {
 	static constexpr float past = -0.2f; // Relative time from cursor that is considered past (out of screen)
 	static constexpr float future = 1.5f; // Relative time from cursor that is considered future (out of screen)
 	static unsigned basePitch(Difficulty level);
-	static char const* difficultyName(Difficulty level); ///< Untranslated
 	/// Does the track have notes for this difficulty level?
 	static bool hasDifficulty(InstrumentTrack const& track, Difficulty level);
 

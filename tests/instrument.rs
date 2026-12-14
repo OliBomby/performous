@@ -196,3 +196,88 @@ fn guitar_animations_and_menu_actions_precede_gameplay() {
     event.keyboard = true;
     assert_eq!(player.route(event, 0.).button, GENERIC_CANCEL);
 }
+
+use performous_core::instrument::{
+    ffi::{Choice, Search},
+    level_name, miss_sample, tracks,
+};
+
+#[test]
+fn band_track_filter_and_default_difficulty_respect_song_order() {
+    let mut guitar = tracks(DevType::GUITAR);
+    let mut drums = tracks(DevType::DRUMS);
+    for list in [&mut guitar, &mut drums] {
+        assert!(!list.start(0));
+        list.cycle(-1);
+        assert!(list.current().is_empty());
+        for track in [
+            "Rhythm guitar",
+            "Keyboard",
+            "Guitar",
+            "Drums toms",
+            "Drums snare",
+            "Drums cymbals",
+            "Drums",
+            "Bass",
+        ] {
+            list.add_track(track, &[59, 64, 65, 71, 72, 88, 100, 101]);
+        }
+    }
+    assert!(guitar.start(7));
+    assert_eq!(guitar.current(), "Guitar");
+    assert_eq!(guitar.candidates(Search::Initial, 0, 0), [2, 1, 3, 4, 0]);
+    assert_eq!(guitar.candidates(Search::Keep, 4, 0), [4, 0, 1, 2, 3]);
+    assert_eq!(guitar.mode_name(2, true), "Guitar - Medium");
+    guitar.cycle(-1);
+    assert_eq!(guitar.current(), "Rhythm guitar");
+    guitar.cycle(-1);
+    assert_eq!(guitar.neck(), "bassneck.svg");
+    guitar.cycle(1);
+    assert_eq!(guitar.index(), 0);
+    assert!(!guitar.choose("Keyboard"));
+    assert!(drums.start(3));
+    assert_eq!(drums.entries().len(), 4);
+    assert_eq!(drums.neck(), "drumneck.svg");
+    assert!(drums.choose("Drums toms"));
+    assert_eq!(drums.neck(), "guitarneck.svg");
+    assert_eq!(drums.change(3, 0, 0, true).choice, Choice::Rejoin);
+    assert_eq!(miss_sample(true, 7), "drum hi-hat");
+    assert_eq!(miss_sample(false, 11), "guitar fail6");
+}
+
+#[test]
+fn backwards_band_search_wraps_at_zero_and_skips_missing_levels() {
+    let mut guitar = tracks(DevType::GUITAR);
+    guitar.add_track("Bass", &[60, 65, 77, 85, 96]);
+    assert!(guitar.start(0));
+    assert_eq!(guitar.levels(), [0, 1, 3, 4]);
+    assert_eq!(guitar.candidates(Search::Step, 0, -1), [4, 3, 1]);
+    assert_eq!(guitar.candidates(Search::Step, 3, 1), [4, 0, 1]);
+    assert!(guitar.candidates(Search::Step, 3, 0).is_empty());
+    assert_eq!(guitar.candidates(Search::Step, 1, 2), [3, 0, 4]);
+    assert_eq!(level_name(DevType::GUITAR, -1), "");
+    assert_eq!(level_name(DevType::DRUMS, 0), "Kids");
+}
+
+#[test]
+fn dance_levels_do_not_wrap_and_track_changes_precede_level_changes() {
+    let mut dance = tracks(DevType::DANCEPAD);
+    dance.add_track("dance-double", &[3]);
+    dance.add_track("dance-single", &[4, 2, 1, 2, 9]);
+    assert!(dance.start(0));
+    assert_eq!(dance.current(), "dance-single");
+    assert_eq!(dance.mode_name(4, true), "dance-single - Challenge (kbd)");
+    assert_eq!(dance.mode_name(0, false), "dance-single - Beginner");
+    assert_eq!(dance.candidates(Search::Step, 0, 0), [1, 2, 4]);
+    assert_eq!(dance.candidates(Search::Step, 2, -1), [1]);
+    assert!(dance.candidates(Search::Step, 4, 1).is_empty());
+    assert_eq!(dance.change(0, 0, 4, true).choice, Choice::Track);
+    let change = dance.change(1, 1, 4, true);
+    assert_eq!((change.choice, change.level), (Choice::Level, 2));
+    assert_eq!(dance.change(1, 2, 4, false).choice, Choice::Keep);
+    assert_eq!(dance.change(1, 2, 4, true).choice, Choice::Rejoin);
+    dance.cycle(1);
+    assert_eq!(dance.current(), "dance-double");
+    dance.cycle(0);
+    assert_eq!(dance.current(), "dance-single");
+}

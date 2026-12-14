@@ -13,6 +13,7 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_dev(dev),
   m_cx(0.0, 0.2), m_width(0.5, 0.4),
   m_menu(),
+  m_tracks(instrument::tracks(dev->type)),
   m_button(findFile("button.svg")),
   m_arrow_up(findFile("arrow_button_up.svg")),
   m_arrow_down(findFile("arrow_button_down.svg")),
@@ -31,6 +32,91 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
 }
 
 InstrumentGraph::~InstrumentGraph() = default;  // For destruction of unique_ptrs (only forward-declared in header)
+
+std::string InstrumentGraph::getTrack() const {
+	return _(std::string(m_tracks->current()));
+}
+
+std::string InstrumentGraph::getDifficultyString() const {
+	return _(std::string(instrument::level_name(getGraphType(), currentLevel())));
+}
+
+std::string InstrumentGraph::getModeId() const {
+	return std::string(m_tracks->mode_name(currentLevel(), isKeyboard()));
+}
+
+void InstrumentGraph::setTrack(std::string const& name) {
+	if (m_tracks->choose(name)) finalizeTrackChange();
+}
+
+void InstrumentGraph::changeTrack(int dir) {
+	m_tracks->cycle(dir);
+	finalizeTrackChange();
+}
+
+bool InstrumentGraph::selectDifficulty(instrument::Search search, int delta) {
+	for (int level: m_tracks->candidates(search, currentLevel(), delta))
+		if (selectLevel(level)) return true;
+	return false;
+}
+
+void InstrumentGraph::changeDifficulty(int dir) {
+	selectDifficulty(instrument::Search::Step, dir);
+}
+
+void InstrumentGraph::setupJoinMenu() {
+	m_menu.clear();
+	updateJoinMenu();
+	m_menu.add(MenuOption(_("Ready!"), _("Start performing!")));
+	if (getGraphType() != input::DevType::DRUMS) {
+		ConfigItem::OptionList names;
+		for (auto const& track: m_tracks->entries()) names.emplace_back(std::string(track.name));
+		m_selectedTrack = ConfigItem(std::move(names));
+		m_selectedTrack.select(static_cast<unsigned short>(m_tracks->index()));
+		m_menu.add(MenuOption("", _("Select track"))).changer(m_selectedTrack);
+		m_menu.back().setDynamicName(m_trackOpt);
+	}
+	ConfigItem::OptionList levels;
+	unsigned short selected = 0;
+	for (int level: m_tracks->levels()) {
+		if (level == currentLevel()) selected = static_cast<unsigned short>(levels.size());
+		levels.push_back(std::to_string(level));
+	}
+	if (levels.empty()) throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
+	m_selectedDifficulty = ConfigItem(std::move(levels));
+	m_selectedDifficulty.select(selected);
+	m_menu.add(MenuOption("", _("Select difficulty"))).changer(m_selectedDifficulty);
+	m_menu.back().setDynamicName(m_difficultyOpt);
+	if (getGraphType() != input::DevType::DANCEPAD) {
+		m_menu.add(MenuOption(_("Lefty-mode"), "")).changer(m_leftymode);
+		m_menu.back().setDynamicComment(m_leftyOpt);
+	}
+	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
+}
+
+void InstrumentGraph::updateJoinMenu() {
+	m_trackOpt = getTrack();
+	m_difficultyOpt = getDifficultyString();
+	if (getGraphType() != input::DevType::DANCEPAD)
+		m_leftyOpt = _("Toggle lefty-mode") + "\n (" + (m_leftymode.b() ? _("ON") : _("OFF")) + ")";
+}
+
+void InstrumentGraph::adjustSelection() {
+	auto change = m_tracks->change(m_selectedTrack.getSelection(), m_selectedDifficulty.getSelection(), currentLevel(), m_rejoin.b());
+	using instrument::Choice;
+	switch (change.choice) {
+		case Choice::Track: setTrack(m_selectedTrack.so()); break;
+		case Choice::Level: selectLevel(change.level); break;
+		case Choice::Rejoin:
+			unjoin();
+			resetPerformance();
+			setupJoinMenu();
+			m_dev->pushEvent(input::Event());
+			break;
+		case Choice::Keep: break;
+	}
+	updateJoinMenu();
+}
 
 void InstrumentGraph::setupPauseMenu() {
 	m_menu.clear();

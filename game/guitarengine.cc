@@ -5,11 +5,6 @@ unsigned GuitarEngine::basePitch(Difficulty level) {
 	return instrument::base_pitch(static_cast<unsigned>(level));
 }
 
-char const* GuitarEngine::difficultyName(Difficulty level) {
-	static constexpr char const* names[] = {"Kids", "Easy", "Medium", "Hard", "Expert"};
-	return level >= Difficulty::KIDS && level < Difficulty::COUNT ? names[to_underlying(level)] : "";
-}
-
 bool GuitarEngine::hasDifficulty(InstrumentTrack const& track, Difficulty level) {
 	auto base = basePitch(level);
 	auto it = track.nm.lower_bound(base);

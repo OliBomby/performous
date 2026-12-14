@@ -15,25 +15,17 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	 */
 	void draw(double time) override;
 	void engine() override;
-	std::string getTrack() const override;
-	std::string getDifficultyString() const override;
-	std::string getModeId() const override;
-	void changeTrack(int dir = 1) override;
-	void changeDifficulty(int dir = 1) override;
 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
 	bool canSaveReport() const override { return true; }
 	void saveReport() override;
 
   private:
 	// Difficulty & mode selection
-	void setupJoinMenu();
-	void updateJoinMenu();
-	void setTrack(const std::string& track);
-	void finalizeTrackChange();
-	bool difficulty(DanceDifficulty level, bool check_only = false);
+	int currentLevel() const override { return to_underlying(m_level); }
+	bool selectLevel(int level) override;
+	void finalizeTrackChange() override;
+	void resetPerformance() override { m_engine.resetScore(); m_recorder->rejoin(); }
 	DanceDifficulty m_level;
-	std::string m_gamingMode; /// current game mode
-	DanceTracks::const_iterator m_curTrackIt; /// iterator to the currently selected game mode
 
 	// Drawing
 	void drawBeats(double time);

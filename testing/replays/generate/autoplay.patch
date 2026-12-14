@@ -55,7 +55,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
  #include "dancegraph.hh"
  #include "configuration.hh"
  #include "song.hh"
-@@ -163,6 +165,18 @@
+@@ -69,6 +71,18 @@
  	time -= config["audio/controller_delay"].f();
  	doUpdates();
  	m_recorder->frame(time);
@@ -74,7 +74,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
  	m_engine.settings.missPenalty = config["game/instrument_miss_penalty"].b();
  	time = m_engine.beginFrame(time);
  	bool difficulty_changed = false;
-@@ -205,6 +219,21 @@
+@@ -93,6 +107,21 @@
  	m_engine.update(time);
  	if (difficulty_changed) m_player.active(); // if difficulty is changed, m_dead would get incorrect
  	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), 0.0);
@@ -87,7 +87,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +
 +void DanceGraph::autoplay(nlohmann::json const& p, double end) {
 +	setTrack(p["track"].get<std::string>());
-+	if (!difficulty(DanceDifficulty(p["level"].get<int>()))) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
++	if (!selectLevel(p["level"].get<int>())) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
 +	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
@@ -110,10 +110,10 @@ diff --git a/game/dancegraph.hh b/game/dancegraph.hh
  	void draw(double time) override;
  	void engine() override;
 +	void autoplay(nlohmann::json const& player, double end);
- 	std::string getTrack() const override;
- 	std::string getDifficultyString() const override;
- 	std::string getModeId() const override;
-@@ -62,5 +64,8 @@
+ 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
+ 	bool canSaveReport() const override { return true; }
+ 	void saveReport() override;
+@@ -54,5 +56,8 @@
  	Texture m_mine;
  
  	// Misc
@@ -130,7 +130,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
  #include "guitargraph.hh"
  
  #include "configuration.hh"
-@@ -280,6 +281,17 @@
+@@ -105,6 +106,17 @@
  	// Countdown to start
  	double const notesBegin = m_engine.getNotesBeginTime();
  	handleCountdown(time, notesBegin);
@@ -148,7 +148,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
  	// Handle all events
  	for (input::Event ev; m_dev->getEvent(ev); ) {
  		auto control = route(ev, time);
-@@ -351,6 +363,22 @@
+@@ -132,6 +144,22 @@
  	if (!m_drums) m_effects->hold_buttons(m_engine.core());
  	m_engine.update(time);
  	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
@@ -161,7 +161,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +
 +void GuitarGraph::autoplay(nlohmann::json const& p, double end) {
 +	if (!m_drums && !p["track"].get<std::string>().empty()) setTrack(p["track"].get<std::string>());
-+	if (!difficulty(Difficulty(p["level"].get<int>()))) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
++	if (!selectLevel(p["level"].get<int>())) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
 +	m_leftymode.b() = p.value("lefty", false);
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
@@ -185,10 +185,10 @@ diff --git a/game/guitargraph.hh b/game/guitargraph.hh
  	void draw(double time) override;
  	void engine() override;
 +	void autoplay(nlohmann::json const& player, double end);
- 	std::string getTrack() const override;
- 	std::string getDifficultyString() const override;
- 	std::string getModeId() const override;
-@@ -96,5 +98,8 @@
+ 	double getWhammy() const override { return m_engine.whammy(); }
+ 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
+ 	double correctness() const override { return m_engine.correctness(); }
+@@ -78,5 +80,8 @@
  	GuitarEngine m_engine;
  
  	rust::Box<instrument::Effects> m_effects = instrument::new_effects();
@@ -208,7 +208,7 @@ diff --git a/game/main.cc b/game/main.cc
  
  // Screens
  #include "screen_intro.hh"
-@@ -130,6 +131,20 @@
+@@ -132,6 +133,20 @@
  		// but release it before waiting on the display and the frame limiter.
  		auto browserLock = songs.lockBrowser();
  		bool benchmarking = config["graphic/fps"].b();

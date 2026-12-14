@@ -1,7 +1,10 @@
 //! Shared participation, countdown and menu presentation for dance and band players.
 mod controls;
+mod tracks;
+pub use crate::game::miss_sample;
 use crate::input::ffi::DevType;
 use ffi::{Menu, Participation, Popup};
+pub use tracks::{Tracks, level_name, tracks};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
@@ -87,7 +90,52 @@ pub mod ffi {
         fret_action: i32,
         dispatch: Dispatch,
     }
+    #[derive(Debug)]
+    struct Track {
+        name: String,
+        levels: Vec<i32>,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Search {
+        Initial,
+        Keep,
+        Step,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Choice {
+        Keep,
+        Track,
+        Level,
+        Rejoin,
+    }
+    #[derive(Debug)]
+    struct Change {
+        choice: Choice,
+        level: i32,
+    }
     extern "Rust" {
+        type Tracks;
+        fn tracks(device: DevType) -> Box<Tracks>;
+        fn add_track(self: &mut Tracks, name: &str, keys: &[u32]);
+        fn start(self: &mut Tracks, number: usize) -> bool;
+        fn cycle(self: &mut Tracks, delta: i32);
+        fn choose(self: &mut Tracks, name: &str) -> bool;
+        fn index(self: &Tracks) -> usize;
+        fn entries(self: &Tracks) -> &[Track];
+        fn current(self: &Tracks) -> &str;
+        fn levels(self: &Tracks) -> &[i32];
+        fn neck(self: &Tracks) -> &'static str;
+        fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
+        fn change(
+            self: &Tracks,
+            track: usize,
+            difficulty: usize,
+            current: i32,
+            rejoin: bool,
+        ) -> Change;
+        fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
+        fn level_name(device: DevType, level: i32) -> &'static str;
+        fn miss_sample(drums: bool, fret: u32) -> &'static str;
         fn route(self: &mut Participation, event: Control, time: f64) -> Route;
         fn participate(time: f64) -> Participation;
         fn dead(self: &Participation) -> bool;

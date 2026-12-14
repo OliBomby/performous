@@ -18,11 +18,6 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	 */
 	void draw(double time) override;
 	void engine() override;
-	std::string getTrack() const override;
-	std::string getDifficultyString() const override;
-	std::string getModeId() const override;
-	void changeTrack(int dir = 1) override;
-	void changeDifficulty(int dir = 1) override;
 	double getWhammy() const override { return m_engine.whammy(); }
 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
 	double correctness() const override { return m_engine.correctness(); }
@@ -30,13 +25,6 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	void saveReport() override;
 
   private:
-	// refactoring methods
-	void initDrums();
-	void initGuitar();
-	void setupJoinMenuDifficulty();
-	void setupJoinMenuDrums();
-	void setupJoinMenuGuitar();
-	void updateNeck();
 	bool canActivateStarpower() const { return m_engine.canActivateStarpower(); }
 	// GuitarEngine::Listener
 	void onMiss(int fret) override;
@@ -63,7 +51,6 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	Texture m_neckglow; /// image for the glow from the bottom of the neck
 	Object3d m_fretObj; /// 3d object for regular note
 	Object3d m_tappableObj; /// 3d object for the HOPO note cap
-	std::vector<std::string> m_samples; /// sound effects
 	std::unique_ptr<Texture> m_neck; /// necks
 	std::unique_ptr<SvgTxtThemeSimple> m_scoreText;
 	std::unique_ptr<SvgTxtThemeSimple> m_streakText;
@@ -73,15 +60,10 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 
 	// Track stuff
 	using Difficulty = GuitarEngine::Difficulty;
-	Difficulty level() const { return m_engine.difficulty(); }
-	void setupJoinMenu();
-	void updateJoinMenu();
-	void nextTrack(bool fast = false);
-	void setTrack(const std::string& track);
-	void difficultyAuto(bool tryKeepCurrent = false);
-	bool difficulty(Difficulty level, bool check_only = false);
-	InstrumentTracksConstPtr m_instrumentTracks; /// tracks
-	InstrumentTracksConstPtr::const_iterator m_track_index;
+	int currentLevel() const override { return to_underlying(m_engine.difficulty()); }
+	bool selectLevel(int level) override;
+	void finalizeTrackChange() override;
+	void resetPerformance() override { m_engine.resetScore(); m_recorder->rejoin(); }
 
 	// Graphics functions
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates

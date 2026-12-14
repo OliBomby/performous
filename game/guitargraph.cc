@@ -35,51 +35,6 @@ namespace {
 	}
 }
 
-void GuitarGraph::initGuitar() {
-	// Copy all tracks of guitar types (not DRUMS and not KEYBOARD) to m_instrumentTracks
-	for (auto const& elem: m_song.instrumentTracks) {
-		std::string index = elem.first;
-		if (index != TrackName::DRUMS &&
-			index != TrackName::DRUMS_SNARE &&
-			index != TrackName::DRUMS_CYMBALS &&
-			index != TrackName::DRUMS_TOMS &&
-			index != TrackName::KEYBOARD)  {
-				m_instrumentTracks[index] = &elem.second;
-			}
-	}
-	if (m_instrumentTracks.empty()) throw std::logic_error("No guitar tracks found");
-
-	// Adding fail samples
-	m_samples.push_back("guitar fail1");
-	m_samples.push_back("guitar fail2");
-	m_samples.push_back("guitar fail3");
-	m_samples.push_back("guitar fail4");
-	m_samples.push_back("guitar fail5");
-	m_samples.push_back("guitar fail6");
-}
-
-void GuitarGraph::initDrums() {
-	// Copy all tracks of drum type to m_instrumentTracks
-	for (auto const& elem: m_song.instrumentTracks) {
-		std::string index = elem.first;
-		if (index == TrackName::DRUMS ||
-			index == TrackName::DRUMS_SNARE ||
-			index == TrackName::DRUMS_CYMBALS ||
-			index == TrackName::DRUMS_TOMS ) {
-				m_instrumentTracks[index] = &elem.second;
-			}
-	}
-	if (m_instrumentTracks.empty()) throw std::logic_error("No drum tracks found");
-
-	// Adding fail samples
-	m_samples.push_back("drum bass");
-	m_samples.push_back("drum snare");
-	m_samples.push_back("drum hi-hat");
-	m_samples.push_back("drum tom1");
-	m_samples.push_back("drum cymbal");
-	//m_samples.push_back("drum tom2");
-}
-
 GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev, int number):
   InstrumentGraph(game, audio, song, dev),
   m_tail(findFile("tail.svg")),
@@ -90,14 +45,16 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
   m_drums(dev->type == input::DevType::DRUMS),
-  m_track_index(m_instrumentTracks.end()),
   m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
 {
-	if(m_drums) {
-		initDrums();
-	} else {
-		initGuitar();
+	std::vector<unsigned> pitches;
+	for (auto const& [name, track]: song.instrumentTracks) {
+		pitches.clear();
+		for (auto const& lane: track.nm) pitches.push_back(lane.first);
+		m_tracks->add_track(name, {pitches.data(), pitches.size()});
 	}
+	if (!m_tracks->start(static_cast<std::size_t>(number)))
+		throw std::logic_error(m_drums ? "No drum tracks found" : "No guitar tracks found");
 	// Load 3D fret objects
 	m_fretObj.load(findFile("fret.obj"));
 	m_tappableObj.load(findFile("fret_tap.obj"));
@@ -105,34 +62,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
 	m_scoreText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_streakText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_pads = 5;
-	m_track_index = m_instrumentTracks.begin();
-	while (number--)
-		if (++m_track_index == m_instrumentTracks.end()) m_track_index = m_instrumentTracks.begin();
-	// Pick a nice default difficulty (note: the execution of || stops when true is returned)
-	difficulty(Difficulty::EASY) ||
-	difficulty(Difficulty::SUPAEASY) ||
-	difficulty(Difficulty::MEDIUM) ||
-	difficulty(Difficulty::AMAZING) ||
-	(difficultyAuto(), true);
-	updateNeck();
-	setupJoinMenu();
-}
-
-void GuitarGraph::setupJoinMenuDifficulty() {
-	ConfigItem::OptionList ol;
-	unsigned short cur = 0;
-	// Add difficulties to the option list
-	auto maxLevel = to_underlying(Difficulty::COUNT);
-	for (int level = 0; level < maxLevel; ++level) {
-		if (difficulty(Difficulty(level), true)) {
-			ol.push_back(std::to_string(level));
-			if (Difficulty(level) == this->level()) cur = static_cast<unsigned short>(ol.size()-1u);
-		}
-	}
-	m_selectedDifficulty = ConfigItem(ol); // Create a ConfigItem from the option list
-	m_selectedDifficulty.select(cur); // Set the selection to current level
-	m_menu.add(MenuOption("", _("Select difficulty"))).changer(m_selectedDifficulty); // MenuOption that cycles the options
-	m_menu.back().setDynamicName(m_difficultyOpt); // Set the title to be dynamic
+	finalizeTrackChange();
 }
 
 namespace {
@@ -148,124 +78,19 @@ namespace {
 	}
 }
 
-void GuitarGraph::setupJoinMenuDrums() {
-	setupJoinMenuDifficulty();
-	m_menu.add(MenuOption(_("Lefty-mode"), "")).changer(m_leftymode);
-	m_menu.back().setDynamicComment(m_leftyOpt);
+void GuitarGraph::finalizeTrackChange() {
+	auto search = m_neck ? instrument::Search::Keep : instrument::Search::Initial;
+	if (!selectDifficulty(search))
+		throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
+	m_neck = std::make_unique<Texture>(findFile(std::string(m_tracks->neck())));
+	setupJoinMenu();
+	if (search == instrument::Search::Keep) m_menu.select(1);
 }
 
-void GuitarGraph::setupJoinMenuGuitar() {
-	ConfigItem::OptionList ol;
-	unsigned short cur = 0;
-	// Add tracks to option list
-	for (InstrumentTracksConstPtr::const_iterator it = m_instrumentTracks.begin(); it != m_instrumentTracks.end(); ++it) {
-		ol.push_back(it->first);
-		if (m_track_index->first == it->first) cur = static_cast<unsigned short>(ol.size() - 1); // Find the index of current track
-	}
-	m_selectedTrack = ConfigItem(ol); // Create a ConfigItem from the option list
-	m_selectedTrack.select(cur); // Set the selection to current track
-	m_menu.add(MenuOption("", _("Select track"))).changer(m_selectedTrack); // MenuOption that cycles the options
-	m_menu.back().setDynamicName(m_trackOpt); // Set the title to be dynamic
-	setupJoinMenuDifficulty();
-	m_menu.add(MenuOption(_("Lefty-mode"), "")).changer(m_leftymode);
-	m_menu.back().setDynamicComment(m_leftyOpt);
-}
-
-void GuitarGraph::setupJoinMenu() {
-	m_menu.clear();
-	updateJoinMenu();
-	// Populate root menu
-	m_menu.add(MenuOption(_("Ready!"), _("Start performing!")));
-	if(m_drums) {
-		setupJoinMenuDrums();
-	} else {
-		setupJoinMenuGuitar();
-	}
-	m_menu.add(MenuOption(_("Quit"), _("Exit to song browser"))).screen("Songs");
-}
-
-void GuitarGraph::updateJoinMenu() {
-	m_trackOpt = getTrack();
-	m_difficultyOpt =  getDifficultyString();
-	std::string s("\n (");
-	std::string le = m_leftymode.b() ? _("ON") : _("OFF");
-	m_leftyOpt = _("Toggle lefty-mode") + s + le + ")";
-}
-
-/// Load the appropriate neck texture
-void GuitarGraph::updateNeck() {
-	// TODO: Optimize with texture cache
-	std::string index = m_track_index->first;
-	if (index == TrackName::DRUMS) m_neck = std::make_unique<Texture>(findFile("drumneck.svg"));
-	else if (index == TrackName::KEYBOARD) m_neck = std::make_unique<Texture>(findFile("guitarneck.svg"));
-	else if (index == TrackName::BASS) m_neck = std::make_unique<Texture>(findFile("bassneck.svg"));
-	else m_neck = std::make_unique<Texture>(findFile("guitarneck.svg"));
-}
-
-/// Cycle through the different tracks
-void GuitarGraph::changeTrack(int dir) {
-	if (dir >= 0) {
-		if (++m_track_index == m_instrumentTracks.end()) m_track_index = m_instrumentTracks.begin();
-	} else {
-		if (m_track_index == m_instrumentTracks.begin()) m_track_index = m_instrumentTracks.end();
-		--m_track_index;
-	}
-	difficultyAuto(true);
-	updateNeck();
-	setupJoinMenu();  // Reset menu as difficulties might have changed
-	m_menu.select(1); // Restore selection to the track item
-}
-
-/// Set specific track
-void GuitarGraph::setTrack(const std::string& track) {
-	InstrumentTracksConstPtr::const_iterator it = m_instrumentTracks.find(track);
-	if (it != m_instrumentTracks.end()) m_track_index = it;
-	difficultyAuto(true);
-	updateNeck();
-	setupJoinMenu();  // Reset menu as difficulties might have changed
-	m_menu.select(1); // Restore selection to the track item
-}
-
-/// Get the trackname string
-std::string GuitarGraph::getTrack() const {
-	return _(m_track_index->first.c_str());
-}
-
-/// Get the difficulty as displayable string
-std::string GuitarGraph::getDifficultyString() const {
-	return _(GuitarEngine::difficultyName(level()));
-}
-
-/// Get a string id for track and difficulty
-std::string GuitarGraph::getModeId() const {
-	return m_track_index->first + " - " + GuitarEngine::difficultyName(level());
-}
-
-/// Cycle through difficulties
-void GuitarGraph::changeDifficulty(int dir) {
-	auto maxLevel = to_underlying(Difficulty::COUNT);
-	auto currentLevel = to_underlying(this->level());
-	for (int level = ((int)this->level() + dir) % maxLevel; level != currentLevel;
-	  level = (level+dir) % maxLevel)
-		if (difficulty(Difficulty(level))) return;
-}
-
-/// Find an initial difficulty level to use
-void GuitarGraph::difficultyAuto(bool tryKeep) {
-	if (tryKeep && difficulty(Difficulty(level()))) return;
-	auto maxLevel = to_underlying(Difficulty::COUNT);
-	for (int level = 0; level < maxLevel; ++level) if (difficulty(Difficulty(level))) return;
-	throw std::runtime_error("No difficulty levels found for track " + m_track_index->first);
-}
-
-/// Attempt to use a given difficulty level
-bool GuitarGraph::difficulty(Difficulty level, bool check_only) {
-	InstrumentTrack const& track = *m_track_index->second;
-	// Check if the difficulty level is available
-	if (!GuitarEngine::hasDifficulty(track, level)) return false;
-	if (check_only) return true;
-	if (!m_engine.setDifficulty(track, level)) return false;
-	m_recorder->chart(m_track_index->first, static_cast<unsigned>(to_underlying(level)));
+bool GuitarGraph::selectLevel(int level) {
+	auto const& track = m_song.instrumentTracks.at(std::string(m_tracks->current()));
+	if (!m_engine.setDifficulty(track, Difficulty(level))) return false;
+	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
 	return true;
 }
 
@@ -291,13 +116,7 @@ void GuitarGraph::engine() {
 		if (control.flash) m_effects->flash_button(control.panel);
 		applyMenu(control);
 		if (control.dispatch == instrument::Dispatch::Adjust) {
-			// See if anything changed
-			if (!m_drums && m_selectedTrack.so() != m_track_index->first) setTrack(m_selectedTrack.so());
-			else if (std::stoi(m_selectedDifficulty.so()) != to_underlying(level()))
-				difficulty(Difficulty(std::stoi(m_selectedDifficulty.so())));
-			else if (m_rejoin.b()) { unjoin(); m_engine.resetScore(); m_recorder->rejoin(); setupJoinMenu(); m_dev->pushEvent(input::Event()); /* FIXME: HACK! */ }
-			// Sync menu items & captions
-			updateJoinMenu();
+			adjustSelection();
 			break;
 		}
 		if (control.dispatch == instrument::Dispatch::Reopen) {
@@ -318,10 +137,10 @@ void GuitarGraph::engine() {
 void GuitarGraph::saveReport() {
 	std::vector<recording::Chart> charts;
 	for (auto const& c: m_recorder->charts()) {
-		auto it = m_instrumentTracks.find(std::string(c.track));
-		if (it == m_instrumentTracks.end()) continue;
+		auto it = m_song.instrumentTracks.find(std::string(c.track));
+		if (it == m_song.instrumentTracks.end()) continue;
 		recording::Chart chart;
-		for (auto const& [pitch, notes]: it->second->nm) {
+		for (auto const& [pitch, notes]: it->second.nm) {
 			if (!c.includes(pitch)) continue;
 			auto lane = instrument::lane(pitch, notes.size());
 			auto* span = lane.notes.data();
@@ -360,7 +179,7 @@ void GuitarGraph::onChordPassed(double time) {
 
 void GuitarGraph::onMiss(int fret) {
 	if (fret < 0) fret = static_cast<int>(std::rand());
-	m_audio.playSample(m_samples[unsigned(fret) % m_samples.size()]);
+	m_audio.playSample(std::string(instrument::miss_sample(m_drums, static_cast<unsigned>(fret))));
 }
 
 void GuitarGraph::onFlame(unsigned fret) { m_effects->ignite(fret); }

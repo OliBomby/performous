@@ -40,7 +40,6 @@ struct InstrumentTrack {
 
 // keep these ones
 typedef std::map<std::string, InstrumentTrack, CompInstrumentTrack> InstrumentTracks;
-typedef std::map<std::string, InstrumentTrack const*, CompInstrumentTrack> InstrumentTracksConstPtr; // this one really needed ? can't we save only the map key for comparison ?
 
 static inline bool isTrackInside(InstrumentTracks const& track_map, std::string const& name) {
 	return track_map.find(name) != track_map.end();

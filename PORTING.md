@@ -54,7 +54,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   the video queue, presentation timing and seek coordination. Singer
   layout, lyric timing, syllable animation and line ranks are in Rust.
   Rust handles join timing, inactivity, countdowns, pause menu transitions,
-  popup animation, score display and instrument menu layout.
+  popup animation, score display and instrument menu layout. It routes
+  dance and band events, filters instrument tracks, selects difficulties
+  and chooses neck textures, miss sounds and scoreboard labels. The host
+  still binds the menu items to settings and passes song lanes to Rust.
 * Rust computes practice notation, captions and meter positions. It selects
   drum samples, parses device strings, matches and assigns audio devices,
   builds the device grid and verifies opened channels. The host enumerates
@@ -450,7 +453,12 @@ native host and leak detection disabled for GUI runs.
 * The three instrument menus matched all 114 sampled frames, including
   keyboard hints, changing selections and switching to the pause menu.
   On replay, 300 gameplay frames and their scores matched. Saved game
-  reports also matched after excluding wall clock measurements.
+  reports also matched after excluding wall clock measurements. After
+  moving input routing and track selection, another run included actual
+  queued dance presses and releases, menu changes, left-handed play and
+  MIDI drums. The 300 frames, scores and 4,208 recorded events matched.
+  Backward guitar difficulty changes at the lowest level now wrap instead
+  of looping indefinitely on negative C++ remainders.
 * Invalid model indices and invalid SVG dimensions now fail before
   accessing pixel or vertex storage. Without a random background the
   playlist and song screens can continue drawing. On macOS, migration
