@@ -108,3 +108,71 @@ fn camera_replaces_pending_frames_preserves_bgr_and_aligns_rows_for_upload() {
     assert!(!c.sleep());
     assert!(!c.running());
 }
+
+#[test]
+fn texture_strips_match_the_glm_reference_for_all_layout_modes() {
+    use performous_core::textures::ffi::{Anchor, Layout, Sizing, Uv};
+    let mut state = 42u32;
+    let mut sample = || {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        ((state >> 16) as i32 - 32768) as f32 / 19435.
+    };
+    let mut hash = 14695981039346656037u64;
+    let mut mix = |value: f32| {
+        hash = (hash ^ u64::from(value.to_bits())).wrapping_mul(1099511628211);
+    };
+    let modes = [
+        Sizing::Width,
+        Sizing::Height,
+        Sizing::Inside,
+        Sizing::Outside,
+        Sizing::Stretch,
+    ];
+    let anchors = [Anchor::Center, Anchor::Start, Anchor::End];
+    let virtual_height = 720. / 1280.;
+    for i in 0..10000 {
+        let mut d = Layout {
+            aspect: 2. + sample(),
+            x: sample(),
+            y: sample(),
+            width: 0.,
+            height: 0.,
+            screen: anchors[i / 5 % 3],
+            horizontal: anchors[i / 15 % 3],
+            vertical: anchors[i / 45 % 3],
+        };
+        d.resize(modes[i % 5], 2. + sample(), 2. + sample());
+        let uv = Uv {
+            left: sample(),
+            top: sample(),
+            right: sample(),
+            bottom: sample(),
+        };
+        let matrix: [f32; 9] = std::array::from_fn(|_| sample());
+        let strip = d.quad(
+            virtual_height,
+            uv,
+            i % 3 == 1,
+            if i % 3 == 2 { &matrix } else { &[] },
+        );
+        for value in [
+            d.aspect,
+            d.width,
+            d.height,
+            d.left(),
+            d.top(virtual_height),
+            f32::from(strip.repeating),
+        ] {
+            mix(value);
+        }
+        for vertex in strip.vertices {
+            for value in vertex.position.into_iter().chain(vertex.uv) {
+                mix(value);
+            }
+            assert_eq!(vertex.color, [1.; 4]);
+            assert_eq!(vertex.normal, [0.; 3]);
+        }
+    }
+    // d7ed6e21 Dimensions and GLM matrix * vec3 with the same input sequence.
+    assert_eq!(hash, 0x26fb8f92b2c1f4e6);
+}

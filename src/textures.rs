@@ -1,6 +1,7 @@
 //! One decoder serves ordered texture requests. A cancelled request can never
 //! deliver its pixels to a later texture, including one with the same filename.
 mod camera;
+mod geometry;
 pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
 use std::collections::BTreeMap;
@@ -9,6 +10,51 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "textures")]
 pub mod ffi {
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Anchor {
+        Center,
+        Start,
+        End,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Sizing {
+        Width,
+        Height,
+        Inside,
+        Outside,
+        Stretch,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Layout {
+        aspect: f32,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        horizontal: Anchor,
+        vertical: Anchor,
+        screen: Anchor,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Uv {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Vertex {
+        position: [f32; 3],
+        uv: [f32; 2],
+        normal: [f32; 3],
+        color: [f32; 4],
+    }
+    #[derive(Debug)]
+    struct Quad {
+        vertices: [Vertex; 4],
+        repeating: bool,
+    }
+
     #[namespace = "pix"]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum Format {
@@ -37,6 +83,11 @@ pub mod ffi {
         format: Format,
     }
     extern "Rust" {
+        fn resize(self: &mut Layout, sizing: Sizing, width: f32, height: f32);
+        fn left(self: &Layout) -> f32;
+        fn top(self: &Layout, virtual_height: f32) -> f32;
+        fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
+
         type Camera;
         fn camera() -> Box<Camera>;
         fn pause(self: &Camera, paused: bool);

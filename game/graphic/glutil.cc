@@ -20,13 +20,17 @@ namespace glutil {
 	}
 
 	void VertexArray::draw(GLint mode) {
-		GLErrorChecker glerror("VertexArray::draw");
-		if (empty()) return;
+		drawVertices(mode, m_vertices.data(), size());
+	}
 
-		glBufferData(GL_ARRAY_BUFFER, stride() * size(), &m_vertices.front(), GL_DYNAMIC_DRAW);
+	void VertexArray::drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count) {
+		GLErrorChecker glerror("VertexArray::draw");
+		if (!count) return;
+
+		glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stride()) * count, vertices, GL_DYNAMIC_DRAW);
 
 		glerror.check("draw arrays");
-		glDrawArrays(mode, 0, size());
+		glDrawArrays(mode, 0, count);
 	}
 
 	GLErrorChecker::GLErrorChecker(std::string const& info): info(info) {

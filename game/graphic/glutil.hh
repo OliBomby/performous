@@ -2,6 +2,7 @@
 
 
 #include "../color.hh"
+#include "performous-core/src/textures.rs.h"
 #include "glmath.hh"
 #include <epoxy/gl.h>
 #include <string>
@@ -12,14 +13,8 @@ namespace glutil {
 
 	GLintptr alignOffset(GLintptr offset);
 
-	// Note: if you reorder or otherwise change the contents of this, VertexArray::Draw() must be modified accordingly
-	struct VertexInfo {
-		glmath::vec3 vertPos = glmath::vec3(0.0f);
-		glmath::vec2 vertTexCoord = glmath::vec2(0.0f);
-		glmath::vec3 vertNormal = glmath::vec3(0.0f);
-		glmath::vec4 vertColor = glmath::vec4(1.0f);
-	};
-	
+	using VertexInfo = textures::Vertex;
+
 	// Uniform block structs
 	struct shaderMatrices {
 		glmath::mat4 projMatrix; // 0 --- Equals vec4[4].
@@ -79,16 +74,19 @@ namespace glutil {
 	class VertexArray {
 	private:
 		std::vector<VertexInfo> m_vertices;
-		VertexInfo m_vert;
+		static constexpr VertexInfo defaultVertex() {
+			return {{}, {}, {}, {1.0f, 1.0f, 1.0f, 1.0f}};
+		}
+		VertexInfo m_vert = defaultVertex();
 	public:
 		VertexArray& vertex(float x, float y, float z = 0.0f) {
 			return vertex(glmath::vec3(x, y, z));
 		}
 
 		VertexArray& vertex(glmath::vec3 const& v) {
-			m_vert.vertPos = v;
+			m_vert.position = {v.x, v.y, v.z};
 			m_vertices.push_back(m_vert);
-			m_vert = VertexInfo();
+			m_vert = defaultVertex();
 			return *this;
 		}
 
@@ -97,7 +95,7 @@ namespace glutil {
 		}
 
 		VertexArray& normal(glmath::vec3 const& v) {
-			m_vert.vertNormal = v;
+			m_vert.normal = {v.x, v.y, v.z};
 			return *this;
 		}
 
@@ -106,16 +104,17 @@ namespace glutil {
 		}
 
 		VertexArray& texCoord(glmath::vec2 const& v) {
-			m_vert.vertTexCoord = v;
+			m_vert.uv = {v.x, v.y};
 			return *this;
 		}
 
 		VertexArray& color(glmath::vec4 const& v) {
-			m_vert.vertColor = v;
+			m_vert.color = {v.x, v.y, v.z, v.w};
 			return *this;
 		}
 
 		void draw(GLint mode = GL_TRIANGLE_STRIP);
+		static void drawVertices(GLint mode, VertexInfo const* vertices, GLsizei count);
 
 		bool empty() const {
 			return m_vertices.empty();

@@ -13,84 +13,47 @@
 #include <string>
 #include <vector>
 
-/// class for geometry stuff
+/// Fluent adapter for screen code that still constructs rectangles in C++.
 class Dimensions {
-  public:
-	/** Initialize with aspect ratio but no size, centered at screen center. **/
-	Dimensions(float ar_ = 0.0f): m_ar(ar_), m_x(), m_y(), m_w(), m_h(), m_xAnchor(), m_yAnchor(), m_screenAnchor() {}
-	/** Initialize with top-left corner and width & height **/
-	Dimensions(float x1, float y1, float w, float h): m_ar(), m_x(x1), m_y(y1), m_w(w), m_h(h), m_xAnchor(XAnchor::LEFT), m_yAnchor(YAnchor::TOP), m_screenAnchor() {}
-	/// sets middle
-	Dimensions& middle(float x = 0.0f) { m_x = x; m_xAnchor = XAnchor::MIDDLE; return *this; }
-	/// sets left
-	Dimensions& left(float x = 0.0f) { m_x = x; m_xAnchor = XAnchor::LEFT; return *this; }
-	/// sets right
-	Dimensions& right(float x = 0.0f) { m_x = x; m_xAnchor = XAnchor::RIGHT; return *this; }
-	/// sets center
-	Dimensions& center(float y = 0.0f) { m_y = y; m_yAnchor = YAnchor::CENTER; return *this; }
-	/// sets top
-	Dimensions& top(float y = 0.0f) { m_y = y; m_yAnchor = YAnchor::TOP; return *this; }
-	/// sets bottom
-	Dimensions& bottom(float y = 0.0f) { m_y = y; m_yAnchor = YAnchor::BOTTOM; return *this; }
-	/// reset aspect ratio and switch to fixed width mode
-	Dimensions& ar(float ar) { m_ar = ar; return fixedWidth(m_w); }
-	/// fixes width
-	Dimensions& fixedWidth(float w) { m_w = w; m_h = w / m_ar; return *this; }
-	/// fixes height
-	Dimensions& fixedHeight(float h) { m_w = h * m_ar; m_h = h; return *this; }
-	/// fits inside
-	Dimensions& fitInside(float w, float h) { if (w / h > m_ar) fixedHeight(h); else fixedWidth(w); return *this; }
-	/// fits outside
-	Dimensions& fitOutside(float w, float h) { if (w / h > m_ar) fixedWidth(w); else fixedHeight(h); return *this; }
-	/// stretches dimensions
-	Dimensions& stretch(float w, float h) { m_w = w; m_h = h; m_ar = w / h; return *this; }
-	/// sets screen center
-	Dimensions& screenCenter(float y = 0.0f) { m_screenAnchor = YAnchor::CENTER; center(y); return *this; }
-	/// sets screen top
-	Dimensions& screenTop(float y = 0.0f) { m_screenAnchor = YAnchor::TOP; top(y); return *this; }
-	/// sets screen bottom
-	Dimensions& screenBottom(float y = 0.0f) { m_screenAnchor = YAnchor::BOTTOM; bottom(y); return *this; }
-	/// move the object without affecting anchoring
-	Dimensions& move(float x, float y) { m_x += x; m_y += y; return *this; }
-	/// returns ar XXX
-	float ar() const { return m_ar; }
-	/// returns left
-	float x1() const {
-		switch (m_xAnchor) {
-		  case XAnchor::LEFT: return m_x;
-		  case XAnchor::MIDDLE: return m_x - 0.5f * m_w;
-		  case XAnchor::RIGHT: return m_x - m_w;
-		}
-		throw std::logic_error("Unknown value in Dimensions::m_xAnchor");
+	using Anchor = textures::Anchor;
+	using Sizing = textures::Sizing;
+	textures::Layout m_layout{};
+	Dimensions& size(Sizing mode, float w, float h) {
+		m_layout.resize(mode, w, h);
+		return *this;
 	}
-	/// returns top
-	float y1() const {
-		switch (m_yAnchor) {
-		  case YAnchor::TOP: return screenY() + m_y;
-		  case YAnchor::CENTER: return screenY() + m_y - 0.5f * m_h;
-		  case YAnchor::BOTTOM: return screenY() + m_y - m_h;
-		}
-		throw std::logic_error("Unknown value in Dimensions::m_yAnchor");
-	}
-	/// returns right
-	float x2() const { return x1() + w(); }
-	/// returns bottom
-	float y2() const { return y1() + h(); }
-	/// returns x center
-	float xc() const { return x1() + 0.5f * w(); }
-	/// returns y center
-	float yc() const { return y1() + 0.5f * h(); }
-	/// returns width
-	float w() const { return m_w; }
-	/// returns height
-	float h() const { return m_h; }
 
-  private:
-	float screenY() const;
-	float m_ar;
-	float m_x, m_y, m_w, m_h;
-	enum class XAnchor { MIDDLE, LEFT, RIGHT } m_xAnchor;
-	enum class YAnchor { CENTER, TOP, BOTTOM } m_yAnchor, m_screenAnchor;
+public:
+	Dimensions(float aspect = 0.0f) { m_layout.aspect = aspect; }
+	Dimensions(float x, float y, float w, float h):
+		m_layout{0.0f, x, y, w, h, Anchor::Start, Anchor::Start, Anchor::Center} {}
+
+	Dimensions& middle(float x = 0.0f) { m_layout.x = x; m_layout.horizontal = Anchor::Center; return *this; }
+	Dimensions& left(float x = 0.0f) { m_layout.x = x; m_layout.horizontal = Anchor::Start; return *this; }
+	Dimensions& right(float x = 0.0f) { m_layout.x = x; m_layout.horizontal = Anchor::End; return *this; }
+	Dimensions& center(float y = 0.0f) { m_layout.y = y; m_layout.vertical = Anchor::Center; return *this; }
+	Dimensions& top(float y = 0.0f) { m_layout.y = y; m_layout.vertical = Anchor::Start; return *this; }
+	Dimensions& bottom(float y = 0.0f) { m_layout.y = y; m_layout.vertical = Anchor::End; return *this; }
+	Dimensions& screenCenter(float y = 0.0f) { m_layout.screen = Anchor::Center; return center(y); }
+	Dimensions& screenTop(float y = 0.0f) { m_layout.screen = Anchor::Start; return top(y); }
+	Dimensions& screenBottom(float y = 0.0f) { m_layout.screen = Anchor::End; return bottom(y); }
+	Dimensions& move(float x, float y) { m_layout.x += x; m_layout.y += y; return *this; }
+	Dimensions& ar(float aspect) { m_layout.aspect = aspect; return fixedWidth(w()); }
+	Dimensions& fixedWidth(float width) { return size(Sizing::Width, width, 0.0f); }
+	Dimensions& fixedHeight(float height) { return size(Sizing::Height, 0.0f, height); }
+	Dimensions& fitInside(float w, float h) { return size(Sizing::Inside, w, h); }
+	Dimensions& fitOutside(float w, float h) { return size(Sizing::Outside, w, h); }
+	Dimensions& stretch(float w, float h) { return size(Sizing::Stretch, w, h); }
+	float ar() const { return m_layout.aspect; }
+	float x1() const { return m_layout.left(); }
+	float y1() const { return m_layout.top(virtH()); }
+	float x2() const { return x1() + w(); }
+	float y2() const { return y1() + h(); }
+	float xc() const { return x1() + 0.5f * w(); }
+	float yc() const { return y1() + 0.5f * h(); }
+	float w() const { return m_layout.width; }
+	float h() const { return m_layout.height; }
+	textures::Layout const& layout() const { return m_layout; }
 };
 
 /// texture coordinates
@@ -102,11 +65,7 @@ struct TexCoords {
 	/// constructor
 	TexCoords(float x1_ = 0.0f, float y1_ = 0.0f, float x2_ = 1.0f, float y2_ = 1.0f):
 	  x1(x1_), y1(y1_), x2(x2_), y2(y2_) {}
-	bool outOfBounds() const {
-		return test(x1) || test(y1) || test(x2) || test(y2);
-	}
-private:
-	static bool test(float x) { return x < 0.0f || x > 1.0f; }
+	textures::Uv uv() const { return {x1, y1, x2, y2}; }
 };
 
 Shader& getShader(Window&, std::string const& name);
@@ -129,6 +88,7 @@ template <GLenum Type> class OpenGLTexture {
 	/// draw a subsection of the orig dimensions, cropping by tex
 	void drawCropped(Window&, Dimensions const& orig, TexCoords const& tex) const;
   private:
+	void drawQuad(Window& window, textures::Quad const& quad) const;
 	GLuint m_id;
 };
 
@@ -149,61 +109,27 @@ class UseTexture {
 	UseShader m_shader;
 };
 
-template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex) const {
+template <GLenum Type> void OpenGLTexture<Type>::drawQuad(Window& window, textures::Quad const& quad) const {
 	glutil::GLErrorChecker glerror("OpenGLTexture::draw()");
-	glutil::VertexArray va;
-
 	UseTexture texture(window, *this);
 	glerror.check("texture");
-
-	// The texture wraps over at the edges (repeat)
-	const bool repeating = tex.outOfBounds();
-	glTexParameterf(type(), GL_TEXTURE_WRAP_S, repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-	glTexParameterf(type(), GL_TEXTURE_WRAP_T, repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+	auto wrap = static_cast<GLfloat>(quad.repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+	glTexParameterf(type(), GL_TEXTURE_WRAP_S, wrap);
+	glTexParameterf(type(), GL_TEXTURE_WRAP_T, wrap);
 	glerror.check("repeat mode");
+	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
+}
 
-	va.texCoord(tex.x1, tex.y1).vertex(dim.x1(), dim.y1());
-	va.texCoord(tex.x2, tex.y1).vertex(dim.x2(), dim.y1());
-	va.texCoord(tex.x1, tex.y2).vertex(dim.x1(), dim.y2());
-	va.texCoord(tex.x2, tex.y2).vertex(dim.x2(), dim.y2());
-
-	va.draw();
+template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex) const {
+	drawQuad(window, dim.layout().quad(virtH(), tex.uv(), false, {}));
 }
 
 template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, Dimensions const& dim, TexCoords const& tex, glmath::mat3 const& matrix) const {
-	glutil::GLErrorChecker glerror("OpenGLTexture::draw()");
-	glutil::VertexArray va;
-
-	UseTexture texture(window, *this);
-	glerror.check("texture");
-
-	// The texture wraps over at the edges (repeat)
-	const bool repeating = tex.outOfBounds();
-	glTexParameterf(type(), GL_TEXTURE_WRAP_S, repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-	glTexParameterf(type(), GL_TEXTURE_WRAP_T, repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-	glerror.check("repeat mode");
-
-	auto const v0 = matrix * glmath::vec3(dim.x1(), dim.y1(), 1);
-	auto const v1 = matrix * glmath::vec3(dim.x2(), dim.y1(), 1);
-	auto const v2 = matrix * glmath::vec3(dim.x1(), dim.y2(), 1);
-	auto const v3 = matrix * glmath::vec3(dim.x2(), dim.y2(), 1);
-
-	va.texCoord(tex.x1, tex.y1).vertex(v0);
-	va.texCoord(tex.x2, tex.y1).vertex(v1);
-	va.texCoord(tex.x1, tex.y2).vertex(v2);
-	va.texCoord(tex.x2, tex.y2).vertex(v3);
-
-	va.draw();
+	drawQuad(window, dim.layout().quad(virtH(), tex.uv(), false, {glm::value_ptr(matrix), 9}));
 }
 
 template <GLenum Type> void OpenGLTexture<Type>::drawCropped(Window& window, Dimensions const& orig, TexCoords const& tex) const {
-	Dimensions dim(
-	  orig.x1() + tex.x1 * orig.w(),
-	  orig.y1() + tex.y1 * orig.h(),
-	  orig.w() * (tex.x2 - tex.x1),
-	  orig.h() * (tex.y2 - tex.y1)
-	);
-	draw(window, dim, tex);
+	drawQuad(window, orig.layout().quad(virtH(), tex.uv(), true, {}));
 }
 
 void updateTextures();
