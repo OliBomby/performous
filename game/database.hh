@@ -55,6 +55,7 @@ public: // methods for database management
 	void addPlayer(std::string const& name, std::string const& picture = "", std::optional<PlayerId> id = std::nullopt);
 	/**A facade for SongItems::addSong.*/
 	void addSong(std::shared_ptr<Song> s);
+	void setBroken(SongPtr const& song, bool broken) { m_songs.setBroken(song, broken); }
 	/**A facade for Hiscore::addHiscore.
 	 The ids will be looked up first by using the songs and current players data.
 	 */

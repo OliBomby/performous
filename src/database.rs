@@ -24,7 +24,7 @@ pub mod ffi {
         title: String,
         broken: bool,
     }
-    #[derive(Debug, Default, PartialEq, Eq)]
+    #[derive(Debug, Default, PartialEq, Eq, Clone)]
     struct Score {
         player: u32,
         song: u32,

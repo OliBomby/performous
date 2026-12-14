@@ -8,22 +8,13 @@
 #include <algorithm>
 #include <unicode/stsearch.h>
 
-void Players::load(saved::Records const& records) {
-	for (auto const& p: records.players) {
-		std::optional<PlayerId> id;
-		if (p.has_id) id = p.id;
-		addPlayer(std::string(p.name), std::string(p.picture), id);
-	}
+void Players::load(rust::Vec<saved::Player> players) {
+	for (auto const& player: m_profiles->restore(std::move(players))) resolvePicture(player);
 	filter_internal();
 }
 
 void Players::save(saved::Records& records) const {
-	auto entries = m_profiles->entries();
-	records.players.reserve(entries.size());
-	for (auto index: m_profiles->ordered()) {
-		auto const& p = entries.at(index);
-		records.players.push_back({p.id, true, p.name, p.picture});
-	}
+	records.players = m_profiles->saved_players();
 }
 
 void Players::update() {
@@ -44,13 +35,16 @@ std::optional<std::string> Players::lookup(PlayerId const& id) const {
 
 void Players::addPlayer(std::string const& name, std::string const& picture, std::optional<PlayerId> id) {
 	auto before = m_profiles->entries().size();
-	auto assigned = m_profiles->add(rust::String(name), rust::String(picture), id.has_value(), id.value_or(0));
-	if (!picture.empty() && m_profiles->entries().size() != before) {
-		try {
-			m_picturePaths.emplace(assigned, findFile(fs::path("pictures") / picture));
-		} catch (std::runtime_error const& e) {
-			SpdLogger::error(LogSystem::DATABASE, "Error finding player picture for player {}, id={}, exception={}.", name, assigned, e.what());
-		}
+	m_profiles->add(rust::String(name), rust::String(picture), id.has_value(), id.value_or(0));
+	if (!picture.empty() && m_profiles->entries().size() != before) resolvePicture(m_profiles->entries().at(before));
+}
+
+void Players::resolvePicture(profiles::Profile const& player) {
+	if (player.picture.empty()) return;
+	try {
+		m_picturePaths.emplace(player.id, findFile(fs::path("pictures") / std::string(player.picture)));
+	} catch (std::runtime_error const& e) {
+		SpdLogger::error(LogSystem::DATABASE, "Error finding player picture for player {}, id={}, exception={}.", std::string(player.name), player.id, e.what());
 	}
 }
 

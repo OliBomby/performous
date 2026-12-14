@@ -6,13 +6,11 @@ use std::collections::HashMap;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "highscores")]
 pub mod ffi {
-    struct Entry {
-        score: u32,
-        player: u32,
-        song: u32,
-        level: u16,
-        track: String,
-        timestamp: i64,
+    extern "C++" {
+        include!("performous-core/src/database.rs.h");
+        #[namespace = "saved"]
+        #[cxx_name = "Score"]
+        type Entry = crate::database::ffi::Score;
     }
     #[derive(Copy, Clone, Default)]
     struct Filter {
@@ -75,7 +73,8 @@ pub mod ffi {
         type History;
         fn history() -> Box<History>;
         fn entries(self: &History) -> &[Entry];
-        fn sorted(self: &History) -> Vec<usize>;
+        fn restore(self: &mut History, scores: Vec<Entry>, minimum: u32) -> Result<()>;
+        fn saved_scores(self: &History) -> Vec<Entry>;
         fn qualifies(
             self: &History,
             score: u32,
@@ -111,6 +110,21 @@ pub fn history() -> Box<History> {
 }
 
 impl History {
+    /// Admission must see file order, including ties and earlier top-sixteen scores.
+    pub fn restore(&mut self, scores: Vec<Entry>, minimum: u32) -> Result<(), String> {
+        for score in scores {
+            self.insert(score, minimum)?;
+        }
+        Ok(())
+    }
+
+    pub fn saved_scores(&self) -> Vec<Entry> {
+        self.sorted()
+            .into_iter()
+            .map(|i| self.entries[i].clone())
+            .collect()
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }

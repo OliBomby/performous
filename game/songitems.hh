@@ -22,6 +22,7 @@ public:
 	void save(saved::Records& records) const;
 	SongId addSongItem(std::string const& artist, std::string const& title, bool broken = false, std::optional<SongId> id = std::nullopt);
 	void addSong(SongPtr song);
+	void setBroken(SongPtr const& song, bool broken);
 	std::optional<SongId> lookup(SongPtr const& song) const { return song ? lookup(*song) : std::nullopt; }
 	std::optional<SongId> lookup(Song const& song) const;
 	SongId getSongId(SongPtr const& song) const;

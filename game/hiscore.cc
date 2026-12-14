@@ -36,8 +36,8 @@ void Hiscore::addHiscore(unsigned score, const PlayerId& playerid, SongId songid
 
 void Hiscore::addHiscore(HiscoreItem&& item) {
 	try {
-		m_hiscore->insert({item.score, item.playerid, item.songid, item.level, rust::String(item.track),
-			item.unixtime.count()}, config["game/highscore_minimum"].ui());
+		m_hiscore->insert({item.playerid, item.songid, rust::String(item.track), item.level,
+			item.unixtime.count(), item.score}, config["game/highscore_minimum"].ui());
 	} catch (rust::Error const& e) {
 		if (item.track.empty()) throw std::runtime_error(e.what());
 		throw std::logic_error(e.what());
@@ -74,18 +74,12 @@ std::vector<HiscoreItem> Hiscore::getHiscores(SongId songid) const {
 	return collect(*m_hiscore, m_hiscore->for_song(songid, currentLevel()));
 }
 
-void Hiscore::load(saved::Records const& records) {
-	for (auto const& entry: records.scores)
-		addHiscore({entry.score, entry.player, entry.song, entry.level, std::string(entry.track), std::chrono::seconds(entry.timestamp)});
+void Hiscore::load(rust::Vec<saved::Score> scores) {
+	m_hiscore->restore(std::move(scores), config["game/highscore_minimum"].ui());
 }
 
 void Hiscore::save(saved::Records& records) const {
-	auto entries = m_hiscore->entries();
-	records.scores.reserve(entries.size());
-	for (auto i: m_hiscore->sorted()) {
-		auto const& h = entries.at(i);
-		records.scores.push_back({h.player, h.song, h.track, h.level, h.timestamp, h.score});
-	}
+	records.scores = m_hiscore->saved_scores();
 }
 
 unsigned short Hiscore::currentLevel() const {

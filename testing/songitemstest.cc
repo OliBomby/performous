@@ -44,7 +44,8 @@ TEST_F(SongCatalog, LiveSongAndBrokenStateSurviveRescan) {
 	auto first = example();
 	items.addSong(first);
 	EXPECT_EQ(items.getSongId(first), 0u);
-	first->chart.broken = true;
+	items.setBroken(first, true);
+	EXPECT_TRUE(first->chart.broken);
 	auto second = example();
 	items.addSong(second);
 	EXPECT_EQ(items.size(), 1u);
@@ -60,7 +61,7 @@ TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
 	items.addSongItem("The Band", "Title", false, 7);
 	auto song = example();
 	items.addSong(song);
-	song->chart.broken = true;
+	items.setBroken(song, true);
 	saved::Records records;
 	items.save(records);
 	auto decoded = saved::decode(records.xml());
@@ -159,4 +160,23 @@ TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 	EXPECT_EQ("Song,LA", expression.second);
 	terms.setValue(ConfigItem::StringList{"The"});
 	EXPECT_EQ(original, keys());
+}
+
+TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
+	SongItems items;
+	auto playing = example();
+	items.addSong(playing);
+	auto next = example();
+	items.addSong(next);
+	items.setBroken(playing, true);
+	EXPECT_TRUE(playing->chart.broken);
+	EXPECT_FALSE(next->chart.broken);
+	saved::Records records;
+	items.save(records);
+	ASSERT_EQ(records.songs.size(), 1u);
+	EXPECT_FALSE(records.songs.at(0).broken);
+	items.setBroken(next, true);
+	saved::Records updated;
+	items.save(updated);
+	EXPECT_TRUE(updated.songs.at(0).broken);
 }

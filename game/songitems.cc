@@ -6,10 +6,6 @@
 #include <string_view>
 
 namespace {
-	bool isBroken(catalog::Record const& record) {
-		return record.song ? record.song->chart.broken : record.broken;
-	}
-
 	SongId insert(catalog::Catalog& songs, std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
 		auto [artistKey, titleKey] = UnicodeUtil::collate(artist, title);
 		try {
@@ -40,12 +36,14 @@ void SongItems::load(saved::Records const& records) {
 
 void SongItems::save(saved::Records& records) const {
 	std::shared_lock lock(m_mutex);
-	auto songs = m_catalog->records();
-	records.songs.reserve(songs.size());
-	for (auto i: m_catalog->ordered()) {
-		auto const& s = songs.at(i);
-		records.songs.push_back({s.id, s.artist, s.title, isBroken(s)});
-	}
+	records.songs = m_catalog->saved_songs();
+}
+
+void SongItems::setBroken(SongPtr const& song, bool broken) {
+	if (!song) return;
+	std::unique_lock lock(m_mutex);
+	song->chart.broken = broken;
+	m_catalog->set_broken(song, broken);
 }
 
 SongId SongItems::addSongItem(std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
@@ -58,9 +56,8 @@ void SongItems::addSong(SongPtr song) {
 	std::unique_lock lock(m_mutex);
 	auto id = match(*m_catalog, *song);
 	if (!id) id = insert(*m_catalog, std::string(song->chart.info.artist), std::string(song->chart.info.title), false, {});
-	bool broken = isBroken(m_catalog->find(*id).at(0));
-	song->chart.broken = broken;
-	if (!m_catalog->attach(*id, std::move(song), broken)) throw SongItemsException("Failed to link song");
+	song->chart.broken = m_catalog->find(*id).at(0).broken;
+	if (!m_catalog->attach(*id, std::move(song))) throw SongItemsException("Failed to link song");
 }
 
 std::optional<SongId> SongItems::lookup(Song const& song) const {

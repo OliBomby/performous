@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[cxx::bridge(namespace = "catalog")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/database.rs.h");
+        #[namespace = "saved"]
+        #[cxx_name = "Song"]
+        type SavedSong = crate::database::ffi::Song;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song = crate::playlist::ffi::Song;
@@ -35,7 +39,8 @@ pub mod ffi {
         type Catalog;
         fn new_catalog() -> Box<Catalog>;
         fn records(self: &Catalog) -> &[Record];
-        fn ordered(self: &Catalog) -> Vec<usize>;
+        fn saved_songs(self: &Catalog) -> Vec<SavedSong>;
+        fn set_broken(self: &mut Catalog, song: &SharedPtr<Song>, broken: bool);
         fn candidates(self: &Catalog, artist_bytes: usize, title_bytes: usize) -> &[usize];
         fn find(self: &Catalog, id: u32) -> &[Record];
         fn insert(
@@ -46,7 +51,7 @@ pub mod ffi {
             has_id: bool,
             requested: u32,
         ) -> Result<u32>;
-        fn attach(self: &mut Catalog, id: u32, song: SharedPtr<Song>, broken: bool) -> bool;
+        fn attach(self: &mut Catalog, id: u32, song: SharedPtr<Song>) -> bool;
         fn identify(self: &Catalog, song: &SharedPtr<Song>) -> Result<u32>;
     }
 }
@@ -129,7 +134,7 @@ impl Catalog {
         Ok(id)
     }
 
-    pub fn attach(&mut self, id: u32, song: SharedPtr<Song>, broken: bool) -> bool {
+    pub fn attach(&mut self, id: u32, song: SharedPtr<Song>) -> bool {
         let Some(&index) = self.by_id.get(&id) else {
             return false;
         };
@@ -139,9 +144,32 @@ impl Catalog {
         let record = &mut self.records[index];
         self.linked.remove(&(record.song.as_ptr() as usize, id));
         self.linked.insert((song.as_ptr() as usize, id));
-        record.broken = broken;
         record.song = song;
         true
+    }
+
+    /// Replaced songs can still be active on the singing screen. A change
+    /// on that old object must not affect a newer load of the same chart.
+    pub fn set_broken(&mut self, song: &SharedPtr<Song>, broken: bool) {
+        let address = song.as_ptr() as usize;
+        for &(_, id) in self.linked.range((address, 0)..=(address, u32::MAX)) {
+            self.records[self.by_id[&id]].broken = broken;
+        }
+    }
+
+    pub fn saved_songs(&self) -> Vec<ffi::SavedSong> {
+        self.by_id
+            .values()
+            .map(|&i| {
+                let record = &self.records[i];
+                ffi::SavedSong {
+                    id: record.id,
+                    artist: record.artist.clone(),
+                    title: record.title.clone(),
+                    broken: record.broken,
+                }
+            })
+            .collect()
     }
 
     pub fn identify(&self, song: &SharedPtr<Song>) -> Result<u32, &'static str> {

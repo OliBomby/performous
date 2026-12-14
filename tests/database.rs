@@ -94,3 +94,52 @@ fn failed_write_preserves_existing_database_and_removes_temporary_file() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn live_stores_move_legacy_profiles_and_scores_into_the_saved_order() {
+    use performous_core::database::ffi::{Player, Score};
+    use performous_core::{profiles::new_profiles, scores::history};
+    let mut profiles = new_profiles();
+    profiles.add("Existing".into(), "".into(), true, 1);
+    let admitted = profiles.restore(vec![
+        Player {
+            id: 5,
+            has_id: true,
+            name: "雪".into(),
+            picture: "雪.png".into(),
+        },
+        Player {
+            id: 5,
+            has_id: true,
+            name: "Duplicate".into(),
+            picture: "".into(),
+        },
+        Player {
+            name: "No ID".into(),
+            ..Player::default()
+        },
+    ]);
+    assert_eq!(admitted.len(), 3);
+    assert_eq!(admitted[0].picture, "雪.png");
+    let rows = profiles.saved_players();
+    assert_eq!(rows.iter().map(|p| p.id).collect::<Vec<_>>(), [1, 5, 6, 7]);
+    assert!(rows.iter().all(|p| p.has_id));
+    let mut scores = history();
+    let row = |player, score| Score {
+        player,
+        score,
+        track: "歌".into(),
+        ..Score::default()
+    };
+    scores
+        .restore(
+            vec![row(5, 3500), row(7, 1999), row(1, 5000), row(6, 5000)],
+            2000,
+        )
+        .unwrap();
+    assert_eq!(
+        scores.saved_scores(),
+        [row(1, 5000), row(6, 5000), row(5, 3500)]
+    );
+    assert!(scores.restore(vec![Score::default()], 0).is_err());
+}

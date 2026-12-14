@@ -18,6 +18,9 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/database.rs.h");
+        #[namespace = "saved"]
+        type Player = crate::database::ffi::Player;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -71,6 +74,8 @@ pub mod ffi {
 
         type Profiles;
         fn new_profiles() -> Box<Profiles>;
+        fn restore(self: &mut Profiles, players: Vec<Player>) -> &[Profile];
+        fn saved_players(self: &Profiles) -> Vec<Player>;
         fn add(
             self: &mut Profiles,
             name: String,
@@ -105,6 +110,31 @@ pub fn new_profiles() -> Box<Profiles> {
 }
 
 impl Profiles {
+    /// Only newly admitted profiles need native picture resolution.
+    pub fn restore(&mut self, players: Vec<ffi::Player>) -> &[Profile] {
+        let start = self.entries.len();
+        self.entries.reserve(players.len());
+        for player in players {
+            self.add(player.name, player.picture, player.has_id, player.id);
+        }
+        &self.entries[start..]
+    }
+
+    pub fn saved_players(&self) -> Vec<ffi::Player> {
+        self.by_id
+            .values()
+            .map(|&i| {
+                let profile = &self.entries[i];
+                ffi::Player {
+                    id: profile.id,
+                    has_id: true,
+                    name: profile.name.clone(),
+                    picture: profile.picture.clone(),
+                }
+            })
+            .collect()
+    }
+
     pub fn add(&mut self, name: String, picture: String, has_id: bool, requested: u32) -> u32 {
         self.dirty = true;
         let id = if has_id && !self.by_id.contains_key(&requested) {

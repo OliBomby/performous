@@ -44,7 +44,7 @@ TEST(Profiles, XmlRoundTrip) {
 	players.save(records);
 	auto decoded = saved::decode(records.xml());
 	Players loaded;
-	loaded.load(decoded);
+	loaded.load(std::move(decoded.players));
 	EXPECT_EQ(loaded.count(), 2u);
 	EXPECT_EQ(loaded.current().name, "A & B");
 	EXPECT_EQ(loaded.lookup(4u), "Summer 夏");
@@ -52,7 +52,7 @@ TEST(Profiles, XmlRoundTrip) {
 
 TEST(Profiles, EmptyPictureIsOptional) {
 	Players players;
-	players.load(saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)"));
+	players.load(saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)").players);
 	EXPECT_EQ(players.current().name, "Singer");
 	EXPECT_TRUE(players.current().picture.empty());
 }

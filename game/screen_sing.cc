@@ -162,7 +162,7 @@ void ScreenSing::activateMenu(bool decrease) {
 			getGame().activateScreen("Songs");
 			break;
 		case Action::Abort:
-			m_song->chart.broken = true;
+			m_database.setBroken(m_song, true);
 			[[fallthrough]];
 		case Action::Quit: getGame().activateScreen("Songs"); break;
 		default: break;
@@ -404,6 +404,7 @@ void ScreenSing::manageEvent(SDL_Event event) {
 			double time = m_audio.getPosition();
 			exit();
 			m_song->reload();
+			m_database.setBroken(m_song, m_song->chart.broken);
 			enter();
 			if (m_ready && cmd == Key::Reload) {
 				m_audio.pause();

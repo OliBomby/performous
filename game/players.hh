@@ -22,7 +22,7 @@ public:
 	Players& operator=(const Players&) = delete;
 	Players() = default;
 
-	void load(saved::Records const& records);
+	void load(rust::Vec<saved::Player> players);
 	void save(saved::Records& records) const;
 	void update();
 	std::optional<PlayerId> lookup(std::string const& name) const;
@@ -39,6 +39,7 @@ public:
 
 private:
 	void filter_internal();
+	void resolvePicture(profiles::Profile const& player);
 	rust::Box<profiles::Profiles> m_profiles = profiles::new_profiles();
 	std::map<PlayerId, fs::path> m_picturePaths;
 	std::string m_filter;

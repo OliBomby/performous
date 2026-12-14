@@ -19,9 +19,9 @@ void Database::load() {
 	try {
 		if (!exists(m_filename)) return;
 		auto records = saved::decode(readXmlText(m_filename));
-		m_players.load(records);
+		m_players.load(std::move(records.players));
 		m_songs.load(records);
-		m_hiscores.load(records);
+		m_hiscores.load(std::move(records.scores));
 		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_players.count(), m_songs.size(), m_hiscores.size(), m_filename);
 	} catch (std::exception const& e) {
 		m_loadFailed = true;

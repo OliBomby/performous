@@ -15,7 +15,7 @@ class Players;
 
 class Hiscore {
 public:
-	void load(saved::Records const& records);
+	void load(rust::Vec<saved::Score> scores);
 	void save(saved::Records& records) const;
 
 	/// Admission uses the configured minimum and the top 16 for this track and level.

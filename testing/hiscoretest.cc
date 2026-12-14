@@ -43,7 +43,7 @@ TEST_F(ScoreHistory, StoredFieldsSurviveXmlRoundTrip) {
 	scores.save(records);
 	auto decoded = saved::decode(records.xml());
 	Hiscore loaded;
-	loaded.load(decoded);
+	loaded.load(std::move(decoded.scores));
 	auto items = loaded.getHiscores(12);
 	ASSERT_EQ(items.size(), 2u);
 	EXPECT_EQ(items[0].track, "夏 & Rock");
