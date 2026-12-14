@@ -52,10 +52,20 @@ namespace {
 		std::filesystem::path path;
 		explicit TmpMidi(Bytes const& bytes) {
 			static std::atomic<unsigned> counter{0};
-			path = std::filesystem::temp_directory_path() / ("performous_midi_test_" + std::to_string(counter++) + ".mid");
+			// CTest can run each case in a separate process with its own
+			// counter. Claim the directory before writing the fixture.
+			auto root = std::filesystem::temp_directory_path();
+			do {
+				path = root / ("performous_midi_test_" + std::to_string(counter++));
+			} while (!std::filesystem::create_directory(path));
+			path /= "notes.mid";
 			std::ofstream(path, std::ios::binary).write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 		}
-		~TmpMidi() { std::error_code ec; std::filesystem::remove(path, ec); }
+		~TmpMidi() {
+			std::error_code ec;
+			std::filesystem::remove(path, ec);
+			std::filesystem::remove(path.parent_path(), ec);
+		}
 	};
 }
 
