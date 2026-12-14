@@ -51,8 +51,11 @@ The most recent completed changes are as follows.
 
 * `daf68930` moves the browser playlist popup and removes native menu
   callbacks from the path picker and playlist viewer. The Rust instrument
-  panel in `src/instrument/panel.rs` replaces the last native Menu instances.
+  panel in `1544e133` replaces the last native Menu instances.
   Keep the replay generation patch in sync with instrument and stage changes.
+* The Rust settings control owns live scalar values, both defaults, enum
+  names and option selection. The C++ adapter still exposes mutable typed
+  references and holds native strings, lists and UI descriptions.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
@@ -66,11 +69,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The instrument menu changes passed 242 Rust tests on stable, release and 1.88.
-Clippy passed with warnings denied. All 294 desktop tests passed on Linux,
+The live settings changes passed 244 Rust tests on stable, release and 1.88.
+Clippy passed with warnings denied. All 296 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 six decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 237 tests under Wine. A full desktop run of the
+Windows Rust suite passed 239 tests under Wine. A full desktop run of the
 changing-format song completed. The 620-block normal playback capture
 matched all 317,440 reference samples. Miri was unavailable. Wine is
 partial coverage. The later 512-song benchmark improved all eleven sort

@@ -1,8 +1,10 @@
 //! Schema, system defaults and user overrides in order of precedence.
+mod control;
 mod live;
 use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
+pub use control::{control, scalar};
 pub use live::{
     attenuate, difficulty, effect_volume, music_volume, normalize_songs, playlist_timeout, publish,
     round_trip, svg_lod,
@@ -60,6 +62,27 @@ pub mod ffi {
         value: Value,
         selection: usize,
     }
+    #[derive(Debug, Copy, Clone, Default, PartialEq)]
+    struct Scalar {
+        flag: bool,
+        integer: i32,
+        count: u16,
+        decimal: f32,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct Bounds {
+        minimum: f64,
+        maximum: f64,
+        step: f64,
+    }
+    #[derive(Debug, Default)]
+    struct Control {
+        current: Scalar,
+        system: Scalar,
+        factory: Scalar,
+        labels: Vec<String>,
+        selection: u16,
+    }
     extern "Rust" {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
@@ -76,9 +99,16 @@ pub mod ffi {
         fn apply(self: &mut Settings, xml: &str, layer: Layer) -> Result<Vec<String>>;
         fn finish(self: &mut Settings) -> DocumentData;
         fn save(path: &[u8], entries: &[Output]) -> Result<()>;
-        fn step_integer(value: i32, direction: i32, step: i32, min: i32, max: i32) -> i32;
-        fn step_float(value: f32, direction: i32, step: f32, min: f32, max: f32) -> f32;
-        fn step_option(selection: u16, direction: i32, count: usize) -> u16;
+        fn control(entry: &mut Entry) -> Control;
+        fn scalar(kind: &str, value: f64) -> Scalar;
+        fn number(self: &Scalar, kind: &str) -> f64;
+        fn notify(self: &Control, name: &str, kind: &str);
+        fn advance(self: &mut Control, kind: &str, direction: i32, bounds: Bounds, options: usize);
+        fn is_default(self: &Control, factory: bool) -> bool;
+        fn reset(self: &mut Control, factory: bool);
+        fn add_label(self: &mut Control, label: &str) -> u16;
+        fn select_label(self: &mut Control, label: &str) -> bool;
+        fn select_option(self: &mut Control, index: u16, count: usize);
         fn format_number(value: f64, multiplier: f64, step: f64) -> String;
         fn language_id(name: &str) -> u16;
     }

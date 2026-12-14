@@ -155,3 +155,65 @@ fn saved_settings_promote_the_selected_option_and_escape_values() {
     save(file, &[]).unwrap();
     assert!(!path.exists());
 }
+
+#[test]
+fn live_scalar_storage_preserves_both_defaults_and_native_widths() {
+    let mut loader = settings();
+    loader
+        .apply(include_str!("../data/config/schema.xml"), Layer::Schema)
+        .unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for mut entry in loader.finish().items {
+        let kind = entry.kind.as_str();
+        if !matches!(kind, "int" | "uint" | "bool" | "float") {
+            continue;
+        }
+        seen.insert(kind.to_owned());
+        let mut live = control(&mut entry);
+        assert!(live.is_default(true));
+        assert_eq!(live.current.number(&entry.kind), entry.current.numeric);
+        let bounds = Bounds {
+            minimum: entry.minimum,
+            maximum: entry.maximum,
+            step: entry.step,
+        };
+        live.advance(&entry.kind, 1, bounds, 0);
+        live.system = live.current;
+        live.advance(&entry.kind, -1, bounds, 0);
+        live.reset(false);
+        assert!(live.is_default(false));
+        live.reset(true);
+        assert_eq!(live.current.number(&entry.kind), entry.factory.numeric);
+    }
+    assert_eq!(
+        seen,
+        ["bool", "int", "uint", "float"].map(String::from).into()
+    );
+    assert_eq!(scalar("int", -119.0).integer, -119);
+    assert_eq!(scalar("float", 0.1).decimal, 0.1_f32);
+}
+
+#[test]
+fn live_option_lists_wrap_independently_of_clamped_enumerations() {
+    let mut live = Control::default();
+    let bounds = Bounds {
+        minimum: 0.,
+        maximum: 1.,
+        step: 1.,
+    };
+    assert_eq!(live.add_label("C"), 0);
+    assert_eq!(live.add_label("B"), 1);
+    assert_eq!(live.add_label("C"), 1);
+    assert!(!live.select_label("A"));
+    assert!(live.select_label("B"));
+    live.advance("uint", 1, bounds, 0);
+    assert_eq!(live.current.count, 1);
+    live.advance("option_list", -1, bounds, 3);
+    assert_eq!(live.selection, 2);
+    live.advance("option_list", 1, bounds, 3);
+    assert_eq!(live.selection, 0);
+    live.select_option(8, 2);
+    assert_eq!(live.selection, 1);
+    live.select_option(8, 0);
+    assert_eq!(live.selection, 8);
+}

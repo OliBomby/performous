@@ -1,83 +1,61 @@
 #include "configitem.hh"
 
 #include "i18n.hh"
-#include "util.hh"
-#include "performous-core/src/settings.rs.h"
-
 #include <fmt/format.h>
-#include <algorithm>
-#include <future>
-#include <iomanip>
 #include <stdexcept>
-#include <iostream>
-#include <cmath>
+#include <utility>
 
 ConfigItemMap config;
 
-ConfigItem::ConfigItem(bool bval)
-: m_type("bool"), m_value(bval) {
+ConfigItem::ConfigItem(settings::Entry entry):
+  m_step(entry.step), m_min(entry.minimum), m_max(entry.maximum), m_multiplier(entry.multiplier),
+  m_unit(entry.unit), m_keyName(entry.name), m_type(entry.kind),
+  m_shortDesc(entry.short_desc), m_longDesc(entry.long_desc), m_control(settings::control(entry)) {
+	if (m_type == "string" || m_type == "string_list" || m_type == "option_list") {
+		auto text = [&](settings::Value const& value) -> Text {
+			if (m_type == "string") return std::string(value.strings.at(0));
+			return StringList(value.strings.begin(), value.strings.end());
+		};
+		m_text = text(entry.current);
+		m_systemText = text(entry.system);
+		m_factoryText = text(entry.factory);
+	}
+	publish();
 }
 
-ConfigItem::ConfigItem(int ival)
-: m_type("int"), m_value(ival) {
-}
+ConfigItem::ConfigItem(bool value): m_type("bool") { m_control.current.flag = value; }
+ConfigItem::ConfigItem(int value): m_type("int") { m_control.current.integer = value; }
+ConfigItem::ConfigItem(unsigned short value): m_type("uint") { m_control.current.count = value; }
+ConfigItem::ConfigItem(float value): m_type("float") { m_control.current.decimal = value; }
+ConfigItem::ConfigItem(std::string value): m_type("string"), m_text(std::move(value)) {}
+ConfigItem::ConfigItem(OptionList opts): m_type("option_list"), m_text(std::move(opts)) {}
 
-ConfigItem::ConfigItem(unsigned short uival)
-: m_type("uint"), m_value(uival), m_sel() {
-}
-
-ConfigItem::ConfigItem(float fval)
-: m_type("float"), m_value(fval) {
-}
-
-ConfigItem::ConfigItem(std::string sval)
-: m_type("string"), m_value(sval) {
-}
-
-ConfigItem::ConfigItem(OptionList opts)
-: m_type("option_list"), m_value(opts) {
-}
-
-// Publish scalar changes on the UI thread, including initial import and
-// resets. Workers never borrow a value from the mutable configuration map.
 void ConfigItem::publish() const {
-	if (m_keyName.empty()) return;
-	if (auto value = std::get_if<unsigned short>(&m_value)) settings::publish(m_keyName, *value);
-	else if (auto value = std::get_if<float>(&m_value)) settings::publish(m_keyName, *value);
-	else if (auto value = std::get_if<bool>(&m_value)) settings::publish(m_keyName, *value);
+	m_control.notify(m_keyName, m_type);
 }
 
 ConfigItem& ConfigItem::incdec(int dir) {
-	if (m_type == "int") {
-		i() = settings::step_integer(i(), dir, std::get<int>(m_step), std::get<int>(m_min), std::get<int>(m_max));
-	} else if (m_type == "uint") {
-		ui() = static_cast<unsigned short>(settings::step_integer(ui(), dir, std::get<unsigned short>(m_step),
-			std::get<unsigned short>(m_min), std::get<unsigned short>(m_max)));
-	} else if (m_type == "float") {
-		f() = settings::step_float(f(), dir, std::get<float>(m_step), std::get<float>(m_min), std::get<float>(m_max));
-	} else if (m_type == "bool") {
-		b() = !b();
-	} else if (m_type == "option_list") {
-		m_sel = settings::step_option(m_sel, dir, ol().size());
-	}
+	m_control.advance(m_type, dir, {m_min, m_max, m_step}, m_type == "option_list" ? ol().size() : 0);
 	publish();
 	return *this;
 }
 
-bool ConfigItem::isDefault(bool factory) const {
-	return isDefaultImpl(factory ? m_factoryDefaultValue : m_defaultValue);
+void ConfigItem::reset(bool factory) {
+	m_control.reset(factory);
+	m_text = factory ? m_factoryText : m_systemText;
+	publish();
 }
 
-bool ConfigItem::isDefaultImpl(ConfigItem::Value const& defaultValue) const {
-	if (m_type == "bool") return std::get<bool>(m_value) == std::get<bool>(defaultValue);
-	if (m_type == "int") return std::get<int>(m_value) == std::get<int>(defaultValue);
-	if (m_type == "uint") return ui() == std::get<unsigned short>(defaultValue);
-	if (m_type == "float") return std::get<float>(m_value) == std::get<float>(defaultValue);
-	if (m_type == "string") return std::get<std::string>(m_value) == std::get<std::string>(defaultValue);
-	if (m_type == "string_list") return std::get<StringList>(m_value) == std::get<StringList>(defaultValue);
-	if (m_type == "option_list") {
-		return false;
-	}
+void ConfigItem::makeSystem() {
+	m_control.system = m_control.current;
+	m_systemText = m_text;
+}
+
+bool ConfigItem::isDefault(bool factory) const {
+	if (m_type == "option_list") return false;
+	if (m_type == "string" || m_type == "string_list") return m_text == (factory ? m_factoryText : m_systemText);
+	if (m_type == "bool" || m_type == "int" || m_type == "uint" || m_type == "float")
+		return m_control.is_default(factory);
 	throw std::logic_error("ConfigItem::is_default doesn't know type '" + m_type + "'");
 }
 
@@ -93,116 +71,90 @@ void ConfigItem::verifyType(std::string const& type) const {
 
 int& ConfigItem::i() {
 	verifyType("int");
-	return std::get<int>(m_value);
+	return m_control.current.integer;
 }
 int const& ConfigItem::i() const {
 	verifyType("int");
-	return std::get<int>(m_value);
+	return m_control.current.integer;
 }
 unsigned short& ConfigItem::ui() {
 	verifyType("uint");
-	return std::get<unsigned short>(m_value);
+	return m_control.current.count;
 }
 unsigned short const& ConfigItem::ui() const {
 	verifyType("uint");
-	return std::get<unsigned short>(m_value);
+	return m_control.current.count;
 }
 bool& ConfigItem::b() {
 	verifyType("bool");
-	return std::get<bool>(m_value);
+	return m_control.current.flag;
 }
 float& ConfigItem::f() {
 	verifyType("float");
-	return std::get<float>(m_value);
+	return m_control.current.decimal;
 }
 std::string& ConfigItem::s() {
 	verifyType("string");
-	return std::get<std::string>(m_value);
+	return std::get<std::string>(m_text);
 }
 std::string ConfigItem::s(std::string const& defaultValue) const {
 	verifyType("string");
 
-	auto const result = std::get<std::string>(m_value);
+	auto const result = std::get<std::string>(m_text);
 
 	return result.empty() ? defaultValue : result;
 }
 ConfigItem::StringList& ConfigItem::sl() {
 	verifyType("string_list");
-	return std::get<StringList>(m_value);
+	return std::get<StringList>(m_text);
 }
 ConfigItem::OptionList& ConfigItem::ol() {
 	verifyType("option_list");
-	return std::get<OptionList>(m_value);
+	return std::get<OptionList>(m_text);
 }
 std::string& ConfigItem::so() {
 	verifyType("option_list");
-	return std::get<OptionList>(m_value).at(m_sel);
+	return std::get<OptionList>(m_text).at(m_control.selection);
 }
 
 void ConfigItem::select(unsigned short index) {
 	verifyType("option_list");
-	m_sel = clamp<unsigned short>(index, 0, static_cast<unsigned short>(std::get<OptionList>(m_value).size()-1));
-}
-
-namespace {
-	template <typename T, typename VariantAll, typename VariantNum>
-	std::string numericFormat(VariantAll const& value, VariantNum const& multiplier, VariantNum const& step) {
-		return std::string(settings::format_number(std::get<T>(value), std::get<T>(multiplier), std::get<T>(step)));
-	}
+	m_control.select_option(index, ol().size());
 }
 
 std::string const ConfigItem::getValue() const {
-	if(m_getValue)
-		return m_getValue(*this);
-
-	if (m_type == "int") {
-		return numericFormat<int>(m_value, m_multiplier, m_step) + _(m_unit);
-	}
-	if (m_type == "uint") {
-		unsigned short val = ui();
-		if (val < m_enums.size())
-			return m_enums[val];
-		return numericFormat<unsigned short>(m_value, m_multiplier, m_step) + _(m_unit);
-	}
-	if (m_type == "float")
-		return numericFormat<float>(m_value, m_multiplier, m_step) + _(m_unit);
+	if (m_getValue) return m_getValue(*this);
+	if (m_type == "uint" && ui() < m_control.labels.size()) return getEnumName();
+	if (m_type == "int" || m_type == "uint" || m_type == "float")
+		return std::string(settings::format_number(m_control.current.number(m_type), m_multiplier, m_step)) + _(m_unit);
 	if (m_type == "bool")
-		return std::get<bool>(m_value) ? _("Enabled") : _("Disabled");
+		return m_control.current.flag ? _("Enabled") : _("Disabled");
 	if (m_type == "string")
-		return std::get<std::string>(m_value);
+		return std::get<std::string>(m_text);
 	if (m_type == "string_list") {
-		StringList const& sl = std::get<StringList>(m_value);
+		StringList const& sl = std::get<StringList>(m_text);
 		return sl.size() == 1 ? "{" + sl[0] + "}" : fmt::format(_("{:d} items"), sl.size());
 	}
 	if (m_type == "option_list")
-		return std::get<OptionList>(m_value).at(m_sel);
+		return std::get<OptionList>(m_text).at(m_control.selection);
 
 	throw std::logic_error("ConfigItem::getValue doesn't know type '" + m_type + "'");
 }
 
 void ConfigItem::addEnum(std::string const& name) {
 	verifyType("uint");
-	if (find(m_enums.begin(), m_enums.end(), name) == m_enums.end())
-		m_enums.push_back(name);
-
-	m_min = static_cast<unsigned short>(0);
-	m_max = static_cast<unsigned short>(m_enums.size() - 1);
-	m_step = static_cast<unsigned short>(1);
+	m_min = 0;
+	m_max = m_control.add_label(name);
+	m_step = 1;
 }
 
 void ConfigItem::selectEnum(std::string const& name) {
-	auto it = std::find(m_enums.begin(), m_enums.end(), name);
-	if (it == m_enums.end())
+	verifyType("uint");
+	if (!m_control.select_label(name))
 		throw std::runtime_error("Enum value " + name + " not found in " + m_shortDesc);
-	ui() = static_cast<unsigned short>(it - m_enums.begin());
 }
-
 
 std::string const ConfigItem::getEnumName() const {
-	unsigned short const& val = ui();
-	if (val < m_enums.size())
-		return m_enums[val];
-
-	return {};
+	auto index = ui();
+	return index < m_control.labels.size() ? std::string(m_control.labels[index]) : std::string();
 }
-

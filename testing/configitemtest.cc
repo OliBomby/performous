@@ -359,3 +359,51 @@ TEST(UnitTest_ConfigItem, publishesVolumeChangesAndResets) {
     EXPECT_EQ(90u, settings::music_volume(false));
     settings::publish("audio/music_volume", before);
 }
+
+TEST(UnitTest_ConfigItem, importsAndResetsLayeredValues) {
+    settings::Entry value{};
+    value.kind = "uint";
+    value.name = "test/selector";
+    value.step = 1;
+    value.maximum = 2;
+    value.labels.push_back("Low");
+    value.labels.push_back("Medium");
+    value.labels.push_back("High");
+    value.factory.numeric = 0;
+    value.system.numeric = 1;
+    value.current.numeric = 2;
+    ConfigItem item(std::move(value));
+    EXPECT_EQ("High", item.getValue());
+    EXPECT_FALSE(item.isDefault());
+    item.reset();
+    EXPECT_EQ("Medium", item.getValue());
+    EXPECT_TRUE(item.isDefault());
+    EXPECT_FALSE(item.isDefault(true));
+    ++item;
+    item.makeSystem();
+    item.reset(true);
+    EXPECT_EQ("Low", item.getEnumName());
+    EXPECT_TRUE(item.isDefault(true));
+    item.reset();
+    EXPECT_EQ("High", item.getEnumName());
+}
+
+TEST(UnitTest_ConfigItem, nativePathChangesPreserveFactoryAndSystemLists) {
+    settings::Entry paths{};
+    paths.kind = "string_list";
+    paths.factory.strings.push_back("base");
+    paths.system.strings.push_back("shared");
+    paths.current.strings.push_back("custom");
+    ConfigItem item(std::move(paths));
+    EXPECT_THAT(item.sl(), ElementsAre("custom"));
+    item.reset();
+    EXPECT_THAT(item.sl(), ElementsAre("shared"));
+    item.sl().push_back("local");
+    item.makeSystem();
+    item.reset(true);
+    EXPECT_THAT(item.sl(), ElementsAre("base"));
+    EXPECT_FALSE(item.isDefault());
+    item.reset();
+    EXPECT_THAT(item.sl(), ElementsAre("shared", "local"));
+    EXPECT_TRUE(item.isDefault());
+}

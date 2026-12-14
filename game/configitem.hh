@@ -1,5 +1,7 @@
 #pragma once
 
+#include "performous-core/src/settings.rs.h"
+
 #include <variant>
 #include <map>
 #include <string>
@@ -12,10 +14,8 @@ class ConfigItem {
   public:
 	using StringList = std::vector<std::string>; ///< a list of strings
 	using OptionList = std::vector<std::string>; ///< a list of string options
-	using Value = std::variant<bool, unsigned short, int, float, std::string, StringList>;
-	using NumericValue = std::variant<unsigned short, int, float>;
-
 	ConfigItem() = default;
+	explicit ConfigItem(settings::Entry entry);
 	explicit ConfigItem(bool bval);
 	explicit ConfigItem(int ival);
 	explicit ConfigItem(unsigned short uival);
@@ -41,27 +41,26 @@ class ConfigItem {
 	OptionList& ol(); ///< Access optionlist item
 	std::string& so(); ///< Access currently selected string option
 	void select(unsigned short index); ///< Set optionlist selected item index
-	void reset(bool factory = false) { setValue(factory ? m_factoryDefaultValue : m_defaultValue); } ///< Reset to default
-	void makeSystem() { m_defaultValue = m_value; } ///< Make current value the system default (used when saving system config)
+	void reset(bool factory = false); ///< Reset to default
+	void makeSystem(); ///< Make current value the system default (used when saving system config)
 	std::string const& getName() const { return m_keyName; } ///< get the name for this ConfigItem in the schema.
 	void setName(std::string const& name) { m_keyName = name; } ///< get the name for this ConfigItem in the schema.
 	std::string const& getShortDesc() const { return m_shortDesc; } ///< get the short description for this ConfigItem
 	void setDescription(std::string const& text) { m_shortDesc = text; }
 	std::string const& getLongDesc() const { return m_longDesc; } ///< get the long description for this ConfigItem
-	Value& value() { return m_value; }
-	const Value& value() const { return m_value; }
 	void setLongDescription(std::string const& text) { m_longDesc = text; }
-	void setValue(Value const& value) { m_value = value; publish(); }
-	void setDefaultValue(Value const& value) { m_defaultValue = value; }
-	void setFactoryDefaultValue(Value const& value) { m_factoryDefaultValue = value; }
+	void setValue(double value) { m_control.current = settings::scalar(m_type, value); publish(); }
+	void setValue(StringList value) { m_text = std::move(value); }
+	void setDefaultValue(double value) { m_control.system = settings::scalar(m_type, value); }
+	void setFactoryDefaultValue(double value) { m_control.factory = settings::scalar(m_type, value); }
 	std::string const getValue() const; ///< Get a human-readable representation of the current value
 	std::string const getOldValue() const { return m_oldValue; } ///< Get a human-readable representation of a previous value.
 	void setOldValue(std::string const& value) { m_oldValue = value; } ///< Store the current value before changing it, for later comparison.
 	void addEnum(std::string const& name); ///< Dynamically adds an enum to all values
 	void selectEnum(std::string const& name); ///< Set integer value by enum name
 	std::string const getEnumName() const; ///< Returns the selected enum option's text
-	std::vector<std::string>& getEnum() { return m_enums; }
-	unsigned short getSelection() const { return m_sel; }
+	std::vector<std::string> getEnum() const { return {m_control.labels.begin(), m_control.labels.end()}; }
+	unsigned short getSelection() const { return m_control.selection; }
 
 	void setGetValueFunction(std::function<std::string(ConfigItem const&)> f) { m_getValue = f; }
 
@@ -69,12 +68,11 @@ class ConfigItem {
 	void publish() const;
 	void verifyType(std::string const& t) const; ///< throws std::logic_error if t != type
 	ConfigItem& incdec(int dir); ///< Increment/decrement by dir steps (must be -1 or 1)
-	bool isDefaultImpl(Value const& defaultValue) const;
 
   public:
-	NumericValue m_step{1};
-	NumericValue m_min, m_max;
-	NumericValue m_multiplier;
+	double m_step{1};
+	double m_min{}, m_max{};
+	double m_multiplier{1};
 	std::string m_unit;
 
   private:
@@ -83,12 +81,12 @@ class ConfigItem {
 	std::string m_shortDesc;
 	std::string m_longDesc;
 
-	Value m_value; ///< The current value
-	Value m_factoryDefaultValue; ///< The value from config schema
-	Value m_defaultValue; ///< The value from config schema or system config
+	settings::Control m_control{};
+	// Paths and device rules may contain native bytes. Keep the mutable
+	// std::string references until their desktop consumers move to Rust.
+	using Text = std::variant<std::string, StringList>;
+	Text m_text, m_systemText, m_factoryText;
 	std::string m_oldValue; ///< A previous value, as output by getValue().
-	std::vector<std::string> m_enums; ///< Enum value titles
-	unsigned short m_sel = 0;
 	std::function<std::string(ConfigItem const&)> m_getValue;
 };
 

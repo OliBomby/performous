@@ -23,7 +23,7 @@ fs::path userConfFile;
 namespace {
 	std::string getValue_language(ConfigItem const& item) {
 		unsigned short autoLanguageType = 1337;
-		unsigned short val = LanguageToLanguageId(item.getEnumName()); // In the case of the language, val is the real value while m_value is the enum case for its cosmetic name.
+		unsigned short val = LanguageToLanguageId(item.getEnumName()); // In the case of the language, val is the real value while the selection is the enum case for its cosmetic name.
 		std::string languageName = (val != autoLanguageType) ? item.getEnumName() : "Auto";
 		return languageName;
 	}
@@ -31,9 +31,9 @@ namespace {
 		if (item.getName() != "audio/backend")
 			throw std::logic_error("getValue_audio_backend: item must be 'audio/backend' but is '" + item.getName() + "'");
 
-		static int val = std::get<unsigned short>(item.value());
-		if (val != std::get<unsigned short>(item.value()))
-			val = PaHostApiNameToHostApiTypeId(item.getEnumName()); // In the case of the audio backend, val is the real value while m_value is the enum case for its cosmetic name.
+		static int val = item.ui();
+		if (val != item.ui())
+			val = PaHostApiNameToHostApiTypeId(item.getEnumName()); // In the case of the audio backend, val is the real value while the selection is the enum case for its cosmetic name.
 		int hostApi = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(val));
 		std::string bendInfo{"Trying the selected Portaudio backend..."};
 		if (val != portaudio::AutoBackendType) {
@@ -155,44 +155,12 @@ namespace {
 		}
 	}
 
-	std::vector<std::string> strings(rust::Vec<rust::String> const& list) {
-		return {list.begin(), list.end()};
-	}
-
-	template <typename T>
-	void limits(ConfigItem& item, settings::Entry const& e) {
-		item.m_min = static_cast<T>(e.minimum);
-		item.m_max = static_cast<T>(e.maximum);
-		item.m_step = static_cast<T>(e.step);
-		item.m_multiplier = static_cast<T>(e.multiplier);
-		item.m_unit = std::string(e.unit);
-	}
-
 	void importSettings(settings::DocumentData data) {
 		configMenu = std::move(data.menus);
-		for (auto const& e: data.items) {
-			std::string name(e.name);
-			std::string type(e.kind);
+		for (auto& entry: data.items) {
+			std::string name(entry.name);
 			auto& item = config[name];
-			item.setName(name);
-			item.setType(type);
-			item.setDescription(std::string(e.short_desc));
-			item.setLongDescription(std::string(e.long_desc));
-			item.getEnum() = strings(e.labels);
-			if (type == "uint") limits<unsigned short>(item, e);
-			else if (type == "int") limits<int>(item, e);
-			else if (type == "float") limits<float>(item, e);
-			auto value = [&](settings::Value const& v) -> ConfigItem::Value {
-				if (type == "bool") return v.numeric != 0.0;
-				if (type == "uint") return static_cast<unsigned short>(v.numeric);
-				if (type == "int") return static_cast<int>(v.numeric);
-				if (type == "float") return static_cast<float>(v.numeric);
-				if (type == "string") return std::string(v.strings.at(0));
-				return strings(v.strings);
-			};
-			item.setFactoryDefaultValue(value(e.factory));
-			item.setDefaultValue(value(e.system));
-			item.setValue(value(e.current));
+			item = ConfigItem(std::move(entry));
 			if (name == "game/language") item.setGetValueFunction(getValue_language);
 			else if (name == "audio/backend") item.setGetValueFunction(getValue_audio_backend);
 		}

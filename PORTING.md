@@ -836,10 +836,37 @@ desktop tests passed on Linux release, ASan/UBSan and MinGW x64 under
 Wine. The sanitizer build also passed 100 rounds of the six reader tests
 and the 360-request library reload run.
 
+### Live configuration values
+
+The UI adapter retains the mutable references used by the desktop. Rust
+now stores and steps the active boolean, signed integer, unsigned integer
+and float slots at their original widths. The same control owns their
+system and factory values, dynamic labels and the independent option-list
+cursor. Worker threads still consume published scalar snapshots. The C++
+adapter handles translations, native path and device strings, lists and
+the OpenGL, language and audio changes that require host APIs.
+
+All 244 Rust tests passed on stable, release and 1.88. Clippy passed with
+warnings denied. Wine ran 239 Rust tests and a desktop song. All 296
+desktop tests passed on Linux release, ASan/UBSan and MinGW x64 under
+Wine. This includes switching between both levels of defaults after
+editing an enum and a native path list. The sanitizer build also passed
+the decoder repetition and library reload runs.
+
+The menu, folder and playlist replays matched 177 reference frames. A
+settings replay matched another 59 frames and four saved XML files,
+including a changed karaoke mode and reset. The same build matched 52
+duet/pause frames and all 414 instrument frames and state records. The
+620-block audio capture matched 317,440 samples. Four more alternating
+pairs on CPUs 4 and 5 matched 1,269,760 samples. The median of callback
+medians fell from 21.51 to 2.82 microseconds. The median of the four p95
+values rose from 37.55 to 40.18 microseconds, with two pairs faster and
+two slower. Callback tail latency still needs verification.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 294 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 296 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.
