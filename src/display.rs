@@ -1,5 +1,7 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
+mod window;
+pub use window::window_state;
 mod transforms;
 pub use transforms::{
     cover_transform, diagonal, hue_rotation, neck_transform, positioned, scale, star_transform,
@@ -19,6 +21,26 @@ pub mod ffi {
         y: i32,
         width: i32,
         height: i32,
+    }
+    #[derive(Debug)]
+    struct WindowState {
+        x: i32,
+        y: i32,
+        fullscreen: bool,
+        pending: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum WindowAction {
+        Ignore,
+        SavePosition,
+        Maximize,
+        Restore,
+    }
+    #[derive(Debug)]
+    struct Resize {
+        toggle: bool,
+        restore: bool,
+        update: bool,
     }
     #[derive(Debug, Default)]
     struct Placement {
@@ -121,6 +143,9 @@ pub mod ffi {
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
+        fn window_state() -> WindowState;
+        fn event(self: &mut WindowState, id: u8, mac: bool) -> WindowAction;
+        fn resize(self: &mut WindowState, fullscreen: bool) -> Resize;
         fn place(monitors: &[Rect], requested: Rect) -> Result<Placement>;
         fn drawable(width: i32, height: i32) -> Extent;
         fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;

@@ -145,7 +145,7 @@ void Window::start() {
 		}
 	}
 	SDL_SetWindowMinimumSize(screen.get(), 640, 360);
-	SDL_GetWindowPosition(screen.get(), &m_windowX, &m_windowY);
+	SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
 	// Dump some OpenGL info
 	std::string glVendor{reinterpret_cast<const char*>(glGetString(GL_VENDOR))};
 	std::string glVersion{reinterpret_cast<const char*>(glGetString(GL_VERSION))};
@@ -263,7 +263,7 @@ void Window::render(Game &game, std::function<void (void)> drawFunc) {
 	bool requested = config["graphic/stereo3d"].b();
 	auto type = config["graphic/stereo3dtype"].ui();
 	static bool warned = false;
-	auto stereo = display::stereo(requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"), type, m_fullscreen, warned);
+	auto stereo = display::stereo(requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"), type, m_state.fullscreen, warned);
 	if (stereo.warn) {
 		SpdLogger::warning(LogSystem::OPENGL, "Your GPU does not support Stereo3D mode (OpenGL extension ARB_viewport_array is required)");
 		game.flashMessage("Your GPU does not support Stereo3D mode");
@@ -345,39 +345,19 @@ void Window::swap() {
 }
 
 void Window::event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data2) {
-	switch (eventID) {
-		case SDL_WINDOWEVENT_MOVED:
-			setWindowPosition(data1, data2);
+	static_assert(SDL_WINDOWEVENT_SHOWN == 1 && SDL_WINDOWEVENT_MOVED == 4 &&
+		SDL_WINDOWEVENT_RESIZED == 5 && SDL_WINDOWEVENT_SIZE_CHANGED == 6 &&
+		SDL_WINDOWEVENT_MAXIMIZED == 8 && SDL_WINDOWEVENT_RESTORED == 9);
+	using display::WindowAction;
+	switch (m_state.event(eventID, Platform::currentOS() == Platform::HostOS::OS_MAC)) {
+		case WindowAction::SavePosition:
+			config["graphic/window_pos_x"].i() = data1;
+			config["graphic/window_pos_y"].i() = data2;
 			break;
-		case SDL_WINDOWEVENT_MAXIMIZED:
-			if (Platform::currentOS() == Platform::HostOS::OS_MAC) {
-				config["graphic/fullscreen"].b() = true;
-			}
-			else { m_needResize = true; }
-			break;
-		case SDL_WINDOWEVENT_RESTORED:
-			if (Platform::currentOS() == Platform::HostOS::OS_MAC) {
-				config["graphic/fullscreen"].b() = false;
-			}
-			else {
-				m_needResize = true;
-			}
-			break;
-		case SDL_WINDOWEVENT_SHOWN:
-			[[fallthrough]];
-		case SDL_WINDOWEVENT_SIZE_CHANGED:
-			[[fallthrough]];
-		case SDL_WINDOWEVENT_RESIZED:
-			m_needResize = true;
-			break;
-		default: break;
+		case WindowAction::Maximize: config["graphic/fullscreen"].b() = true; break;
+		case WindowAction::Restore: config["graphic/fullscreen"].b() = false; break;
+		case WindowAction::Ignore: break;
 	}
-}
-
-void Window::setWindowPosition(const Sint32& x, const Sint32& y)
-{
-	config["graphic/window_pos_x"].i() = x;
-	config["graphic/window_pos_y"].i() = y;
 }
 
 FBO& Window::getFBO() {
@@ -387,30 +367,25 @@ FBO& Window::getFBO() {
 	return *m_fbo;
 }
 
-void Window::setFullscreen() {
-	if (m_fullscreen == config["graphic/fullscreen"].b()) return;  // We are done here
-	m_fullscreen = config["graphic/fullscreen"].b();
-	SpdLogger::info(LogSystem::OPENGL, fmt::runtime("Toggle into {} MODE"), m_fullscreen ? "FULL SCREEN" : "WINDOWED");
-	auto ret = SDL_SetWindowFullscreen(screen.get(), (m_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0 ));
-	if (ret < 0) SpdLogger::error(LogSystem::OPENGL, "SDL_SetWindowFullscreen error code={}", ret);
-	// Resize window to old size and position (if windowed now)
-	if (!m_fullscreen) {
+void Window::resize() {
+	auto plan = m_state.resize(config["graphic/fullscreen"].b());
+	if (plan.toggle) {
+		SpdLogger::info(LogSystem::OPENGL, fmt::runtime("Toggle into {} MODE"), m_state.fullscreen ? "FULL SCREEN" : "WINDOWED");
+		auto ret = SDL_SetWindowFullscreen(screen.get(), (m_state.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0 ));
+		if (ret < 0) SpdLogger::error(LogSystem::OPENGL, "SDL_SetWindowFullscreen error code={}", ret);
+	}
+	if (plan.restore) {
 		int w = config["graphic/window_width"].i();
 		int h = config["graphic/window_height"].i();
-		SpdLogger::debug(LogSystem::OPENGL, "Restoring window size={}x{} at position={},{}", w, h, m_windowX, m_windowY);
+		SpdLogger::debug(LogSystem::OPENGL, "Restoring window size={}x{} at position={},{}", w, h, m_state.x, m_state.y);
 		SDL_SetWindowSize(screen.get(), w, h);
-		SDL_SetWindowPosition(screen.get(), m_windowX, m_windowY);
+		SDL_SetWindowPosition(screen.get(), m_state.x, m_state.y);
 	}
-}
-
-void Window::resize() {
-	setFullscreen();
-	if (!m_needResize) return;
-	m_needResize = false;
+	if (!plan.update) return;
 	// Get nominal window dimensions
 	int w, h;
 	SDL_GetWindowSize(screen.get(), &w, &h);
-	if (m_fullscreen) {
+	if (m_state.fullscreen) {
 		SDL_ShowCursor(SDL_DISABLE);
 		SDL_DisableScreenSaver();
 	} else {
@@ -418,7 +393,7 @@ void Window::resize() {
 		SDL_EnableScreenSaver();
 		config["graphic/window_width"].i() = w;
 		config["graphic/window_height"].i() = h;
-		SDL_GetWindowPosition(screen.get(), &m_windowX, &m_windowY);
+		SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
 	}
 	// Get actual resolution
 	int nativeW, nativeH;

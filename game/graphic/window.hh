@@ -39,7 +39,7 @@ class Window {
 	void swap();
 	/// Handle window events
 	void event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data2);
-	/// Resize window (contents) / toggle full screen according to config. Returns true if resized.
+	/// Resize window (contents) / toggle full screen according to config.
 	void resize();
 	/// take a screenshot
 	void screenshot();
@@ -67,8 +67,6 @@ class Window {
 	friend class Transform;
 	friend class ViewTrans;
 	friend struct ColorTrans;
-	void setWindowPosition(const Sint32& x, const Sint32& y);
-	void setFullscreen();
 	/// Setup everything for drawing a view.
 	/// @param num 0 = no stereo, 1 = left eye, 2 = right eye
 	void view(unsigned num);
@@ -83,15 +81,12 @@ class Window {
 	const GLuint vertTexCoord = 1;
 	const GLuint vertNormal = 2;
 	const GLuint vertColor = 3;
-	bool m_fullscreen = false;
-	bool m_needResize = true;
+	display::WindowState m_state = display::window_state();
 	static GLuint m_ubo;
 	static GLuint m_vao;
 	static GLuint m_vbo;
 	display::Transforms m_transforms = display::transforms();
 	std::unique_ptr<FBO> m_fbo;
-	int m_windowX = 0;
-	int m_windowY = 0;
 
 	// Careful, Shaders depends on SDL_Window, thus m_shaders need to be
 	// destroyed before screen (and thus be creater after)
