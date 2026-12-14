@@ -25,7 +25,7 @@ void ScreenPaths::exit() {
 }
 
 void ScreenPaths::manageEvent(SDL_Event event) {
-	m_menu.settingsKey(getGame(), menus::Style::Paths, event);
+	menuSettingsKey(getGame(), menus::Style::Paths, event);
 }
 
 void ScreenPaths::manageEvent(input::NavEvent const& ev) {

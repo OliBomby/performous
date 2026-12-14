@@ -1,6 +1,8 @@
 //! Menu navigation and the scrolling lists in the intro, path picker and playlist.
 //! A submenu is addressed by its path from the root, never by a pointer into
 //! the host's resizable vector of translated options.
+mod intro;
+
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "menus")]
 pub mod ffi {
@@ -8,6 +10,46 @@ pub mod ffi {
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Menu = crate::settings::ffi::Menu;
+    }
+
+    #[derive(Debug, Default)]
+    struct Caption {
+        name: String,
+        comment: String,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum ItemKind {
+        Group,
+        Screen,
+        Setting,
+    }
+    #[derive(Debug)]
+    struct IntroItem {
+        caption: Caption,
+        kind: ItemKind,
+        image: usize,
+        binding: usize,
+        screen: String,
+        enabled: bool,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum IntroAction {
+        Idle,
+        Pause,
+        Enter,
+        Activate,
+        Change,
+        Quit,
+    }
+    #[derive(Debug)]
+    struct IntroCommand {
+        action: IntroAction,
+        name: String,
+        binding: usize,
+        direction: i32,
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -73,9 +115,12 @@ pub mod ffi {
         type Intro;
         fn intro() -> Box<Intro>;
         fn start(self: &mut Intro, playback: bool) -> bool;
-        fn target(self: &mut Intro, selection: u32, depth: u32);
-        fn selection(self: &Intro) -> f64;
-        fn depth(self: &Intro) -> f64;
+        fn configure(self: &mut Intro, captions: [Caption; 4], sections: &[Menu]) -> Vec<String>;
+        fn items(self: &Intro) -> &[IntroItem];
+        fn selected(self: &Intro) -> usize;
+        fn level(self: &Intro) -> u32;
+        fn list(self: &Intro) -> Layout;
+        fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
         fn notice(self: &mut Intro, access: u32) -> bool;
         fn rotation(ticks: u32) -> f32;
         fn practice_action(button: NavButton) -> Action;
@@ -110,6 +155,8 @@ use crate::{animation::Animation, input::ffi::NavButton};
 use ffi::{Action, Layout, Row, SettingsKey, Shortcut, State, Style};
 
 pub struct Intro {
+    nav: State,
+    pages: Vec<Vec<ffi::IntroItem>>,
     first: bool,
     selection: Animation,
     depth: Animation,
@@ -119,6 +166,8 @@ pub struct Intro {
 
 pub fn intro() -> Box<Intro> {
     Box::new(Intro {
+        nav: state(),
+        pages: Vec::new(),
         first: true,
         selection: Animation::new(0.0, 10.0),
         depth: Animation::new(0.0, 3.0),
@@ -129,6 +178,7 @@ pub fn intro() -> Box<Intro> {
 
 impl Intro {
     pub fn start(&mut self, playback: bool) -> bool {
+        self.nav = state();
         self.selection = Animation::new(0.0, 10.0);
         self.depth = Animation::new(0.0, 3.0);
         std::mem::take(&mut self.first) && !playback

@@ -16,18 +16,16 @@ class Menu;
 
 typedef std::vector<MenuOption> MenuOptions;
 typedef std::function<void ()> MenuOptionCallback;
-typedef std::shared_ptr<Texture> MenuImage;
 
 /// Struct for menu options
 class MenuOption {
 public:
-	enum class Type { CLOSE_SUBMENU, OPEN_SUBMENU, CHANGE_VALUE, SET_AND_CLOSE, ACTIVATE_SCREEN, CALLBACK_FUNCTION } type;
+	enum class Type { CLOSE_SUBMENU, CHANGE_VALUE, SET_AND_CLOSE, ACTIVATE_SCREEN, CALLBACK_FUNCTION } type;
 
 	/// Construct a menu option. Default function is to close the menu.
 	/// @param nm Name (menu item title)
 	/// @param comm Comment
-	/// @param img Image filename
-	MenuOption(const std::string& nm, const std::string& comm, MenuImage img = MenuImage());
+	MenuOption(const std::string& nm, const std::string& comm);
 
 	MenuOption(const MenuOption&) = delete;
 	MenuOption &operator=(const MenuOption&) = delete;
@@ -43,8 +41,6 @@ public:
 	}
 	/// Make the option set a given value for ConfigItem and close the menu.
 	void setter(ConfigItem& val, ConfigItem newval) { type = Type::SET_AND_CLOSE; value = &val; newValue = newval; }
-	/// Make the option open a submenu
-	void submenu(MenuOptions opts) { type = Type::OPEN_SUBMENU; options = std::move(opts); }
 	/// Make the option activate a screeen
 	void screen(std::string const& scrn) { type = Type::ACTIVATE_SCREEN; newValue = scrn; }
 	/// Make the option call a callback
@@ -63,9 +59,7 @@ public:
 	bool isActive() const;
 	ConfigItem* value;  ///< Setting to be adjusted
 	ConfigItem newValue;  ///< Value to be set or screen name
-	MenuOptions options;  ///< Submenu
 	MenuOptionCallback callback;  ///< Callback function
-	MenuImage image;  ///< Image to use with option
 private:
 	std::string virtualName; ///< Non-localized name for referring to options that exist only on-screen.
 	std::string name;        ///< Option name (it will be displayed as this)
@@ -77,6 +71,9 @@ private:
 class Game;
 class Audio;
 union SDL_Event;
+
+void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, unsigned depth = 0, ConfigItem* value = nullptr);
+void changeMenuValue(Game& game, ConfigItem& value, int direction);
 
 /// Menu for selecting difficulty etc.
 class Menu {
@@ -92,7 +89,6 @@ public:
 	/// adjust the selected value
 	void action(Game &game, int dir = 1);
 	void navigate(Game& game, Audio& audio, menus::Style style, input::NavButton button);
-	void settingsKey(Game& game, menus::Style style, SDL_Event const& event);
 	/// clear items
 	void clear(bool save_root = false);
 	/// closes submenu or if in root menu, closes the whole menu
@@ -100,18 +96,17 @@ public:
 
 	bool empty() const { return getOptions().empty(); }
 	bool isOpen() const { return m_state.open; }
-	unsigned getSubmenuLevel() const { return static_cast<unsigned>(m_state.parents.size()); }
 	void open() { m_state.open = true; }
 	void close() { m_state.open = false; }
 	void toggle() { m_state.open = !m_state.open; }
 	void moveToLast() { m_state.last(getOptions().size()); }
 
 	unsigned curIndex() const { return m_state.selected; }
-	MenuOption& current() { return options(root_options).at(curIndex()); }
+	MenuOption& current() { return root_options.at(curIndex()); }
 	MenuOption& back() { return root_options.back(); }
 	MenuOptions::const_iterator begin() const { return getOptions().begin(); }
 	MenuOptions::const_iterator end() const { return getOptions().end(); }
-	MenuOptions const& getOptions() const { return options(root_options); }
+	MenuOptions const& getOptions() const { return root_options; }
 	menus::Layout layout(menus::Style style, double depth, double selection) const;
 
 	using DrawIcon = std::function<void(ConfigItem const*, float, float)>;
@@ -119,13 +114,6 @@ public:
 	Dimensions dimensions;
 
 private:
-	template<class List>
-	List& options(List& root) const {
-		auto* list = &root;
-		for (auto index: m_state.parents) list = &list->at(index).options;
-		return *list;
-	}
-
 	MenuOptions root_options;
 	menus::State m_state;
 };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "configitem.hh"
+#include "performous-core/src/settings.rs.h"
 
 #include <cstdint>
 #include <map>
@@ -24,14 +25,5 @@ class Audio;
 /** Write modified config options to user's or system-wide config XML **/
 void writeConfig(Game &game, bool system = false);
 
-/// struct for entries in menu
-struct MenuEntry {
-	std::string name; ///< name of the menu entry
-	std::string shortDesc; ///< a short description
-	std::string longDesc; ///< a longer description
-	std::vector<std::string> items; ///< selectable options
-};
-
 unsigned short LanguageToLanguageId(const std::string& name);
-using ConfigMenu = std::vector<MenuEntry>;
-extern ConfigMenu configMenu;
+extern rust::Vec<settings::Menu> configMenu;

@@ -724,6 +724,22 @@ position and before detector input. Both 8,640,512-byte mono analysis
 buffers and all 38 navigation frames matched with detection enabled.
 These waits are confined to the comparison driver.
 
+### Intro and configuration navigation
+
+Rust builds the main menu and its settings pages from the schema. The
+desktop binds the resulting keys to live settings and supplies translation
+strings and textures. A section with no configured items opens a screen.
+A group whose only items are disabled by the build stays on the page.
+The other overlays no longer need a nested native menu tree.
+
+All 177 sampled intro, paths and playlist frames and their selected rows
+matched. A second 59-frame intro run with Ctrl+S and Ctrl+R matched all
+pixels, selected rows and four config XML snapshots. Stable and Rust 1.88
+passed 233 tests, the build without default features passed 231, Windows
+x64 under Wine passed 229, and Clippy passed. Linux release, ASan/UBSan
+and Windows under Wine each passed 294 desktop tests. Both the Linux
+playback and browser stress runs and the Wine song launch completed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

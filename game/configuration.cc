@@ -138,7 +138,7 @@ void writeConfig(Game& game, bool system) {
 	if (exists(userConfFile)) remove(userConfFile);
 }
 
-ConfigMenu configMenu;
+rust::Vec<settings::Menu> configMenu;
 
 namespace {
 	void readLayer(settings::Settings& loader, fs::path const& file, settings::Layer layer) {
@@ -168,10 +168,8 @@ namespace {
 		item.m_unit = std::string(e.unit);
 	}
 
-	void importSettings(settings::DocumentData const& data) {
-		configMenu.clear();
-		for (auto const& menu: data.menus)
-			configMenu.push_back({std::string(menu.name), std::string(menu.short_desc), std::string(menu.long_desc), strings(menu.items)});
+	void importSettings(settings::DocumentData data) {
+		configMenu = std::move(data.menus);
 		for (auto const& e: data.items) {
 			std::string name(e.name);
 			std::string type(e.kind);
