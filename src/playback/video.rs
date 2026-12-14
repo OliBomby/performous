@@ -68,7 +68,9 @@ fn rgb_buffer(
 #[derive(Default)]
 struct State {
     frames: VecDeque<Raster>,
-    spare: Vec<u8>,
+    spares: Vec<Vec<u8>>,
+    spare_bytes: usize,
+    eof: bool,
     bytes: usize,
     position: f64,
     seek: bool,
@@ -80,6 +82,43 @@ impl State {
         let frame = self.frames.pop_front()?;
         self.bytes -= frame.pixels.len();
         Some(frame)
+    }
+
+    fn spare(&mut self) -> Option<Vec<u8>> {
+        let pixels = self.spares.pop()?;
+        self.spare_bytes -= pixels.len();
+        Some(pixels)
+    }
+
+    fn keep(&mut self, pixels: Vec<u8>) {
+        // Keep at most a queue and one in-flight upload. Reuse must never
+        // reduce the space available for frames waiting to be presented.
+        if !self.eof
+            && !pixels.is_empty()
+            && self.frames.len() + self.spares.len() <= MAX_FRAMES
+            && self.bytes + self.spare_bytes + pixels.len() <= MAX_BYTES
+        {
+            self.spare_bytes += pixels.len();
+            self.spares.push(pixels);
+        }
+    }
+
+    fn discard(&mut self) {
+        if let Some(frame) = self.pop() {
+            self.keep(frame.pixels);
+        }
+    }
+
+    fn enqueue(&mut self, frame: Raster) {
+        self.bytes += frame.pixels.len();
+        self.frames.push_back(frame);
+        while self.bytes + self.spare_bytes > MAX_BYTES
+            || self.frames.len() + self.spares.len() > MAX_FRAMES + 1
+        {
+            if self.spare().is_none() {
+                break;
+            }
+        }
     }
 }
 
@@ -109,18 +148,27 @@ impl Video {
 
     pub fn request(&self, eof: bool) -> Request {
         let mut state = self.lock();
-        if eof {
+        if eof && !state.seek {
+            // A song can continue long after its video ends. Release the
+            // pool on the decoder thread and let the last frames drain.
+            state.eof = true;
+            state.spare_bytes = 0;
+            let spares = std::mem::take(&mut state.spares);
+            drop(state);
+            drop(spares);
             state = self
                 .changed
-                .wait_while(state, |s| !s.quit && !s.seek)
+                .wait_while(self.lock(), |s| !s.quit && !s.seek)
                 .unwrap_or_else(|e| e.into_inner());
         }
         let action = if state.quit {
             Action::Stop
         } else if state.seek {
             state.seek = false;
-            state.frames.clear();
-            state.bytes = 0;
+            state.eof = false;
+            while !state.frames.is_empty() {
+                state.discard();
+            }
             Action::Seek
         } else {
             Action::Decode
@@ -143,8 +191,7 @@ impl Video {
             })
             .unwrap_or_else(|e| e.into_inner());
         if !state.quit && !state.seek {
-            state.bytes += size;
-            state.frames.push_back(frame);
+            state.enqueue(frame);
         }
     }
 
@@ -172,7 +219,7 @@ impl Video {
             .get(1)
             .is_some_and(|next| next.timestamp < position)
         {
-            s.pop();
+            s.discard();
         }
         if s.frames.front().is_some_and(|f| f.timestamp <= position) {
             self.changed.notify_one();
@@ -194,16 +241,13 @@ impl Video {
             if state.quit || state.seek || timestamp < state.position - 0.4 {
                 return Ok(None);
             }
-            std::mem::take(&mut state.spare)
+            state.spare().unwrap_or_default()
         };
         rgb_buffer(width, height, timestamp, spare).map(Some)
     }
 
     pub(super) fn recycle(&self, pixels: Vec<u8>) {
-        let mut state = self.lock();
-        if state.bytes + pixels.len() <= MAX_BYTES && state.spare.is_empty() {
-            state.spare = pixels;
-        }
+        self.lock().keep(pixels);
     }
 
     pub fn fade_target(&self, time: f64, texture_time: f64) -> f32 {
@@ -240,6 +284,50 @@ impl Picture {
 mod tests {
     use super::*;
     use crate::animation::WALL;
+
+    #[test]
+    fn skipping_and_seeking_reuse_frames_without_exposing_old_images() {
+        let queue = video_queue(0.);
+        let mut buffers = Vec::new();
+        for index in 0..MAX_FRAMES {
+            let mut frame = queue.acquire(32, 2, index as f64 / 25.).unwrap().unwrap();
+            frame.pixels.fill(42);
+            buffers.push(frame.pixels.as_ptr());
+            queue.push(frame);
+        }
+        let visible = queue.take(0.39);
+        assert_eq!(visible.timestamp, 0.36);
+        queue.recycle(visible.pixels);
+        assert!(queue.take(9.).pixels.is_empty());
+        assert_eq!(queue.request(false).action, Action::Seek);
+        assert!(queue.take(9.).pixels.is_empty());
+        let next: Vec<_> = (0..MAX_FRAMES)
+            .map(|_| queue.acquire(32, 2, 9.).unwrap().unwrap())
+            .collect();
+        assert!(next.iter().all(|frame| frame.pixels[0] == 42));
+        assert!(
+            next.iter()
+                .all(|frame| buffers.contains(&frame.pixels.as_ptr()))
+        );
+        assert_eq!(queue.lock().bytes, 0);
+    }
+
+    #[test]
+    fn presentation_takes_precedence_over_recycled_memory() {
+        let mut state = State::default();
+        for _ in 0..MAX_FRAMES + 2 {
+            state.keep(vec![0; 8]);
+        }
+        assert_eq!(state.spares.len(), MAX_FRAMES + 1);
+        state.enqueue(rgb_frame(1, 1, 0.).unwrap());
+        assert_eq!(state.spare_bytes, MAX_FRAMES * 8);
+        state.bytes = MAX_BYTES - 120;
+        state.enqueue(rgb_frame(1, 1, 0.).unwrap());
+        assert_eq!(state.spare_bytes, 8);
+        state.eof = true;
+        state.discard();
+        assert_eq!(state.spare_bytes, 8);
+    }
 
     #[test]
     fn reuse_uploaded_pixels_and_clear_padding_after_a_width_change() {
