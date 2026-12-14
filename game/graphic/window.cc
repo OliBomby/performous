@@ -1,5 +1,7 @@
 #include "window.hh"
 #include "assets.hh"
+#include "performous-core/src/display.rs.h"
+#include <vector>
 #include "performous-core/src/image.rs.h"
 
 #include "color_trans.hh"
@@ -113,69 +115,23 @@ void Window::start() {
 		if (displayCount <= 0) {
 			throw std::runtime_error(std::string("video/error: SDL_GetNumVideoDisplays failed: ") + SDL_GetError());
 		}
-		SDL_Rect totalSize;
-		if (displayCount > 1) {
-			totalSize.x = 0;
-			totalSize.y = 0;
-			totalSize.w = 0;
-			totalSize.h = 0;
-			int displayNum = 0;
-			SDL_Rect displaySize;
-			SDL_Rect prevTotal;
-			while (displayNum < displayCount) {
-				if (SDL_GetDisplayBounds(displayNum, &displaySize) != 0) {
-					throw std::runtime_error(std::string("video/error: SDL_GetDisplayBounds failed: ") + SDL_GetError());
-				}
-				prevTotal.x = totalSize.x;
-				prevTotal.y = totalSize.y;
-				prevTotal.w = totalSize.w;
-				prevTotal.h = totalSize.h;
-				SDL_UnionRect(&prevTotal, &displaySize, &totalSize);
-				++displayNum;
-			}
-		}
-		else {
-			if (SDL_GetDisplayBounds(0, &totalSize) != 0) {
+		std::vector<display::Rect> displays;
+		for (int index = 0; index < displayCount; ++index) {
+			SDL_Rect bounds;
+			if (SDL_GetDisplayBounds(index, &bounds) != 0)
 				throw std::runtime_error(std::string("video/error: SDL_GetDisplayBounds failed: ") + SDL_GetError());
-			}
+			displays.push_back({bounds.x, bounds.y, bounds.w, bounds.h});
 		}
-		SDL_Point winOrigin {windowPosX, windowPosY};
-		if (SDL_PointInRect(&winOrigin, &totalSize) == SDL_FALSE) {
-			if (winOrigin.x < totalSize.x) {
-				winOrigin.x = totalSize.x;
-			}
-			else if (winOrigin.x > totalSize.w) {
-				winOrigin.x = (totalSize.w - width);
-			}
-			if (winOrigin.y < totalSize.y) {
-				winOrigin.y = totalSize.y;
-			}
-			else if (winOrigin.y > totalSize.h) {
-				winOrigin.y = (totalSize.h - height);
-			}
-			SpdLogger::info(LogSystem::OPENGL, "Previous window position outside of current display set-up; resetting origin to: {},{}", winOrigin.x, winOrigin.y);
-		}
-		SDL_Point winEnd {(winOrigin.x + width), (winOrigin.y + height)};
-		if (SDL_PointInRect(&winEnd, &totalSize) == SDL_FALSE) {
-			if (winEnd.x > totalSize.w) {
-				width = totalSize.w;
-				winOrigin.x = (totalSize.w - width);
-			}
-			if (winEnd.y > totalSize.h) {
-				height = totalSize.h;
-				winOrigin.y = (totalSize.y - height);
-			}
-			SpdLogger::info(LogSystem::OPENGL, "Previous window size larger than current display set-up; resetting to: {}x{}", width, height);
-		}
-
-		if (winOrigin.x == 0) {
-			winOrigin.x = SDL_WINDOWPOS_UNDEFINED;
-		}
-		if (winOrigin.y == 0) {
-			winOrigin.y = SDL_WINDOWPOS_UNDEFINED;
-		}
-		SpdLogger::notice(LogSystem::OPENGL, "Creating window, dimensions={}x{} on screen coordinates={},{}", width, height, winOrigin.x, winOrigin.y);
-		screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, winOrigin.x, winOrigin.y, width, height, flags));
+		auto placement = display::place({displays.data(), displays.size()}, {windowPosX, windowPosY, width, height});
+		auto win = placement.window;
+		if (placement.moved)
+			SpdLogger::info(LogSystem::OPENGL, "Previous window position outside of current display set-up; resetting origin to: {},{}", placement.origin_x, placement.origin_y);
+		if (placement.resized)
+			SpdLogger::info(LogSystem::OPENGL, "Previous window size larger than current display set-up; resetting to: {}x{}", win.width, win.height);
+		if (!win.x) win.x = SDL_WINDOWPOS_UNDEFINED;
+		if (!win.y) win.y = SDL_WINDOWPOS_UNDEFINED;
+		SpdLogger::notice(LogSystem::OPENGL, "Creating window, dimensions={}x{} on screen coordinates={},{}", win.width, win.height, win.x, win.y);
+		screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, win.x, win.y, win.width, win.height, flags));
 		if (!screen) {
 			throw std::runtime_error(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
 		}
@@ -210,6 +166,8 @@ void Window::start() {
 }
 
 Window::~Window() {
+	// Window::start may have failed before OpenGL became available.
+	if (!glContext || !m_vao) return;
 	m_fbo.reset();  // Members are destroyed after glContext is deleted (declaration order): free GL objects while it is current
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_UNIFORM_BUFFER, 0);
@@ -217,6 +175,7 @@ Window::~Window() {
 	glDeleteBuffers(1, &m_vbo);
 	glDeleteBuffers(1, &m_ubo);
 	glDeleteVertexArrays(1, &m_vao);
+	m_vao = m_vbo = m_ubo = 0;
 }
 
 void Window::createShaders() {
@@ -307,7 +266,7 @@ void Window::blank() {
 void Window::updateStereo(float sepFactor) {
 	try {
 		m_stereoUniforms.sepFactor = sepFactor;
-		m_stereoUniforms.z0 = (Constant::z0 - 2.0f * Constant::nearDistance);
+		m_stereoUniforms.z0 = display::stereo_depth();
 		glBufferSubData(GL_UNIFORM_BUFFER, m_stereoUniforms.offset(), m_stereoUniforms.size(), &m_stereoUniforms);
 	} catch(...) {}  // Not fatal if 3d shader is missing
 }
@@ -343,29 +302,21 @@ void Window::render(Game &game, std::function<void (void)> drawFunc) {
 	glutil::GLErrorChecker glerror("Window::render");
 	auto& window = game.getWindow();
 	ViewTrans trans(*this);  // Default frustum
-	bool stereo = config["graphic/stereo3d"].b();
-	auto const type = static_cast<Stereo3dType>(config["graphic/stereo3dtype"].ui());
-
-	static bool warn3d = false;
-	if (!stereo) warn3d = false;
-	if (stereo && !epoxy_has_gl_extension("GL_ARB_viewport_array")) {
-		stereo = false;
-		if (!warn3d) {
-			warn3d = true;
-			SpdLogger::warning(LogSystem::OPENGL, "Your GPU does not support Stereo3D mode (OpenGL extension ARB_viewport_array is required)");
-			game.flashMessage("Your GPU does not support Stereo3D mode");
-		}
+	bool requested = config["graphic/stereo3d"].b();
+	auto type = config["graphic/stereo3dtype"].ui();
+	static bool warned = false;
+	auto stereo = display::stereo(requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"), type, m_fullscreen, warned);
+	if (stereo.warn) {
+		SpdLogger::warning(LogSystem::OPENGL, "Your GPU does not support Stereo3D mode (OpenGL extension ARB_viewport_array is required)");
+		game.flashMessage("Your GPU does not support Stereo3D mode");
 	}
 
-	// Over/under only available in fullscreen
-	if (stereo && type == Stereo3dType::OverUnder && !m_fullscreen) stereo = false;
-
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	updateStereo(stereo ? getSeparation() : 0.0f);
+	updateStereo(stereo.enabled ? getSeparation() : 0.0f);
 	glerror.check("setup");
 	// Can we do direct to framebuffer rendering (no FBO)?
-	if (!stereo || type == Stereo3dType::OverUnder) {
-		view(stereo);
+	if (!stereo.composite) {
+		view(stereo.enabled);
 		drawFunc();
 		return;
 	}
@@ -385,30 +336,11 @@ void Window::render(Game &game, std::function<void (void)> drawFunc) {
 	UseTexture use(window, getFBO().getTexture());
 	view(0);  // Viewport for drawable area
 	glDisable(GL_BLEND);
-	glmath::mat4 colorMatrix = glmath::mat4(1.0f);
 	updateStereo(0.0f);  // Disable stereo mode while we composite
 	glerror.check("FBO->FB setup");
 	for (int num = 0; num < 2; ++num) {
-		{
-			float saturation = 0.5f;  // (0..1)
-			float col = (1.0f + 2.0f * saturation) / 3.0f;
-			float gry = 0.5f * (1.0f - col);
-			bool out[3] = {};  // Which colors to output
-			if (type == Stereo3dType::RedCyan && num == 0) { out[0] = true; }  // Red
-			if (type == Stereo3dType::RedCyan && num == 1) { out[1] = out[2] = true; }  // Cyan
-			if (type == Stereo3dType::GreenMagenta && num == 0) { out[1] = true; }  // Green
-			if (type == Stereo3dType::GreenMagenta && num == 1) { out[0] = out[2] = true; }  // Magenta
-			for (int i = 0; i < 3; ++i) {
-				for (int j = 0; j < 3; ++j) {
-					float val = 0.0f;
-					if (out[i]) val = (i == j ? col : gry);
-					colorMatrix[j][i] = val;
-				}
-			}
-		}
-		auto& window = game.getWindow();
-		// Render FBO with 1:1 pixels, properly filtered/positioned for 3d
-		ColorTrans c(window, colorMatrix);
+		auto matrix = display::channels(type, num == 1);
+		ColorTrans c(window, glm::make_mat4(matrix.values.data()));
 		Dimensions dim = Dimensions(getFBO().width() / getFBO().height()).fixedWidth(1.0f);
 		dim.center((num == 0 ? 0.25f : -0.25f) * dim.h());
 		if (num == 1) {
@@ -438,27 +370,15 @@ void Window::view(unsigned num) {
 		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
 	}
 	else { SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH); }
-	float vx = 0.5f * (static_cast<float>(nativeW) - s_width);
-	float vy = 0.5f * (static_cast<float>(nativeH) - s_height);
-	float vw = s_width, vh = s_height;
+	auto views = display::viewports(nativeW, nativeH, {s_width, s_height}, num != 0);
+	s_width = views.canvas.width;
+	s_height = views.canvas.height;
 	if (num == 0) {
-		glViewport(static_cast<GLint>(vx), static_cast<GLint>(vy), static_cast<GLint>(vw), static_cast<GLint>(vh));  // Drawable area of the window (excluding black bars)
+		glViewport(static_cast<GLint>(views.x), static_cast<GLint>(views.y),
+			static_cast<GLint>(views.eye.width), static_cast<GLint>(views.eye.height));
 	} else {
-		// Splitscreen stereo3d
-		if (nativeW == 1280 && nativeH == 1470) {  // HDMI 720p 3D mode
-			glViewportIndexedf(1, 0, 750, 1280, 720);
-			glViewportIndexedf(2, 0, 0, 1280, 720);
-			s_width = 1280;
-			s_height = 720;
-		} else if (nativeW == 1920 && nativeH == 2205) {  // HDMI 1080p 3D mode
-			glViewportIndexedf(1, 0, 1125, 1920, 1080);
-			glViewportIndexedf(2, 0, 0, 1920, 1080);
-			s_width = 1920;
-			s_height = 1080;
-		} else {  // Regular top/bottom 3d
-			glViewportIndexedf(1, 0, vh / 2, vw, vh / 2);  // Top half of the drawable area
-			glViewportIndexedf(2, 0, 0, vw, vh / 2);  // Bottom half of the drawable area
-		}
+		glViewportIndexedf(1, views.x, views.y, views.eye.width, views.eye.height);
+		glViewportIndexedf(2, 0, 0, views.eye.width, views.eye.height);
 	}
 }
 
@@ -551,11 +471,9 @@ void Window::resize() {
 	else {
 		SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH);
 	}
-	s_width = static_cast<float>(nativeW);
-	s_height = static_cast<float>(nativeH);
-	// Enforce aspect ratio limits
-	if (s_height < 0.56f * s_width) s_width = round(s_height / 0.56f);
-	if (s_height > 0.8f * s_width) s_height = round(0.8f * s_width);
+	auto canvas = display::drawable(nativeW, nativeH);
+	s_width = canvas.width;
+	s_height = canvas.height;
 	std::string message{fmt::format("Window size={}x{}", w, h)};
 	if (w != nativeW) {
 		fmt::format_to(std::back_inserter(message), " (HiDPI {}x{})", nativeW, nativeH);

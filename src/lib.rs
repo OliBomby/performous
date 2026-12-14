@@ -11,6 +11,7 @@ pub mod cli;
 pub mod dance;
 pub mod database;
 pub mod devices;
+pub mod display;
 pub mod game;
 pub mod graph;
 pub mod guitar;

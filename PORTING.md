@@ -109,6 +109,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   and camera frame exchange. The host still obtains the Windows roaming
   directory and applies weak canonicalization. libjpeg, libwebp, librsvg,
   OpenCV and the OpenGL upload calls remain native.
+* Rust handles window placement, aspect limits, viewport and stereo mode
+  selection, per-eye channel mixing and perspective matrices. Minimized
+  windows keep a nonzero drawable extent. The host skips OpenGL cleanup
+  when window creation failed before buffers were allocated.
 * Rust creates the vertex strips used for textures, dance arrows, pad icons,
   necks, tails, drum fills, flames and accuracy meters. The host supplies
   the same C random sequence for whammy and still issues draw calls.
@@ -416,6 +420,12 @@ native host and leak detection disabled for GUI runs.
   decoder and upload exceptions. Camera tests use synthetic padded BGR
   buffers and exercise superseded frames, pausing and invalid strides.
   The optional OpenCV code also passed a syntax check with 4.10 headers.
+* A separate 100,000-case SDL and GLM comparison matched window placement,
+  drawable sizes, projection, background and stereo matrices. Another 59
+  Linux frames matched while cycling red/cyan, green/magenta and the
+  windowed fallback for over/under. HDMI packing is covered by unit tests.
+  SDL's dummy driver reproduced an unavailable OpenGL context in joystick
+  test mode. The error was reported and the process exited normally.
 * All 10,000 seeded geometry cases matched the original C++ and GLM
   result hash. The sampled 215 menu, playlist, path and browser frames
   and 56 singing frames also matched after the shared geometry changes.

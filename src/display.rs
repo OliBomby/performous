@@ -1,0 +1,256 @@
+//! Window placement, drawable bounds, stereo eye selection and projection.
+//! Matrix elements follow GLM's column-major order and single-precision arithmetic.
+use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
+
+#[allow(unsafe_code)]
+#[cxx::bridge(namespace = "display")]
+pub mod ffi {
+    #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+    struct Rect {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    }
+    #[derive(Debug, Default)]
+    struct Placement {
+        window: Rect,
+        moved: bool,
+        resized: bool,
+        origin_x: i32,
+        origin_y: i32,
+    }
+    #[derive(Debug, Default, PartialEq, Clone, Copy)]
+    struct Extent {
+        width: f32,
+        height: f32,
+    }
+    #[derive(Debug, Default)]
+    struct Viewports {
+        canvas: Extent,
+        eye: Extent,
+        x: f32,
+        y: f32,
+    }
+    #[derive(Debug, Default)]
+    struct Stereo {
+        enabled: bool,
+        warn: bool,
+        composite: bool,
+    }
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Matrix {
+        values: [f32; 16],
+    }
+    extern "Rust" {
+        fn place(monitors: &[Rect], requested: Rect) -> Result<Placement>;
+        fn drawable(width: i32, height: i32) -> Extent;
+        fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;
+        fn stereo(
+            requested: bool,
+            supported: bool,
+            mode: u32,
+            fullscreen: bool,
+            warned: &mut bool,
+        ) -> Stereo;
+        fn channels(mode: u32, right: bool) -> Matrix;
+        fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix;
+        fn separation(enabled: bool, percent: f32) -> f32;
+        fn background(separation: f32) -> Matrix;
+        fn stereo_depth() -> f32;
+    }
+}
+
+pub fn place(monitors: &[Rect], requested: Rect) -> Result<Placement, &'static str> {
+    let mut displays = monitors.iter().filter(|r| r.width > 0 && r.height > 0);
+    let first = displays.next().ok_or("No usable display bounds")?;
+    let mut left = i64::from(first.x);
+    let mut top = i64::from(first.y);
+    let mut right = left + i64::from(first.width);
+    let mut bottom = top + i64::from(first.height);
+    for r in displays {
+        left = left.min(i64::from(r.x));
+        top = top.min(i64::from(r.y));
+        right = right.max(i64::from(r.x) + i64::from(r.width));
+        bottom = bottom.max(i64::from(r.y) + i64::from(r.height));
+    }
+    let contains = |x, y| (left..right).contains(&x) && (top..bottom).contains(&y);
+    let (w, h) = (right - left, bottom - top);
+    let (mut x, mut y) = (i64::from(requested.x), i64::from(requested.y));
+    let (mut width, mut height) = (i64::from(requested.width), i64::from(requested.height));
+    let moved = !contains(x, y);
+    // Keep the original desktop-extent comparisons, including on monitors
+    // left of the primary display. The origin adjustment precedes resizing.
+    if moved {
+        if x < left {
+            x = left;
+        } else if x > w {
+            x = w - width;
+        }
+        if y < top {
+            y = top;
+        } else if y > h {
+            y = h - height;
+        }
+    }
+    let coord = |n: i64| i32::try_from(n).map_err(|_| "Window coordinates out of range");
+    let (origin_x, origin_y) = (coord(x)?, coord(y)?);
+    let resized = !contains(x + width, y + height);
+    if resized {
+        if x + width > w {
+            width = w;
+            x = 0;
+        }
+        if y + height > h {
+            height = h;
+            y = top - height;
+        }
+    }
+    let window = Rect {
+        x: coord(x)?,
+        y: coord(y)?,
+        width: coord(width)?,
+        height: coord(height)?,
+    };
+    Ok(Placement {
+        window,
+        moved,
+        resized,
+        origin_x,
+        origin_y,
+    })
+}
+
+pub fn drawable(width: i32, height: i32) -> Extent {
+    // A minimized window may report zero drawable pixels. Keep the
+    // projection and aspect ratio finite until a valid resize arrives.
+    let mut width = width.max(1) as f32;
+    let mut height = height.max(1) as f32;
+    if height < 0.56 * width {
+        width = (height / 0.56).round();
+    }
+    if height > 0.8 * width {
+        height = (0.8 * width).round();
+    }
+    Extent { width, height }
+}
+
+pub fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports {
+    if !split {
+        return Viewports {
+            canvas,
+            eye: canvas,
+            x: 0.5 * (width as f32 - canvas.width),
+            y: 0.5 * (height as f32 - canvas.height),
+        };
+    }
+    // HDMI frame packing leaves a gap between the eyes.
+    let (canvas, eye, y) = match (width, height) {
+        (1280, 1470) | (1920, 2205) => {
+            let eye = Extent {
+                width: width as f32,
+                height: if width == 1280 { 720.0 } else { 1080.0 },
+            };
+            (eye, eye, height as f32 - eye.height)
+        }
+        _ => {
+            let eye = Extent {
+                width: canvas.width,
+                height: canvas.height * 0.5,
+            };
+            (canvas, eye, eye.height)
+        }
+    };
+    Viewports {
+        canvas,
+        eye,
+        x: 0.0,
+        y,
+    }
+}
+
+pub fn stereo(
+    requested: bool,
+    supported: bool,
+    mode: u32,
+    fullscreen: bool,
+    warned: &mut bool,
+) -> Stereo {
+    if !requested {
+        *warned = false;
+    }
+    let warn = requested && !supported && !*warned;
+    *warned |= warn;
+    let over_under = mode == 2;
+    let enabled = requested && supported && (!over_under || fullscreen);
+    Stereo {
+        enabled,
+        warn,
+        composite: enabled && !over_under,
+    }
+}
+
+pub fn channels(mode: u32, right: bool) -> Matrix {
+    let color = 2.0f32 / 3.0;
+    let gray = 0.5 * (1.0 - color);
+    let mut matrix = Matrix::default();
+    for row in 0..3 {
+        let active = match mode {
+            0 => (row == 0) != right, // Red/cyan
+            1 => (row == 1) != right, // Green/magenta
+            _ => false,
+        };
+        if active {
+            for column in 0..3 {
+                matrix.values[4 * column + row] = if column == row { color } else { gray };
+            }
+        }
+    }
+    matrix.values[15] = 1.0;
+    matrix
+}
+
+const NEAR: f32 = 0.1;
+const FAR: f32 = 110.0;
+const Z0: f32 = 1.5;
+
+pub fn stereo_depth() -> f32 {
+    Z0 - 2.0 * NEAR
+}
+
+pub fn separation(enabled: bool, percent: f32) -> f32 {
+    if enabled { 0.001 * percent } else { 0.0 }
+}
+
+pub fn background(separation: f32) -> Matrix {
+    let z = FAR - 0.1;
+    let scale = (z / Z0) * (1.0 + 2.0 * separation);
+    let mut matrix = Matrix::default();
+    for i in [0, 5, 10] {
+        matrix.values[i] = scale;
+    }
+    matrix.values[14] = -z + Z0;
+    matrix.values[15] = 1.0;
+    matrix
+}
+
+pub fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix {
+    let (px, py) = (fraction * x, fraction * y);
+    let f = NEAR / Z0;
+    let (left, right) = (f * (-0.5 - px), f * (0.5 - px));
+    let (bottom, top) = (f * (0.5 * height - py), f * (-0.5 * height - py));
+    let mut matrix = Matrix::default();
+    let m = &mut matrix.values;
+    m[0] = 2.0 * NEAR / (right - left);
+    m[5] = 2.0 * NEAR / (top - bottom);
+    m[8] = (right + left) / (right - left);
+    m[9] = (top + bottom) / (top - bottom);
+    m[10] = -(FAR + NEAR) / (FAR - NEAR);
+    m[11] = -1.0;
+    // Post-multiply the frustum by the remaining translation in eye space.
+    m[12] = m[0] * (x - px) + m[8] * -Z0;
+    m[13] = m[5] * (y - py) + m[9] * -Z0;
+    m[14] = m[10] * -Z0 - (2.0 * FAR * NEAR) / (FAR - NEAR);
+    m[15] = Z0;
+    matrix
+}
