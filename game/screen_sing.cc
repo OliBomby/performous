@@ -269,51 +269,42 @@ void ScreenSing::grade() {
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
 }
 
-void ScreenSing::tryJoin(input::SourceId source) {
+void ScreenSing::tryJoin(input::Source source) {
 	auto dev = getGame().controllers.registerDevice(source);
 	if (!dev) return;
-	auto result = sing::Join::Ignore;
-	for (input::Event ev; dev->getEvent(ev);)
-		if (ev.pressed()) result = sing::join(dev->type, to_underlying(ev.button.id), result);
+	auto result = sing::join_attempt(*dev);
 	if (result == sing::Join::Hint) {
-		bool keys = source.isKeyboard();
+		bool keys = source.kind == input::SourceType::KEYBOARD;
 		std::string msg;
-		if (dev->type == input::DevType::DANCEPAD) msg = keys ? _("Press UP to join dance!") : _("Step UP to join!");
-		else if (dev->type == input::DevType::GUITAR) msg = keys ? _("Press 1 to join guitar!") : _("Press GREEN to join!");
+		if (dev->device == input::DevType::DANCEPAD) msg = keys ? _("Press UP to join dance!") : _("Step UP to join!");
+		else if (dev->device == input::DevType::GUITAR) msg = keys ? _("Press 1 to join guitar!") : _("Press GREEN to join!");
 		else msg = keys ? _("Press SPACE to join drums!") : _("KICK to join!");
 		getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
 	} else if (result == sing::Join::Accept) {
-		if (dev->type == input::DevType::DANCEPAD)
+		if (dev->device == input::DevType::DANCEPAD)
 			m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(*dev)));
 		else
 			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(*dev), m_instruments.size()));
 	}
 }
 
-void ScreenSing::manageEvent(input::NavEvent const& event) {
+void ScreenSing::manageEvent(input::Action const& event) {
 	if (!m_ready) return;
-	m_stage->interact();
-	m_stage->arm_results(config["game/results_timeout"].ui());
 	auto state = playback(m_audio.getPosition());
-	sing::Tracks tracks{m_song->hasDance(), m_song->hasGuitars(), m_song->hasDrums()};
-	bool participant = tracks.participates(event.devType);
-	auto command = m_stage->navigation(state, event.button, participant);
+	auto control = m_stage->control(m_song->chart, state, event, config["game/results_timeout"].ui());
+	if (control.try_join) tryJoin(event.source);
 
 	using Cmd = sing::Command;
-	switch (command) {
+	switch (control.command) {
 		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
 		case Cmd::Advance: activateNextScreen(); return;
 		case Cmd::Last: return;
 		case Cmd::Songs: getGame().activateScreen("Songs"); return;
 		case Cmd::Playlist: getGame().activateScreen("Playlist"); return;
-		default: break;
-	}
-	if (!state.results && event.repeat == 0 && participant) tryJoin(event.source);
-	switch (command) {
-		case Cmd::Open: m_stage->set_menu(true); m_audio.togglePause(); return;
+		case Cmd::Open: m_audio.togglePause(); return;
 		case Cmd::Select:
 		case Cmd::Decrease: {
-			activateMenu(command == Cmd::Decrease);
+			activateMenu(control.command == Cmd::Decrease);
 			if (!m_stage->menu_open() && m_audio.isPaused()) m_audio.togglePause();
 			return;
 		}

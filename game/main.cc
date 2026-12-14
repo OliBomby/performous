@@ -64,7 +64,7 @@ static void checkEvents(Game& gm, Time eventTime) {
 		// Screens always receive SDL events that were not already handled here
 		gm.getCurrentScreen()->manageEvent(event);
 	}
-	for (input::NavEvent event; gm.controllers.getNav(event); ) {
+	for (input::Action event; gm.controllers.getNav(event); ) {
 		auto volume = gm.runtime().volume(event.button);
 		if (volume.direction) {
 			auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];

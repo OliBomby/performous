@@ -61,13 +61,13 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
  	m_recorder->frame(time);
 +	// AUTOPLAY: feed the scripted events that are due (song time before the stops)
 +	while (m_autoPos < m_autoEvents.size() && std::get<0>(m_autoEvents[m_autoPos]) <= time) {
-+		input::Event ev;
++		input::InputEvent ev{};
 +		ev.source = m_dev.source;
-+		ev.devType = m_dev.type;
-+		ev.button = input::ButtonId(std::get<1>(m_autoEvents[m_autoPos]));
++		ev.device = m_dev.device;
++		ev.button = std::get<1>(m_autoEvents[m_autoPos]);
 +		ev.value = std::get<2>(m_autoEvents[m_autoPos]);
-+		ev.time = Clock::now();
-+		m_dev.pushEvent(ev);
++		ev.time = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
++		m_dev.events->push(ev);
 +		++m_autoPos;
 +	}
 +	double const autoTime = time;
@@ -136,17 +136,17 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
  	handleCountdown(time, notesBegin);
 +	// AUTOPLAY: feed the scripted events that are due
 +	while (m_autoPos < m_autoEvents.size() && std::get<0>(m_autoEvents[m_autoPos]) <= time) {
-+		input::Event ev;
++		input::InputEvent ev{};
 +		ev.source = m_dev.source;
-+		ev.devType = m_dev.type;
-+		ev.button = input::ButtonId(std::get<1>(m_autoEvents[m_autoPos]));
++		ev.device = m_dev.device;
++		ev.button = std::get<1>(m_autoEvents[m_autoPos]);
 +		ev.value = std::get<2>(m_autoEvents[m_autoPos]);
-+		ev.time = Clock::now();
-+		m_dev.pushEvent(ev);
++		ev.time = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
++		m_dev.events->push(ev);
 +		++m_autoPos;
 +	}
  	// Handle all events
- 	for (input::Event ev; m_dev.getEvent(ev); ) {
+ 	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
  		auto control = route(ev, time);
 @@ -132,6 +144,22 @@
  	if (!m_drums) m_effects->hold_buttons(m_engine.core());
@@ -247,15 +247,15 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +		unsigned n = 0;
 +		for (auto const& p: (*autoplaySpec())["players"]) {
 +			bool drums = p["drums"].get<bool>();
-+			auto source = input::SourceId(p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK, 7, n++);
++			input::Source source{p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK, 7, n++};
 +			if (p.value("dance", false)) {
-+				input::Device dev(source, input::DevType::DANCEPAD);
++				input::Claim dev{source, input::DevType::DANCEPAD, input::queue()};
 +				m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(dev)));
 +				dynamic_cast<DanceGraph&>(*m_instruments.back()).autoplay(p, (*autoplaySpec())["end"].get<double>());
 +				++g_autoplayPending;
 +				continue;
 +			}
-+			input::Device dev(source, drums ? input::DevType::DRUMS : input::DevType::GUITAR);
++			input::Claim dev{source, drums ? input::DevType::DRUMS : input::DevType::GUITAR, input::queue()};
 +			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(dev), m_instruments.size()));
 +			dynamic_cast<GuitarGraph&>(*m_instruments.back()).autoplay(p, (*autoplaySpec())["end"].get<double>());
 +			++g_autoplayPending;

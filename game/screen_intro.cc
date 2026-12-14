@@ -50,7 +50,7 @@ std::string ScreenIntro::title(menus::IntroItem const& item) const {
 	return value->getShortDesc().empty() ? value->getValue() : value->getShortDesc();
 }
 
-void ScreenIntro::manageEvent(input::NavEvent const& event) {
+void ScreenIntro::manageEvent(input::Action const& event) {
 	using menus::IntroAction;
 	auto cmd = m_intro->handle(event.button);
 	switch (cmd.action) {

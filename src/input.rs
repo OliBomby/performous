@@ -173,6 +173,7 @@ pub mod ffi {
         mapped: bool,
     }
     extern "Rust" {
+        fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
         fn joystick_button(instance: i32, index: u8, down: bool, time: i64) -> InputEvent;

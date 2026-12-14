@@ -12,7 +12,7 @@ class Song;
 class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
   public:
 	/// constructor
-	GuitarGraph(Game &game, Audio& audio, Song const& song, input::Device dev, int number);
+	GuitarGraph(Game &game, Audio& audio, Song const& song, input::Claim dev, int number);
 	/** draws GuitarGraph
 	 * @param time at which time to draw
 	 */

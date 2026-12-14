@@ -40,7 +40,7 @@ void ScreenPlayers::exit() {
 	m_database.save();
 }
 
-void ScreenPlayers::manageEvent(input::NavEvent const& event) {
+void ScreenPlayers::manageEvent(input::Action const& event) {
 	using Action = profiles::Action;
 	auto action = m_entry->navigate(event.button, m_players.isEmpty(), !m_database.scores.empty());
 	switch (action) {

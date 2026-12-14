@@ -35,14 +35,15 @@ void ScreenPractice::exit() {
 	theme.reset();
 }
 
-void ScreenPractice::manageEvent(input::NavEvent const& event) {
+void ScreenPractice::manageEvent(input::Action const& event) {
 	auto action = menus::practice_action(event.button);
 	if (action == menus::Action::ReturnHome) getGame().activateScreen("Intro");
 	else if (action == menus::Action::Pause) m_audio.togglePause();
 	if (auto dev = getGame().controllers.registerDevice(event.source)) {
-		for (input::Event ev; dev->getEvent(ev);) {
-			auto sample = desktop::practice_sample(dev->type, to_underlying(ev.button.id), ev.value);
-			if (!sample.empty()) m_audio.playSample(std::string(sample));
+		for (;;) {
+			auto sample = desktop::next_practice_sample(*dev);
+			if (sample.empty()) break;
+			m_audio.playSample(std::string(sample));
 		}
 	}
 }

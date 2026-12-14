@@ -8,13 +8,13 @@
 #include "assets.hh"
 #include "log.hh"
 
-InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Device dev):
+InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev):
   m_game(game),
   m_audio(audio), m_song(song),
   m_dev(std::move(dev)),
   m_cx(0.0, 0.2), m_width(0.5, 0.4),
   m_menu(instrument::panel()),
-  m_tracks(instrument::tracks(m_dev.type)),
+  m_tracks(instrument::tracks(m_dev.device)),
   m_button(findFile("button.svg")),
   m_arrow_up(findFile("arrow_button_up.svg")),
   m_arrow_down(findFile("arrow_button_down.svg")),
@@ -86,12 +86,15 @@ void InstrumentGraph::adjustSelection() {
 	switch (change.choice) {
 		case Choice::Track: finalizeTrackChange(); break;
 		case Choice::Level: selectLevel(change.level); break;
-		case Choice::Rejoin:
+		case Choice::Rejoin: {
 			unjoin();
 			resetPerformance();
 			setupJoinMenu();
-			m_dev.pushEvent(input::Event());
+			input::InputEvent wake{};
+			wake.button = to_underlying(input::ButtonId::GENERIC_UNASSIGNED);
+			m_dev.events->push(wake);
 			break;
+		}
 		case Choice::Keep: break;
 	}
 	updateJoinMenu();
@@ -126,9 +129,9 @@ void InstrumentGraph::toggleMenu(int forcestate) {
 }
 
 
-instrument::Route InstrumentGraph::route(input::Event const& event, double time) {
-	return m_player.route({getGraphType(), isKeyboard(), m_menu.lefty, menuOpen(), event.source.type,
-		event.nav, to_underlying(event.button.id), event.value}, time);
+instrument::Route InstrumentGraph::route(input::InputEvent const& event, double time) {
+	return m_player.route({getGraphType(), isKeyboard(), m_menu.lefty, menuOpen(), event.source.kind,
+		event.nav, event.button, event.value}, time);
 }
 
 void InstrumentGraph::applyMenu(instrument::Route const& route) {
@@ -246,7 +249,7 @@ void InstrumentGraph::unjoin() {
 void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path const& notesFile,
 	recording::Options options) {
 	try {
-		options.source = m_dev.source.type;
+		options.source = m_dev.source.kind;
 		options.delay = config["audio/controller_delay"].f();
 		auto root = PathCache::getDataDir().u8string();
 		auto notes = notesFile.u8string();

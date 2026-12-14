@@ -51,7 +51,7 @@ void ScreenPlaylist::exit() {
 }
 
 
-void ScreenPlaylist::manageEvent(input::NavEvent const& event) {
+void ScreenPlaylist::manageEvent(input::Action const& event) {
 	using playlist::Effect;
 	auto& game = getGame();
 	auto& queue = game.getCurrentPlayList();

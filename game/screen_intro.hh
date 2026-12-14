@@ -18,7 +18,7 @@ class ScreenIntro : public Screen {
 	void exit();
 	void reloadGL();
 	void manageEvent(SDL_Event event);
-	void manageEvent(input::NavEvent const& event);
+	void manageEvent(input::Action const& event);
 	void draw();
 
   private:

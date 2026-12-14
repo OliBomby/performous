@@ -15,7 +15,7 @@ pub mod ffi {
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
         #[namespace = "input"]
-        type DevType = crate::input::ffi::DevType;
+        type Claim = crate::input::ffi::Claim;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -111,7 +111,7 @@ pub mod ffi {
         fn dialog_expired(self: &Desktop) -> bool;
         fn run_frames(host: Pin<&mut FrameHost>, start: i64);
         fn samples() -> Vec<Sample>;
-        fn practice_sample(device: DevType, button: u32, value: f64) -> &'static str;
+        fn next_practice_sample(claim: &mut Claim) -> &'static str;
     }
 }
 use ffi::*;
@@ -403,6 +403,16 @@ pub fn miss_sample(drums: bool, fret: u32) -> &'static str {
     names[fret as usize % names.len()]
 }
 
+pub fn next_practice_sample(claim: &mut crate::input::ffi::Claim) -> &'static str {
+    while let Some(event) = claim.events.next_event() {
+        let sample = practice_sample(claim.device, event.button, event.value);
+        if !sample.is_empty() {
+            return sample;
+        }
+    }
+    ""
+}
+
 pub fn practice_sample(
     device: crate::input::ffi::DevType,
     button: u32,
@@ -440,6 +450,31 @@ pub fn samples() -> Vec<Sample> {
 mod tests {
     use super::*;
     use crate::animation::WALL;
+
+    #[test]
+    fn practice_keeps_drum_hit_order_and_consumes_releases() {
+        use crate::input::{self, ffi::DevType};
+        let mut event = input::joystick_button(7, 0, true, 0);
+        let mut claim = Claim {
+            source: event.source,
+            device: DevType::DRUMS,
+            events: input::queue(),
+        };
+        for (button, value) in [(0, 1.), (0, 0.), (0x201, 0.25), (0x201, 0.)] {
+            event.button = button;
+            event.value = value;
+            claim.events.push(event);
+        }
+        assert_eq!(next_practice_sample(&mut claim), "drum bass");
+        assert_eq!(next_practice_sample(&mut claim), "drum snare");
+        assert_eq!(next_practice_sample(&mut claim), "");
+        assert!(claim.events.next_event().is_none());
+        claim.device = DevType::GUITAR;
+        event.value = 1.;
+        claim.events.push(event);
+        assert_eq!(next_practice_sample(&mut claim), "");
+        assert!(claim.events.next_event().is_none());
+    }
 
     #[test]
     fn screen_requests_survive_exit_and_enter_callbacks() {

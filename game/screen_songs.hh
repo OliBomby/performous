@@ -29,7 +29,7 @@ public:
 	void exit();
 	void reloadGL();
 	void manageEvent(SDL_Event event);
-	void manageEvent(input::NavEvent const& event);
+	void manageEvent(input::Action const& event);
 	Songs& getSongs() const { return m_songs; }
 	void prepare();
 	void draw();

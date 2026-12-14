@@ -16,47 +16,9 @@
 
 namespace input {
 	namespace {
-		Source sourceOf(SourceId id) {
-			return {id.type, id.device, id.channel};
-		}
-
-		SourceId sourceOf(Source id) {
-			return {id.kind, id.device, id.channel};
-		}
-
 		std::int64_t ticks(Time t) {
 			return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
 		}
-
-		Time timestamp(std::int64_t ns) {
-			return Time(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(ns)));
-		}
-
-		InputEvent toInput(Event const& ev) {
-			return {sourceOf(ev.source), ev.devType, ev.hw, to_underlying(ev.button.id), ev.nav, ev.value, ticks(ev.time)};
-		}
-
-		Event fromInput(InputEvent const& ev) {
-			Event event;
-			event.source = sourceOf(ev.source);
-			event.devType = ev.device;
-			event.hw = ev.hw;
-			event.button = ButtonId(ev.button);
-			event.nav = ev.nav;
-			event.value = ev.value;
-			event.time = timestamp(ev.time);
-			return event;
-		}
-	}
-
-	std::string SourceId::toString() const {
-		try { return std::string(sourceOf(*this).describe()); }
-		catch (rust::Error const& e) { throw std::logic_error(e.what()); }
-	}
-
-	std::string Event::toString() const {
-		try { return std::string(toInput(*this).describe()); }
-		catch (rust::Error const& e) { throw std::logic_error(e.what()); }
 	}
 
 	struct Controllers::Impl {
@@ -100,28 +62,6 @@ namespace input {
 			} catch (rust::Error const& e) {
 				throw std::runtime_error(file.string() + ":" + e.what());
 			}
-		}
-
-		bool getNav(NavEvent& ev) {
-			Action action{};
-			if (!m_router->next_action(action)) return false;
-			ev.source = sourceOf(action.source);
-			ev.devType = action.device;
-			ev.button = action.button;
-			ev.menu = action.menu;
-			ev.time = timestamp(action.time);
-			ev.repeat = action.repeat;
-			return true;
-		}
-
-		std::optional<Device> registerDevice(SourceId const& source) {
-			if (!m_router->can_claim(source)) return {};
-			auto claim = m_router->claim(sourceOf(source));
-			return Device(sourceOf(claim.source), claim.device, std::move(claim.events));
-		}
-
-		void enableEvents(bool state) {
-			m_router->enable_devices(state);
 		}
 
 		void process(Time now) {
@@ -172,20 +112,13 @@ namespace input {
 	// External API simply wraps self (pImpl)
 	Controllers::Controllers(): self(new Controllers::Impl()) {}
 	Controllers::~Controllers() {}
-	bool Controllers::getNav(NavEvent& ev) { return self->getNav(ev); }
-	std::optional<Device> Controllers::registerDevice(SourceId const& source) { return self->registerDevice(source); }
-	void Controllers::enableEvents(bool state) { self->enableEvents(state); }
+	bool Controllers::getNav(Action& ev) { return self->m_router->next_action(ev); }
+	std::optional<Claim> Controllers::registerDevice(Source source) {
+		auto& router = *self->m_router;
+		if (!router.can_claim(source.key())) return {};
+		return router.claim(source);
+	}
+	void Controllers::enableEvents(bool state) { self->m_router->enable_devices(state); }
 	void Controllers::process(Time now) { self->process(now); }
 	bool Controllers::pushEvent(SDL_Event const& ev, Time t) { return self->pushEvent(ev, t); }
-
-	bool Device::getEvent(Event& ev) {
-		InputEvent input{};
-		if (!m_events->pop(input)) return false;
-		ev = fromInput(input);
-		return true;
-	}
-
-	void Device::pushEvent(Event const& ev) {
-		m_events->push(toInput(ev));
-	}
 }

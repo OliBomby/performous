@@ -51,12 +51,12 @@ namespace {
 			m_last = t;
 			engine.beginFrame(t);
 			for (auto const& e: events) {
-				input::Event ev;
-				ev.button = input::Button(e.first);
+				input::InputEvent ev{};
+				ev.button = to_underlying(e.first);
 				ev.value = e.second;
-				unsigned num = ev.button.num();
-				bool pick = ev.button == input::ButtonId::GUITAR_PICK_DOWN || ev.button == input::ButtonId::GUITAR_PICK_UP;
-				if (!m_drums && !pick && ev.button.layer() == 0 && num + 1 < max_panels) engine.setPressed(num + 1, ev.pressed());
+				unsigned num = ev.button & 0xff;
+				bool pick = e.first == input::ButtonId::GUITAR_PICK_DOWN || e.first == input::ButtonId::GUITAR_PICK_UP;
+				if (!m_drums && !pick && ev.button < 0x100 && num + 1 < max_panels) engine.setPressed(num + 1, ev.value != 0.0);
 				engine.input(t, ev);
 			}
 			engine.update(t);

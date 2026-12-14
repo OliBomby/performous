@@ -1,6 +1,8 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+mod controls;
 mod frame;
+pub use controls::join_attempt;
 mod menu;
 mod presentation;
 use crate::input::{
@@ -37,6 +39,10 @@ pub mod ffi {
         type DevType = crate::input::ffi::DevType;
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
+        #[namespace = "input"]
+        type Action = crate::input::ffi::Action;
+        #[namespace = "input"]
+        type Claim = crate::input::ffi::Claim;
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -79,6 +85,11 @@ pub mod ffi {
         dance: bool,
         guitars: bool,
         drums: bool,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    struct Control {
+        command: Command,
+        try_join: bool,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Join {
@@ -272,15 +283,15 @@ pub mod ffi {
         fn activate(self: &mut Stage, decrease: bool) -> MenuAction;
         fn reset(self: &mut Stage);
         fn set_voice(self: &mut Stage, notes: &[SungNote]);
-        fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
-        fn navigation(
+        fn control(
             self: &mut Stage,
+            chart: &Chart,
             playback: Playback,
-            nav: NavButton,
-            participant: bool,
-        ) -> Command;
-        fn participates(self: &Tracks, device: DevType) -> bool;
-        fn join(device: DevType, button: u32, previous: Join) -> Join;
+            event: &Action,
+            timeout: u32,
+        ) -> Control;
+        fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
+        fn join_attempt(claim: &mut Claim) -> Join;
         fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut;
         fn skip(time: f64, next_lyrics: &[f64]) -> f64;
         fn lane(index: usize, count: usize) -> Lane;

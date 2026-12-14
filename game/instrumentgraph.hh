@@ -70,14 +70,14 @@ class ThemeInstrumentMenu;
 class InstrumentGraph {
 public:
 	/// Constructor
-	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Device dev);
+	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev);
 	/// Virtual destructor
 	virtual ~InstrumentGraph();
 
 	// Interface functions
 	virtual void draw(double time) = 0;
 	virtual void engine() = 0;
-	virtual void process(input::Event const&) {}
+	virtual void process(input::InputEvent const&) {}
 	std::string getTrack() const;
 	std::string getDifficultyString() const;
 	std::string getModeId() const;
@@ -103,16 +103,16 @@ public:
 	void position(float cx, float width) { m_cx.setTarget(cx); m_width.setTarget(width); }
 	virtual double correctness() const { return 1.0; }
 	virtual unsigned getScore() const = 0;
-	input::DevType getGraphType() const { return m_dev.type; }
+	input::DevType getGraphType() const { return m_dev.device; }
 	virtual double getWhammy() const { return 0; }
-	bool isKeyboard() const { return m_dev.source.isKeyboard(); }
+	bool isKeyboard() const { return m_dev.source.kind == input::SourceType::KEYBOARD; }
 
   protected:
 	// Core stuff
 	Game& m_game;
 	Audio& m_audio;
 	Song const& m_song;
-	input::Device m_dev;
+	input::Claim m_dev;
 	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
 	typedef std::vector<Popup> Popups;
 	Popups m_popups;
@@ -133,7 +133,7 @@ public:
 
 	// Shared functions for derived classes
 	void drawPopups();
-	instrument::Route route(input::Event const& event, double time);
+	instrument::Route route(input::InputEvent const& event, double time);
 	void applyMenu(instrument::Route const& route);
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.

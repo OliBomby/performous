@@ -17,7 +17,7 @@ class ScreenPractice : public Screen {
 	void enter();
 	void exit();
 	void reloadGL();
-	void manageEvent(input::NavEvent const& event);
+	void manageEvent(input::Action const& event);
 	void manageEvent(SDL_Event) override {}
 	void draw();
 

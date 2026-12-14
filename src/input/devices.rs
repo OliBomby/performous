@@ -20,8 +20,12 @@ impl EventQueue {
         self.0.borrow_mut().push_back(event);
     }
 
+    pub(crate) fn next_event(&mut self) -> Option<InputEvent> {
+        self.0.borrow_mut().pop_front()
+    }
+
     pub fn pop(&mut self, event: &mut InputEvent) -> bool {
-        let Some(next) = self.0.borrow_mut().pop_front() else {
+        let Some(next) = self.next_event() else {
             return false;
         };
         *event = next;
@@ -39,7 +43,7 @@ pub(super) struct Devices {
 
 impl Source {
     // SourceId uses these packed fields for both device and button lookups.
-    pub fn key(self) -> u32 {
+    pub fn key(&self) -> u32 {
         ((self.kind.repr as u32) << 20) | (self.device << 10) | self.channel
     }
 }

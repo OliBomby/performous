@@ -36,7 +36,7 @@ class ScreenSing: public Screen {
 	void exit();
 	void reloadGL();
 	void manageEvent(SDL_Event event);
-	void manageEvent(input::NavEvent const& event);
+	void manageEvent(input::Action const& event);
 	void prepare();
 	void draw();
 
@@ -56,7 +56,7 @@ class ScreenSing: public Screen {
 	  */
 	void activateNextScreen();
 	void instrumentLayout(double time);
-	void tryJoin(input::SourceId source);
+	void tryJoin(input::Source source);
 	void grade();
 	sing::Playback playback(double time) const;
 	void createPauseMenu();

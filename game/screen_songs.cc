@@ -61,7 +61,7 @@ void ScreenSongs::exit() {
 	m_previewBeats.reset();
 }
 
-void ScreenSongs::manageEvent(input::NavEvent const& event) {
+void ScreenSongs::manageEvent(input::Action const& event) {
 	using browser::Action;
 	auto command = m_picker->handle(event.button, event.menu,
 		{m_songs.empty(), m_songs.typeNum() != 0,

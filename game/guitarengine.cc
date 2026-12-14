@@ -26,13 +26,15 @@ bool GuitarEngine::setDifficulty(instrument::Part const& track, Difficulty level
 void GuitarEngine::resetScore() { m_core->reset_score(); }
 void GuitarEngine::beginFrame(double time) { m_core->begin_frame(time); }
 
-void GuitarEngine::input(double time, input::Event const& ev) {
+void GuitarEngine::input(double time, input::InputEvent const& ev) {
 	// Drums have no held frets. Only strikes can change the engine state.
-	if (m_drums && !ev.pressed()) return;
-	auto noise = !m_drums && ev.button == input::ButtonId::GUITAR_WHAMMY ? whammyNoise() : 0.0;
-	if (m_drums && ev.button.layer() < 8 && ev.button.num() < 5)
-		SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, ev.button.layer(), ev.button.num());
-	notify(m_core->input(time, to_underlying(ev.button.id), ev.value, noise, settings));
+	if (m_drums && ev.value == 0.0) return;
+	auto noise = !m_drums && ev.button == to_underlying(input::ButtonId::GUITAR_WHAMMY) ? whammyNoise() : 0.0;
+	auto layer = ev.button >> 8;
+	auto fret = ev.button & 0xff;
+	if (m_drums && layer < 8 && fret < 5)
+		SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
+	notify(m_core->input(time, ev.button, ev.value, noise, settings));
 }
 
 void GuitarEngine::update(double time) {

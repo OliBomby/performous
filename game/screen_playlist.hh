@@ -27,7 +27,7 @@ class ScreenPlaylist : public Screen
 {
 public:
 	ScreenPlaylist(Game &game, std::string const& name, Audio& audio, Songs& songs, Backgrounds& bgs);
-	void manageEvent(input::NavEvent const& event);
+	void manageEvent(input::Action const& event);
 	void manageEvent(SDL_Event);
 	void prepare();
 	void draw();

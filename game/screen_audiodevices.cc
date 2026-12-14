@@ -58,7 +58,7 @@ void ScreenAudioDevices::exit() {
 	m_theme.reset();
 }
 
-void ScreenAudioDevices::manageEvent(input::NavEvent const& event) {
+void ScreenAudioDevices::manageEvent(input::Action const& event) {
 	switch (m_assignment->navigate(event.button)) {
 		case devices::Action::Idle: break;
 		case devices::Action::Cancel: getGame().activateScreen("Intro"); break;

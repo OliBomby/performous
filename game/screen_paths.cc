@@ -28,7 +28,7 @@ void ScreenPaths::manageEvent(SDL_Event event) {
 	menuSettingsKey(getGame(), menus::Style::Paths, event);
 }
 
-void ScreenPaths::manageEvent(input::NavEvent const& ev) {
+void ScreenPaths::manageEvent(input::Action const& ev) {
 	switch (m_menu.navigate(menus::Style::Paths, ev.button, m_labels.size())) {
 		case menus::Action::Pause: m_audio.togglePause(); break;
 		case menus::Action::ReturnHome: getGame().activateScreen("Intro"); break;

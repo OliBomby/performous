@@ -60,7 +60,7 @@ class GuitarEngine {
 	// Call these once per frame, in this order: beginFrame, setPressed/input for each event, update
 	void beginFrame(double time);
 	void setPressed(unsigned num, bool pressed) { m_core->set_pressed(num, pressed); } ///< Guitar frets held: num = fret + 1
-	void input(double time, input::Event const& ev);
+	void input(double time, input::InputEvent const& ev);
 	void update(double time);
 
 	// State

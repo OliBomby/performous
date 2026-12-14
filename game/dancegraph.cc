@@ -21,7 +21,7 @@ namespace {
 
 
 /// Constructor
-DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device dev):
+DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Claim dev):
   InstrumentGraph(game, audio, song, std::move(dev)),
   m_level(DanceDifficulty::BEGINNER),
   m_engine(*this, song.chart.dance),
@@ -68,7 +68,7 @@ void DanceGraph::engine() {
 	time = m_engine.beginFrame(time);
 	bool difficulty_changed = false;
 	// Handle all events
-	for (input::Event ev; m_dev.getEvent(ev); ) {
+	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
 		auto control = route(ev, time);
 		applyMenu(control);
 		if (control.dispatch == instrument::Dispatch::Adjust) {
@@ -76,8 +76,8 @@ void DanceGraph::engine() {
 			adjustSelection();
 		} else if (control.dispatch == instrument::Dispatch::Play) {
 			m_recorder->input(control.button, ev.value, 0.0);
-			m_engine.input(time, control.panel, ev.pressed());
-			m_view->light(control.panel, ev.pressed());
+			m_engine.input(time, control.panel, ev.value != 0.0);
+			m_view->light(control.panel, ev.value != 0.0);
 		}
 	}
 

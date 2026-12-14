@@ -173,8 +173,8 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 		} else if (type == "p") {
 			engine.setPressed(e[1].get<unsigned>(), e[2].get<bool>());
 		} else if (type == "i") {
-			input::Event ev;
-			ev.button = input::ButtonId(e[1].get<unsigned>());
+			input::InputEvent ev{};
+			ev.button = e[1].get<unsigned>();
 			ev.value = e[2].get<double>();
 			// Recorded whammy = (1 + value + 2 * noise) / 4
 			nextNoise = (4.0 * e[3].get<double>() - 1.0 - ev.value) / 2.0;

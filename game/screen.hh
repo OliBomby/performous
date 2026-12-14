@@ -3,7 +3,7 @@
 #include <string>
 
 union SDL_Event;
-namespace input { struct NavEvent; }
+namespace input { struct Action; }
 class Game;
 
 /// Abstract Class for screens
@@ -13,7 +13,7 @@ class Screen {
 	Screen(Game &game, std::string const& name): m_game(game), m_name(name) {}
 	virtual ~Screen() {}
 	/// Event handler for navigation events
-	virtual void manageEvent(input::NavEvent const& event) = 0;
+	virtual void manageEvent(input::Action const& event) = 0;
 	/// Event handler for SDL events
 	virtual void manageEvent(SDL_Event) = 0;
 	/// prepare screen for drawing

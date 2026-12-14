@@ -24,67 +24,6 @@ namespace input {
 		#include "controllers-buttons.ii"
 	};
 
-	struct Button {
-		ButtonId id;
-		Button(ButtonId id = ButtonId::GENERIC_UNASSIGNED): id(id) {}
-		Button(unsigned layer, unsigned num): id(ButtonId(layer << 8 | num)) {}
-		operator ButtonId() const { return id; }
-		unsigned layer() const { return to_underlying(id) >> 8; }
-		unsigned num() const { return to_underlying(id) & 0xFF; }
-		bool generic() const { return layer() == 0x100; }
-	};
-
-	typedef unsigned HWButton;
-	/// Each controller has unique SourceId that can be used for telling players apart etc.
-	struct SourceId {
-		SourceId(SourceType type = SourceType::NONE, unsigned device = 0, unsigned channel = 0): type(type), device(device), channel(channel) {
-		}
-		SourceType type;
-		unsigned device, channel;  ///< Device number and channel (0..1023)
-		/// Provide numeric conversion for comparison and ordered containers
-		operator unsigned() const { return static_cast<unsigned>(type)<<20 | device<<10 | channel; }
-		bool isKeyboard() const { return type == SourceType::KEYBOARD; }  ///< This is so common test that a helper is provided
-		std::string toString() const;
-	};
-	
-	struct Event {
-		SourceId source; ///< Where did it originate from
-		HWButton hw; ///< Hardware button number (for internal use and debugging only)
-		Button button; ///< Mapped button id
-		NavButton nav; ///< Navigational button interpretation
-		double value; ///< Zero for button release, up to 1.0 for press (e.g. velocity value), or axis value (-1.0 .. 1.0)
-		Time time; ///< When did the event occur
-		DevType devType; ///< Device type
-		Event(): source(), hw(), nav(NavButton::NONE), value(), time(), devType() {}
-		bool pressed() const { return value != 0.0; }
-	
-		std::string toString() const;
-	};
-
-	/// NavEvent is a menu navigation event, generalized for all controller type so that the user doesn't need to know about controllers.
-	struct NavEvent {
-		SourceId source;
-		DevType devType;
-		NavButton button;
-		NavMenu menu;
-		Time time;
-		unsigned repeat;  ///< Zero for hardware event, increased by one for each auto-repeat
-		NavEvent(): source(), devType(), button(), menu(), time(), repeat() {}
-		explicit NavEvent(Event const& ev): source(ev.source), devType(ev.devType), button(ev.nav), menu(), time(ev.time), repeat() {}
-	};
-	
-	/// A handle for receiving device events
-	class Device {
-		rust::Box<EventQueue> m_events;
-	public:
-		SourceId source;
-		DevType type;
-		Device(SourceId const& source, DevType type, rust::Box<EventQueue> events = queue()):
-			m_events(std::move(events)), source(source), type(type) {}
-		bool getEvent(Event&);
-		void pushEvent(Event const&);
-	};
-
 	/// The main controller class that contains everything
 	class Controllers {
 	public:
@@ -93,11 +32,11 @@ namespace input {
 		Controllers();
 		~Controllers();
 		/// Return true and a nav event if there are any in queue. Otherwise return false.
-		bool getNav(NavEvent& ev);
+		bool getNav(Action& ev);
 		/// Enable or disable instrument delivery. Queued events are preserved.
 		void enableEvents(bool state);
 		/// Adopt a specific orphan device (for receiving Events).
-		std::optional<Device> registerDevice(SourceId const& source);
+		std::optional<Claim> registerDevice(Source source);
 		/// Internally poll for new events. The current time is passed for reference.
 		void process(Time now);
 		/// Push an SDL event for processing. Returns true if the event was taken (recognized and accepted).
