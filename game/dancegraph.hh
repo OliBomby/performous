@@ -40,12 +40,12 @@ class DanceGraph: public InstrumentGraph, private DanceEngine::Listener {
 	void drawBeats(double time);
 	void drawNote(dance::Step const& note, dance::Arrow const& arrow, double time);
 	void drawInfo(double time, Dimensions dimensions);
-	void drawArrow(float arrow_i, Texture& tex, float ty1 = 0.0f, float ty2 = 1.0f);
+	void drawArrow(int panel, Texture& tex, bool hold = false);
 
 	dance::Layout m_layout{};
-	std::vector<AnimValue> m_hitAnimation;
+	rust::Box<dance::View> m_view = dance::new_view();
 	rust::Vec<dance::Arrow> m_visible;
-	rust::Vec<dance::Beat> m_beats;
+	rust::Vec<textures::Vertex> m_beats;
 	glutil::danceNoteUniforms m_uniforms;
 
 	// DanceEngine::Listener

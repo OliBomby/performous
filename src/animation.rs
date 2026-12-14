@@ -103,6 +103,7 @@ fn ticks() -> i64 {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Animation {
     pub value: Cell<f64>,
     pub target: f64,
@@ -118,6 +119,10 @@ impl Animation {
             rate,
             last: Cell::new(ticks()),
         }
+    }
+
+    pub fn set_rate(&mut self, rate: f64) {
+        self.rate = rate;
     }
 
     pub fn step(&mut self, value: f64) {

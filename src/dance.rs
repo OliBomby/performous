@@ -1,4 +1,7 @@
 //! Dance chart clock, panel state and scoring. Chart time freezes during stops.
+mod view;
+pub use view::{View, beat_strip, icon, new_view, tail};
+
 #[allow(unsafe_code)] // Only the generated CXX bindings.
 #[cxx::bridge(namespace = "dance")]
 pub mod ffi {
@@ -60,7 +63,38 @@ pub mod ffi {
         holding: bool,
     }
 
+    extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
+    }
+    struct Icon {
+        vertices: [Vertex; 4],
+    }
+    struct Tail {
+        vertices: [Vertex; 6],
+    }
+    #[derive(Default)]
+    struct Feedback {
+        label: &'static str,
+        glow: f32,
+        depth: f32,
+        alpha: f32,
+        width: f32,
+        height: f32,
+    }
+
     extern "Rust" {
+        type View;
+        fn new_view() -> Box<View>;
+        fn reset_hits(self: &mut View, count: usize);
+        fn light(self: &mut View, panel: u32, down: bool);
+        fn brightness(self: &View, panel: u32) -> f32;
+        fn feedback(self: &mut View, step: &Step, arrow: &Arrow, scale: f32) -> Feedback;
+        fn icon(panel: i32, hold: bool) -> Icon;
+        fn tail(panel: i32, arrow: &Arrow) -> Tail;
+        fn beat_strip(time: f64, times: &[f64], layout: &Layout, out: &mut Vec<Vertex>);
+
         fn layout(mode: &str) -> Layout;
         fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
         fn chart_time(self: &Dance, time: f64) -> f64;
@@ -319,11 +353,15 @@ pub fn layout(mode: &str) -> Layout {
 
 pub fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>) {
     out.clear();
+    visit_beats(time, times, |beat| out.push(beat));
+}
+
+fn visit_beats(time: f64, times: &[f64], mut emit: impl FnMut(Beat)) {
     let mut texture = 0.0;
     for beat in times {
         let t = beat - time;
         let alpha = (1.0 - t / f64::from(FUTURE)).clamp(0.0, 1.0) as f32;
-        out.push(Beat {
+        emit(Beat {
             y: y(t),
             alpha: alpha.powf(0.8),
             texture,

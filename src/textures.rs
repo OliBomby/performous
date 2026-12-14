@@ -50,10 +50,12 @@ pub mod ffi {
         color: [f32; 4],
     }
     #[derive(Debug)]
+
     struct Quad {
         vertices: [Vertex; 4],
         repeating: bool,
     }
+    impl Vec<Vertex> {}
 
     #[namespace = "pix"]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]

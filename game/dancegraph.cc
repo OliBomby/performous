@@ -13,26 +13,11 @@ namespace {
 	#endif
 	const std::string diffv[] = { "Beginner", "Easy", "Medium", "Hard", "Challenge" };
 
-	std::string getRank(double error) {
-		double ac = DanceEngine::accuracy(error);
-		if (error < 0.0) {
-			if (ac > .90) return _("Perfect!");
-			if (ac > .80) return _("Excellent!-");
-			if (ac > .70) return _("Great!-");
-			if (ac > .60) return _(" Good!- ");
-			if (ac > .40) return _("  OK!-  ");
-			if (ac > .20) return _("Late!-");
-			return _("Way off!");
-		} else {
-			if (ac > .90) return _("Perfect!");
-			if (ac > .80) return _("-Excellent!");
-			if (ac > .70) return _("-Great!");
-			if (ac > .60) return _(" -Good! ");
-			if (ac > .40) return _("  -OK!  ");
-			if (ac > .20) return _("-Early!");
-			return _("Way off!");
-		}
-	}
+	#if 0 // Translation keys selected by the Rust dance renderer.
+	_("Perfect!") _("Excellent!-") _("Great!-") _(" Good!- ") _("  OK!-  ") _("Late!-")
+	_("-Excellent!") _("-Great!") _(" -Good! ") _("  -OK!  ") _("-Early!") _("Way off!")
+	#endif
+
 }
 
 
@@ -47,11 +32,6 @@ DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Device
   m_arrows_hold(findFile("arrows_hold.svg")),
   m_mine(findFile("mine.svg"))
 {
-	// Initialize some arrays
-	for (size_t i = 0; i < max_panels; i++) {
-		m_pressed_anim[i] = AnimValue(0.0, 4.0);
-	}
-
 	if(m_song.danceTracks.empty())
 		throw std::runtime_error("Could not find any dance tracks.");
 	changeTrack(0); // Get an initial game mode and notes for it
@@ -170,7 +150,7 @@ bool DanceGraph::difficulty(DanceDifficulty level, bool check_only) {
 	DanceDifficultyMap const& ddm = m_song.danceTracks.find(m_gamingMode)->second;
 	if (ddm.find(level) == ddm.end()) return false;	else if (check_only) return true;
 	m_engine.setNotes(ddm.find(level)->second.notes);
-	m_hitAnimation.assign(m_engine.notes().size(), AnimValue(0.0, 5.0));
+	m_view->reset_hits(m_engine.notes().size());
 	m_level = level;
 	m_recorder.chart(m_gamingMode, static_cast<unsigned>(to_underlying(level)));
 	updateJoinMenu();
@@ -214,8 +194,7 @@ void DanceGraph::engine() {
 			// Gaming controls
 			m_recorder.input(buttonId, ev.value, 0.0);
 			m_engine.input(time, static_cast<unsigned>(buttonId), ev.value != 0.0);
-			if (ev.value == 0.0) m_pressed_anim[buttonId].setTarget(0.0);
-			else m_pressed_anim[buttonId].setValue(1.0);
+			m_view->light(static_cast<unsigned>(buttonId), ev.value != 0.0);
 		}
 	}
 
@@ -262,32 +241,11 @@ void DanceGraph::saveReport() {
 	writeReport(report);
 }
 
-namespace {
-	const float arrowSize = 0.4f; // Half width of an arrow
-	const float one_arrow_tex_w = 1.0f / 8.0f; // Width of a single arrow in texture coordinates
-
-	/// Create a symmetric vertex pair for arrow drawing
-	void vertexPair(glutil::VertexArray& va, float arrow_i, float y, float ty) {
-		if (arrow_i < 0.0f) {
-			// Single thing in a texture (e.g. mine)
-			va.texCoord(0.0f, ty).vertex(-arrowSize, y);
-			va.texCoord(1.0f, ty).vertex(arrowSize, y);
-		} else {
-			// Arrow from a texture atlas
-			va.texCoord(arrow_i * one_arrow_tex_w, ty).vertex(-arrowSize, y);
-			va.texCoord((arrow_i+1.0f) * one_arrow_tex_w, ty).vertex(arrowSize, y);
-		}
-	}
-}
-
-/// Draw a dance pad icon using the given texture
-void DanceGraph::drawArrow(float arrow_i, Texture& tex, float ty1, float ty2) {
+void DanceGraph::drawArrow(int panel, Texture& tex, bool hold) {
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(tex.type(), tex.id());
-	glutil::VertexArray va;
-	vertexPair(va, arrow_i, -arrowSize, ty1);
-	vertexPair(va, arrow_i,  arrowSize, ty2);
-	va.draw();
+	auto icon = dance::icon(panel, hold);
+	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, icon.vertices.data(), 4);
 }
 
 /// Draws the dance graph
@@ -314,11 +272,10 @@ void DanceGraph::draw(double time) {
 			m_uniforms.noteType = 0;
 			m_uniforms.scale = m_layout.scale;
 			for (unsigned arrow_i = 0; arrow_i < m_pads; ++arrow_i) {
-				float l = static_cast<float>(m_pressed_anim[arrow_i].get());
-				m_uniforms.hitAnim = l;
+				m_uniforms.hitAnim = m_view->brightness(arrow_i);
 				m_uniforms.position = glmath::vec2(m_layout.x[arrow_i], m_layout.cursor);
 				glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
-				drawArrow(static_cast<float>(arrow_i), m_arrows_cursor);
+				drawArrow(static_cast<int>(arrow_i), m_arrows_cursor);
 			}
 		}
 
@@ -332,74 +289,40 @@ void DanceGraph::draw(double time) {
 void DanceGraph::drawBeats(double time) {
 	auto& window = m_game.getWindow();
 	UseTexture tex(window, m_beat);
-	glutil::VertexArray va;
-	dance::beats(time, {m_song.beats.data(), m_song.beats.size()}, m_beats);
-	for (auto const& beat: m_beats) {
-		glmath::vec4 c(1.0f, 1.0f, 1.0f, beat.alpha);
-		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(0.0f, beat.texture).vertex(-m_layout.width, beat.y);
-		va.color(c).normal(0.0f, 1.0f, 0.0f).texCoord(1.0f, beat.texture).vertex(m_layout.width, beat.y);
-	}
-	va.draw();
+	dance::beat_strip(time, {m_song.beats.data(), m_song.beats.size()}, m_layout, m_beats);
+	glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, m_beats.data(), static_cast<GLsizei>(m_beats.size()));
 }
 
-/// Draws a single note (or hold)
 void DanceGraph::drawNote(dance::Step const& note, dance::Arrow const& arrow, double time) {
 	auto& window = m_game.getWindow();
-		float arrow_i = static_cast<float>(note.panel);
-	bool mine = note.mine;
-	auto& hitAnim = m_hitAnimation[arrow.index];
-	if (arrow.glow && hitAnim.getTarget() == 0.0) {
-		if (mine) hitAnim.setRate(1.0);
-		hitAnim.setTarget(1.0, false);
-	}
-	double glow = hitAnim.get();
-
+	auto feedback = m_view->feedback(note, arrow, m_layout.scale);
+	auto panel = static_cast<int>(note.panel);
 	{
 		UseShader us(getShader(window, "dancenote"));
-		m_uniforms.hitAnim = static_cast<float>(glow);
+		m_uniforms.hitAnim = feedback.glow;
 		m_uniforms.clock = static_cast<float>(time);
 		m_uniforms.scale = m_layout.scale;
-
 		m_uniforms.noteType = arrow.kind;
 		m_uniforms.position = glmath::vec2(arrow.x, arrow.y);
 		glBufferSubData(GL_UNIFORM_BUFFER, m_uniforms.offset(), m_uniforms.size(), &m_uniforms);
 		if (arrow.kind == 2) {
-			// Draw begin
-			drawArrow(arrow_i, m_arrows_hold, 0.0f, 1.0f/3.0f);
+			drawArrow(panel, m_arrows_hold, true);
 			if (arrow.length > 0) {
-				glActiveTexture(GL_TEXTURE0);
-				glBindTexture(m_arrows_hold.type(), m_arrows_hold.id());
-				glutil::VertexArray va;
-				// Middle
-				vertexPair(va, arrow_i, arrowSize, 1.0f/3.0f);
-				vertexPair(va, arrow_i, arrow.middle, 2.0f/3.0f);
-				vertexPair(va, arrow_i, arrow.length, 1.0f);
-				va.draw();
+				auto tail = dance::tail(panel, arrow);
+				glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
 			}
 		} else {
-			drawArrow((mine ? -1 : arrow_i), (mine ? m_mine : m_arrows));
+			drawArrow(note.mine ? -1 : panel, note.mine ? m_mine : m_arrows);
 		}
 	}
-
-	// Draw a text telling how well we hit
-	double alpha = 1.0 - glow;
-	if (!mine && note.hit) {
-		std::string text;
-		if (arrow.holding) { // Is being held down and is a hold note
-			text = "HOLD";
-			alpha = glow = 1.0;
-		} else if (glow > 0.0) { // Released already, display rank
-			text = note.score ? getRank(note.error) : "FAIL!";
-		}
-		if (!text.empty()) {
-			auto& window = m_game.getWindow();
-			double sc = m_layout.scale * 0.6 * arrowSize * (3.0 + glow);
-			Transform trans(window, glmath::translate(glmath::vec3(0.0f, 0.0f, 0.5f * static_cast<float>(glow)))); // Slightly elevated
-			ColorTrans c(window, Color::alpha(static_cast<float>(std::sqrt(alpha))));
-			m_popupText->render(_(text));
-			m_popupText->dimensions().middle(arrow.x).center(m_layout.cursor).stretch(static_cast<float>(sc), static_cast<float>(sc/2.0));
-			m_popupText->draw(window);
-		}
+	if (!feedback.label.empty()) {
+		Transform trans(window, glmath::translate(glmath::vec3(0.0f, 0.0f, feedback.depth)));
+		ColorTrans color(window, Color::alpha(feedback.alpha));
+		auto text = std::string(feedback.label);
+		if (note.score && !arrow.holding) text = _(text);
+		m_popupText->render(_(text));
+		m_popupText->dimensions().middle(arrow.x).center(m_layout.cursor).stretch(feedback.width, feedback.height);
+		m_popupText->draw(window);
 	}
 }
 
