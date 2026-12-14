@@ -29,7 +29,6 @@ float Note::powerFactor(double n) const {
 }
 
 
-DanceTrack::DanceTrack(std::string& description, Notes& notes) : description(description), notes(notes) {}
 
 VocalTrack::VocalTrack(std::string name) : name(name) {reload();}
 

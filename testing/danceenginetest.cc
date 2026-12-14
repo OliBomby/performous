@@ -10,16 +10,10 @@
 namespace {
 	struct Step { unsigned panel; double begin, end; Note::Type type; };
 
-	Notes makeNotes(std::initializer_list<Step> steps) {
-		Notes out;
-		for (auto const& s: steps) {
-			Note n;
-			n.begin = s.begin;
-			n.end = s.end;
-			n.note = static_cast<float>(s.panel);
-			n.type = s.type;
-			out.push_back(n);
-		}
+	charts::Steps makeNotes(std::initializer_list<Step> steps) {
+		charts::Steps out{};
+		for (auto const& s: steps)
+			out.arrows.push_back({s.panel, static_cast<std::uint8_t>(s.type), s.begin, s.end, 0.0});
 		return out;
 	}
 
@@ -38,9 +32,9 @@ namespace {
 	/// Plays the role of DanceGraph::engine()
 	struct Player {
 		Recorder listener;
-		DanceEngine::Stops stops;
+		charts::DanceTracks tracks;
 		DanceEngine engine;
-		explicit Player(Notes const& notes, DanceEngine::Stops s = {}): stops(std::move(s)), engine(listener, stops) {
+		explicit Player(charts::Steps const& notes, rust::Vec<charts::Stop> stops = {}): tracks{{}, std::move(stops)}, engine(listener, tracks) {
 			engine.settings.missPenalty = true;
 			engine.setNotes(notes);
 		}
@@ -188,8 +182,8 @@ TEST(DanceEngine, TheChartStandsStillDuringAStop) {
 }
 
 TEST(DanceEngine, ReportsEveryTenthStreak) {
-	Notes notes;
-	for (unsigned i = 0; i < 21; ++i) notes.push_back(makeNotes({tap(i % 4, 1.0 + 0.5 * i)}).front());
+	charts::Steps notes{};
+	for (unsigned i = 0; i < 21; ++i) notes.arrows.push_back(makeNotes({tap(i % 4, 1.0 + 0.5 * i)}).arrows[0]);
 	Player p(notes);
 	for (unsigned i = 0; i < 21; ++i) p.step(1.0 + 0.5 * i, i % 4);
 	EXPECT_EQ(p.listener.bigStreaks, (std::vector<int>{10, 20}));

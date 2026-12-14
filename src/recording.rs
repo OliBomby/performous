@@ -1,6 +1,6 @@
 //! Version-one game reports. Record raw engine calls in their original order.
 //! No names, paths, lyrics or audio are included in the exported data.
-use crate::{guitar, library::path, output::numbered};
+use crate::{charts, guitar, library::path, output::numbered};
 use ffi::{Instrument, Options, Selection, SourceType};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
@@ -20,8 +20,9 @@ pub mod ffi {
         include!("performous-core/src/guitar.rs.h");
         #[namespace = "instrument"]
         type Settings = crate::guitar::ffi::Settings;
-        #[namespace = "instrument"]
-        type Lane = crate::guitar::ffi::Lane;
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type DanceTracks = crate::charts::ffi::DanceTracks;
         #[namespace = "instrument"]
         type Band = crate::guitar::ffi::Band;
     }
@@ -44,21 +45,6 @@ pub mod ffi {
         track: String,
         level: u32,
     }
-    struct Arrow {
-        begin: f64,
-        end: f64,
-        panel: u32,
-        kind: u8,
-    }
-    struct Stop {
-        time: f64,
-        duration: f64,
-    }
-    #[derive(Default)]
-    struct Chart {
-        lanes: Vec<Lane>,
-        steps: Vec<Arrow>,
-    }
     extern "Rust" {
         type Recorder;
         fn recorder() -> Box<Recorder>;
@@ -70,7 +56,6 @@ pub mod ffi {
         fn chart(self: &mut Recorder, track: &str, level: u32);
         fn rejoin(self: &mut Recorder);
         fn charts(self: &Recorder) -> &[Selection];
-        fn includes(self: &Selection, pitch: u32) -> bool;
         fn save_band(
             self: &Recorder,
             root: &[u8],
@@ -79,14 +64,13 @@ pub mod ffi {
             options: Options,
             band: &Band,
         ) -> Result<Vec<u8>>;
-        fn save(
+        fn save_dance(
             self: &Recorder,
             root: &[u8],
             notes: &[u8],
             version: &str,
             options: Options,
-            charts: &[Chart],
-            stops: &[Stop],
+            dance: &DanceTracks,
         ) -> Result<Vec<u8>>;
     }
 }
@@ -255,7 +239,7 @@ struct Chart<'a> {
 #[serde(untagged)]
 enum Notes<'a> {
     Band(BTreeMap<String, &'a [guitar::ffi::Span]>),
-    Dance(&'a [ffi::Arrow]),
+    Dance(&'a [charts::ffi::Arrow]),
 }
 
 impl Serialize for guitar::ffi::Span {
@@ -264,7 +248,7 @@ impl Serialize for guitar::ffi::Span {
     }
 }
 
-impl Serialize for ffi::Arrow {
+impl Serialize for charts::ffi::Arrow {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         (self.begin, self.end, self.panel, char::from(self.kind)).serialize(serializer)
     }
@@ -274,7 +258,7 @@ impl Selection {
     fn export<'a>(
         &'a self,
         lanes: &'a [guitar::ffi::Lane],
-        steps: Option<&'a [ffi::Arrow]>,
+        steps: Option<&'a [charts::ffi::Arrow]>,
     ) -> io::Result<Chart<'a>> {
         use crate::input::ffi::DevType;
         let device = if steps.is_some() {
@@ -327,28 +311,27 @@ impl Recorder {
         self.write_report(root, notes, version, options, charts, &[])
     }
 
-    pub fn save(
+    pub fn save_dance(
         &self,
         root: &[u8],
         notes: &[u8],
         version: &str,
         options: Options,
-        charts: &[ffi::Chart],
-        stops: &[ffi::Stop],
+        dance: &charts::ffi::DanceTracks,
     ) -> io::Result<Vec<u8>> {
-        if self.charts.len() != charts.len() {
-            return Err(io::Error::other("Missing recorded chart"));
-        }
-        let dance = options.instrument == Instrument::Dance;
         let charts = self
             .charts
             .iter()
-            .zip(charts)
-            .map(|(selection, chart)| {
-                selection.export(&chart.lanes, dance.then_some(chart.steps.as_slice()))
+            .map(|selection| {
+                let index = dance.find_steps(&selection.track, selection.level);
+                let steps = dance
+                    .tracks
+                    .get(index)
+                    .ok_or_else(|| io::Error::other("Missing recorded chart"))?;
+                selection.export(&[], Some(&steps.arrows))
             })
             .collect::<io::Result<_>>()?;
-        self.write_report(root, notes, version, options, charts, stops)
+        self.write_report(root, notes, version, options, charts, &dance.stops)
     }
 
     fn write_report(
@@ -358,7 +341,7 @@ impl Recorder {
         version: &str,
         options: Options,
         charts: Vec<Chart<'_>>,
-        stops: &[ffi::Stop],
+        stops: &[charts::ffi::Stop],
     ) -> io::Result<Vec<u8>> {
         let notes = path(notes)?;
         let extension = notes
@@ -373,7 +356,7 @@ impl Recorder {
         let dance = options.instrument == Instrument::Dance;
         if dance {
             song["stops"] =
-                Value::Array(stops.iter().map(|s| json!([s.time, s.duration])).collect());
+                Value::Array(stops.iter().map(|s| json!([s.begin, s.duration])).collect());
         } else {
             song["hasBRE"] = options.bre.into();
             for (name, value) in ["kids", "easy", "medium", "hard", "expert"]

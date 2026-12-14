@@ -64,6 +64,11 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/charts.rs.h");
+        #[namespace = "charts"]
+        type DanceTracks = crate::charts::ffi::DanceTracks;
+        #[namespace = "charts"]
+        type Steps = crate::charts::ffi::Steps;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
@@ -100,7 +105,8 @@ pub mod ffi {
         fn chart_time(self: &Dance, time: f64) -> f64;
         fn arrows(self: &Dance, time: f64, layout: &Layout, out: &mut Vec<Arrow>);
         type Dance;
-        fn new_dance(stops: Vec<Stop>) -> Box<Dance>;
+        fn player(tracks: &DanceTracks) -> Box<Dance>;
+        fn playable(chart: &Steps) -> Vec<Step>;
         fn accuracy(error: f64) -> f64;
         fn points(error: f64) -> i32;
         fn set_steps(self: &mut Dance, steps: Vec<Step>);
@@ -151,6 +157,35 @@ pub struct Dance {
     active: [Option<usize>; PANELS],
     pressed: [bool; PANELS],
     score: Score,
+}
+
+pub fn player(tracks: &crate::charts::ffi::DanceTracks) -> Box<Dance> {
+    new_dance(
+        tracks
+            .stops
+            .iter()
+            .map(|s| Stop {
+                time: s.begin,
+                duration: s.duration,
+            })
+            .collect(),
+    )
+}
+
+pub fn playable(chart: &crate::charts::ffi::Steps) -> Vec<Step> {
+    chart
+        .arrows
+        .iter()
+        .filter(|a| a.panel < PANELS as u32 && a.begin.is_finite() && a.end.is_finite())
+        .map(|a| Step {
+            begin: a.begin,
+            end: a.end,
+            panel: a.panel,
+            mine: a.kind == b'M',
+            error: f64::NAN,
+            ..Default::default()
+        })
+        .collect()
 }
 
 pub fn new_dance(stops: Vec<Stop>) -> Box<Dance> {

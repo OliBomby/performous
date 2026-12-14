@@ -22,11 +22,12 @@ namespace {
 		void TearDown() override {
 			if (created) fs::remove_all(dir);
 		}
-		nlohmann::json save(fs::path const& source = {}, recording::Chart const* chart = nullptr) {
-			std::vector<recording::Chart> empty(rec->charts().size());
+		nlohmann::json save(fs::path const& source = {}, instrument::Band const* band = nullptr) {
+			instrument::Band empty;
+			for (auto const& selection: rec->charts()) empty.add_header(selection.track);
 			recording::Options options{};
-			auto name = rec->save(assets::bytes(dir.u8string()), assets::bytes(source.u8string()), "test", options,
-				{chart ? chart : empty.data(), empty.size()}, {});
+			auto name = rec->save_band(assets::bytes(dir.u8string()), assets::bytes(source.u8string()), "test", options,
+				band ? *band : empty);
 			std::ifstream file(assets::path({name.data(), name.size()}));
 			return nlohmann::json::parse(file);
 		}
@@ -71,11 +72,10 @@ TEST_F(GameRecorder, ChartsAreListedOnce) {
 
 TEST_F(GameRecorder, ChartContainsOnlyTheNotesTheRulesRead) {
 	rec->chart("Guitar", 4);
-	recording::Chart source;
+	auto source = instrument::cached_band(false, false, true);
 	for (auto pitch: {96u, 84u, 103u}) {
-		auto lane = instrument::lane(pitch, 1);
-		lane.notes[0] = pitch == 103 ? instrument::Span{0.0, 10.0} : instrument::Span{1.0, 1.5};
-		source.lanes.push_back(std::move(lane));
+		auto& lane = source.parts[0].lane_mut(pitch);
+		lane.notes.push_back(pitch == 103 ? instrument::Span{0.0, 10.0} : instrument::Span{1.0, 1.5});
 	}
 	auto const chart = save({}, &source)["players"][0]["charts"][0]["notes"];
 	EXPECT_EQ(chart, nlohmann::json::parse(R"({"96": [[1.0, 1.5]], "103": [[0.0, 10.0]]})"));

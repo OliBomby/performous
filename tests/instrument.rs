@@ -277,8 +277,31 @@ fn backwards_band_search_wraps_at_zero_and_skips_missing_levels() {
 #[test]
 fn dance_levels_do_not_wrap_and_track_changes_precede_level_changes() {
     let mut dance = tracks(DevType::DANCEPAD);
-    dance.add_dance("dance-double", &[3]);
-    dance.add_dance("dance-single", &[4, 2, 1, 2, 9]);
+    use performous_core::charts::{dance_tracks, ffi::Steps};
+    let charts = dance_tracks(
+        [
+            (true, 4),
+            (true, 2),
+            (false, 3),
+            (true, 1),
+            (true, 2),
+            (true, 9),
+        ]
+        .into_iter()
+        .map(|(single, difficulty)| Steps {
+            mode: if single {
+                "dance-single"
+            } else {
+                "dance-double"
+            }
+            .into(),
+            difficulty,
+            ..Default::default()
+        })
+        .collect(),
+        vec![],
+    );
+    dance.add_dance(&charts);
     assert!(dance.start(0));
     assert_eq!(dance.current(), "dance-single");
     assert_eq!(dance.mode_name(4, true), "dance-single - Challenge (kbd)");

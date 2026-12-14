@@ -1,4 +1,6 @@
 //! Text song charts. The host supplies UTF-8 after charset detection.
+mod dance;
+pub use dance::{cached_dance, dance_tracks};
 mod finalize;
 pub use finalize::together;
 mod metadata;
@@ -60,6 +62,7 @@ pub mod ffi {
         body: usize,
     }
 
+    #[derive(Clone, Copy)]
     struct Stop {
         begin: f64,
         duration: f64,
@@ -80,6 +83,7 @@ pub mod ffi {
         step: f64,
     }
 
+    #[derive(Clone, Copy, Default)]
     struct Arrow {
         panel: u32,
         kind: u8,
@@ -88,6 +92,13 @@ pub mod ffi {
         phase: f64,
     }
 
+    #[derive(Clone, Default)]
+    struct DanceTracks {
+        tracks: Vec<Steps>,
+        stops: Vec<Stop>,
+    }
+
+    #[derive(Clone, Default)]
     struct Steps {
         mode: String,
         description: String,
@@ -210,6 +221,10 @@ pub mod ffi {
         ) -> Result<Lyrics>;
         fn is_ini(input: &str) -> bool;
         fn ini_fields(input: &str, line: &mut u32) -> Vec<Field>;
+        fn dance_tracks(tracks: Vec<Steps>, stops: Vec<Stop>) -> DanceTracks;
+        fn cached_dance() -> DanceTracks;
+        fn drop_steps(self: &mut DanceTracks);
+        fn find_steps(self: &DanceTracks, mode: &str, level: u32) -> usize;
         fn steps(
             input: &str,
             tempos: &[Tempo],

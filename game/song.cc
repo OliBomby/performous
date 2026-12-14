@@ -97,10 +97,7 @@ Song::Song(library::Header const& h, int randomIndex):
 	}
 
 	instrumentTracks = instrument::cached_band(h.keyboard, h.drums, h.guitars);
-	if (h.dance) {
-		DanceDifficultyMap danceDifficultyMap;
-		danceTracks.insert(std::make_pair("dance-single", danceDifficultyMap));
-	}
+	if (h.dance) danceTracks = charts::cached_dance();
 	if (h.has_bpm) {
 		m_bpms.push_back(BPM(0, 0, static_cast<float>(h.bpm)));
 	}
@@ -151,7 +148,7 @@ void Song::loadNotes(bool errorIgnore) {
 void Song::dropNotes() {
 	for (auto& trk : vocalTracks) trk.second.notes.clear();
 	instrumentTracks.drop_notes();
-	for (auto& trk : danceTracks) trk.second.clear();
+	danceTracks.drop_steps();
 	b0rked.clear();
 	loadStatus = LoadStatus::HEADER;
 }

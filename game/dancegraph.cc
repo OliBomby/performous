@@ -24,19 +24,14 @@ namespace {
 DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::DevicePtr dev):
   InstrumentGraph(game, audio, song, dev),
   m_level(DanceDifficulty::BEGINNER),
-  m_engine(*this, song.stops),
+  m_engine(*this, song.danceTracks),
   m_beat(findFile("dancebeat.svg")),
   m_arrows(findFile("arrows.svg")),
   m_arrows_cursor(findFile("arrows_cursor.svg")),
   m_arrows_hold(findFile("arrows_hold.svg")),
   m_mine(findFile("mine.svg"))
 {
-	std::vector<unsigned> levels;
-	for (auto const& [name, track]: song.danceTracks) {
-		levels.clear();
-		for (auto const& level: track) levels.push_back(static_cast<unsigned>(level.first));
-		m_tracks->add_dance(name, {levels.data(), levels.size()});
-	}
+	m_tracks->add_dance(song.danceTracks);
 	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();
 	setupJoinMenu();
@@ -52,12 +47,12 @@ void DanceGraph::finalizeTrackChange() {
 }
 
 bool DanceGraph::selectLevel(int level) {
-	auto const& modes = m_song.danceTracks.at(std::string(m_tracks->current()));
-	auto it = modes.find(DanceDifficulty(level));
-	if (it == modes.end()) return false;
-	m_engine.setNotes(it->second.notes);
+	auto const& dance = m_song.danceTracks;
+	auto index = dance.find_steps(m_tracks->current(), static_cast<unsigned>(level));
+	if (index == dance.tracks.size()) return false;
+	m_engine.setNotes(dance.tracks[index]);
 	m_view->reset_hits(m_engine.notes().size());
-	m_level = it->first;
+	m_level = DanceDifficulty(level);
 	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
 	updateJoinMenu();
 	return true;
@@ -109,25 +104,10 @@ void DanceGraph::onNotePassed(double time) {
 }
 
 void DanceGraph::saveReport() {
-	std::vector<recording::Chart> charts;
-	for (auto const& c: m_recorder->charts()) {
-		auto mode = m_song.danceTracks.find(std::string(c.track));
-		if (mode == m_song.danceTracks.end()) continue;
-		auto level = mode->second.find(DanceDifficulty(c.level));
-		if (level == mode->second.end()) continue;
-		recording::Chart chart;
-		chart.steps.reserve(level->second.notes.size());
-		for (auto const& n: level->second.notes)
-			chart.steps.push_back({n.begin, n.end, static_cast<unsigned>(n.note), static_cast<std::uint8_t>(n.type)});
-		charts.push_back(std::move(chart));
-	}
-	std::vector<recording::Stop> stops;
-	stops.reserve(m_song.stops.size());
-	for (auto const& [time, duration]: m_song.stops) stops.push_back({time, duration});
 	recording::Options options{};
 	options.instrument = recording::Instrument::Dance;
 	options.settings.missPenalty = config["game/instrument_miss_penalty"].b();
-	writeReport(*m_recorder, m_song.filename, options, charts, stops);
+	writeReport(*m_recorder, m_song.filename, options);
 }
 
 void DanceGraph::drawArrow(int panel, Texture& tex, bool hold) {

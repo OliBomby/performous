@@ -78,14 +78,6 @@ public:
 
 typedef std::map<std::string, VocalTrack> VocalTracks;
 
-struct DanceTrack {
-	DanceTrack(std::string& description, Notes& notes);
-	//track description
-	std::string description;
-	//container for the actual note data
-	Notes notes;
-};
-
 enum class GameDifficulty {
 	NORMAL,
 	HARD,
@@ -100,6 +92,3 @@ enum class DanceDifficulty : int {
 	CHALLENGE,
 	COUNT
 };
-
-typedef std::map<DanceDifficulty, DanceTrack> DanceDifficultyMap;
-typedef std::map<std::string, DanceDifficultyMap> DanceTracks;

@@ -1,8 +1,12 @@
 use performous_core::{
+    charts::{
+        dance_tracks,
+        ffi::{Arrow, Steps, Stop},
+    },
     guitar::ffi::Settings,
     input::ffi::SourceType,
     recording::{
-        ffi::{Arrow, Chart, Instrument, Options, Stop},
+        ffi::{Instrument, Options},
         recorder,
     },
 };
@@ -39,33 +43,40 @@ fn dance_report_keeps_raw_clock_stops_and_switches_without_disclosing_paths() {
         pro: true,
         bre: true,
     };
-    let stops = [Stop {
-        time: 1.0,
+    let stops = vec![Stop {
+        begin: 1.0,
         duration: 0.5,
     }];
     assert!(
-        rec.save(root, file, "test", options(), &[], &stops)
+        rec.save_dance(root, file, "test", options(), &Default::default())
             .is_err()
     );
-    let charts = [Chart {
-        steps: vec![
-            Arrow {
-                begin: 0.5,
-                end: 0.5,
-                panel: 1,
-                kind: b'M',
-            },
-            Arrow {
-                begin: 1.0,
-                end: 2.0,
-                panel: 2,
-                kind: b'4',
-            },
-        ],
-        ..Default::default()
-    }];
+    let charts = dance_tracks(
+        vec![Steps {
+            mode: "dance-single".into(),
+            difficulty: 4,
+            arrows: vec![
+                Arrow {
+                    begin: 0.5,
+                    end: 0.5,
+                    phase: 0.1,
+                    panel: 1,
+                    kind: b'M',
+                },
+                Arrow {
+                    begin: 1.0,
+                    end: 2.0,
+                    phase: 0.2,
+                    panel: 2,
+                    kind: b'4',
+                },
+            ],
+            ..Default::default()
+        }],
+        stops,
+    );
     let name = rec
-        .save(root, file, "test", options(), &charts, &stops)
+        .save_dance(root, file, "test", options(), &charts)
         .unwrap();
     let report = dir.join("reports").join("performous-report-1.json");
     assert_eq!(name, report.as_os_str().as_encoded_bytes());
@@ -117,7 +128,6 @@ fn band_reports_borrow_only_the_selected_difficulty_and_special_lanes() {
     assert!(band.parts.windows(2).all(|p| p[0].name > p[1].name));
     assert!(band.part_index("invalid").is_err());
     let mut rec = recorder();
-    let mut copies = Vec::new();
     for (name, level) in [("Guitar", 4), ("Bass", 2)] {
         let index = band.part_index(name).unwrap();
         let track = &mut band.parts[index];
@@ -129,10 +139,6 @@ fn band_reports_borrow_only_the_selected_difficulty_and_special_lanes() {
         }
         assert!(track.frets.windows(2).all(|p| p[0].pitch < p[1].pitch));
         rec.chart(name, level);
-        copies.push(Chart {
-            lanes: track.frets.clone(),
-            ..Default::default()
-        });
     }
 
     let dir = std::env::temp_dir().join(format!("performous-band-report-{}", std::process::id()));
@@ -149,17 +155,17 @@ fn band_reports_borrow_only_the_selected_difficulty_and_special_lanes() {
     };
     rec.save_band(root, b"song.mid", "test", options(), &band)
         .unwrap();
-    rec.save(root, b"song.mid", "test", options(), &copies, &[])
-        .unwrap();
-    let read = |n| fs::read(dir.join(format!("reports/performous-report-{n}.json"))).unwrap();
-    let output = read(1);
-    assert_eq!(output, read(2));
+    let output = fs::read(dir.join("reports/performous-report-1.json")).unwrap();
     let value: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(
         value["players"][0]["charts"][0]["notes"],
         json!({
             "96":[[1.,2.],[1.,2.]],"103":[[1.,2.]],"110":[[1.,2.]],"124":[[1.,2.]]
         })
+    );
+    assert_eq!(
+        value["players"][0]["charts"][1]["notes"],
+        json!({"72":[[1.,2.]],"75":[[1.,2.]],"103":[[1.,2.]],"110":[[1.,2.]],"124":[[1.,2.]]})
     );
     band.drop_notes();
     assert!(band.has("Guitar") && band.parts.iter().all(|p| p.frets.is_empty()));

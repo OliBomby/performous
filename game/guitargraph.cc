@@ -137,7 +137,7 @@ void GuitarGraph::saveReport() {
 	options.lefty = m_leftymode.b();
 	options.pro = m_engine.proMode();
 	options.bre = m_song.hasBRE;
-	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options, {});
+	writeReport(*m_recorder, m_song.midifilename.empty() ? m_song.filename : m_song.midifilename, options);
 }
 
 void GuitarGraph::onStarpowerActivated() {

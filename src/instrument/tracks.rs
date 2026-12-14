@@ -48,14 +48,17 @@ impl Tracks {
         name != "Keyboard" && drum == (self.device == DevType::DRUMS)
     }
 
-    pub fn add_dance(&mut self, name: &str, keys: &[u32]) {
-        let levels = (0..5)
-            .filter(|&level| keys.contains(&(level as u32)))
-            .collect();
-        self.entries.push(Track {
-            name: name.into(),
-            levels,
-        });
+    pub fn add_dance(&mut self, charts: &crate::charts::ffi::DanceTracks) {
+        for modes in charts.tracks.chunk_by(|a, b| a.mode == b.mode) {
+            self.entries.push(Track {
+                name: modes[0].mode.clone(),
+                levels: modes
+                    .iter()
+                    .map(|t| i32::from(t.difficulty))
+                    .filter(|&level| level < 5)
+                    .collect(),
+            });
+        }
     }
 
     pub fn start(&mut self, number: usize) -> bool {

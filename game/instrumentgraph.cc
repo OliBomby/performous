@@ -256,14 +256,14 @@ void InstrumentGraph::unjoin() {
 }
 
 void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path const& notesFile,
-	recording::Options options, std::vector<recording::Chart> const& charts, std::vector<recording::Stop> const& stops) {
+	recording::Options options) {
 	try {
 		options.source = m_dev->source.type;
 		options.delay = config["audio/controller_delay"].f();
 		auto root = PathCache::getDataDir().u8string();
 		auto notes = notesFile.u8string();
 		auto name = options.instrument == recording::Instrument::Dance
-			? recorder.save(assets::bytes(root), assets::bytes(notes), VERSION, options, {charts.data(), charts.size()}, {stops.data(), stops.size()})
+			? recorder.save_dance(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.danceTracks)
 			: recorder.save_band(assets::bytes(root), assets::bytes(notes), VERSION, options, m_song.instrumentTracks);
 		auto file = assets::path({name.data(), name.size()});
 		SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);

@@ -138,8 +138,7 @@ public:
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.
 	void writeReport(recording::Recorder const& recorder, fs::path const& notesFile,
-		recording::Options options, std::vector<recording::Chart> const& charts,
-		std::vector<recording::Stop> const& stops = {});
+		recording::Options options);
 
 	// Media
 	Texture m_button;

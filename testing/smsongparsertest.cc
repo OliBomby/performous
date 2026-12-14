@@ -102,10 +102,9 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
     SmSongParser(SM_CONTENT_SINGLE_BPM).parse(song);
     ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
 
-    ASSERT_NE(song.danceTracks.end(), song.danceTracks.find("dance-single"));
-    auto const& difficulties = song.danceTracks.at("dance-single");
-    ASSERT_NE(difficulties.end(), difficulties.find(DanceDifficulty::CHALLENGE));
-    auto const& notes = difficulties.at(DanceDifficulty::CHALLENGE).notes;
+    auto const index = song.danceTracks.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.danceTracks.tracks.size());
+    auto const& notes = song.danceTracks.tracks[index].arrows;
 
     // Two measures of real step data with a handful of taps each; just confirm real notes came through.
     EXPECT_GE(notes.size(), 10u);
@@ -113,7 +112,7 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
         EXPECT_GE(note.begin, 0.0);
     }
     // Notes should be in non-decreasing time order across the two measures.
-    EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](Note const& a, Note const& b) { return a.begin < b.begin; }));
+    EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](charts::Arrow const& a, charts::Arrow const& b) { return a.begin < b.begin; }));
 }
 
 TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes) {
@@ -123,13 +122,15 @@ TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes
     SmSongParser(SM_CONTENT_MULTI_BPM).parse(song);
     ASSERT_EQ(Song::LoadStatus::FULL, song.loadStatus);
 
-    auto const& notes = song.danceTracks.at("dance-single").at(DanceDifficulty::CHALLENGE).notes;
+    auto const index = song.danceTracks.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.danceTracks.tracks.size());
+    auto const& notes = song.danceTracks.tracks[index].arrows;
     ASSERT_FALSE(notes.empty());
-    EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](Note const& a, Note const& b) { return a.begin < b.begin; }));
+    EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](charts::Arrow const& a, charts::Arrow const& b) { return a.begin < b.begin; }));
 
     // The excerpt's hold note (HOLDBEGIN in measure 1, matching HOLDEND in measure 2) must have
     // been closed with an end time strictly after its begin time, not left at its default.
-    auto hold = std::find_if(notes.begin(), notes.end(), [](Note const& n) { return n.type == Note::Type::HOLDBEGIN; });
+    auto hold = std::find_if(notes.begin(), notes.end(), [](charts::Arrow const& n) { return n.kind == static_cast<std::uint8_t>(Note::Type::HOLDBEGIN); });
     ASSERT_NE(notes.end(), hold);
     EXPECT_GT(hold->end, hold->begin);
 }

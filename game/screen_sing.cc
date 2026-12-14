@@ -575,7 +575,7 @@ void ScreenSing::draw() {
 		theme->timer.draw(window, statustxt);
 	}
 
-	sing::Grading grading{karaoke, m_song->hasControllers(), !m_song->instrumentTracks.parts.empty() || !m_song->danceTracks.empty(),
+	sing::Grading grading{karaoke, m_song->hasControllers(), m_song->hasControllers(),
 		length, m_score_window && m_score_window->empty(), m_score_window && m_quitTimer.get() == 0.0};
 	switch (m_stage->outcome(state, grading, status)) {
 		case sing::Outcome::Continue: break;

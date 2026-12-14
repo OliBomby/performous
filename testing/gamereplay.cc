@@ -49,25 +49,21 @@ namespace {
 		int streak = 0, longestStreak = 0;
 	};
 
-	Notes danceNotesOf(nlohmann::json const& chart) {
-		Notes out;
+	charts::Steps danceNotesOf(nlohmann::json const& chart) {
+		charts::Steps out{};
 		for (auto const& n: chart.at("notes")) {
-			Note note;
-			note.begin = n[0].get<double>();
-			note.end = n[1].get<double>();
-			note.note = static_cast<float>(n[2].get<unsigned>());
-			note.type = Note::Type(n[3].get<std::string>().at(0));
-			out.push_back(note);
+			out.arrows.push_back({n[2].get<unsigned>(), static_cast<std::uint8_t>(n[3].get<std::string>().at(0)),
+				n[0].get<double>(), n[1].get<double>(), 0.0});
 		}
 		return out;
 	}
 
 	/// Replay a dance player through DanceEngine: everything must be equal (no animated values or randomness)
 	ReplayResult replayDance(nlohmann::json const& report, nlohmann::json const& player) {
-		DanceEngine::Stops stops;
-		for (auto const& s: report.at("song").at("stops")) stops.emplace_back(s[0].get<double>(), s[1].get<double>());
+		charts::DanceTracks tracks;
+		for (auto const& s: report.at("song").at("stops")) tracks.stops.push_back({s[0].get<double>(), s[1].get<double>()});
 		DanceEngine::Listener listener;
-		DanceEngine engine(listener, stops);
+		DanceEngine engine(listener, tracks);
 		engine.settings.missPenalty = player.at("settings").at("game/instrument_miss_penalty").get<bool>();
 
 		ReplayResult result;

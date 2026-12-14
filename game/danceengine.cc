@@ -1,28 +1,13 @@
 #include "danceengine.hh"
 #include <algorithm>
 
-namespace {
-	rust::Vec<dance::Stop> chartStops(DanceEngine::Stops const& stops) {
-		rust::Vec<dance::Stop> out;
-		out.reserve(stops.size());
-		for (auto const& [time, duration]: stops) out.push_back({time, duration});
-		return out;
-	}
-}
-
 double DanceEngine::points(double error) { return dance::points(error); }
 
-DanceEngine::DanceEngine(Listener& listener, Stops const& stops):
-  m_listener(listener), m_core(dance::new_dance(chartStops(stops))) {}
+DanceEngine::DanceEngine(Listener& listener, charts::DanceTracks const& charts):
+  m_listener(listener), m_core(dance::player(charts)) {}
 
-void DanceEngine::setNotes(Notes const& notes) {
-	rust::Vec<dance::Step> steps;
-	steps.reserve(notes.size());
-	for (auto const& note: notes) {
-		if (!(note.note >= 0 && note.note < max_panels && std::isfinite(note.begin) && std::isfinite(note.end))) continue;
-		steps.push_back({note.begin, note.end, static_cast<unsigned>(note.note), note.type == Note::Type::MINE,
-		                 false, false, 0.0, getNaN(), 0});
-	}
+void DanceEngine::setNotes(charts::Steps const& notes) {
+	auto steps = dance::playable(notes);
 	// Preserve the host standard library's order for simultaneous steps.
 	std::sort(steps.begin(), steps.end(), [](auto const& a, auto const& b) { return a.end < b.end; });
 	m_core->set_steps(std::move(steps));

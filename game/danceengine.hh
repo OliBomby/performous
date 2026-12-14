@@ -30,12 +30,10 @@ class DanceEngine {
 	struct Settings {
 		bool missPenalty = false; ///< game/instrument_miss_penalty
 	};
-	using Stops = std::vector<std::pair<double, double>>; ///< Song::Stops: time and duration, in chart time
-
-	DanceEngine(Listener& listener, Stops const& stops);
+	DanceEngine(Listener& listener, charts::DanceTracks const& charts);
 
 	/// Select the notes to play (a track and difficulty)
-	void setNotes(Notes const& notes);
+	void setNotes(charts::Steps const& notes);
 	/// Reset what InstrumentGraph::unjoin() resets
 	void resetScore();
 

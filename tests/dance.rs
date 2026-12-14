@@ -100,3 +100,74 @@ fn long_hold_crosses_offscreen_taps_and_releases_at_the_right_time() {
     game.arrows(f64::NAN, &pad, &mut visible);
     assert!(visible.is_empty());
 }
+
+#[test]
+fn parsed_modes_keep_first_duplicate_and_drop_arrows_without_losing_headers() {
+    use performous_core::{
+        charts::{
+            dance_tracks,
+            ffi::{Arrow, Steps, Stop as Pause},
+        },
+        dance::{playable, player},
+    };
+    let track = |mode: &str, difficulty, name: &str| Steps {
+        mode: mode.into(),
+        difficulty,
+        description: name.into(),
+        arrows: vec![
+            Arrow {
+                begin: 1.,
+                end: 2.,
+                panel: 1,
+                kind: b'2',
+                phase: 0.,
+            },
+            Arrow {
+                begin: 1.75,
+                end: 1.75,
+                panel: 3,
+                kind: b'M',
+                phase: 0.75,
+            },
+            Arrow {
+                begin: 1.,
+                end: f64::NAN,
+                panel: 2,
+                ..Default::default()
+            },
+            Arrow {
+                panel: 10,
+                ..Default::default()
+            },
+        ],
+    };
+    let mut charts = dance_tracks(
+        vec![
+            track("dance-single", 3, "first"),
+            track("dance-double", 4, "double"),
+            track("dance-single", 2, "medium"),
+            track("dance-single", 3, "duplicate"),
+        ],
+        vec![Pause {
+            begin: 0.5,
+            duration: 1.,
+        }],
+    );
+    assert_eq!(charts.tracks.len(), 3);
+    assert_eq!(charts.find_steps("dance-single", 4), charts.tracks.len());
+    let index = charts.find_steps("dance-single", 3);
+    assert_eq!(index, 2);
+    assert_eq!(charts.tracks[index].description, "first");
+    let steps = playable(&charts.tracks[index]);
+    assert_eq!(steps.len(), 2);
+    assert!(steps[1].mine && !steps[0].mine);
+    let mut game = player(&charts);
+    game.set_steps(steps);
+    assert_eq!(game.chart_time(2.), 1.);
+    assert_eq!(game.steps()[0].panel, 3);
+    charts.drop_steps();
+    assert_eq!(charts.tracks.len(), 2);
+    assert!(charts.tracks.iter().all(|t| t.arrows.is_empty()));
+    assert_eq!(charts.tracks[0].mode, "dance-double");
+    assert_eq!(charts.tracks[1].mode, "dance-single");
+}

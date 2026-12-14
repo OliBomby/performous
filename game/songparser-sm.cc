@@ -19,28 +19,7 @@ void SmSongParser::parse(Song& song) {
 		song.m_bpms.clear();
 		for (auto const& t: chart.tempos)
 			song.m_bpms.emplace_back(t.begin, t.tick, static_cast<float>(15.0 / t.step));
-		song.stops.clear();
-		for (auto const& stop: chart.stops) song.stops.emplace_back(stop.begin, stop.duration);
-		song.danceTracks.clear();
-		for (auto const& track: chart.tracks) {
-			if (!full) {
-				song.danceTracks.try_emplace(std::string(track.mode));
-				continue;
-			}
-			Notes notes;
-			notes.reserve(track.arrows.size());
-			for (auto const& a: track.arrows) {
-				auto& note = notes.emplace_back();
-				note.type = static_cast<Note::Type>(a.kind);
-				note.begin = a.begin;
-				note.end = a.end;
-				note.phase = a.phase;
-				note.note = static_cast<float>(a.panel);
-			}
-			std::string description(track.description);
-			song.danceTracks[std::string(track.mode)].try_emplace(
-				static_cast<DanceDifficulty>(track.difficulty), description, notes);
-		}
+		song.danceTracks = charts::dance_tracks(std::move(chart.tracks), std::move(chart.stops));
 		if (full) {
 			song.beats.insert(song.beats.end(), chart.beats.begin(), chart.beats.end());
 			song.loadStatus = Song::LoadStatus::FULL;

@@ -59,6 +59,9 @@ or packaging procedure for the desktop executable, dependencies and data.
   and chooses neck textures, miss sounds and scoreboard labels. The host
   still binds the menu items to settings. Rust keeps MIDI lanes in the
   same storage from parsing through difficulty changes and report export.
+  Rust also owns StepMania tracks and stops from header loading through
+  recording. The host still orders simultaneous step endings with the
+  original standard library sort before passing them to the scorer.
 * Rust computes practice notation, captions and meter positions. It selects
   drum samples, parses device strings, matches and assigns audio devices,
   builds the device grid and verifies opened channels. The host enumerates
