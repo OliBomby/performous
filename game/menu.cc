@@ -9,7 +9,7 @@
 void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, unsigned depth, ConfigItem* value) {
 	if (event.type != SDL_KEYDOWN) return;
 	auto const& key = event.key.keysym;
-	auto cmd = menus::settings_key(style, depth, key.scancode, key.mod, Platform::shortcutModifier());
+	auto cmd = menus::settings_key(style, depth, key.scancode, key.mod, Platform::defaults().modifier);
 	switch (cmd.action) {
 		case menus::Shortcut::Ignore: break;
 		case menus::Shortcut::Reset:

@@ -53,7 +53,7 @@ static void checkEvents(Game& gm, Time eventTime) {
 		if (type == SDL_QUIT) gm.finished();
 		if (type == SDL_KEYDOWN) {
 			auto const& sym = event.key.keysym;
-			switch (gm.runtime().key(sym.scancode, sym.mod, Platform::shortcutModifier())) {
+			switch (gm.runtime().key(sym.scancode, sym.mod, Platform::defaults().modifier)) {
 				case desktop::Key::Fullscreen:
 					config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
 					continue;
@@ -368,7 +368,7 @@ public:
 
 	void audio_help(rust::Str usage) noexcept override {
 		Audio audio;
-		std::cout << portaudio::AudioBackends().dump() << std::string(usage) << std::flush;
+		std::cout << portaudio::backendReport() << std::string(usage) << std::flush;
 	}
 
 	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {

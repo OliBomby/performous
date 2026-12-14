@@ -176,7 +176,7 @@ struct Audio::Impl final : ::devices::StreamHost {
 
 	Impl() {
 		auto selected = Audio::backendConfig().getValue();
-		SpdLogger::info(LogSystem::AUDIO, portaudio::AudioBackends().dump());
+		SpdLogger::info(LogSystem::AUDIO, portaudio::backendReport());
 		auto const& rules = config["audio/devices"].listControl().text;
 		::devices::start_streams(*this, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
 		// Assign mic buffers to the output for pass-through
@@ -200,7 +200,7 @@ struct Audio::Impl final : ::devices::StreamHost {
 };
 
 Audio::Audio() {
-	populateBackends(portaudio::AudioBackends().getBackends());
+	populateBackends(portaudio::backendNames());
 	self = std::make_unique<Impl>();
 }
 

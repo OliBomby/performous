@@ -164,12 +164,10 @@ void readConfig() {
 		ci.selectEnum("default");  // Select the default theme if nothing is selected
 }
 
-void populateBackends(const std::list<std::string>& backendList) {
+void populateBackends(rust::Vec<rust::String> const& backendList) {
 	ConfigItem& backendConfig = config["audio/backend"];
-	for (std::string const& backend : backendList) backendConfig.addEnum(backend);
-	static std::string selectedBackend = std::string();
-	selectedBackend = backendConfig.getValue();
-	backendConfig.selectEnum(selectedBackend);
+	for (auto const& backend : backendList) backendConfig.addEnum(std::string(backend));
+	backendConfig.selectEnum(backendConfig.getValue());
 	backendConfig.setOldValue(backendConfig.getEnumName());
 }
 

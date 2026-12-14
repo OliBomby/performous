@@ -14,6 +14,7 @@ src/instrument.rs
 src/image.rs
 src/midi.rs
 src/playback.rs
+src/platform.rs
 src/playlist.rs
 src/profiler.rs
 src/profiles.rs

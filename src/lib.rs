@@ -26,6 +26,7 @@ pub mod menu;
 pub mod midi;
 mod number;
 mod output;
+pub mod platform;
 pub mod playback;
 pub mod playlist;
 pub mod profiler;

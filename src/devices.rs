@@ -1,5 +1,7 @@
 //! PortAudio device assignment, verification and layout. The order of the
 //! microphone names is supplied by the platform's existing color registry.
+mod backends;
+use backends::{backend_names, backend_report};
 mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
@@ -43,6 +45,13 @@ pub mod ffi {
         flex: String,
         inputs: i32,
         outputs: i32,
+    }
+    #[derive(Default, Debug)]
+    struct Backend {
+        index: i32,
+        name: String,
+        count: i32,
+        devices: Vec<Device>,
     }
     #[derive(Debug)]
     struct Route {
@@ -92,7 +101,8 @@ pub mod ffi {
     extern "Rust" {
         fn backend(name: &str) -> Result<i32>;
         fn enumerate(devices: Vec<Device>) -> Vec<Device>;
-        fn description(self: &Device) -> String;
+        fn backend_names(backends: Vec<Backend>) -> Vec<String>;
+        fn backend_report(backends: &[Backend]) -> String;
         fn start_streams(host: Pin<&mut StreamHost>, selected: &str, rules: &[Field], limit: usize);
 
         type Assignment;

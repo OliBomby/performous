@@ -1,5 +1,7 @@
 #pragma once
 
+#include "performous-core/src/platform.rs.h"
+
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -24,31 +26,19 @@
 #include <handleapi.h>
 
 #include <cstdio>
-#include <sys/types.h>
-#include <sys/stat.h>
-#define _STAT(x, y) _stat(x, y)
-using STAT = struct _stat;
 #else
-#include <sys/stat.h>
 #include <unistd.h>
-#define _STAT(x, y) stat(x, y)
-using STAT = struct stat;
-#endif
-
-#ifndef ssize_t
-using ssize_t = intmax_t;  // ssize_t is a POSIX type, some platforms (e.g.: mingw) don't have it
 #endif
 
 struct Platform {
 	Platform();
 	~Platform();
 
-	enum class HostOS { OS_WIN, OS_LINUX, OS_MAC, OS_BSD, OS_SOLARIS, OS_UNIX };
+	static platform::Defaults const& defaults() {
+		static auto const host = platform::defaults();
+		return host;
+	}
 
-	static HostOS currentOS();
-	static std::uint16_t shortcutModifier(bool eitherSide = true);
-	static int defaultBackEnd();
-	
 #if (BOOST_OS_WINDOWS)
 	static int stderr_fd;
 #else

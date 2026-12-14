@@ -1,14 +1,10 @@
 #include "platform.hh"
 
-#include "fs.hh"
-#include "log.hh"
-
-#include <fmt/format.h>
-
-#include <cerrno>
+#include <clocale>
 #include <cstdlib>
-#include <cstring>
-#include <exception>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
 #include <iostream>
 #include <string>
 
@@ -26,38 +22,45 @@
 #elif (BOOST_OS_MACOS)
 #include <CoreFoundation/CoreFoundation.h>
 
-char * CFStringCopyUTF8String(CFStringRef aString) {
-	if (aString == nullptr) {
-		return nullptr;
+namespace {
+	template <typename Ref> auto owned(Ref value) {
+		return std::unique_ptr<std::remove_pointer_t<Ref>, decltype(&CFRelease)>(value, &CFRelease);
 	}
 
-	CFIndex length = CFStringGetLength(aString);
-	CFIndex maxSize =
-	CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8) + 1;
-	char *buffer = (char *)malloc((size_t)maxSize);
-	if (buffer != nullptr) {
-		if (CFStringGetCString(aString, buffer, maxSize, kCFStringEncodingUTF8)) {
-			return buffer;
-		}
-		free(buffer); // If we failed
+	std::string utf8(CFStringRef text) {
+		if (!text) return {};
+		auto capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(text), kCFStringEncodingUTF8);
+		if (capacity <= 0) return {};
+		std::string bytes(static_cast<std::size_t>(capacity) + 1, '\0');
+		if (!CFStringGetCString(text, bytes.data(), capacity + 1, kCFStringEncodingUTF8)) return {};
+		bytes.resize(std::char_traits<char>::length(bytes.c_str()));
+		return bytes;
 	}
-	return nullptr;
+
+	std::string resources() {
+		auto bundle = CFBundleGetMainBundle();
+		if (!bundle) return {};
+		auto folder = owned(CFBundleCopyResourcesDirectoryURL(bundle));
+		if (!folder) return {};
+		auto absolute = owned(CFURLCopyAbsoluteURL(folder.get()));
+		if (!absolute) return {};
+		auto path = owned(CFURLCopyPath(absolute.get()));
+		return utf8(path.get());
+	}
+
+	std::string preferredLanguage() {
+		auto value = owned(CFPreferencesCopyAppValue(CFSTR("AppleLanguages"), kCFPreferencesCurrentApplication));
+		if (!value || CFGetTypeID(value.get()) != CFArrayGetTypeID()) return {};
+		auto languages = static_cast<CFArrayRef>(value.get());
+		if (!CFArrayGetCount(languages)) return {};
+		auto first = CFArrayGetValueAtIndex(languages, 0);
+		if (!first || CFGetTypeID(first) != CFStringGetTypeID()) return {};
+		return utf8(static_cast<CFStringRef>(first));
+	}
 }
 #endif
 
-Platform::HostOS Platform::currentOS() {
-if constexpr(BOOST_OS_WINDOWS != 0) { return HostOS::OS_WIN; }
-else if constexpr(BOOST_OS_LINUX != 0) { return HostOS::OS_LINUX; }
-else if constexpr(BOOST_OS_MACOS != 0) { return HostOS::OS_MAC; }
-else if constexpr(BOOST_OS_BSD != 0) { return HostOS::OS_BSD; }
-else if constexpr(BOOST_OS_SOLARIS != 0) { return HostOS::OS_SOLARIS; }
-else if constexpr(BOOST_OS_UNIX != 0) { return HostOS::OS_UNIX; }
-}
-
-std::uint16_t Platform::shortcutModifier(bool eitherSide) {
-	if (currentOS() == HostOS::OS_MAC) { return eitherSide ? KMOD_GUI : KMOD_LGUI; }
-	else { return eitherSide ? KMOD_CTRL : KMOD_LCTRL; }
-}
+static_assert(KMOD_CTRL == 0xc0 && KMOD_GUI == 0xc00);
 
 Platform::Platform() {
 #if (BOOST_OS_WINDOWS) 
@@ -66,35 +69,13 @@ Platform::Platform() {
 	setlocale(LC_ALL, ".UTF8");
 	initWindowsConsole();
 #elif (BOOST_OS_MACOS)
-	CFURLRef resDirURL = CFBundleCopyResourcesDirectoryURL(CFBundleGetMainBundle());
-	CFStringRef resDir = CFURLCopyPath(CFURLCopyAbsoluteURL(resDirURL));
-	const char* pathStrBuffer = CFStringCopyUTF8String(resDir);
-	if (pathStrBuffer == nullptr) throw std::logic_error("Failed to get a path for the app bundle.");
-	fs::path resDirPath(pathStrBuffer);
-	std::string defaultLang("en_US.UTF-8");
-	CFPropertyListRef plist = CFPreferencesCopyAppValue(CFSTR("AppleLanguages"), kCFPreferencesCurrentApplication);
-	try {
-		CFArrayRef langs = (CFArrayRef)plist;
-		if (CFArrayGetCount(langs) >= 1) {
-			CFStringRef lang = (CFStringRef)CFArrayGetValueAtIndex(langs, 0);
-			const char* langStrBuffer = CFStringCopyUTF8String(lang);
-			if (langStrBuffer != nullptr) {
-				defaultLang = langStrBuffer;
-				defaultLang.replace(defaultLang.find("-"), 1, "_");
-				defaultLang += ".UTF-8";
-			}
-		}
-	}
-	catch (std::exception const& e) {
-		SpdLogger::error(LogSystem::LOGGER, "Language will default to en_US.UTF-8, due to error getting OS language from AppleDefaults. Exception={}.", e.what());
-	}
-	fs::path fcPath(resDirPath / "etc" / "fonts");
-	fs::path pangoLibDir(resDirPath / "lib");
-	fs::path pangoSysConfDir(resDirPath / "etc");
-	setenv("LANG", defaultLang.c_str(), 1);
-	setenv("FONTCONFIG_PATH", fcPath.u8string().c_str(), 1);
-	setenv("PANGO_LIBDIR", pangoLibDir.u8string().c_str(), 1);
-	setenv("PANGO_SYSCONFDIR", pangoSysConfDir.u8string().c_str(), 1);
+	auto root = resources();
+	if (root.empty()) throw std::logic_error("Failed to get a path for the app bundle.");
+	auto env = platform::bundle(root, preferredLanguage());
+	setenv("LANG", env.language.c_str(), 1);
+	setenv("FONTCONFIG_PATH", env.fonts.c_str(), 1);
+	setenv("PANGO_LIBDIR", env.library.c_str(), 1);
+	setenv("PANGO_SYSCONFDIR", env.config.c_str(), 1);
 	setenv("GDK_PIXBUF_MODULE_FILE", "", 1);
 #endif
 }
@@ -103,19 +84,6 @@ Platform::~Platform() {
 #if (BOOST_OS_WINDOWS)
 	FreeConsole();
 #endif
-}
-
-int Platform::defaultBackEnd() {
-		switch (Platform::currentOS()) {
-			case HostOS::OS_WIN: return 13; // WASAPI
-			case HostOS::OS_MAC: return 5; // CoreAudio
-			case HostOS::OS_SOLARIS: return 7; // OSS
-			case HostOS::OS_BSD: return 7; // OSS
-			case HostOS::OS_LINUX: return 8; // ALSA
-			case HostOS::OS_UNIX: return 8; // ALSA
-			default: break;
-		}
-	throw std::runtime_error("Unable to determine a default Audio backend.");
 }
 
 #if (BOOST_OS_WINDOWS)

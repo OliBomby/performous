@@ -145,7 +145,7 @@ namespace input {
 				}
 				auto const& sym = sdlEv.key.keysym;
 				return m_router->dispatch_key({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
-					sym.mod, static_cast<std::uint16_t>(Platform::shortcutModifier()), ticks(t)}, modes);
+					sym.mod, Platform::defaults().modifier, ticks(t)}, modes);
 			}
 			for (auto& typehw: m_hw) {
 				InputEvent event{};

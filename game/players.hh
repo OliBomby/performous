@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platform.hh"
+#include <cstddef>
 #include "player.hh"
 #include "animvalue.hh"
 #include "performous-core/src/database.rs.h"
@@ -28,13 +28,13 @@ public:
 	std::optional<PlayerId> lookup(std::string const& name) const;
 	std::optional<std::string> lookup(PlayerId const& id) const;
 	void addPlayer(std::string const& name, std::string const& picture = "", std::optional<PlayerId> id = std::nullopt);
-	PlayerItem operator[](ssize_t pos) const;
+	PlayerItem operator[](std::ptrdiff_t pos) const;
 	unsigned count() const { return static_cast<unsigned>(m_profiles->count()); }
 	bool isEmpty() const { return count() == 0; }
 	void advance(std::ptrdiff_t diff);
 	std::optional<PlayerId> currentId() const { return static_cast<PlayerId>(m_profiles->selection()); }
 	double currentPosition() const { return static_cast<double>(m_profiles->selection()); }
-	PlayerItem current() const { return (*this)[static_cast<ssize_t>(m_profiles->selection())]; }
+	PlayerItem current() const { return (*this)[static_cast<std::ptrdiff_t>(m_profiles->selection())]; }
 	void setFilter(std::string const& filter);
 
 private:

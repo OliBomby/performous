@@ -16,7 +16,7 @@ extern Config config; ///< A global variable that contains all config items
 
 /** Read config schema and configuration from XML files **/
 void readConfig();
-void populateBackends(const std::list<std::string>& backendList);
+void populateBackends(rust::Vec<rust::String> const& backendList);
 void populateLanguages(rust::Slice<settings::Language const> languages);
 
 class Game;

@@ -80,7 +80,7 @@ void Players::filter_internal() {
 	m_profiles->apply_filter({indices.data(), indices.size()});
 }
 
-PlayerItem Players::operator[](ssize_t pos) const {
+PlayerItem Players::operator[](std::ptrdiff_t pos) const {
 	auto found = m_profiles->at(pos);
 	if (found.empty()) return {};
 	auto const& p = found.at(0);

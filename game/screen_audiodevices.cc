@@ -72,7 +72,7 @@ void ScreenAudioDevices::manageEvent(input::NavEvent const& event) {
 void ScreenAudioDevices::manageEvent(SDL_Event event) {
 	if (event.type != SDL_KEYDOWN || m_assignment->grid().rows.empty()) return;
 	auto const& key = event.key.keysym;
-	auto cmd = menus::settings_key(menus::Style::Audio, 0, key.scancode, key.mod, Platform::shortcutModifier());
+	auto cmd = menus::settings_key(menus::Style::Audio, 0, key.scancode, key.mod, Platform::defaults().modifier);
 	if (cmd.action == menus::Shortcut::Reset) {
 		config["audio/devices"].reset(cmd.system);
 		save(true);

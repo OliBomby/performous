@@ -337,7 +337,7 @@ void ScreenSing::manageEvent(SDL_Event event) {
 	if (m_score_window || m_stage->menu_open() || event.type != SDL_KEYDOWN) return;
 	for (auto& i: m_instruments) if (!i->menuOpen()) return;
 	auto const& key = event.key.keysym;
-	if (!(key.mod & Platform::shortcutModifier())) return;
+	if (!(key.mod & Platform::defaults().modifier)) return;
 	using Key = sing::Shortcut;
 	auto cmd = sing::shortcut(key.scancode, key.mod & KMOD_SHIFT, m_song->hasDance());
 	auto& game = getGame();

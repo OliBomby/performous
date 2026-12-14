@@ -57,84 +57,12 @@ namespace portaudio {
 	}
 
 	struct AudioDevices {
-		static int count() { return Pa_GetDeviceCount(); }
-		static PaHostApiTypeId defaultBackEnd() {
-			return PaHostApiTypeId(Platform::defaultBackEnd());
-		}
-		/// Constructor gets the PA devices into a vector
-		AudioDevices(PaHostApiTypeId backend = portaudio::AutoBackendType);
-		/// Get a printable dump of the devices
-		std::string dump() const {
-			std::string dump;
-			for (auto const& d: devices) {
-				fmt::format_to(std::back_inserter(dump), "      {}#{}: {}\n", SpdLogger::newLineDec, d.id, std::string(d.description())); // 6 extra spaces, so it looks like a tree.
-			}
-			return dump;
-		}
+		explicit AudioDevices(PaHostApiTypeId backend = portaudio::AutoBackendType);
 		rust::Vec<::devices::Device> devices;
 	};
 
-	struct BackendInfo {
-		BackendInfo(int id, PaHostApiTypeId type, std::string n = std::string(), int n_dev = 0): idx(id), name(n), type(type), devices(n_dev) {}
-		int idx;
-		std::string name;
-		PaHostApiTypeId type;
-		int devices;
-		std::string desc () const {
-			std::string desc{fmt::format("#{}: {} ({} devices):\n", idx, name, devices)};
-			return desc.append(portaudio::AudioDevices(type).dump());
-		}
-	};
-
-	typedef std::vector<BackendInfo> BackendInfos;
-
-	struct AudioBackends {
-		static int count() { return Pa_GetHostApiCount(); }
-		AudioBackends () {
-			if (count() <= 0) throw std::runtime_error("No suitable audio backends found.");
-			for (int i = 0, end = Pa_GetHostApiCount(); i < end; ++i) {
-				PaHostApiInfo const* info = Pa_GetHostApiInfo(i);
-				if (!info || info->deviceCount < 1) continue;
-				/*
-				Constant, unique identifier for each audio backend past alpha status.
-					1 = DirectSound
-					2 = MME
-					3 = ASIO
-					4 = SoundManager
-					5 = CoreAudio
-					7 = OSS
-					8 = ALSA
-					9 = AL
-					10 = BeOS
-					11 = WDMKS
-					12 = JACK
-					13 = WASAPI
-					14 = AudioScienceHPI
-					0 = Backend currently being developed.
-				*/
-				PaHostApiTypeId apiID = info->type;
-				std::string name = UnicodeUtil::convertToUTF8(info->name);
-				backends.push_back(BackendInfo(i, apiID, name, info->deviceCount));
-			}
-		};
-		BackendInfos backends;
-
-		std::string dump() const {
-			std::string dump{"PortAudio backends:\n"};
-			for (auto const& b: backends) {
-				fmt::format_to(std::back_inserter(dump), "{}{}", SpdLogger::newLineDec, b.desc());  // 13 spaces to account for the log timestamp plus the ::: separator.
-			}
-			return dump;
-		}
-
-		std::list<std::string> getBackends() {
-			std::set<std::string> bends;
-			for (auto const& temp: backends) {
-				bends.insert(temp.name);
-			}
-			return std::list<std::string>(bends.begin(),bends.end());
-		}
-	};
+	rust::Vec<rust::String> backendNames();
+	std::string backendReport();
 
 	struct Init {
 		Init() { PORTAUDIO_CHECKED(Pa_Initialize, ()); }

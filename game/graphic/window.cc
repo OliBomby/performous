@@ -349,7 +349,7 @@ void Window::event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data
 		SDL_WINDOWEVENT_RESIZED == 5 && SDL_WINDOWEVENT_SIZE_CHANGED == 6 &&
 		SDL_WINDOWEVENT_MAXIMIZED == 8 && SDL_WINDOWEVENT_RESTORED == 9);
 	using display::WindowAction;
-	switch (m_state.event(eventID, Platform::currentOS() == Platform::HostOS::OS_MAC)) {
+	switch (m_state.event(eventID, Platform::defaults().macos)) {
 		case WindowAction::SavePosition:
 			config["graphic/window_pos_x"].i() = data1;
 			config["graphic/window_pos_y"].i() = data2;

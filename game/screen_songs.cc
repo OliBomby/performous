@@ -108,7 +108,7 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 	else if (event.type == SDL_KEYDOWN) {
 		auto const& key = event.key.keysym;
 		using browser::Shortcut;
-		switch (m_picker->shortcut(key.scancode, key.mod & Platform::shortcutModifier())) {
+		switch (m_picker->shortcut(key.scancode, key.mod & Platform::defaults().modifier)) {
 			case Shortcut::Ignore: break;
 			case Shortcut::Backspace: m_songs.setFilter(m_picker->search()); break;
 			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_picker->search()); break;
