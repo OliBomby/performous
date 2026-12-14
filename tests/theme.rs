@@ -38,3 +38,31 @@ fn svg_namespace_and_property_order_control_text_style() {
             .ends_with(" y")
     );
 }
+
+#[test]
+fn lyric_zoom_keeps_centers_and_clips_to_the_original_screen_edge() {
+    use performous_core::graph::{ffi::TextPart, text_layout};
+    let syllable = TextPart {
+        width: 200.0,
+        height: 50.0,
+        factor: 1.0,
+        center: 0.0,
+    };
+    let mut parts = [syllable, syllable];
+    let size = text_layout(&mut parts, 0.0, 2, true, 1000.0);
+    assert_eq!((size.width, size.height), (0.4, 0.05));
+    let mut zoom = [
+        TextPart {
+            factor: 2.0,
+            ..syllable
+        },
+        syllable,
+    ];
+    text_layout(&mut zoom, 0.0, 2, true, 1000.0);
+    assert_eq!(zoom[0].center, parts[0].center);
+    assert_eq!(zoom[0].width, 2.0 * parts[0].width);
+    assert_eq!(zoom[1].center, parts[1].center);
+    let size = text_layout(&mut [syllable], 0.4, 1, false, 1000.0);
+    assert_eq!(size.width, 0.48f32 - 0.4);
+    assert_eq!(text_layout(&mut [], 0.0, 0, false, 1000.0).height, 0.0);
+}

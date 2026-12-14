@@ -56,8 +56,8 @@ or packaging procedure for the desktop executable, dependencies and data.
 * Rust stores the song catalog, player profiles and score history. It
   handles song ID allocation, live song links, filtered player selection,
   score admission, queries, winner selection, awards and bar placement.
-  The host still reads and writes XML, calls ICU for collation and search,
-  resolves picture paths and draws the results.
+  Rust reads and writes the XML database. The host still calls ICU for
+  collation and search, resolves picture paths and draws the results.
 * Rust walks song directories, lists folders, reads and writes the JSON
   header cache and controls browser selection, category filters, sort
   order, input, jukebox transitions, cover motion and instrument sprites.
@@ -68,13 +68,23 @@ or packaging procedure for the desktop executable, dependencies and data.
   the intro, playlist and folder picker. Playlist input, auto-advance,
   timestamp captions and cover spacing are in Rust. The host still builds
   translated options, calls their actions and draws the text and textures.
-* Rust reads binary MIDI and handles tempo conversion, MIDI track mapping,
-  note processing for UltraStar, SingStar and StepMania and parts of INI
-  parsing. The C++ loaders still coordinate library updates, metadata,
-  encodings, XML traversal and construction of the shared song model.
-* The remaining C++ host includes startup, input devices, screens, OpenGL,
-  fonts, FFmpeg and PortAudio integration, configuration, song objects,
-  database adapters, networking and the web server. The web frontend is unchanged.
+* Rust reads chart files, detects formats, parses TXT, INI, SingStar XML,
+  StepMania and streamed MIDI data, resolves companion media, builds beat
+  and instrument tracks and normalizes vocals. The host still converts
+  encodings, supplies translated labels and constructs shared song objects.
+* Rust translates keyboard, MIDI and joystick events, parses controller
+  definitions, maps axes and hats, filters duplicate values, queues device
+  events and handles navigation and repeat timing. The host opens devices,
+  applies ECMAScript regular expressions and manages device handles.
+* Rust controls singing-screen navigation, participation rules, breaks,
+  shortcuts, results and outro timing, track levels and lane placement.
+  Rust handles configuration layers and XML output, including song lists,
+  and parses the text templates used by the SVG themes. The build no
+  longer needs libxml++. Pango, Cairo and librsvg are still in use.
+* The remaining C++ host includes startup, hardware access, screen objects,
+  OpenGL, fonts, FFmpeg and PortAudio integration, live configuration and
+  song objects, database adapters, networking and the web server. The web
+  frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock and
   opaque shared song references. Rust denies unsafe code outside the bridge
   modules. The host still needs native sanitizers. Extremely large MIDI beat
@@ -277,10 +287,40 @@ native host and leak detection disabled for GUI runs.
   replies. The host now sends typed byte streams. Quitting with an occupied
   server port interrupted the retry wait and exited normally.
 
+### Chart, input and XML checks through `34ab2be9`
+
+* A local reference driver compared 26,245 output lines from 100 generated
+  TXT charts and four band and dance charts. It compared song fields, lyric
+  text, timing, note pitches, previous pitches, score factors and instrument
+  lanes. All lines matched the C++ reference.
+* On the same two Linux CPUs, three paired runs with six measurements each
+  parsed 512 TXT charts per batch. At `41b58c73` median header time went
+  from 60.7 ms to 27.1 ms, and note loading from 70.0 ms to 31.0 ms.
+  Each batch produced 28,160 notes. These timings include companion file
+  lookup and exclude audio decoding, collation, rendering and user input.
+* A local SDL driver compared all 512 scancodes across 16 instrument masks
+  and eight modifier combinations, chords during mode switches, axes,
+  diagonal hats, duplicate events, controller latency and repeats across
+  frame stalls. Both builds emitted identical 14,935-line traces.
+* Saved configuration and database files matched the reference, including
+  decimal commas, legacy integral settings, Unicode, escaped characters,
+  tied scores and optional fields. The 32-song export, cover link, XML
+  database and JSON cache matched as well.
+* A failed chart load now returns to the browser before initializing the
+  performance. Removing a chart after indexing and starting it twice
+  produced two load errors followed by a normal exit under ASan and UBSan.
+  A database that fails to load is preserved on shutdown. This avoids
+  replacing a damaged file with a partial database. A failed write leaves
+  the prior file intact. Invalid empty option lists retain the prior choices.
+* In one run, the top 90 rows differed in the first sampled score-panel
+  frame, with 47 of 48 frames matching. A new run of both builds matched
+  all 48. The panel loads asynchronously. The cause of the one-frame
+  difference remains unconfirmed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 282 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 283 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

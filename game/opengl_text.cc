@@ -15,9 +15,8 @@
 
 #include <cstdint>
 #include <cmath>
-#include <iostream>
-#include <locale>
-#include <sstream>
+#include <array>
+#include <string_view>
 
 void loadFonts() {
 	auto config = std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)>(FcInitLoadConfig(), &FcConfigDestroy);
@@ -128,7 +127,7 @@ void SvgTxtThemeSimple::draw(Window& window) {
 	m_opengl_text->draw(window);
 }
 
-SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor): m_align(), m_factor(factor) {
+SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor): m_align(), m_factor(factor), m_texture_width(0.0f), m_texture_height(0.0f) {
 	parseTheme(themeFile, m_textstyle, m_width, m_height, m_x, m_y, m_align);
 	dimensions.stretch(0.0f, 0.0f).middle(-0.5f + m_x / m_width).center((m_y - 0.5f * m_height) / m_width);
 }
@@ -142,65 +141,59 @@ void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
 void SvgTxtTheme::draw(Window& window, std::string _text) {
 	std::vector<TZoomText> tmp;
 	TZoomText t;
-	t.string = _text;
+	t.string = std::move(_text);
 	t.factor = 1.0f;
-	tmp.push_back(t);
+	tmp.push_back(std::move(t));
 	draw(window, tmp);
 }
 
 void SvgTxtTheme::draw(Window& window, std::vector<TZoomText>& _text, bool lyrics) {
-	std::string tmp;
-
-	for (auto& zt: _text) {
-		tmp += zt.string;
+	// Match the existing concatenated text cache without allocating a joined
+	// string on each animation frame.
+	std::string_view remaining(m_cache_text);
+	bool cached = m_opengl_text.size() == _text.size();
+	if (cached) {
+		for (auto const& part: _text) {
+			if (remaining.substr(0, part.string.size()) != part.string) {
+				cached = false;
+				break;
+			}
+			remaining.remove_prefix(part.string.size());
+		}
 	}
-
-	if (m_opengl_text.size() != _text.size() || m_cache_text != tmp) {
-		m_cache_text = tmp;
+	if (!cached || !remaining.empty()) {
+		m_cache_text.clear();
 		m_opengl_text.clear();
-		auto renderer = TextRenderer();
-		for (const auto& zt: _text) {
-			m_opengl_text.emplace_back(std::make_unique<OpenGLText>(renderer.render(zt.string, m_textstyle, m_factor)));
+		m_opengl_text.reserve(_text.size());
+		TextRenderer renderer;
+		for (auto const& part: _text) {
+			m_cache_text += part.string;
+			m_opengl_text.emplace_back(std::make_unique<OpenGLText>(renderer.render(part.string, m_textstyle, m_factor)));
 		}
 	}
-	float text_x = 0.0f;
-	float text_y = 0.0f;
-	// First compute maximum height and whole length
-	for (size_t i = 0; i < _text.size(); i++ ) {
-		text_x += m_opengl_text[i]->getWidth();
-		text_y = std::max(text_y, m_opengl_text[i]->getHeight());
-	}
 
-	float texture_ar = text_x / text_y;
-	m_texture_width = std::min(0.96f, text_x / Constant::targetWidth); // targetWidth is defined in video_driver.cc, it's the base rendering width, used to project the svg onto a gltexture. currently we're targeting 1366x768 as base resolution.
-	float position_x = dimensions.x1();
-
-	if (m_align == Align::CENTER) position_x -= 0.5f * m_texture_width;
-	if (m_align == Align::RIGHT) position_x -= m_texture_width;
-
-	if ((position_x + m_texture_width > 0.48f)) {
-		m_texture_width = (0.48f - position_x) ;
-	}
-	m_texture_height = m_texture_width / texture_ar; // Keep aspect ratio.
-	for (size_t i = 0; i < _text.size(); i++) {
-		float syllable_x = m_opengl_text[i]->getWidth();
-		float syllable_width = syllable_x *  m_texture_width / text_x * _text[i].factor;
-		float syllable_height = m_texture_height * _text[i].factor;
-		float syllable_ar = syllable_width / syllable_height;
-		Dimensions dim(syllable_ar);
-		dim.fixedHeight(m_texture_height).center(dimensions.y1());
-		dim.middle(position_x + 0.5f * dim.w());
+	std::array<notegraph::TextPart, 24> local;
+	std::vector<notegraph::TextPart> extended;
+	if (_text.size() > local.size()) extended.resize(_text.size());
+	auto parts = extended.empty() ? local.data() : extended.data();
+	for (std::size_t i = 0; i < _text.size(); ++i)
+		parts[i] = {m_opengl_text[i]->getWidth(), m_opengl_text[i]->getHeight(), _text[i].factor, 0.0f};
+	auto size = notegraph::text_layout({parts, _text.size()}, dimensions.x1(),
+		static_cast<std::uint8_t>(m_align), lyrics, Constant::targetWidth);
+	m_texture_width = size.width;
+	m_texture_height = size.height;
+	for (std::size_t i = 0; i < _text.size(); ++i) {
+		auto const& part = parts[i];
+		if (part.width == 0.0f || part.height == 0.0f) continue;
+		Dimensions dim;
+		dim.stretch(part.width, part.height).middle(part.center).center(dimensions.y1());
 		TexCoords tex;
-		float factor = _text[i].factor;
-		if (factor > 1.0f) {
+		if (part.factor > 1.0f) {
 			LyricColorTrans lc(window, m_textstyle.fill_col, m_textstyle.stroke_col, m_textstyle_highlight.fill_col, m_textstyle_highlight.stroke_col);
-			dim.fixedWidth(dim.w() * factor);
+			m_opengl_text[i]->draw(window, dim, tex);
+		} else {
 			m_opengl_text[i]->draw(window, dim, tex);
 		}
-		else {
-			m_opengl_text[i]->draw(window, dim, tex);
-		}
-		position_x += (syllable_width / factor) * (lyrics ? 1.1f : 1.0f);
 	}
 }
 

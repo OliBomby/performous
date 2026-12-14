@@ -106,3 +106,57 @@ pub fn text_theme(xml: &str) -> Result<TextTheme, String> {
     theme.y = number(attr("y")?)?;
     Ok(theme)
 }
+
+use super::ffi::{TextPart, TextSize};
+
+/// Overwrite measured glyph extents with the quads to draw. Advancing by
+/// the unzoomed width keeps later syllables in place during a highlight.
+pub fn text_layout(
+    parts: &mut [TextPart],
+    left: f32,
+    alignment: u8,
+    lyrics: bool,
+    target_width: f32,
+) -> TextSize {
+    let mut total = 0.0;
+    let mut tallest = 0.0_f32;
+    for part in parts.iter() {
+        total += part.width;
+        tallest = tallest.max(part.height);
+    }
+    if total <= 0.0 || tallest <= 0.0 || target_width <= 0.0 {
+        parts.fill(TextPart::default());
+        return TextSize::default();
+    }
+    let mut width = (total / target_width).min(0.96);
+    let mut x = match alignment {
+        2 => left - 0.5 * width,
+        3 => left - width,
+        _ => left,
+    };
+    if x + width > 0.48 {
+        width = 0.48 - x;
+    }
+    let height = width / (total / tallest);
+    for part in parts {
+        let factor = part.factor;
+        if factor <= 0.0 || part.width == 0.0 || height == 0.0 {
+            part.width = 0.0;
+            part.height = 0.0;
+            part.center = x;
+            continue;
+        }
+        // Keep the f32 order of the fixed-height and fixed-width projections.
+        let scaled = part.width * width / total * factor;
+        let aspect = scaled / (height * factor);
+        part.width = height * aspect;
+        part.height = height;
+        part.center = x + 0.5 * part.width;
+        if factor > 1.0 {
+            part.width *= factor;
+            part.height = part.width / aspect;
+        }
+        x += scaled / factor * if lyrics { 1.1 } else { 1.0 };
+    }
+    TextSize { width, height }
+}

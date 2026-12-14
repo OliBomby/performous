@@ -6,11 +6,24 @@ use crate::animation::remainder;
 use crate::vocals::{frequency_to_note, pitch_difference};
 pub use lyrics::{Lyrics, layout, lyrics, score_layout};
 use std::f64::consts::TAU;
-pub use theme::text_theme;
+pub use theme::{text_layout, text_theme};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "notegraph")]
 pub mod ffi {
+    #[derive(Debug, Default, Copy, Clone)]
+    struct TextPart {
+        width: f32,
+        height: f32,
+        factor: f32,
+        center: f32,
+    }
+    #[derive(Debug, Default)]
+    struct TextSize {
+        width: f32,
+        height: f32,
+    }
+
     #[derive(Debug)]
     struct TextTheme {
         width: f32,
@@ -146,6 +159,13 @@ pub mod ffi {
             previous: f64,
             fade: f64,
         ) -> ScoreLayout;
+        fn text_layout(
+            parts: &mut [TextPart],
+            left: f32,
+            alignment: u8,
+            lyrics: bool,
+            target_width: f32,
+        ) -> TextSize;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         fn fixed(mode: u32, span: f32) -> bool;
