@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdlib>
 #include <stdexcept>
 
 Songs::Songs(Database& database, std::string const& songlist)
@@ -51,6 +50,62 @@ void Songs::reload() {
 
 const std::string SONGS_CACHE_JSON_FILE = "songs.json";
 
+struct Songs::FolderVisitor final : library::Visitor {
+	Songs& songs;
+	fs::path const& parent;
+	FolderVisitor(Songs& owner, fs::path const& directory) : songs(owner), parent(directory) {}
+
+	void visit(library::Entry const& entry, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
+		if (entry.event == library::Event::Error) {
+			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", parent, std::string(entry.message));
+			return;
+		}
+		try {
+			auto p = assets::path({entry.path.data(), entry.path.size()});
+			if (entry.event == library::Event::DepthLimit) {
+				SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", p);
+				return;
+			}
+			if (entry.event == library::Event::Ignored) {
+				SpdLogger::debug(LogSystem::SONGS, "Ignoring metadata/backup file {}", p.filename().string());
+				return;
+			}
+			SongPtr song;
+			std::unique_lock<std::mutex> duplicateLock;
+			if (!match.empty()) {
+				auto& cached = match[0];
+				if (cached.header.mtime != 0 && cached.header.mtime == fs::last_write_time(p).time_since_epoch().count()) {
+					// A repeated search path can reference an already published
+					// song. Synchronize its metadata with the screen in that case.
+					if (cached.live) duplicateLock = songs.lockBrowser();
+					else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
+					song = cached.live;
+				} else {
+					SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
+				}
+			} else {
+				SpdLogger::info(LogSystem::SONGS, "Found song={}, which was not present in the cache.", p);
+			}
+			if (!song) song = std::make_shared<Song>(p.parent_path(), p);
+
+			// Capture the parsed header before the UI can start filling in notes,
+			// preview timestamps or audio metadata on the live Song.
+			try {
+				headers.push_back(song->cacheHeader());
+			} catch (std::exception const& e) {
+				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
+			}
+			songs.m_database.addSong(song);
+			std::unique_lock lock(songs.m_mutex);
+			songs.m_store->publish(std::move(song));
+		} catch (SongParserException const& e) {
+			SpdLogger::warn(LogSystem::SONGS, "{}", e);
+		} catch (std::exception const& e) {
+			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", parent, e.what());
+		}
+	}
+};
+
 void Songs::reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user) {
 	{
 		std::unique_lock<std::shared_mutex> l(m_mutex);
@@ -74,7 +129,8 @@ void Songs::reload_internal(std::vector<std::string> const& system, std::vector<
 				continue;
 			}
 			size_t count = loadedSongs();
-			reload_internal(*it, *cache);
+			FolderVisitor visitor(*this, *it);
+			cache->visit_folder(assets::bytes(it->u8string()), *m_progress, visitor);
 			size_t diff = loadedSongs() - count;
 			if (diff > 0 && m_progress->running()) {
 				fmt::format_to(std::back_inserter(msg), "\n{}Loaded {} songs.", SpdLogger::newLineDec, diff);
@@ -100,73 +156,10 @@ rust::Box<library::Refresh> Songs::loadCache() {
 	try {
 		auto data = library::read_cache(file.u8string());
 		if (data.skipped) SpdLogger::warn(LogSystem::SONGCACHE, "Ignoring {} invalid entries in {}", data.skipped, file);
-		auto cache = library::refresh(data.songs.size());
-		for (auto& header: data.songs) {
-			if (!m_progress->running()) break;
-			cache->remember(std::move(header), std::rand());
-		}
-		return cache;
+		return m_progress->begin_refresh(std::move(data));
 	} catch (rust::Error const& e) {
 		SpdLogger::warn(LogSystem::SONGCACHE, "Cannot read {}. Rebuilding cache: {}", file, e.what());
 		return library::refresh(0);
-	}
-}
-
-void Songs::reload_internal(fs::path const& parent, library::Refresh& cache) {
-	auto root = parent.u8string();
-	auto scan = library::scan({reinterpret_cast<std::uint8_t const*>(root.data()), root.size()});
-	while (m_progress->running()) {
-		auto entry = scan->step();
-		if (entry.event == library::Event::Done) return;
-		if (entry.event == library::Event::Continue) continue;
-		if (entry.event == library::Event::Error) {
-			SpdLogger::error(LogSystem::SONGS, "Error accessing {}. Exception={}", parent, std::string(entry.message));
-			continue;
-		}
-		try {
-			auto p = fs::u8path(std::string(reinterpret_cast<char const*>(entry.path.data()), entry.path.size()));
-			if (entry.event == library::Event::DepthLimit) {
-				SpdLogger::info(LogSystem::SONGS, ">>> Not scanning for songs on {}, maximum depth reached (possibly due to cyclic symlinks.)", p);
-				continue;
-			}
-			if (entry.event == library::Event::Ignored) {
-				SpdLogger::debug(LogSystem::SONGS, "Ignoring metadata/backup file {}", p.filename().string());
-				continue;
-			}
-			SongPtr song;
-			std::unique_lock<std::mutex> duplicateLock;
-			auto match = cache.lookup(std::move(entry.path));
-			if (!match.empty()) {
-				auto& cached = match[0];
-				if (cached.header.mtime != 0 && cached.header.mtime == fs::last_write_time(p).time_since_epoch().count()) {
-					// A repeated search path can reference an already published
-					// song. Synchronize its metadata with the screen in that case.
-					if (cached.live) duplicateLock = lockBrowser();
-					else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
-					song = cached.live;
-				} else {
-					SpdLogger::info(LogSystem::SONGS, "Song={} has been modified on disk, re-reading.", p);
-				}
-			} else {
-				SpdLogger::info(LogSystem::SONGS, "Found song={}, which was not present in the cache.", p);
-			}
-			if (!song) song = std::make_shared<Song>(p.parent_path(), p);
-
-			// Capture the parsed header before the UI can start filling in notes,
-			// preview timestamps or audio metadata on the live Song.
-			try {
-				cache.capture(song->cacheHeader());
-			} catch (std::exception const& e) {
-				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
-			}
-			m_database.addSong(song);
-			std::unique_lock lock(m_mutex);
-			m_store->publish(std::move(song));
-		} catch (SongParserException const& e) {
-			SpdLogger::warn(LogSystem::SONGS, "{}", e);
-		} catch (std::exception const& e) {
-			SpdLogger::warn(LogSystem::SONGS, "Error loading song in {}: {}", parent, e.what());
-		}
 	}
 }
 

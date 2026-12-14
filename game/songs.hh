@@ -74,7 +74,7 @@ class Songs {
 
 	void dumpSongs_internal();
 	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);
-	void reload_internal(fs::path const& p, library::Refresh& cache);
+	struct FolderVisitor;
 	void filter_internal();
 	void arrange(View const& source, bool refresh, bool descending);
 

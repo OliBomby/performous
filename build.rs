@@ -18,6 +18,7 @@ fn main() {
     println!("cargo:rerun-if-changed=game/codec.hh");
     println!("cargo:rerun-if-changed=game/texturedecode.hh");
     println!("cargo:rerun-if-changed=game/framehost.hh");
+    println!("cargo:rerun-if-changed=game/songloader.hh");
     println!("cargo:rerun-if-changed=game/screen.hh");
     println!("cargo:rerun-if-changed=game/song_fwd.hh");
     for path in bridges {

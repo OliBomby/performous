@@ -336,10 +336,10 @@ fn refresh_keeps_last_duplicate_and_does_not_replace_cache_on_shutdown() {
             index,
         );
     }
-    let cached = &scan.lookup("曲/a.txt".as_bytes().to_vec())[0];
+    let cached = scan.lookup("曲/a.txt".as_bytes()).unwrap();
     assert_eq!(cached.random_index, 12);
     assert_eq!(cached.header.mtime, -42);
-    assert!(scan.lookup(b"\xff.txt".to_vec()).is_empty());
+    assert!(scan.lookup(b"\xff.txt").is_none());
     scan.capture(Header {
         filename: "old.txt".into(),
         ..Default::default()
@@ -826,4 +826,71 @@ fn live_txt_preserves_duet_ids_and_discards_empty_singer_slots() {
             assert_eq!(chart.vocals.named("Both singers").id, "Both singers");
         }
     }
+}
+
+#[test]
+fn refresh_visits_repeated_roots_in_order_and_stops_before_the_next_file() {
+    use performous_core::library::{ffi::Cache, progress};
+    let temp = Temp::new();
+    let root = temp.0.as_os_str().as_encoded_bytes();
+    let filename = temp.0.join("notes.xml");
+    fs::write(&filename, "").unwrap();
+    fs::write(temp.0.join("._chart.txt"), "").unwrap();
+    let state = progress();
+    assert!(state.start());
+    let data = Cache {
+        songs: [19, 42]
+            .map(|mtime| Header {
+                filename: filename.to_str().unwrap().into(),
+                mtime,
+                ..Default::default()
+            })
+            .into(),
+        ..Default::default()
+    };
+    let mut random = 0;
+    let mut scan = state.index_cache(data, || {
+        random += 1;
+        random
+    });
+    assert_eq!(random, 2);
+    for _ in 0..2 {
+        let mut files = 0;
+        let mut ignored = 0;
+        scan.walk(root, &state, |entry, cached, rows| {
+            match entry.event {
+                Event::File => {
+                    files += 1;
+                    let cached = cached.unwrap();
+                    assert_eq!(cached.random_index, 2);
+                    assert_eq!(cached.header.mtime, 42);
+                    rows.push(Header {
+                        filename: cached.header.filename.clone(),
+                        ..Default::default()
+                    });
+                }
+                Event::Ignored => {
+                    ignored += 1;
+                    assert!(cached.is_none());
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((files, ignored), (1, 1));
+    }
+    let file = temp.0.join("songs.json");
+    scan.save(file.to_str().unwrap(), &state).unwrap();
+    assert_eq!(read_cache(file.to_str().unwrap()).unwrap().songs.len(), 2);
+    let mut visits = 0;
+    scan.walk(root, &state, |_, _, _| {
+        visits += 1;
+        state.cancel();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(visits, 1);
+    let data = read_cache(file.to_str().unwrap()).unwrap();
+    state.index_cache(data, || panic!("cancelled load consumed a random value"));
 }

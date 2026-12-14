@@ -47,6 +47,20 @@ pub mod ffi {
         #[namespace = ""]
         type Song = crate::playlist::ffi::Song;
     }
+    // SAFETY: the desktop's visitor is confined to this synchronous scan.
+    // It may retain shared song handles, but no borrowed slices or references.
+    unsafe extern "C++" {
+        include!("songloader.hh");
+        type Visitor;
+        fn song_random_index() -> i32;
+        fn visit(
+            self: Pin<&mut Visitor>,
+            entry: &Entry,
+            cached: &mut [Cached],
+            headers: &mut Vec<Header>,
+        ) -> Result<()>;
+    }
+
     #[derive(Clone)]
     struct Live {
         song: SharedPtr<Song>,
@@ -260,9 +274,13 @@ pub mod ffi {
 
         type Refresh;
         fn refresh(capacity: usize) -> Box<Refresh>;
-        fn remember(self: &mut Refresh, header: Header, random_index: i32);
-        fn lookup(self: &mut Refresh, filename: Vec<u8>) -> &mut [Cached];
-        fn capture(self: &mut Refresh, header: Header);
+        fn begin_refresh(self: &Progress, cache: Cache) -> Box<Refresh>;
+        fn visit_folder(
+            self: &mut Refresh,
+            root: &[u8],
+            progress: &Progress,
+            visitor: Pin<&mut Visitor>,
+        ) -> Result<()>;
         fn save(self: &mut Refresh, path: &str, state: &Progress) -> Result<()>;
 
         type Store;
@@ -273,9 +291,5 @@ pub mod ffi {
         fn changed(self: &Store) -> bool;
         fn snapshot(self: &Store) -> Vec<Live>;
         fn read_changes(self: &mut Store) -> Vec<Live>;
-
-        type Scan;
-        fn scan(root: &[u8]) -> Result<Box<Scan>>;
-        fn step(self: &mut Scan) -> Entry;
     }
 }

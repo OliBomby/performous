@@ -2,7 +2,7 @@
 //! Only the loader accesses Refresh. The desktop holds its list lock across
 //! Store calls, and its browser lock while using a published song's metadata.
 use super::{
-    ffi::{Cached, Header, Live, Song},
+    ffi::{Cache, Cached, Entry, Event, Header, Live, Song},
     save_cache,
 };
 use cxx::SharedPtr;
@@ -87,10 +87,8 @@ impl Refresh {
         );
     }
 
-    pub fn lookup(&mut self, filename: Vec<u8>) -> &mut [Cached] {
-        self.previous
-            .get_mut(&filename)
-            .map_or(&mut [], std::slice::from_mut)
+    pub fn lookup(&self, filename: &[u8]) -> Option<&Cached> {
+        self.previous.get(filename)
     }
 
     pub fn capture(&mut self, header: Header) {
@@ -138,5 +136,60 @@ impl Store {
     pub fn read_changes(&mut self) -> Vec<Live> {
         self.changed = false;
         self.snapshot()
+    }
+}
+
+impl Progress {
+    pub fn index_cache(&self, cache: Cache, mut random: impl FnMut() -> i32) -> Box<Refresh> {
+        let mut index = refresh(cache.songs.len());
+        for header in cache.songs {
+            if !self.running() {
+                break;
+            }
+            index.remember(header, random());
+        }
+        index
+    }
+
+    pub(super) fn begin_refresh(&self, cache: Cache) -> Box<Refresh> {
+        self.index_cache(cache, super::ffi::song_random_index)
+    }
+}
+
+impl Refresh {
+    /// Match each chart before publishing its live object. A repeated root
+    /// sees the same cached object but still contributes a row to the output.
+    pub fn walk(
+        &mut self,
+        root: &[u8],
+        progress: &Progress,
+        mut visit: impl FnMut(&Entry, Option<&mut Cached>, &mut Vec<Header>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut files = super::scan(root)?;
+        while progress.running() {
+            let entry = files.step();
+            let cached = match entry.event {
+                Event::Done => break,
+                Event::Continue => continue,
+                Event::File => self.previous.get_mut(&entry.path),
+                _ => None,
+            };
+            visit(&entry, cached, &mut self.headers)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn visit_folder(
+        &mut self,
+        root: &[u8],
+        progress: &Progress,
+        mut visitor: std::pin::Pin<&mut super::ffi::Visitor>,
+    ) -> io::Result<()> {
+        self.walk(root, progress, |entry, cached, headers| {
+            visitor
+                .as_mut()
+                .visit(entry, cached.map_or(&mut [], std::slice::from_mut), headers)
+                .map_err(io::Error::other)
+        })
     }
 }
