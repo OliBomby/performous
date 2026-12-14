@@ -24,10 +24,10 @@ void Database::load() {
 	try {
 		if (!exists(m_filename)) return;
 		auto records = saved::decode(readXmlText(m_filename));
-		m_players.load(std::move(records.players));
+		profiles::load(*m_players, std::move(records.players));
 		m_songs.load(records);
 		m_hiscores->restore(std::move(records.scores), minimum());
-		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_players.count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
+		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_players->count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
 	} catch (std::exception const& e) {
 		m_loadFailed = true;
 		SpdLogger::error(LogSystem::DATABASE, "Error loading file={}, error={}", m_filename, e.what());
@@ -41,20 +41,16 @@ void Database::save() {
 	}
 	try {
 		saved::Records records;
-		m_players.save(records);
+		records.players = m_players->saved_players();
 		m_songs.save(records);
 		records.scores = m_hiscores->saved_scores();
 		auto path = m_filename.u8string();
 		records.save({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()});
-		SpdLogger::info(LogSystem::DATABASE, "Saved {} players, {} songs, and {} hiscores to {}.", m_players.count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
+		SpdLogger::info(LogSystem::DATABASE, "Saved {} players, {} songs, and {} hiscores to {}.", m_players->count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
 	} catch (std::exception const& e) {
 		SpdLogger::error(LogSystem::DATABASE, "Error saving file={}, error={}.", m_filename, e.what());
 		return;
 	}
-}
-
-void Database::addPlayer(std::string const& name, std::string const& picture, std::optional<PlayerId> id) {
-	m_players.addPlayer(name, picture, id);
 }
 
 void Database::addSong(std::shared_ptr<Song> s) {
@@ -64,12 +60,12 @@ void Database::addSong(std::shared_ptr<Song> s) {
 void Database::addHiscore(SongPtr const& s) {
 	auto rows = scores->rows();
 	if (!s || rows.empty()) return;
-	auto maybe_playerid = m_players.lookup(m_players.current().name);
-	if (!maybe_playerid.has_value()) {
-		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", m_players.current().name);
+	auto maybe_playerid = m_players->selected_id();
+	if (!maybe_playerid.found) {
+		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(m_players->current_name()));
 		return;
 	}
-	auto playerid = maybe_playerid.value();
+	auto playerid = maybe_playerid.id;
 	auto const& result = rows.front();
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
@@ -109,9 +105,9 @@ std::string Database::scorePanel(SongPtr const& song, std::string const& dateFor
 	rust::String text;
 	for (auto const& line: m_hiscores->panel(*id, level())) {
 		auto const& entry = entries.at(line.index);
-		auto name = m_players.lookup(entry.player);
+		auto player = m_players->find(entry.player);
 		auto date = entry.timestamp ? timeFormat(std::chrono::seconds(entry.timestamp), dateFormat) : std::string{};
-		line.append(text, entry, fmt::format("{:>10L}", entry.score), name.has_value(), name ? rust::Str(*name) : rust::Str{}, date);
+		line.append(text, entry, fmt::format("{:>10L}", entry.score), !player.empty(), player.empty() ? rust::Str{} : rust::Str(player.front().name), date);
 	}
 	return std::string(text);
 }

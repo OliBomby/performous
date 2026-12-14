@@ -7,7 +7,6 @@
 #include "performous-core/src/playback.rs.h"
 #include "performous-core/src/scores.rs.h"
 #include "songitems.hh"
-#include <optional>
 #include <string>
 
 /// Persistent song IDs, profiles and high-score history.
@@ -34,8 +33,6 @@ private: // will be bypassed by above friend declaration
 
 public: // methods for database management
 
-	/**A facade for Players::addPlayer.*/
-	void addPlayer(std::string const& name, std::string const& picture = "", std::optional<PlayerId> id = std::nullopt);
 	/**A facade for SongItems::addSong.*/
 	void addSong(std::shared_ptr<Song> s);
 	void setBroken(SongPtr const& song, bool broken) { m_songs.setBroken(song, broken); }
@@ -49,7 +46,7 @@ private:
 	fs::path m_filename;
 	bool m_loadFailed = false;
 
-	Players m_players;
+	rust::Box<profiles::Profiles> m_players = profiles::new_profiles();
 	rust::Box<highscores::History> m_hiscores = highscores::history();
 	SongItems m_songs;
 };

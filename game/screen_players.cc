@@ -1,5 +1,6 @@
 #include "screen_players.hh"
 #include "song.hh"
+#include "assets.hh"
 
 #include "game.hh"
 #include "configuration.hh"
@@ -17,15 +18,14 @@
 #include <cstring>
 
 ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database):
-  Screen(game, name), m_audio(audio), m_database(database), m_players(database.m_players) {}
+  Screen(game, name), m_audio(audio), m_database(database), m_players(*database.m_players) {}
 
 void ScreenPlayers::enter() {
 	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database);
 	theme = std::make_unique<ThemeSongs>();
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
-	m_players.setFilter("");
 	m_audio.fadeout(getGame());
-	m_entry->start(config["game/highscore_timeout"].ui());
+	m_entry->start(config["game/highscore_timeout"].ui(), m_players);
 	if (!m_database.reachedHiscore(m_song)) {
 		getGame().activateScreen("Playlist");
 	}
@@ -42,29 +42,19 @@ void ScreenPlayers::exit() {
 
 void ScreenPlayers::manageEvent(input::Action const& event) {
 	using Action = profiles::Action;
-	auto action = m_entry->navigate(event.button, m_players.isEmpty(), !m_database.scores->rows().empty());
+	auto action = m_entry->navigate(event.button, m_players, !m_database.scores->rows().empty());
 	switch (action) {
 		case Action::Idle: break;
 		case Action::Songs: getGame().activateScreen("Songs"); break;
-		case Action::Filter: m_players.setFilter(""); break;
 		case Action::Pause: m_audio.togglePause(); break;
-		case Action::Previous: m_players.advance(-1); break;
-		case Action::Next: m_players.advance(1); break;
-		case Action::PageUp: m_players.advance(-10); break;
-		case Action::PageDown: m_players.advance(10); break;
-		case Action::Create: {
-			auto name = std::string(m_entry->search());
-			m_players.addPlayer(name);
-			m_players.setFilter(name);
-			m_players.update();
+		case Action::Create:
+			profiles::filter(m_players, m_entry->search());
 			[[fallthrough]];
-		}
 		case Action::Save:
 			m_database.addHiscore(m_song);
 			m_database.scores->advance();
-			if (m_entry->next_score(m_database.reachedHiscore(m_song)))
-				m_players.setFilter("");
-			else getGame().activateScreen("Playlist");
+			if (!m_entry->next_score(m_database.reachedHiscore(m_song), m_players))
+				getGame().activateScreen("Playlist");
 			break;
 	}
 }
@@ -73,7 +63,7 @@ void ScreenPlayers::manageEvent(SDL_Event event) {
 	auto text = event.type == SDL_TEXTINPUT ? event.text.text : "";
 	bool backspace = event.type == SDL_KEYDOWN && event.key.keysym.scancode == SDL_SCANCODE_BACKSPACE;
 	if (m_entry->edit({reinterpret_cast<std::uint8_t const*>(text), std::strlen(text)}, backspace))
-		m_players.setFilter(std::string(m_entry->search()));
+		profiles::filter(m_players, m_entry->search());
 }
 
 Texture& ScreenPlayers::cover(fs::path const& path) {
@@ -85,12 +75,11 @@ Texture& ScreenPlayers::cover(fs::path const& path) {
 
 void ScreenPlayers::draw() {
 	auto& window = getGame().getWindow();
-	m_players.update(); // Poll for new players
 	theme->bg.draw(window);
 	std::string song, order;
 	using Prompt = profiles::Prompt;
 	auto rows = m_database.scores->rows();
-	switch (m_entry->prompt(m_players.isEmpty(), !rows.empty())) {
+	switch (m_entry->prompt(m_players.count() == 0, !rows.empty())) {
 		case Prompt::Empty:
 			song = _("No Players found!");
 			order = _("Enter a name to create a new player.");
@@ -105,14 +94,14 @@ void ScreenPlayers::draw() {
 		case Prompt::Player: {
 			auto const& score = rows.front();
 			song = fmt::format("{}\n{}", std::string(score.track), fmt::format(_("You reached {0} points!"), score.score));
-			order = fmt::format("{}\n{} {}\n\n", _("Change player with arrow keys."), _("Name:"), m_players.current().name);
+			order = fmt::format("{}\n{} {}\n\n", _("Change player with arrow keys."), _("Name:"), std::string(m_players.current_name()));
 			if (m_entry->search().empty()) order += _("Type text to filter or create a new player.");
 			else order += fmt::format("{} {}\n", _("Search Text:"), std::string(m_entry->search()));
 
-			auto list = profiles::avatars(m_players.currentPosition(), m_players.count());
+			auto list = m_players.avatars();
 			for (std::size_t i = 0; i < list.count; ++i) {
 				auto const& avatar = list.items[i];
-				auto& image = cover(m_players[avatar.index].path);
+				auto& image = cover(assets::path(m_players.picture(avatar.index)));
 				image.dimensions.middle(avatar.x).bottom(avatar.bottom).fitInside(avatar.size, avatar.size);
 				image.draw(window);
 				image.dimensions.top(avatar.top);

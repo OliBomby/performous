@@ -20,7 +20,6 @@ class Database;
 class Engine;
 class InstrumentGraph;
 class LayoutSinger;
-class Players;
 class Song;
 class ThemeInstrumentMenu;
 class ThemeSing;

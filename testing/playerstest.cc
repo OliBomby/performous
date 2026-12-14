@@ -2,59 +2,11 @@
 #include "game/unicode.hh"
 #include <gtest/gtest.h>
 
-TEST(Profiles, OrderedByIdAndSelectionRestoredByName) {
-	Players players;
-	players.advance(-1);
-	EXPECT_TRUE(players.isEmpty());
-	players.addPlayer("Bob", "", 4);
-	players.addPlayer("Chris", "", 7);
-	players.update();
-	players.advance(-1);
-	EXPECT_EQ(players.current().name, "Chris");
-	players.addPlayer("Alice", "", 1);
-	players.addPlayer("Bob", "", 7);
-	EXPECT_EQ(players.count(), 2u);
-	players.update();
-	EXPECT_EQ(players.current().name, "Chris");
-	EXPECT_EQ(players.currentId(), 2u);
-	EXPECT_EQ(players.count(), 4u);
-	EXPECT_EQ(players.lookup("Bob"), 4u);
-	EXPECT_EQ(players.lookup(8u), "Bob");
-	EXPECT_EQ(players[-3].id, 4u);
-	EXPECT_EQ(players[8].name, "Alice");
-	players.advance(10);
-	EXPECT_EQ(players.current().name, "Alice");
-}
-
-TEST(Profiles, OriginalZeroIdAssignment) {
-	Players players;
-	players.addPlayer("First");
-	players.addPlayer("Second");
-	players.update();
-	EXPECT_EQ(players.count(), 1u);
-	EXPECT_EQ(players.lookup(0u), "First");
-	EXPECT_FALSE(players.lookup("Second"));
-}
-
-TEST(Profiles, XmlRoundTrip) {
-	Players players;
-	players.addPlayer("A & B", "", 2);
-	players.addPlayer("Summer 夏", "", 4);
-	saved::Records records;
-	players.save(records);
-	auto decoded = saved::decode(records.xml());
-	Players loaded;
-	loaded.load(std::move(decoded.players));
-	EXPECT_EQ(loaded.count(), 2u);
-	EXPECT_EQ(loaded.current().name, "A & B");
-	EXPECT_EQ(loaded.lookup(4u), "Summer 夏");
-}
-
 TEST(Profiles, EmptyPictureIsOptional) {
-	Players players;
-	players.load(saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)").players);
-	EXPECT_EQ(players.current().name, "Singer");
-	EXPECT_TRUE(players.current().picture.empty());
+	auto players = profiles::new_profiles();
+	profiles::load(*players, saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)").players);
+	EXPECT_EQ(std::string(players->current_name()), "Singer");
+	EXPECT_TRUE(players->picture(0).empty());
 }
 
 TEST(Profiles, FilterMatchesAccentsAndRestoresSelection) {
@@ -64,17 +16,19 @@ TEST(Profiles, FilterMatchesAccentsAndRestoresSelection) {
 	ASSERT_TRUE(collator && !error.isFailure());
 	collator->setStrength(icu::Collator::PRIMARY);
 	collator.swap(UnicodeUtil::m_searchCollator);
-	Players players;
-	players.addPlayer("Cat", "", 4);
-	players.addPlayer("André", "", 5);
-	players.addPlayer("Andrea", "", 6);
-	players.update();
-	players.advance(1);
-	players.setFilter("ANDRE");
-	EXPECT_EQ(players.count(), 2u);
-	EXPECT_EQ(players.current().id, 5u);
-	players.advance(-1);
-	players.setFilter("");
-	EXPECT_EQ(players.current().id, 6u);
+	auto players = profiles::new_profiles();
+	rust::Vec<saved::Player> people;
+	people.push_back({4, true, "Cat", ""});
+	people.push_back({5, true, "André", ""});
+	people.push_back({6, true, "Andrea", ""});
+	profiles::load(*players, std::move(people));
+	auto entry = profiles::score_entry();
+	entry->navigate(input::NavButton::RIGHT, *players, true);
+	profiles::filter(*players, "ANDRE");
+	EXPECT_EQ(players->count(), 2u);
+	EXPECT_EQ(players->selected_id().id, 5u);
+	entry->navigate(input::NavButton::LEFT, *players, true);
+	profiles::filter(*players, "");
+	EXPECT_EQ(players->selected_id().id, 6u);
 	collator.swap(UnicodeUtil::m_searchCollator);
 }

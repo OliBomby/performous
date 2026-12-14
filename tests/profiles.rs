@@ -19,3 +19,65 @@ fn filter_keeps_the_first_matching_name_or_returns_to_the_start() {
     assert!(players.at(0).is_empty());
     assert!(!players.dirty());
 }
+
+#[test]
+fn selection_uses_first_id_for_a_duplicate_name_and_wraps_avatar_positions() {
+    let mut players = new_profiles();
+    assert!(players.current_name().is_empty());
+    assert!(!players.selected_id().found);
+    players.advance(-1);
+    players.add("Bob".into(), String::new(), true, 4);
+    players.add("Chris".into(), String::new(), true, 7);
+    players.show_all();
+    players.advance(-1);
+    assert_eq!(players.current_name(), "Chris");
+    players.add("Alice".into(), String::new(), true, 1);
+    players.add("Bob".into(), "bob.png".into(), true, 7);
+    assert_eq!(players.count(), 2);
+    players.show_all();
+    assert_eq!(players.current_name(), "Chris");
+    assert_eq!(players.selection(), 2);
+    assert_eq!(players.count(), 4);
+    assert_eq!(players.named("Bob").id, 4);
+    assert_eq!(players.find(8)[0].name, "Bob");
+    assert_eq!(players.at(-3)[0].id, 4);
+    assert_eq!(players.at(8)[0].name, "Alice");
+    players.resolve_picture(8, b"\xff/Image.png");
+    players.advance(1);
+    assert_eq!(players.selected_id().id, 4);
+    assert_eq!(players.picture(3), b"\xff/Image.png");
+    assert!(players.picture(1).is_empty());
+    assert_eq!(players.avatars().count, 4);
+    players.advance(-1);
+    players.advance(10);
+    assert_eq!(players.current_name(), "Alice");
+}
+
+#[test]
+fn zero_id_allocator_and_picture_names_survive_saves() {
+    use performous_core::database::{decode, ffi::Records};
+    let mut players = new_profiles();
+    for name in ["First", "Second"] {
+        players.add(name.into(), String::new(), false, 0);
+    }
+    players.show_all();
+    assert_eq!(players.count(), 1);
+    assert_eq!(players.find(0)[0].name, "First");
+    assert!(!players.named("Second").found);
+    let mut players = new_profiles();
+    players.add("A & B".into(), "profile.png".into(), true, 2);
+    players.add("Summer 夏".into(), String::new(), true, 4);
+    players.resolve_picture(2, b"/images/profile.png");
+    let records = Records {
+        players: players.saved_players(),
+        ..Default::default()
+    };
+    let mut loaded = new_profiles();
+    loaded.restore(decode(&records.xml().unwrap()).unwrap().players);
+    loaded.show_all();
+    assert_eq!(loaded.count(), 2);
+    assert_eq!(loaded.current_name(), "A & B");
+    assert_eq!(loaded.find(4)[0].name, "Summer 夏");
+    assert_eq!(loaded.find(2)[0].picture, "profile.png");
+    assert!(loaded.picture(0).is_empty());
+}

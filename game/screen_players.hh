@@ -7,16 +7,12 @@
 
 class Song;
 class Audio;
-class Players;
 class Texture;
 class Database;
 class ThemeSongs;
 class LayoutSinger;
 
-/** Player hiscore addition screen.
-  Database is passed as argument, but only the players is stored
-  and used everywhere.
- */
+/// Enter the name for each qualifying score.
 class ScreenPlayers : public Screen {
   public:
 	/// constructor
@@ -36,7 +32,7 @@ class ScreenPlayers : public Screen {
 	Texture& cover(fs::path const& path);
   	Audio& m_audio;
 	Database& m_database;
-	Players& m_players;
+	profiles::Profiles& m_players;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::unique_ptr<ThemeSongs> theme;
 	rust::Box<profiles::ScoreEntry> m_entry = profiles::score_entry();

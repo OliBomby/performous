@@ -15,6 +15,7 @@ pub mod ffi {
         id: u32,
         name: String,
         picture: String,
+        path: Vec<u8>,
     }
 
     extern "C++" {
@@ -30,14 +31,9 @@ pub mod ffi {
     enum Action {
         Idle,
         Songs,
-        Filter,
         Save,
         Create,
         Pause,
-        Previous,
-        Next,
-        PageUp,
-        PageDown,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Prompt {
@@ -63,36 +59,34 @@ pub mod ffi {
     extern "Rust" {
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
-        fn start(self: &mut ScoreEntry, timeout: u32);
+        fn start(self: &mut ScoreEntry, timeout: u32, players: &mut Profiles);
         fn expired(self: &ScoreEntry) -> bool;
         fn edit(self: &mut ScoreEntry, text: &[u8], backspace: bool) -> bool;
         fn search(self: &ScoreEntry) -> &str;
         fn prompt(self: &ScoreEntry, empty: bool, score: bool) -> Prompt;
-        fn navigate(self: &mut ScoreEntry, button: NavButton, empty: bool, score: bool) -> Action;
-        fn next_score(self: &mut ScoreEntry, qualifies: bool) -> bool;
-        fn avatars(position: f64, count: usize) -> Avatars;
+        fn navigate(
+            self: &mut ScoreEntry,
+            button: NavButton,
+            players: &mut Profiles,
+            score: bool,
+        ) -> Action;
+        fn next_score(self: &mut ScoreEntry, qualifies: bool, players: &mut Profiles) -> bool;
+        fn avatars(self: &Profiles) -> Avatars;
+        fn selected_id(self: &Profiles) -> Lookup;
+        fn current_name(self: &Profiles) -> &str;
+        fn show_all(self: &mut Profiles);
+        fn resolve_picture(self: &mut Profiles, id: u32, path: &[u8]);
+        fn picture(self: &Profiles, position: isize) -> &[u8];
 
         type Profiles;
         fn new_profiles() -> Box<Profiles>;
         fn restore(self: &mut Profiles, players: Vec<Player>) -> &[Profile];
         fn saved_players(self: &Profiles) -> Vec<Player>;
-        fn add(
-            self: &mut Profiles,
-            name: String,
-            picture: String,
-            has_id: bool,
-            requested: u32,
-        ) -> u32;
-        fn dirty(self: &Profiles) -> bool;
         fn entries(self: &Profiles) -> &[Profile];
         fn ordered(self: &Profiles) -> Vec<usize>;
-        fn named(self: &Profiles, name: &str) -> Lookup;
         fn find(self: &Profiles, id: u32) -> &[Profile];
         fn apply_filter(self: &mut Profiles, indices: &[usize]) -> usize;
         fn count(self: &Profiles) -> usize;
-        fn at(self: &Profiles, position: isize) -> &[Profile];
-        fn advance(self: &mut Profiles, delta: isize) -> usize;
-        fn selection(self: &Profiles) -> usize;
     }
 }
 
@@ -148,9 +142,46 @@ impl Profiles {
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.by_id.entry(id) {
             slot.insert(self.entries.len());
-            self.entries.push(Profile { id, name, picture });
+            self.entries.push(Profile {
+                id,
+                name,
+                picture,
+                path: Vec::new(),
+            });
         }
         id
+    }
+
+    /// The resolved image path is only valid on this installation.
+    /// The XML file retains the original picture name.
+    pub fn resolve_picture(&mut self, id: u32, path: &[u8]) {
+        if let Some(&i) = self.by_id.get(&id) {
+            self.entries[i].path = path.to_vec();
+        }
+    }
+
+    pub fn picture(&self, position: isize) -> &[u8] {
+        self.at(position).first().map_or(&[], |p| p.path.as_slice())
+    }
+
+    pub fn current_name(&self) -> &str {
+        self.visible
+            .get(self.selection)
+            .map_or("", |&i| self.entries[i].name.as_str())
+    }
+
+    /// The game credits the first ID with this name even if another
+    /// profile with the same name was highlighted.
+    pub fn selected_id(&self) -> ffi::Lookup {
+        self.named(self.current_name())
+    }
+
+    pub fn avatars(&self) -> Avatars {
+        avatars(self.selection as f64, self.count())
+    }
+
+    pub fn show_all(&mut self) {
+        self.apply_filter(&self.ordered());
     }
 
     pub fn dirty(&self) -> bool {
@@ -247,8 +278,15 @@ pub fn score_entry() -> Box<ScoreEntry> {
 }
 
 impl ScoreEntry {
-    pub fn start(&mut self, timeout: u32) {
-        self.search.clear();
+    fn clear_filter(&mut self, players: &mut Profiles) {
+        if !self.search.is_empty() {
+            self.search.clear();
+            players.show_all();
+        }
+    }
+
+    pub fn start(&mut self, timeout: u32, players: &mut Profiles) {
+        self.clear_filter(players);
         self.interacted = false;
         self.timeout.value.set(f64::from(timeout));
     }
@@ -282,32 +320,38 @@ impl ScoreEntry {
         }
     }
 
-    pub fn navigate(&mut self, button: NavButton, empty: bool, score: bool) -> Action {
+    pub fn navigate(&mut self, button: NavButton, players: &mut Profiles, score: bool) -> Action {
         use NavButton as B;
         self.interacted = true;
-        match button {
-            B::CANCEL if self.search.is_empty() => Action::Songs,
+        let empty = players.count() == 0;
+        let delta = match button {
+            B::CANCEL if self.search.is_empty() => return Action::Songs,
             B::CANCEL => {
-                self.search.clear();
-                Action::Filter
+                self.clear_filter(players);
+                return Action::Idle;
             }
             // Events may still arrive after the last score was committed.
-            B::START if !score => Action::Idle,
-            B::START if empty => Action::Create,
-            B::START => Action::Save,
-            _ if empty => Action::Idle,
-            B::PAUSE => Action::Pause,
-            B::LEFT | B::UP => Action::Previous,
-            B::RIGHT | B::DOWN => Action::Next,
-            B::MOREUP => Action::PageUp,
-            B::MOREDOWN => Action::PageDown,
-            _ => Action::Idle,
-        }
+            B::START if !score => return Action::Idle,
+            B::START if empty => {
+                players.add(self.search.clone(), String::new(), false, 0);
+                return Action::Create;
+            }
+            B::START => return Action::Save,
+            _ if empty => return Action::Idle,
+            B::PAUSE => return Action::Pause,
+            B::LEFT | B::UP => -1,
+            B::RIGHT | B::DOWN => 1,
+            B::MOREUP => -10,
+            B::MOREDOWN => 10,
+            _ => return Action::Idle,
+        };
+        players.advance(delta);
+        Action::Idle
     }
 
-    pub fn next_score(&mut self, qualifies: bool) -> bool {
+    pub fn next_score(&mut self, qualifies: bool, players: &mut Profiles) -> bool {
         if qualifies {
-            self.search.clear();
+            self.clear_filter(players);
         }
         qualifies
     }
@@ -348,42 +392,72 @@ mod tests {
     #[test]
     fn score_entry_filters_one_unicode_scalar_at_a_time() {
         let mut entry = score_entry();
-        entry.start(10);
+        let mut players = new_profiles();
+        entry.start(10, &mut players);
         assert_eq!(entry.prompt(true, true), Prompt::Empty);
         assert!(entry.edit("Zoë夏".as_bytes(), false));
         assert!(entry.edit(&[], true));
         assert!(!entry.edit(&[0x80], false));
         assert_eq!(entry.search(), "Zoë");
         assert_eq!(entry.prompt(true, true), Prompt::NewPlayer);
-        assert_eq!(entry.navigate(B::START, true, true), Action::Create);
-        assert!(entry.next_score(true));
+        assert_eq!(entry.navigate(B::START, &mut players, true), Action::Create);
+        assert!(entry.next_score(true, &mut players));
+        assert_eq!(players.current_name(), "Zoë");
         assert_eq!(entry.search(), "");
         assert_eq!(entry.prompt(false, true), Prompt::Player);
-        assert_eq!(entry.navigate(B::START, false, true), Action::Save);
-        assert!(!entry.next_score(false));
+        assert_eq!(entry.navigate(B::START, &mut players, true), Action::Save);
+        assert!(!entry.next_score(false, &mut players));
         assert_eq!(entry.prompt(false, false), Prompt::NoScore);
-        assert_eq!(entry.navigate(B::START, false, false), Action::Idle);
-        assert_eq!(entry.navigate(B::START, true, false), Action::Idle);
+        assert_eq!(entry.navigate(B::START, &mut players, false), Action::Idle);
+        players.apply_filter(&[]);
+        assert_eq!(entry.navigate(B::START, &mut players, false), Action::Idle);
     }
 
     #[test]
     fn entry_timeout_cancels_on_any_event_and_restarts_on_entry() {
         WALL.set(0);
         let mut entry = score_entry();
-        entry.start(2);
+        let mut players = new_profiles();
+        entry.start(2, &mut players);
         WALL.set(1_000_000_000);
         assert!(!entry.expired());
         WALL.set(2_000_000_000);
         assert!(entry.expired());
-        entry.start(0);
+        entry.start(0, &mut players);
         assert!(!entry.edit(&[], false));
         assert!(!entry.expired());
-        entry.start(0);
-        assert_eq!(entry.navigate(B::PAUSE, true, true), Action::Idle);
+        entry.start(0, &mut players);
+        assert_eq!(entry.navigate(B::PAUSE, &mut players, true), Action::Idle);
         assert!(!entry.expired());
         entry.edit(b"ab", false);
-        assert_eq!(entry.navigate(B::CANCEL, true, true), Action::Filter);
-        assert_eq!(entry.navigate(B::CANCEL, false, true), Action::Songs);
+        assert_eq!(entry.navigate(B::CANCEL, &mut players, true), Action::Idle);
+        assert_eq!(entry.navigate(B::CANCEL, &mut players, true), Action::Songs);
+    }
+
+    #[test]
+    fn player_navigation_wraps_single_steps_and_pages() {
+        let mut entry = score_entry();
+        let mut players = new_profiles();
+        for n in 1..=12 {
+            players.add(n.to_string(), String::new(), true, n);
+        }
+        players.show_all();
+        for (button, id) in [
+            (B::LEFT, 12),
+            (B::MOREDOWN, 10),
+            (B::DOWN, 11),
+            (B::MOREUP, 1),
+            (B::RIGHT, 2),
+            (B::UP, 1),
+        ] {
+            assert_eq!(entry.navigate(button, &mut players, true), Action::Idle);
+            assert_eq!(players.selected_id().id, id);
+        }
+        entry.edit(b"2", false);
+        players.apply_filter(&[1, 11]);
+        assert_eq!(entry.navigate(B::CANCEL, &mut players, true), Action::Idle);
+        assert_eq!(players.count(), 12);
+        assert_eq!(players.selected_id().id, 2);
     }
 
     #[test]
