@@ -1,6 +1,7 @@
 //! Standard MIDI files used by Frets on Fire and Rock Band charts.
 //! Text stays in its original encoding until the desktop charset detector runs.
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "midi")]
@@ -35,6 +36,28 @@ pub mod ffi {
         lyrics: Vec<Lyric>,
     }
 
+    struct TimeRange {
+        begin: f64,
+        end: f64,
+    }
+
+    struct Fret {
+        pitch: u8,
+        notes: Vec<TimeRange>,
+    }
+
+    struct Instrument {
+        name: String,
+        frets: Vec<Fret>,
+    }
+
+    #[derive(Default)]
+    struct Arrangement {
+        beats: Vec<f64>,
+        instruments: Vec<Instrument>,
+        reversed: u32,
+    }
+
     struct Lane {
         pitch: u8,
         notes: Vec<Note>,
@@ -59,7 +82,9 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn parse(data: &[u8]) -> Result<File>;
+        fn load(filename: &[u8]) -> Result<File>;
+        fn arrangement(self: &File, start: f64) -> Arrangement;
+        fn playable(self: &Track) -> bool;
         fn seconds(self: &File, tick: u32) -> f64;
         fn voice(self: &File, track: &Track, text: Vec<String>, start: f64) -> Result<Voice>;
     }
@@ -68,22 +93,44 @@ pub mod ffi {
 use crate::charts::ffi::{Syllable, Voice};
 use ffi::{File, Lane, Lyric, Note, Section, Tempo, Track};
 
+const MAX_BEATS: u32 = 8 * 1024 * 1024;
 const DEFAULT_TEMPO: u32 = 500_000;
 type Parsed<T> = Result<T, &'static str>;
 
-struct Reader<'a>(&'a [u8]);
+const TRUNCATED: &str = "Read past the end of RIFF chunk";
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Parsed<&'a [u8]> {
-        let (head, rest) = self
-            .0
-            .split_at_checked(n)
-            .ok_or("Read past the end of RIFF chunk")?;
-        self.0 = rest;
-        Ok(head)
+struct Reader<R> {
+    stream: R,
+    remaining: u64,
+}
+
+impl<R: BufRead> Reader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> Parsed<()> {
+        self.remaining = self
+            .remaining
+            .checked_sub(buf.len() as u64)
+            .ok_or(TRUNCATED)?;
+        self.stream.read_exact(buf).map_err(|_| TRUNCATED)
     }
+
+    fn skip(&mut self, mut count: u64) -> Parsed<()> {
+        self.remaining = self.remaining.checked_sub(count).ok_or(TRUNCATED)?;
+        while count != 0 {
+            let buffer = self.stream.fill_buf().map_err(|_| TRUNCATED)?;
+            if buffer.is_empty() {
+                return Err(TRUNCATED);
+            }
+            let n = count.min(buffer.len() as u64);
+            self.stream.consume(n as usize);
+            count -= n;
+        }
+        Ok(())
+    }
+
     fn bytes<const N: usize>(&mut self) -> Parsed<[u8; N]> {
-        self.take(N)?.try_into().map_err(|_| "Truncated MIDI event")
+        let mut bytes = [0; N];
+        self.read(&mut bytes)?;
+        Ok(bytes)
     }
     fn byte(&mut self) -> Parsed<u8> {
         Ok(self.bytes::<1>()?[0])
@@ -92,20 +139,26 @@ impl<'a> Reader<'a> {
         Ok(u16::from_be_bytes(self.bytes()?))
     }
 
-    fn chunk(&mut self, name: &[u8; 4]) -> Parsed<Reader<'a>> {
-        let id = self.take(4)?;
+    fn chunk<T>(&mut self, name: &[u8; 4], body: impl FnOnce(&mut Self) -> Parsed<T>) -> Parsed<T> {
+        let id = self.bytes::<4>()?;
         if !id.iter().all(u8::is_ascii_alphabetic) {
             return Err("Invalid RIFF chunk name");
         }
-        if id != name {
+        if &id != name {
             return Err(if name == b"MThd" {
                 "Header not found"
             } else {
                 "Chunk MTrk not found"
             });
         }
-        let length = u32::from_be_bytes(self.bytes()?);
-        Ok(Reader(self.take(length as usize)?))
+        let length = u64::from(u32::from_be_bytes(self.bytes()?));
+        let tail = self.remaining.checked_sub(length).ok_or(TRUNCATED)?;
+        self.remaining = length;
+        let result = body(self)?;
+        // A track may include padding after the end-of-track marker.
+        self.skip(self.remaining)?;
+        self.remaining = tail;
+        Ok(result)
     }
 
     fn varlen(&mut self) -> Parsed<u32> {
@@ -119,24 +172,51 @@ impl<'a> Reader<'a> {
         }
         Err("Too long varlen sequence")
     }
-    fn payload(&mut self) -> Parsed<&'a [u8]> {
-        let n = self.varlen()?;
-        self.take(n as usize)
+
+    fn payload(&mut self, count: u32, bytes: &mut Vec<u8>) -> Parsed<()> {
+        if u64::from(count) > self.remaining {
+            return Err(TRUNCATED);
+        }
+        bytes.clear();
+        bytes
+            .try_reserve(count as usize)
+            .map_err(|_| "MIDI event too large")?;
+        bytes.resize(count as usize, 0);
+        self.read(bytes)
     }
 }
 
+pub fn load(filename: &[u8]) -> Parsed<File> {
+    const OPEN: &str = "Could not open MIDI file";
+    let name = crate::library::path(filename).map_err(|_| OPEN)?;
+    if !name.is_file() {
+        return Err(OPEN);
+    }
+    let file = std::fs::File::open(name).map_err(|_| OPEN)?;
+    let len = file.metadata().map_err(|_| OPEN)?.len();
+    read_file(Reader {
+        stream: BufReader::new(file),
+        remaining: len,
+    })
+}
+
 pub fn parse(data: &[u8]) -> Parsed<File> {
-    let mut stream = Reader(data);
-    let mut header = stream.chunk(b"MThd")?;
-    let format = header.word()?;
+    read_file(Reader {
+        stream: data,
+        remaining: data.len() as u64,
+    })
+}
+
+fn read_file(mut stream: Reader<impl BufRead>) -> Parsed<File> {
+    let (format, count, division) = stream.chunk(b"MThd", |header| {
+        Ok((header.word()?, header.word()?, header.word()?))
+    })?;
     if format > 1 {
         return Err("Unsupported MIDI format (only 0 and 1 are supported)");
     }
-    let count = header.word()?;
     if (format == 0 && count != 1) || (format == 1 && count < 2) {
         return Err("Invalid number of tracks");
     }
-    let division = header.word()?;
     if division & 0x8000 != 0 {
         return Err("SMPTE type divisions not supported");
     }
@@ -150,7 +230,7 @@ pub fn parse(data: &[u8]) -> Parsed<File> {
     };
     let mut lyric = Vec::new();
     for index in 0..count {
-        let mut track = file.read_track(stream.chunk(b"MTrk")?, &mut lyric)?;
+        let mut track = stream.chunk(b"MTrk", |reader| file.read_track(reader, &mut lyric))?;
         if index == 0 && format == 1 {
             continue;
         } // control track
@@ -165,7 +245,6 @@ pub fn parse(data: &[u8]) -> Parsed<File> {
     // Beat markers are expanded by the renderer. A single seven-byte event
     // can otherwise request two GiB even for an almost empty file.
     let beats = file.ts_last.div_ceil(u32::from(division));
-    const MAX_BEATS: u32 = 8 * 1024 * 1024;
     if beats >= MAX_BEATS || beats.checked_mul(u32::from(division)).is_none() {
         return Err("MIDI beat timeline too large");
     }
@@ -187,7 +266,72 @@ fn track_name(name: &[u8]) -> (&'static str, bool) {
     }
 }
 
+impl Track {
+    pub fn playable(&self) -> bool {
+        self.vocal || self.lanes.iter().any(|lane| lane.notes.len() > 3)
+    }
+}
+
 impl File {
+    pub fn arrangement(&self, start: f64) -> ffi::Arrangement {
+        let mut result = ffi::Arrangement::default();
+        let stride = u32::from(self.division);
+        if stride == 0 {
+            return result;
+        }
+        let beats = self.ts_last.div_ceil(stride);
+        if beats >= MAX_BEATS || beats.checked_mul(stride).is_none() {
+            return result;
+        }
+        result.beats = (0..=beats)
+            .map(|t| self.seconds(t * stride) + start)
+            .collect();
+        let mut instruments = BTreeMap::<&str, BTreeMap<u8, Vec<ffi::TimeRange>>>::new();
+        for track in &self.tracks {
+            if track.vocal || track.name.is_empty() {
+                continue;
+            }
+            let mut last: f64 = 0.0;
+            let instrument = instruments.entry(&track.name).or_default();
+            for lane in &track.lanes {
+                let notes = instrument.entry(lane.pitch).or_default();
+                notes.reserve(lane.notes.len());
+                for note in &lane.notes {
+                    let begin = self.seconds(note.begin) + start;
+                    let mut end = self.seconds(note.end) + start;
+                    if end == 0.0 {
+                        continue;
+                    }
+                    if begin > end {
+                        let tolerance =
+                            0.001_f64.max(4.0 * f64::EPSILON * begin.abs().max(end.abs()));
+                        if begin - end > tolerance {
+                            result.reversed = result.reversed.saturating_add(1);
+                            continue;
+                        }
+                        end = begin;
+                    }
+                    notes.push(ffi::TimeRange { begin, end });
+                    last = last.max(end);
+                }
+            }
+            if last < 1.0 {
+                instruments.remove(track.name.as_str());
+            }
+        }
+        result.instruments = instruments
+            .into_iter()
+            .map(|(name, lanes)| ffi::Instrument {
+                name: name.into(),
+                frets: lanes
+                    .into_iter()
+                    .map(|(pitch, notes)| ffi::Fret { pitch, notes })
+                    .collect(),
+            })
+            .collect();
+        result
+    }
+
     fn elapsed(&self, tick: u32) -> u64 {
         // Look up the tempo segment in logarithmic time even for dense tempo maps.
         let i = self.tempochanges.partition_point(|t| t.tick <= tick);
@@ -229,12 +373,17 @@ impl File {
         Ok(())
     }
 
-    fn read_track(&mut self, mut reader: Reader<'_>, lyric: &mut Vec<u8>) -> Parsed<Track> {
+    fn read_track(
+        &mut self,
+        reader: &mut Reader<impl BufRead>,
+        lyric: &mut Vec<u8>,
+    ) -> Parsed<Track> {
         let mut notes: BTreeMap<u8, Vec<Note>> = BTreeMap::new();
         let mut lyrics: Vec<Lyric> = Vec::new();
         let (mut name, mut vocal) = ("", false);
         let mut tick = 0u32;
         let mut running = None;
+        let mut payload = Vec::new();
         loop {
             tick = tick
                 .checked_add(reader.varlen()?)
@@ -257,7 +406,18 @@ impl File {
             match status {
                 0xff => {
                     let kind = reader.byte()?;
-                    let bytes = reader.payload()?;
+                    let count = reader.varlen()?;
+                    if !matches!(kind, 1 | 3 | 5 | 0x51) || (kind == 0x51 && count != 3) {
+                        reader.skip(u64::from(count))?;
+                        match kind {
+                            0x2f => break,
+                            0x51 => return Err("Invalid tempo change event"),
+                            0x58 if count != 4 => return Err("Invalid time signature event"),
+                            _ => continue,
+                        }
+                    }
+                    reader.payload(count, &mut payload)?;
+                    let bytes = payload.as_slice();
                     match kind {
                         1 if !bytes.starts_with(b"[") => *lyric = bytes.to_vec(),
                         1 if bytes == b"[section big_rock_ending]" => self.has_bre = true,
@@ -272,19 +432,18 @@ impl File {
                         }
                         3 => (name, vocal) = track_name(bytes),
                         5 => *lyric = bytes.to_vec(),
-                        0x2f => break,
                         0x51 => {
                             let [a, b, c] = *bytes else {
                                 return Err("Invalid tempo change event");
                             };
                             self.add_tempo(tick, u32::from_be_bytes([0, a, b, c]))?;
                         }
-                        0x58 if bytes.len() != 4 => return Err("Invalid time signature event"),
                         _ => {}
                     }
                 }
                 0xf0 | 0xf7 => {
-                    reader.payload()?;
+                    let count = reader.varlen()?;
+                    reader.skip(u64::from(count))?;
                 }
                 0x80..=0xef => {
                     let pitch = if first < 0x80 { first } else { reader.byte()? };

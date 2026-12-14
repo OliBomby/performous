@@ -245,3 +245,35 @@ fn analyzer_handles_silence_low_sample_rates_and_odd_buffers() {
         assert_eq!(buffer, [0.5; 513]);
     }
 }
+
+#[test]
+fn midi_padding_oversized_chunks_and_skipped_event_data() {
+    let events = [
+        0, 0xf0, 4, 0, 1, 2, 3, 0, 0xff, 0x7f, 1, 0, 0, 0xff, 0x2f, 0, 0xab, 0xcd,
+    ];
+    let mut bytes = midi_bytes(&events);
+    assert!(midi::parse(&bytes).is_ok());
+    bytes[18..22].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert!(midi::parse(&bytes).is_err());
+    let bad = midi_bytes(&[0, 0xf0, 0xff, 0xff, 0xff, 0x7f]);
+    assert!(midi::parse(&bad).is_err());
+}
+
+#[test]
+fn midi_instrument_arrangement_obeys_header_threshold_and_end_time() {
+    let mut events = vec![];
+    for _ in 0..4 {
+        events.extend([0, 0x90, 60, 100, 48, 60, 0]);
+    }
+    events.extend([1, 0xff, 0x2f, 0]);
+    let file = midi::parse(&midi_bytes(&events)).unwrap();
+    assert!(file.tracks[0].playable());
+    let result = file.arrangement(0.125);
+    assert_eq!(result.beats, [0.125, 0.625, 1.125, 1.625]);
+    assert_eq!(result.instruments.len(), 1);
+    let instrument = &result.instruments[0];
+    assert_eq!(instrument.name, "Guitar");
+    assert_eq!(instrument.frets[0].notes.len(), 4);
+    assert_eq!(instrument.frets[0].notes[3].end, 1.125);
+    assert!(file.arrangement(-0.2).instruments.is_empty());
+}
