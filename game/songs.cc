@@ -11,18 +11,6 @@
 #include "profiler.hh"
 #include "song.hh"
 
-#include "songorder/artist_song_order.hh"
-#include "songorder/creator_song_order.hh"
-#include "songorder/edition_song_order.hh"
-#include "songorder/file_time_song_order.hh"
-#include "songorder/genre_song_order.hh"
-#include "songorder/language_song_order.hh"
-#include "songorder/most_sung_song_order.hh"
-#include "songorder/name_song_order.hh"
-#include "songorder/path_song_order.hh"
-#include "songorder/random_song_order.hh"
-#include "songorder/score_song_order.hh"
-
 #include <fmt/format.h>
 #include <unicode/stsearch.h>
 
@@ -42,29 +30,11 @@ namespace {
 		return it == song.music.end() ? std::string() : it->second.string();
 	}
 
-	void initializeSongOrders(Songs& songs) {
-		songs.addSongOrder(std::make_shared<RandomSongOrder>());
-		songs.addSongOrder(std::make_shared<NameSongOrder>());
-		songs.addSongOrder(std::make_shared<ArtistSongOrder>());
-		songs.addSongOrder(std::make_shared<EditionSongOrder>());
-		songs.addSongOrder(std::make_shared<GenreSongOrder>());
-		songs.addSongOrder(std::make_shared<PathSongOrder>());
-		songs.addSongOrder(std::make_shared<LanguageSongOrder>());
-		songs.addSongOrder(std::make_shared<ScoreSongOrder>());
-		songs.addSongOrder(std::make_shared<MostSungSongOrder>());
-		songs.addSongOrder(std::make_shared<FileTimeSongOrder>());
-		songs.addSongOrder(std::make_shared<CreatorSongOrder>());
-	}
 }
 
-Songs::Songs(Database & database, std::string const& songlist)
- : m_songlist(songlist),  m_database(database) {
-	m_updateTimer.setTarget(getInf()); // Using this as a simple timer counting seconds
-
-	initializeSongOrders(*this);
-
-	m_order = Cycle<unsigned short>(config["songs/sort-order"].ui(), static_cast<unsigned short>(m_songOrders.size() - 1));
-
+Songs::Songs(Database& database, std::string const& songlist)
+ : m_songlist(songlist), m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database) {
+	m_updateTimer.setTarget(getInf());
 	reload();
 }
 
@@ -294,7 +264,7 @@ void Songs::CacheSonglist() {
 	writeJSON(jsonRoot, cacheDir);
 	}
 
-void Songs::reload_internal(fs::path const& parent, Cache cache) {
+void Songs::reload_internal(fs::path const& parent, Cache const& cache) {
 	try {
 		std::regex expression(R"((\.txt|^song\.ini|^notes\.xml|\.sm)$)", std::regex_constants::icase);
 		if (fs::is_empty(parent)) {
@@ -354,31 +324,13 @@ void Songs::reload_internal(fs::path const& parent, Cache cache) {
 	}
 }
 
-/// Store currently selected song on construction and restore the selection on destruction
-/// Assumes that m_filtered has been modified and finds the old selection by pointer value.
-/// Sets up math_cover so that the old selection is restored if possible, otherwise the first song is selected.
-class Songs::RestoreSel {
-	Songs& m_s;
-	std::weak_ptr<Song> m_sel;
-  public:
-	/// constructor
-	RestoreSel(Songs& s): m_s(s), m_sel(s.currentPtr()) {}
-	~RestoreSel() {
-		std::ptrdiff_t pos = 0;
-		if (auto song = m_sel.lock()) {
-			SongCollection& f = m_s.m_filtered;
-			auto it = std::find(f.begin(), f.end(), song);
-			if (it != f.end()) pos = it - f.begin();
-		}
-		m_s.math_cover.setTarget(pos, static_cast<std::ptrdiff_t>(m_s.size()));
-	}
-};
-
 void Songs::update() {
-	if (m_dirty && m_updateTimer.get() > 0.5) filter_internal(); // Update with newly loaded songs
-	// A hack to move to the first song when the song screen is entered the first time
-	static bool first = true;
-	if (first) { first = false; math_cover.reset(); math_cover.setTarget(0, static_cast<std::ptrdiff_t>(size())); }
+	if (m_dirty && m_updateTimer.get() > 0.5) filter_internal();
+	if (m_firstUpdate) {
+		m_firstUpdate = false;
+		math_cover.reset();
+		setToTarget(0);
+	}
 }
 
 void Songs::setFilter(std::string const& val) {
@@ -389,47 +341,32 @@ void Songs::setFilter(std::string const& val) {
 
 void Songs::filter_internal() {
 	m_updateTimer.setValue(0.0);
-	m_dirty = false;
-	RestoreSel restore(*this);
-	try {
-		auto filtered = SongCollection();
-		// if filter text is blank and no type filter is set, just display all songs.
-		if (m_filter == std::string() && m_type == 0) {
-			std::shared_lock<std::shared_mutex> l(m_mutex);
+	SongCollection filtered;
+	{
+		std::shared_lock lock(m_mutex);
+		m_dirty = false;
+		filtered = m_songs;
+	}
+	if (!m_filter.empty() || typeNum() != 0) {
+		try {
+			auto filter = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(m_filter));
+			icu::ErrorCode error;
+			auto end = std::remove_if(filtered.begin(), filtered.end(), [&](SongPtr const& s) {
+				if (typeNum() && !m_browser->accepts({s->hasDance(), s->hasVocals(), s->hasDuet(),
+					s->hasGuitars(), s->hasDrums(), s->hasKeyboard()})) return true;
+				if (m_filter.empty()) return false;
+				auto text = icu::UnicodeString::fromUTF8(s->strFull());
+				icu::StringSearch search(filter, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
+				return search.first(error) == USEARCH_DONE;
+			});
+			filtered.erase(end, filtered.end());
+		} catch (std::exception const&) {
+			std::shared_lock lock(m_mutex);
 			filtered = m_songs;
 		}
-		else {
-			auto filter = icu::UnicodeString::fromUTF8(
-				UnicodeUtil::convertToUTF8(m_filter)
-			);
-			icu::ErrorCode icuError;
-
-			std::shared_lock<std::shared_mutex> l(m_mutex);
-			std::copy_if (m_songs.begin(), m_songs.end(), std::back_inserter(filtered), [&](std::shared_ptr<Song> it){
-			// Filter by type first.
-				if (m_type == 1 && !(*it).hasDance()) return false;
-				if (m_type == 2 && !(*it).hasVocals()) return false;
-				if (m_type == 3 && !(*it).hasDuet()) return false;
-				if (m_type == 4 && !(*it).hasGuitars()) return false;
-				if (m_type == 5 && !(*it).hasDrums() && !(*it).hasKeyboard()) return false;
-				if (m_type == 6 && (!(*it).hasVocals() || !(*it).hasGuitars() || (!(*it).hasDrums() && !(*it).hasKeyboard()))) return false;
-
-		  // If search is not empty, filter by search term.
-				if (!m_filter.empty()) {
-					icu::StringSearch search = icu::StringSearch(filter, icu::UnicodeString::fromUTF8((*it).strFull()), UnicodeUtil::m_searchCollator.get(), nullptr, icuError);
-					return (search.first(icuError) != USEARCH_DONE);
-					}
-
-		// If we still haven't returned, it must be a type match with an empty search string.
-				return true;
-			});
-		}
-		m_filtered.swap(filtered);
-	} catch (...) {
-		std::shared_lock<std::shared_mutex> l(m_mutex);
-		SongCollection(m_songs.begin(), m_songs.end()).swap(m_filtered);  // Invalid regex => copy everything
 	}
-	sort_internal();
+	arrange(filtered, true, false);
+	m_view.swap(filtered);
 }
 
 namespace {
@@ -479,11 +416,10 @@ namespace {
 	/// A helper for easily constructing CmpByField objects
 	template <typename T> CmpByField<T> customComparator(T Song::*field, bool ascending) { return CmpByField<T>(field, ascending); }
 
-	static const unsigned short types = 7;
 }
 
 std::string Songs::typeDesc() const {
-	switch (m_type) {
+	switch (typeNum()) {
 		case 0: return _("show all songs");
 		case 1: return _("has dance");
 		case 2: return _("has vocals");
@@ -496,93 +432,112 @@ std::string Songs::typeDesc() const {
 }
 
 void Songs::typeChange(SortChange diff) {
-	if (diff == SortChange::RESET) m_type = 0;
-	else {
-		int dir = to_underlying(diff);
-		m_type = static_cast<unsigned short>((m_type + dir) % types);
-		if (m_type >= types)
-			m_type = static_cast<unsigned short>(m_type + types);
-	}
+	m_browser->change_kind(to_underlying(diff));
 	filter_internal();
 }
 
 void Songs::typeCycle(unsigned short cat) {
-	static const unsigned short categories[types] = { 0, 1, 2, 2, 3, 3, 4 };
-	// Find the next matching category
-	unsigned short type = 0;
-	for (unsigned short t = static_cast<unsigned short>(categories[m_type] == cat ? m_type + 1 : 0); t < types; ++t) {
-		if (categories[t] == cat) { type = t; break; }
-	}
-	m_type = type;
+	m_browser->cycle(cat);
 	filter_internal();
 }
 
 std::string Songs::getSortDescription() const {
-	if(m_order < m_songOrders.size())
-		return m_songOrders[m_order]->getDescription();
-
+	using browser::Order;
+	switch (m_browser->order()) {
+		case Order::Random: return _("random order");
+		case Order::Title: return _("sorted by song");
+		case Order::Artist: return _("sorted by artist");
+		case Order::Edition: return _("sorted by edition");
+		case Order::Genre: return _("sorted by genre");
+		case Order::Path: return _("sorted by path");
+		case Order::Language: return _("sorted by language");
+		case Order::Score: return _("sorted by score");
+		case Order::MostSung: return _("sort by most sung");
+		case Order::FileTime: return _("sort by file time");
+		case Order::Creator: return _("sorted by creator");
+	}
 	throw std::logic_error("Internal error: unknown sort order in Songs::getSortDescription");
 }
 
 void Songs::sortChange(Game& game, SortChange diff) {
-	switch(diff) {
-		case SortChange::BACK:
-			m_order.backward();
-		break;
-		case SortChange::FORWARD:
-			m_order.forward();
-		break;
-		case SortChange::RESET:
-			m_order.set(0u);
-		break;
-	}
-
-	RestoreSel restore(*this);
-	config["songs/sort-order"].ui() = m_order;
-
-	sort_internal();
+	m_browser->change_order(to_underlying(diff));
+	config["songs/sort-order"].ui() = sortNum();
+	arrange(m_view, false, false);
 	writeConfig(game, false);
 }
 
 void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
-	if(sortOrder < m_songOrders.size())
-		m_order = sortOrder;
-	else
-		m_order = 0;
-
-	RestoreSel restore(*this);
-	config["songs/sort-order"].ui() = m_order;
-	sort_internal(descending);
+	m_browser->set_order(sortOrder);
+	config["songs/sort-order"].ui() = sortNum();
+	arrange(m_view, false, descending);
 }
 
-void Songs::sort_internal(bool descending) {
-	if(m_order >= m_songOrders.size()) {
-		throw std::logic_error("Internal error: unknown sort order in Songs::sortChange");
+void Songs::arrange(SongCollection const& source, bool refresh, bool descending) {
+	using browser::Order;
+	auto order = m_browser->order();
+	auto selected = currentPtr();
+	std::string Song::* field = nullptr;
+	switch (order) {
+		case Order::Title: field = &Song::collateByTitle; break;
+		case Order::Artist: field = &Song::collateByArtist; break;
+		case Order::Edition: field = &Song::edition; break;
+		case Order::Genre: field = &Song::genre; break;
+		case Order::Language: field = &Song::language; break;
+		case Order::Creator: field = &Song::creator; break;
+		default: break;
 	}
-
-	auto& order = *m_songOrders[m_order];
-
-	order.prepare(m_filtered, m_database);
-
-	std::stable_sort(m_filtered.begin(), m_filtered.end(),
-		[&](SongPtr const& a, SongPtr const& b) { return order(*a, *b); });
-
-	if (descending) {
-		std::reverse(m_filtered.begin(), m_filtered.end());
+	if (field) {
+		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
+	// Borrow keys only for the sort. Re-sorting starts in the previous order,
+	// while a fresh filter starts in directory traversal order.
+	std::vector<browser::Key> keys;
+	keys.reserve(source.size());
+	auto previous = m_browser->visible();
+	for (std::size_t i = 0; i < source.size(); ++i) {
+		auto index = refresh ? i : previous.at(i);
+		auto const& song = source.at(index);
+		browser::Key key{index, song == selected, song->randomIdx, {}};
+		if (field) {
+			auto const& text = (*song).*field;
+			key.text = {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
+		} else if (order == Order::FileTime) {
+			std::error_code ec;
+			auto time = fs::last_write_time(song->path, ec);
+			key.number = ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
+			if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->path, ec.message());
+			else SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", song->path, key.number);
+		} else if (order == Order::MostSung || order == Order::Score) {
+			try {
+				key.number = order == Order::Score ? m_database.getHiscore(song) : m_database.scoreCount(song);
+			} catch (std::exception const&) {
+				key.number = 0;
+			}
+		}
+		keys.push_back(key);
+	}
+	if (order == Order::Path) {
+		std::stable_sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
+			return source[a.index]->path < source[b.index]->path;
+		});
+	}
+	m_browser->arrange({keys.data(), keys.size()}, descending);
+	syncTarget();
 }
 
-std::shared_ptr<Song> Songs::currentPtr() const try {
-	return m_filtered.at(static_cast<size_t>(math_cover.getTarget()));
-} catch (std::out_of_range const& e) { return nullptr; }
+SongPtr Songs::currentPtr() const {
+	return empty() ? nullptr : (*this)[m_browser->target()];
+}
 
-Song& Songs::current() try {
-	return *m_filtered.at(static_cast<size_t>(math_cover.getTarget()));
-} catch (std::out_of_range const& e) { throw std::runtime_error(std::string("songs/error: out-of-bounds access attempt for Songs: ") + e.what()); }
+Song& Songs::current() {
+	if (empty()) throw std::runtime_error("songs/error: out-of-bounds access attempt for Songs");
+	return *(*this)[m_browser->target()];
+}
 
-Song const& Songs::current() const try {
-	return *m_filtered.at(static_cast<size_t>(math_cover.getTarget()));
-} catch (std::out_of_range const& e) { throw std::runtime_error(std::string("songs/error: out-of-bounds access attempt for Songs: ") + e.what()); }
+Song const& Songs::current() const {
+	if (empty()) throw std::runtime_error("songs/error: out-of-bounds access attempt for Songs");
+	return *(*this)[m_browser->target()];
+}
 
 namespace {
 	void dumpCover(xmlpp::Element* song, Song const& s, size_t num) {
@@ -628,25 +583,16 @@ void Songs::dumpSongs_internal() const {
 	dumpXML(svec, m_songlist + "/songlist.xml");
 }
 
-void Songs::addSongOrder(SongOrderPtr order) {
-	m_songOrders.emplace_back(order);
+void Songs::syncTarget() {
+	math_cover.setTarget(currentId(), static_cast<std::ptrdiff_t>(size()));
 }
 
 void Songs::setToTarget(int target) {
-	std::ptrdiff_t size = static_cast<int>(m_filtered.size());
-	std::ptrdiff_t _current_target = static_cast<int>(target);
-	if (size == 0) return;  // Do nothing if no songs are available
-	_current_target = _current_target % size; // Ensure we do not go out of bounds
-	if (_current_target < 0) {
-		_current_target = size + _current_target;
-	}
-	math_cover.setTarget(_current_target, size);
+	m_browser->navigate(target, false);
+	syncTarget();
 }
 
 void Songs::advance(int diff) {
-	std::ptrdiff_t size = static_cast<int>(m_filtered.size());
-	if (size == 0) return;  // Do nothing if no songs are available
-	std::ptrdiff_t _current = (math_cover.getTarget() + diff) % size;
-	if (_current < 0) _current += size;
-	math_cover.setTarget(_current, size);
+	m_browser->navigate(diff, true);
+	syncTarget();
 }

@@ -26,6 +26,7 @@ public:
 
 	unsigned getHiscore(unsigned songid) const;
 	std::vector<HiscoreItem> getHiscores(unsigned songid) const;
+	std::size_t scoreCount(SongId id) const { return m_hiscore->for_song(id, currentLevel()).size(); }
 	/// Sorted by descending score. A positive max yields up to max - 1 rows.
 	HiscoreVector queryHiscore(std::optional<PlayerId> playerid, std::optional<SongId> songid, std::string const& track, std::optional<unsigned> max = std::nullopt) const;
 	bool hasHiscore(const SongId& songid) const;

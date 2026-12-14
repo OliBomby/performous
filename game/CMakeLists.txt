@@ -4,13 +4,11 @@ file(GLOB SOURCE_FILES
 	"*.cc"
 	"graphic/*.cc"
 	"libda/*.cc"
-	"songorder/*.cc"
 	"utils/*.cc"
 )
 file(GLOB HEADER_FILES
 	"*.hh"
 	"graphic/*.hh"
-	"songorder/*.hh"
 	"utils/*.hh"
 	"libda/*.hpp"
 )

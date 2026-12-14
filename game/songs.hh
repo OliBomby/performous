@@ -3,16 +3,15 @@
 #include "animvalue.hh"
 #include "fs.hh"
 #include "screen.hh"
-#include "songorder.hh"
-#include "utils/cycle.hh"
+#include "song.hh"
+#include "performous-core/src/browser.rs.h"
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <set>
-#include <sstream>
+#include <unordered_map>
 #include <thread>
 #include <vector>
 #include <shared_mutex>
@@ -35,17 +34,17 @@ class Songs {
 	/// reloads songlist
 	void reload();
 	/// array access
-	std::shared_ptr<Song> operator[](std::size_t pos) { return m_filtered[pos]; }
+	SongPtr const& operator[](std::size_t pos) const { return m_view.at(m_browser->visible().at(pos)); }
 	/// number of songs
-	size_t size() const { return m_filtered.size(); }
+	size_t size() const { return m_browser->visible().size(); }
 	/// true if empty
-	bool empty() const { return m_filtered.empty(); }
+	bool empty() const { return m_browser->visible().empty(); }
 	/// advances to next song
 	void advance(int diff);
 	/// sets to a specified song index
 	void setToTarget(int target);
 	/// get current id
-	std::ptrdiff_t currentId() const { return math_cover.getTarget(); }
+	std::ptrdiff_t currentId() const { return static_cast<std::ptrdiff_t>(m_browser->target()); }
 	/// gets current position
 	double currentPosition() { return math_cover.getValue(); }
 	/// gets current velocity
@@ -61,7 +60,7 @@ class Songs {
 	/// filters songlist by regular expression
 	void setFilter(std::string const& regex);
 	/// Get the current song type filter number
-	unsigned short typeNum() const { return m_type; }
+	unsigned short typeNum() const { return m_browser->kind(); }
 	/// Description of the current song type filter
 	std::string typeDesc() const;
 	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1};
@@ -69,7 +68,7 @@ class Songs {
 	void typeChange(SortChange diff);
 	/// Cycle song type filters by filter category (0 = none, 1..4 = different categories)
 	void typeCycle(unsigned short cat);
-	unsigned short sortNum() const { return m_order; }
+	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
 	/// Description of the current sort mode
 	std::string getSortDescription() const;
 	/// Change sorting mode (diff is normally -1 or 1)
@@ -78,7 +77,8 @@ class Songs {
 	std::atomic<bool> doneLoading{ false };
 	std::atomic<bool> displayedAlert{ false };
 	size_t loadedSongs() const { std::shared_lock<std::shared_mutex> l(m_mutex); return m_songs.size(); }
-	void addSongOrder(SongOrderPtr);
+	/// Keep a UI operation or a web query on a single view of the list.
+	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
 
   private:
 	Cache loadCache();
@@ -86,26 +86,27 @@ class Songs {
 
 	void dumpSongs_internal() const;
 	void reload_internal();
-	void reload_internal(fs::path const& p, Cache cache);
-	void randomize_internal();
+	void reload_internal(fs::path const& p, Cache const& cache);
 	void filter_internal();
-	void sort_internal(bool descending = false);
+	void arrange(SongCollection const& source, bool refresh, bool descending);
+	void syncTarget();
 
-	class RestoreSel;
 	std::string m_songlist;
 	// Careful the m_songs needs to be correctly locked when accessed, and
 	// especially, the reload_internal thread expects to be the only thread
 	// to modify this member (any other thread may read it).
-	SongCollection m_songs, m_filtered;
+	SongCollection m_songs;
+	// Keep visible songs alive across asynchronous reloads.
+	SongCollection m_view;
+	rust::Box<browser::Browser> m_browser;
+	std::mutex m_browserMutex;
+	bool m_firstUpdate = true;
 	AnimValue m_updateTimer;
 	AnimAcceleration math_cover;
 	std::string m_filter;
 	Database & m_database;
-	unsigned short m_type = 0;
-	Cycle<unsigned short> m_order;  // Set by constructor
 	std::atomic<bool> m_dirty{ false };
 	std::atomic<bool> m_loading{ false };
 	std::unique_ptr<std::thread> m_thread;
 	mutable std::shared_mutex m_mutex;
-	std::vector<SongOrderPtr> m_songOrders;
 };

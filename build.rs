@@ -11,6 +11,7 @@ fn main() {
         "src/scores.rs",
         "src/vocals.rs",
         "src/audio.rs",
+        "src/browser.rs",
         "src/catalog.rs",
         "src/charts.rs",
     ];

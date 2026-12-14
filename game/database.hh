@@ -92,6 +92,7 @@ public: // methods for database queries
 	unsigned getHiscore(Song const& s) const;
 	unsigned getHiscore(SongPtr const& s) const;
 	std::vector<HiscoreItem> getHiscores(SongPtr const& s) const;
+	std::size_t scoreCount(SongPtr const& song) const { return m_hiscores.scoreCount(m_songs.getSongId(song)); }
 	bool noPlayers() const;
 
 private:

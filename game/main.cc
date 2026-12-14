@@ -111,7 +111,6 @@ void mainLoop(std::string const& songlist) {
 
 	window.start();
 	Game gm(window);
-	WebServer server(gm, songs);
 
 	auto& audio = gm.getAudio();
 
@@ -144,12 +143,16 @@ void mainLoop(std::string const& songlist) {
 	gm.loading(_("Entering main menu..."), 0.8f);
 	gm.updateScreen();  // exit/enter, any exception is fatal error
 	gm.loading(_("Loading complete!"), 1.0f);
+	WebServer server(gm, songs);
 	// Main loop
 	auto time = Clock::now();
 	unsigned frames = 0;
 	SpdLogger::info(LogSystem::LOGGER, "Assets loaded, entering main loop.");
 	while (!gm.isFinished()) {
 		Profiler prof("mainloop");
+		// Web requests also navigate the browser. Keep each frame consistent
+		// but release it before waiting on the display and the frame limiter.
+		auto browserLock = songs.lockBrowser();
 		bool benchmarking = config["graphic/fps"].b();
 		if (songs.doneLoading == true && songs.displayedAlert == false) {
 			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
@@ -173,10 +176,13 @@ void mainLoop(std::string const& songlist) {
 			window.render(gm, [&gm]{ gm.drawScreen(); });
 			if (benchmarking) { glFinish(); prof("draw"); }
 			// Display (and wait until next frame)
+			browserLock.unlock();
 			window.swap();
 			if (benchmarking) { glFinish(); prof("swap"); }
 			updateTextures();
+			browserLock.lock();
 			gm.prepareScreen();
+			browserLock.unlock();
 			if (benchmarking) { glFinish(); prof("textures"); }
 			if (benchmarking) {
 				++frames;
@@ -192,6 +198,7 @@ void mainLoop(std::string const& songlist) {
 			}
 			if (benchmarking) prof("fpsctrl");
 			// Process events for the next frame
+			browserLock.lock();
 			auto eventTime = Clock::now();
 			gm.controllers.process(eventTime);
 			checkEvents(gm, eventTime);
@@ -202,6 +209,7 @@ void mainLoop(std::string const& songlist) {
 		}
 	}
 
+	auto browserLock = songs.lockBrowser();
 	writeConfig(gm);
 }
 

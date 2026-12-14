@@ -105,40 +105,12 @@ void RequestHandler::Get(web::http::http_request request)
 		HandleFile(request, findFile("index.html").string());
 	}
 	else if (path == "/api/getDataBase.json") { //get database
+		auto lock = m_songs.lockBrowser();
 		m_songs.setFilter("");
-		if (query == "sort=artist&order=ascending") {
-			m_songs.sortSpecificChange(2);
-		}
-		else if (query == "sort=artist&order=descending") {
-			m_songs.sortSpecificChange(2, true);
-		}
-		else if (query == "sort=title&order=ascending") {
-			m_songs.sortSpecificChange(1);
-		}
-		else if (query == "sort=title&order=descending") {
-			m_songs.sortSpecificChange(1, true);
-		}
-		else if (query == "sort=language&order=ascending") {
-			m_songs.sortSpecificChange(6);
-		}
-		else if (query == "sort=language&order=descending") {
-			m_songs.sortSpecificChange(6, true);
-		}
-		else if (query == "sort=edition&order=ascending") {
-			m_songs.sortSpecificChange(3);
-		}
-		else if (query == "sort=edition&order=descending") {
-			m_songs.sortSpecificChange(3, true);
-		}
-		else if (query == "sort=creator&order=ascending") {
-			m_songs.sortSpecificChange(10);
-		}
-		else if (query == "sort=creator&order=descending") {
-			m_songs.sortSpecificChange(10, true);
-		}
-		// make sure to apply the filtering
+		auto sort = browser::web_order(query);
+		if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
 		m_songs.update();
-		web::json::value jsonRoot = SongsToJsonObject();
+		auto jsonRoot = SongsToJsonObject(std::move(lock), true);
 		request.reply(web::http::status_codes::OK, jsonRoot);
 		return;
 	}
@@ -162,6 +134,7 @@ void RequestHandler::Get(web::http::http_request request)
 		web::json::value jsonRoot = web::json::value::array();
 		unsigned i = 0;
 		for (auto const& song : m_game.getCurrentPlayList().getList()) {
+			auto lock = m_songs.lockBrowser();
 			web::json::value songObject = web::json::value::object();
 			songObject[utility::conversions::to_string_t("Title")] = web::json::value::string(utility::conversions::to_string_t(song->title));
 			songObject[utility::conversions::to_string_t("Artist")] = web::json::value::string(utility::conversions::to_string_t(song->artist));
@@ -207,7 +180,7 @@ void RequestHandler::Post(web::http::http_request request)
 	}
 
 	if (path == "/api/add") {
-		m_songs.setFilter("");
+		auto lock = m_songs.lockBrowser();
 		std::shared_ptr<Song> songPointer = GetSongFromJSON(jsonPostBody);
 		if (!songPointer) {
 			auto artist = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Artist")].as_string());
@@ -287,20 +260,9 @@ void RequestHandler::Post(web::http::http_request request)
 	}
 	else if (path == "/api/search") {
 		auto query = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("query")].as_string());
+		auto lock = m_songs.lockBrowser();
 		m_songs.setFilter(query);
-		web::json::value jsonRoot = web::json::value::array();
-		for (size_t i = 0; i < m_songs.size(); i++) {
-			web::json::value songObject = web::json::value::object();
-			songObject[utility::conversions::to_string_t("Title")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->title));
-			songObject[utility::conversions::to_string_t("Artist")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->artist));
-			songObject[utility::conversions::to_string_t("Edition")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->edition));
-			songObject[utility::conversions::to_string_t("Language")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->language));
-			songObject[utility::conversions::to_string_t("Creator")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->creator));
-			songObject[utility::conversions::to_string_t("HasError")] = web::json::value::boolean(m_songs[i]->loadStatus == Song::LoadStatus::PARSERERROR);
-			songObject[utility::conversions::to_string_t("ProvidedBy")] = web::json::value(utility::conversions::to_string_t(m_songs[i]->providedBy));
-			songObject[utility::conversions::to_string_t("Comment")] = web::json::value(utility::conversions::to_string_t(m_songs[i]->comment));
-			jsonRoot[i] = songObject;
-		}
+		auto jsonRoot = SongsToJsonObject(std::move(lock), false);
 		request.reply(web::http::status_codes::OK, jsonRoot);
 		return;
 	}
@@ -338,23 +300,41 @@ web::json::value RequestHandler::ExtractJsonFromRequest(web::http::http_request 
 }
 
 
-web::json::value RequestHandler::SongsToJsonObject() {
-	web::json::value jsonRoot = web::json::value::array();
-	for (size_t i = 0; i < m_songs.size(); i++) {
-		web::json::value songObject = web::json::value::object();
-		songObject[utility::conversions::to_string_t("Title")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->title));
-		songObject[utility::conversions::to_string_t("Artist")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->artist));
-		songObject[utility::conversions::to_string_t("Edition")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->edition));
-		songObject[utility::conversions::to_string_t("Language")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->language));
-		songObject[utility::conversions::to_string_t("Creator")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->creator));
-		songObject[utility::conversions::to_string_t("name")] = web::json::value::string(utility::conversions::to_string_t(m_songs[i]->artist + " " + m_songs[i]->title));
-		songObject[utility::conversions::to_string_t("HasError")] = web::json::value::boolean(m_songs[i]->loadStatus == Song::LoadStatus::PARSERERROR);
-		songObject[utility::conversions::to_string_t("ProvidedBy")] = web::json::value(utility::conversions::to_string_t(m_songs[i]->providedBy));
-		songObject[utility::conversions::to_string_t("Comment")] = web::json::value(utility::conversions::to_string_t(m_songs[i]->comment));
-		jsonRoot[i] = songObject;
+web::json::value RequestHandler::SongsToJsonObject(std::unique_lock<std::mutex> lock, bool includeName) {
+	// The UI can reload a Song in place. Copy the response fields while
+	// locked, then release the browser before allocating JSON objects.
+	struct Item {
+		std::string title, artist, edition, language, creator, providedBy, comment;
+		bool error;
+	};
+	std::vector<Item> items;
+	items.reserve(m_songs.size());
+	for (std::size_t i = 0; i < m_songs.size(); ++i) {
+		auto const& song = *m_songs[i];
+		items.push_back({song.title, song.artist, song.edition, song.language, song.creator,
+			song.providedBy, song.comment, song.loadStatus == Song::LoadStatus::PARSERERROR});
 	}
+	lock.unlock();
 
-	return jsonRoot;
+	web::json::value root = web::json::value::array(items.size());
+	for (std::size_t i = 0; i < items.size(); ++i) {
+		auto const& song = items[i];
+		auto object = web::json::value::object();
+		auto put = [&](std::string const& key, std::string const& text) {
+			object[utility::conversions::to_string_t(key)] = web::json::value::string(utility::conversions::to_string_t(text));
+		};
+		put("Title", song.title);
+		put("Artist", song.artist);
+		put("Edition", song.edition);
+		put("Language", song.language);
+		put("Creator", song.creator);
+		if (includeName) put("name", song.artist + " " + song.title);
+		object[utility::conversions::to_string_t("HasError")] = web::json::value::boolean(song.error);
+		put("ProvidedBy", song.providedBy);
+		put("Comment", song.comment);
+		root[i] = std::move(object);
+	}
+	return root;
 }
 
 std::shared_ptr<Song> RequestHandler::GetSongFromJSON(web::json::value jsonDoc) {
