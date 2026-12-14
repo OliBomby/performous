@@ -148,57 +148,37 @@ int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames)
 	return paAbort;
 }
 
-struct Audio::Impl {
+struct Audio::Impl final : ::devices::StreamHost {
 	Output output;
 	std::deque<Analyzer> analyzers;
 	std::deque<Device> devices;
-	bool playback = false;
-	std::string selectedBackend = Audio::backendConfig().getValue();
-	Impl() {
-		SpdLogger::info(LogSystem::AUDIO, portaudio::AudioBackends().dump()); // Dump PortAudio backends and devices to log.
-		auto routes = ::devices::streams();
-		for (auto const& line: config["audio/devices"].sl()) {
-			try {
-				auto params = ::devices::parse(line);
-				portaudio::AudioDevices ad{PaHostApiTypeId(PaHostApiNameToHostApiTypeId(selectedBackend))};
-				if (!params.name.empty()) {
-					SpdLogger::debug(LogSystem::AUDIO, "Will try to find device matching dev: {}", std::string(params.name));
-				} else {
-					SpdLogger::info(LogSystem::AUDIO, "Device string empty; will look for a device with at least {} {} channels.",
-						params.inputs ? params.inputs : params.outputs, params.inputs ? "input" : "output");
-				}
-				auto index = params.select({ad.devices.data(), ad.devices.size()});
-				if (index == ad.devices.size()) throw portaudio::DeviceNotFoundError{"No such device."};
-				auto const& info = ad.devices[index];
-				SpdLogger::info(LogSystem::AUDIO, "Found: {}, in: {}, out: {}.", std::string(info.name), info.inputs, info.outputs);
-				if (info.outputs < params.outputs) throw std::runtime_error("Device doesn't have enough output channels");
 
-				auto& d = devices.emplace_back(params.inputs, params.outputs, params.rate, info.index);
-				auto routing = routes->route(params, AUDIO_MAX_ANALYZERS);
-				for (auto const& mic: routing.mics) {
-					auto& analyzer = analyzers.emplace_back(d.rate, std::string(mic.name));
-					d.mics.at(mic.channel) = &analyzer;
-				}
-				if (routing.playback) { d.outptr = &output; playback = true; }
-				auto assigned_mics = routing.mics.size();
-				auto msg = fmt::format("Using audio device: {}; channels assigned:", std::string(info.description()));
-				if (assigned_mics > 0) fmt::format_to(std::back_inserter(msg), " input={}", assigned_mics);
-				if (assigned_mics > 0 && params.outputs > 0) msg.append(",");
-				if (params.outputs > 0) fmt::format_to(std::back_inserter(msg), " output={}", params.outputs);
-				SpdLogger::info(LogSystem::AUDIO, msg);
-	
-				// Start capture/playback on this device (likely to throw due to audio system errors)
-				// NOTE: When it throws we want to keep the device in devices to avoid calling ~Device
-				// which often would hit the Pa_CloseStream hang bug and terminate the application.
-				d.start();
-			}
-			catch (portaudio::DeviceNotFoundError const& e) {
-				SpdLogger::warn(LogSystem::AUDIO, "Audio device={}, exception={}", line, e.what());
-			}
-			catch(std::exception const& e) {
-				SpdLogger::error(LogSystem::AUDIO, "Audio device={}, exception={}", line, e.what());
-			}
+	rust::Vec<::devices::Device> available(std::int32_t backend) override {
+		return portaudio::AudioDevices(PaHostApiTypeId(backend)).devices;
+	}
+
+	void open_stream(::devices::Request const& request, std::int32_t index) override {
+		devices.emplace_back(request.inputs, request.outputs, request.rate, index);
+	}
+
+	void connect(::devices::Routing const& routing) override {
+		auto& device = devices.back();
+		for (auto const& mic: routing.mics) {
+			auto& analyzer = analyzers.emplace_back(device.rate, std::string(mic.name));
+			device.mics.at(mic.channel) = &analyzer;
 		}
+		if (routing.playback) device.outptr = &output;
+	}
+
+	// Keep an opened device until teardown even if Pa_StartStream fails.
+	// Closing such a stream immediately can hang in Pa_CloseStream.
+	void start_stream() override { devices.back().start(); }
+
+	Impl() {
+		auto selected = Audio::backendConfig().getValue();
+		SpdLogger::info(LogSystem::AUDIO, portaudio::AudioBackends().dump());
+		auto const& rules = config["audio/devices"].listControl().text;
+		::devices::start_streams(*this, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
 		// Assign mic buffers to the output for pass-through
 		for (size_t i = 0; i < analyzers.size(); ++i)
 			output.mics.push_back(&analyzers[i]);

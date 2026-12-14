@@ -1,12 +1,28 @@
 //! PortAudio device assignment, verification and layout. The order of the
 //! microphone names is supplied by the platform's existing color registry.
+mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
+use startup::start_streams;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "devices")]
 pub mod ffi {
+    // SAFETY: the desktop keeps the host pinned during setup, consumes
+    // borrowed requests synchronously and reports all exceptions via Result.
+    unsafe extern "C++" {
+        include!("streamhost.hh");
+        type StreamHost;
+        fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
+        fn open_stream(self: Pin<&mut StreamHost>, request: &Request, index: i32) -> Result<()>;
+        fn connect(self: Pin<&mut StreamHost>, routing: &Routing) -> Result<()>;
+        fn start_stream(self: Pin<&mut StreamHost>) -> Result<()>;
+    }
+
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Field = crate::settings::ffi::Field;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -77,11 +93,7 @@ pub mod ffi {
         fn backend(name: &str) -> Result<i32>;
         fn enumerate(devices: Vec<Device>) -> Vec<Device>;
         fn description(self: &Device) -> String;
-        fn parse(line: &str) -> Result<Request>;
-        fn select(self: &Request, devices: &[Device]) -> usize;
-        type Streams;
-        fn streams() -> Box<Streams>;
-        fn route(self: &mut Streams, request: &Request, limit: usize) -> Routing;
+        fn start_streams(host: Pin<&mut StreamHost>, selected: &str, rules: &[Field], limit: usize);
 
         type Assignment;
         fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment>;

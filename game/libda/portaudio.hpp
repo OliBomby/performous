@@ -52,12 +52,6 @@ namespace portaudio {
 		char const* m_func;
 	};
 
-	/// The only purpose of this is throwing a _different_ error so we can report it as less severe to the user.
-	class DeviceNotFoundError : public std::runtime_error {
-		public:
-			DeviceNotFoundError(std::string const& str) : std::runtime_error(str) {}
-	}; 
-
 	namespace internal {
 		void inline check(PaError code, char const* func) { if (code != paNoError) throw Error(code, func); }
 	}
