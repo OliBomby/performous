@@ -245,3 +245,25 @@ fn short_clips_finish_preloading_at_eof_and_seeks_wait_for_new_data() {
         assert!(buffer.prepare(0));
     });
 }
+
+#[test]
+fn a_reader_releases_the_producer_only_below_half_capacity() {
+    use std::{sync::mpsc, time::Duration};
+
+    let buffer = playback::stream(16, 8);
+    buffer.write(&[1; 12], 0);
+    std::thread::scope(|s| {
+        let (sent, received) = mpsc::channel();
+        let writer = &buffer;
+        s.spawn(move || sent.send(writer.write(&[2; 4], 12)).unwrap());
+        let first = buffer.read(&mut [0.; 4], 0, 1.);
+        let at_half = received.recv_timeout(Duration::from_millis(20));
+        let second = buffer.read(&mut [0.; 2], 4, 1.);
+        let below_half = received.recv_timeout(Duration::from_secs(2));
+        // Release a stranded producer even if a notification regresses.
+        buffer.stop();
+        assert!(first && second);
+        assert_eq!(at_half, Err(mpsc::RecvTimeoutError::Timeout));
+        assert_eq!(below_half, Ok(12));
+    });
+}

@@ -905,6 +905,33 @@ Wine ran 242 Rust tests and a desktop song. The 297 desktop tests passed
 on Linux release, ASan/UBSan and MinGW x64 under Wine. Decoder repetition
 and concurrent library reload checks also passed.
 
+### Audio queue wakeups
+
+The Rust ring buffer now wakes a blocked decoder when a read takes the
+queue below half capacity. A decoder at EOF remains asleep until seek or
+shutdown. Writes cannot satisfy either wait condition. The mixer drops
+the lock before notifying a waiting decoder.
+
+On Linux, six runs covered every ordering of the original, the previous
+Rust build and this change on the same two CPUs. Each run captured 620
+stereo blocks of 256 frames. All 1,904,640 samples from each Rust build
+matched the original byte for byte. The table gives the median of each
+statistic across runs in microseconds, measured inside the callback.
+
+| Build | Median | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Original C++ | 14.09 | 47.08 | 64.02 |
+| Rust before wakeup change | 4.88 | 44.78 | 62.86 |
+| Rust with conditional wakeups | 1.18 | 2.31 | 2.84 |
+
+This capture covers ordinary playback. It does not measure device latency.
+All 13 playback tests passed 100 repetitions. The changing-rate AAC run
+retained the expected stereo, mono and stereo tones. The Linux Rust suites
+passed 249 tests each on stable, release and 1.88, with 244 under Wine.
+Clippy passed with warnings denied. All 297 desktop tests passed on Linux
+release, ASan/UBSan and MinGW x64 under Wine. The decoder stress, song
+reload and Windows playback runs passed.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

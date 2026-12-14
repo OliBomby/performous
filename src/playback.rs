@@ -236,6 +236,22 @@ struct Buffer {
     quit: bool,
 }
 
+impl Buffer {
+    fn writer_blocked(&self) -> bool {
+        !self.quit
+            && !self.seek
+            && self.write >= self.read.saturating_add((self.data.len() / 2) as i64)
+    }
+
+    /// The decoder sleeps at half capacity or at EOF. A normal read can only
+    /// let a producer continue by crossing below the half-capacity threshold.
+    fn consume_to(&mut self, position: i64) -> bool {
+        let blocked = self.writer_blocked();
+        self.read = position;
+        self.seek || (blocked && !self.writer_blocked())
+    }
+}
+
 struct Shared {
     state: Mutex<Buffer>,
     changed: Condvar,
@@ -336,9 +352,7 @@ impl Stream {
         let mut b = self
             .shared
             .changed
-            .wait_while(b, |b| {
-                !b.quit && !b.seek && b.write >= b.read.saturating_add((size / 2) as i64)
-            })
+            .wait_while(b, |b| b.writer_blocked())
             .unwrap_or_else(|e| e.into_inner());
         if b.quit || b.seek || position < b.read {
             return position;
@@ -359,7 +373,6 @@ impl Stream {
                 self.duration.store(decoded.to_bits(), Ordering::Relaxed);
             }
         }
-        self.shared.changed.notify_all();
         expected
     }
 
@@ -419,8 +432,11 @@ impl Stream {
                 *dest += gain * sample(*src);
             }
         }
-        b.read = pos + count as i64;
-        self.shared.changed.notify_all();
+        let wake = b.consume_to(pos + count as i64);
+        drop(b);
+        if wake {
+            self.shared.changed.notify_all();
+        }
         true
     }
 
@@ -498,5 +514,23 @@ pub fn synth(output: &mut [f32], notes: &[Guide], position: f64, phase: &mut f64
         for s in frame {
             *s += value as f32;
         }
+    }
+}
+
+#[cfg(test)]
+mod buffer_tests {
+    use super::*;
+    #[test]
+    fn ordinary_reads_only_signal_when_a_writer_can_continue() {
+        let stream = stream(16, 8);
+        let mut b = stream.lock();
+        b.write = 12;
+        assert!(!b.consume_to(4));
+        assert!(b.consume_to(5));
+        assert!(!b.consume_to(6));
+        b.eof = Some(12);
+        assert!(!b.consume_to(7));
+        b.seek = true;
+        assert!(b.consume_to(0));
     }
 }

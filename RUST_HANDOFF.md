@@ -53,9 +53,15 @@ The most recent completed changes are as follows.
   callbacks from the path picker and playlist viewer. The Rust instrument
   panel in `1544e133` replaces the last native Menu instances.
   Keep the replay generation patch in sync with instrument and stage changes.
-* The Rust settings control owns live scalar values, both defaults, enum
+* In `fa813a9a` Rust owns live scalar values, both defaults, enum
   names and option selection. The C++ adapter still exposes mutable typed
   references and holds native strings, lists and UI descriptions.
+
+* `467d077a` snapshots both song folder lists before starting the loader.
+  `685f84d8` prepares literal articles for sorting in Rust. Keep the
+  ECMAScript fallback for custom expressions. The audio ring now wakes
+  a producer only when a read crosses below half capacity or requests
+  a seek. Stop also wakes the decoder at EOF.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen
@@ -69,16 +75,17 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The live settings changes passed 244 Rust tests on stable, release and 1.88.
-Clippy passed with warnings denied. All 296 desktop tests passed on Linux,
+The audio queue changes passed 249 Rust tests on stable, release and 1.88.
+Clippy passed with warnings denied. All 297 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 six decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 239 tests under Wine. A full desktop run of the
-changing-format song completed. The 620-block normal playback capture
-matched all 317,440 reference samples. Miri was unavailable. Wine is
+Windows Rust suite passed 244 tests under Wine. A full desktop run of the
+changing-format song completed. Six 620-block playback captures matched all
+1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs. Miri was unavailable. Wine is
 partial coverage. The later 512-song benchmark improved all eleven sort
 orders at the median and p95. Live preview beats can differ when the
-audio callback receives different amounts of preloaded data. Native Windows and macOS, long sessions, all visuals
+audio callback receives different amounts of preloaded data. Native Windows
+and macOS, long sessions, all visuals
 and action latency remain open. No absolute stability or parity claims.
 
 Use the reproducible commands in PORTING.md. These additional temporary
