@@ -1,12 +1,16 @@
 #include "video.hh"
 
-#include "ffmpeg.hh"
 #include "log.hh"
 #include "util.hh"
 #include "graphic/color_trans.hh"
 
+static rust::Box<playback::VideoReader> openVideo(fs::path const& file, double gap) {
+	auto name = file.u8string();
+	return playback::video_reader({reinterpret_cast<std::uint8_t const*>(name.data()), name.size()}, gap);
+}
+
 Video::Video(fs::path const& videoFile, double videoGap):
-	m_reader(playback::video_reader(std::make_unique<FFmpeg>(videoFile), videoGap)), m_alpha(-0.5f, 1.5f) {}
+	m_reader(openVideo(videoFile, videoGap)), m_alpha(-0.5f, 1.5f) {}
 
 void Video::prepare(double time) {
 	auto frame = m_reader->frames().take(time);

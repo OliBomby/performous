@@ -36,12 +36,18 @@ pub mod ffi {
         Again,
         End,
     }
-    // SAFETY: Codec owns its FFmpeg objects. Only the worker calls its
-    // methods. Native calls borrow the queues for the duration of a call
-    // and CXX translates every exception into a Result.
+    struct AudioInfo {
+        duration: f64,
+        gain: f32,
+    }
+    // SAFETY: make_codec copies the filename into an owned decoder. Native
+    // calls borrow queues for the call only, and CXX translates exceptions
+    // into Results. No decoder or frame pointer leaves its creating thread.
     unsafe extern "C++" {
         include!("codec.hh");
         type Codec;
+        fn make_codec(filename: &[u8]) -> Result<UniquePtr<Codec>>;
+        fn open_audio(self: Pin<&mut Codec>, rate: u32) -> Result<AudioInfo>;
         fn open_video(self: Pin<&mut Codec>) -> Result<()>;
         fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<bool>;
         fn read_packet(self: Pin<&mut Codec>) -> Result<Packet>;
@@ -157,15 +163,9 @@ pub mod ffi {
     extern "Rust" {
         type AudioReader;
         type VideoReader;
-        fn audio_reader(
-            codec: UniquePtr<Codec>,
-            capacity: usize,
-            rate: u32,
-            duration: f64,
-            gain: f32,
-        ) -> Result<Box<AudioReader>>;
+        fn audio_reader(filename: &[u8], capacity: usize, rate: u32) -> Result<Box<AudioReader>>;
         fn samples(self: &AudioReader) -> &Stream;
-        fn video_reader(codec: UniquePtr<Codec>, gap: f64) -> Result<Box<VideoReader>>;
+        fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
         fn gain(r128: f64, replay: &[u8]) -> Gain;
         fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);

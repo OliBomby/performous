@@ -35,7 +35,13 @@ fn main() {
         "src/catalog.rs",
         "src/charts.rs",
     ];
-    cxx_build::bridges(bridges)
+    // Only the CMake desktop targets link a native FFmpeg factory.
+    println!("cargo:rerun-if-env-changed=PERFORMOUS_DESKTOP");
+    let mut build = cxx_build::bridges(bridges);
+    if std::env::var_os("PERFORMOUS_DESKTOP").is_none() {
+        build.define("PERFORMOUS_CORE_ONLY", None);
+    }
+    build
         .include("game")
         .std("c++17")
         .compile("performous-bridge");

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
@@ -18,19 +19,35 @@ namespace {
 		std::promise<void> done;
 		std::string calls;
 		std::vector<std::string> errors;
-		std::thread::id destroyed;
+		std::thread::id created, opened, destroyed;
 		std::int64_t timestamp = -1;
 	};
 
-	enum class Scenario { Retry, Seek, Corrupt, Full, OtherStream };
+	enum class Scenario { Retry, Seek, Corrupt, Full, OtherStream, OpenError };
+
+	// Only the desktop test executable links this factory. Hand a trace to
+	// the next simulated decoder without sharing a native decoder instance.
+	std::mutex fixtureMutex;
+	std::shared_ptr<Trace> nextTrace;
+	Scenario nextScenario;
+	std::shared_ptr<Trace> prepare(Scenario scenario) {
+		std::lock_guard lock(fixtureMutex);
+		nextScenario = scenario;
+		return nextTrace = std::make_shared<Trace>();
+	}
 
 	// Follow the same ownership contract as the native FFmpeg adapter. The
 	// test inspects the trace only after the Rust worker has been joined.
 	class TestCodec final: public playback::Codec {
 	  public:
-		TestCodec(std::shared_ptr<Trace> trace, Scenario scenario): m_trace(std::move(trace)), m_scenario(scenario) {}
+		TestCodec(std::shared_ptr<Trace> trace, Scenario scenario): m_trace(std::move(trace)), m_scenario(scenario) { m_trace->created = std::this_thread::get_id(); }
 		~TestCodec() override { m_trace->destroyed = std::this_thread::get_id(); }
-		void open_video() override { m_trace->calls += 'o'; }
+		playback::AudioInfo open_audio(std::uint32_t) override {
+			m_trace->opened = std::this_thread::get_id();
+			if (m_scenario == Scenario::OpenError) throw std::runtime_error("audio open failed");
+			return {2., 1.f};
+		}
+		void open_video() override { m_trace->opened = std::this_thread::get_id(); m_trace->calls += 'o'; }
 		bool seek(std::int64_t timestamp) override {
 			m_trace->calls += 's';
 			m_trace->timestamp = timestamp;
@@ -39,6 +56,7 @@ namespace {
 		Packet read_packet() override {
 			++m_packets;
 			switch (m_scenario) {
+				case Scenario::OpenError: throw std::logic_error("Read after failed open");
 				case Scenario::OtherStream:
 					if (m_packets == 1) m_trace->ready.set_value();
 					return Packet::Other;
@@ -88,12 +106,35 @@ namespace {
 	};
 }
 
+std::unique_ptr<playback::Codec> playback::make_codec(rust::Slice<std::uint8_t const> filename) {
+	if (!filename.empty()) return std::make_unique<FFmpeg>(filename);
+	std::lock_guard lock(fixtureMutex);
+	if (!nextTrace) throw std::logic_error("No test decoder prepared");
+	return std::make_unique<TestCodec>(std::move(nextTrace), nextScenario);
+}
+
+TEST(DecoderReader, startupFailureJoinsWorkerAndPreservesOpenError) {
+	auto trace = prepare(Scenario::OpenError);
+	try {
+		auto reader = playback::audio_reader({}, 256, 48000);
+		FAIL() << "Expected an immediate open error";
+	} catch (rust::Error const& error) {
+		EXPECT_STREQ(error.what(), "audio open failed");
+	}
+	EXPECT_NE(trace->created, std::this_thread::get_id());
+	EXPECT_EQ(trace->created, trace->opened);
+	EXPECT_EQ(trace->created, trace->destroyed);
+	EXPECT_TRUE(trace->calls.empty());
+}
+
 TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
-	auto trace = std::make_shared<Trace>();
+	auto trace = prepare(Scenario::Retry);
 	{
-		auto reader = playback::audio_reader(std::make_unique<TestCodec>(trace, Scenario::Retry), 256, 48000, 2., 1.f);
+		auto reader = playback::audio_reader({}, 256, 48000);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
 	}
+	EXPECT_EQ(trace->created, trace->opened);
+	EXPECT_EQ(trace->created, trace->destroyed);
 	EXPECT_EQ(trace->calls, "paaraa");
 	EXPECT_TRUE(trace->errors.empty());
 	EXPECT_NE(trace->destroyed, std::thread::id{});
@@ -101,22 +142,24 @@ TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
 }
 
 TEST(DecoderReader, seeksAfterEofAndSkipsPredictiveTransportPackets) {
-	auto trace = std::make_shared<Trace>();
+	auto trace = prepare(Scenario::Seek);
 	{
-		auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, Scenario::Seek), 0.25);
+		auto reader = playback::video_reader({}, 0.25);
 		ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
 		reader->frames().take(7.5);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
 	}
+	EXPECT_EQ(trace->created, trace->opened);
+	EXPECT_EQ(trace->created, trace->destroyed);
 	EXPECT_EQ(trace->calls, "ospv");
 	EXPECT_EQ(trace->timestamp, 7750000);
 	EXPECT_TRUE(trace->errors.empty());
 }
 
 TEST(DecoderReader, terminatesAfterThreeConsecutiveNativeExceptions) {
-	auto trace = std::make_shared<Trace>();
+	auto trace = prepare(Scenario::Corrupt);
 	{
-		auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, Scenario::Corrupt), 0.);
+		auto reader = playback::video_reader({}, 0.);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
 	}
 	EXPECT_THAT(trace->errors, ElementsAre("bad packet", "bad packet", "bad packet", "Terminating due to multiple errors."));
@@ -124,9 +167,9 @@ TEST(DecoderReader, terminatesAfterThreeConsecutiveNativeExceptions) {
 
 TEST(DecoderReader, cancelsBlockedWriterAndUnrelatedStreams) {
 	for (auto scenario: {Scenario::Full, Scenario::OtherStream}) {
-		auto trace = std::make_shared<Trace>();
+		auto trace = prepare(scenario);
 		{
-			auto reader = playback::video_reader(std::make_unique<TestCodec>(trace, scenario), 0.);
+			auto reader = playback::video_reader({}, 0.);
 			ASSERT_EQ(trace->ready.get_future().wait_for(5s), std::future_status::ready);
 		}
 		EXPECT_NE(trace->destroyed, std::thread::id{});

@@ -2,7 +2,7 @@ find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin" "$ENV{USERPROF
 
 set(rust_dir "${CMAKE_BINARY_DIR}/cargo")
 set(rust_output "${rust_dir}/release")
-set(rust_env "CARGO_TARGET_DIR=${rust_dir}")
+set(rust_env "CARGO_TARGET_DIR=${rust_dir}" "PERFORMOUS_DESKTOP=1")
 set(ENABLE_WEBSERVER AUTO CACHE STRING "Use webserver")
 set_property(CACHE ENABLE_WEBSERVER PROPERTY STRINGS AUTO ON OFF)
 set(rust_args)

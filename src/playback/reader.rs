@@ -5,21 +5,14 @@ use super::{
     ffi::{Action, Codec, Packet, Request, Status, Timeline, VideoFrame},
     seek_timestamp, stream, timeline, video_queue,
 };
-use cxx::UniquePtr;
 use std::io;
 use std::pin::Pin;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
+    mpsc,
 };
 use std::thread::{self, JoinHandle};
-
-// SAFETY: game/codec.hh requires an exclusively owned decoder with no
-// borrowed callbacks or thread-affine resources. FFmpeg owns every file,
-// codec and conversion context. The unique pointer moves to one thread,
-// which performs all further access and destruction. Codec is not Sync.
-#[allow(unsafe_code)]
-unsafe impl Send for Codec {}
 
 trait Sink: Send + Sync + 'static {
     const VIDEO: bool;
@@ -89,23 +82,51 @@ impl<Q: Sink> Drop for Reader<Q> {
 }
 
 impl<Q: Sink> Reader<Q> {
-    fn start(queue: Box<Q>, mut codec: UniquePtr<Codec>) -> io::Result<Self> {
-        if codec.is_null() {
-            return Err(io::Error::other("Missing media decoder"));
-        }
-        let queue: Arc<Q> = queue.into();
+    fn start(
+        filename: &[u8],
+        prepare: impl FnOnce(Pin<&mut Codec>) -> Result<Box<Q>, cxx::Exception> + Send + 'static,
+    ) -> io::Result<Self> {
+        let filename = filename.to_vec();
         let quit = Arc::new(AtomicBool::new(false));
-        let out = Arc::clone(&queue);
         let stop = Arc::clone(&quit);
         let name = if Q::VIDEO { "video" } else { "audio" };
+        // Audio must return the gain and duration or the open error before
+        // the mixer attaches. Video still opens asynchronously in run().
+        let (ready, result) = mpsc::sync_channel(1);
         let worker = thread::Builder::new().name(name.into()).spawn(move || {
-            run(codec.pin_mut(), &*out, &stop);
+            let open = || -> io::Result<_> {
+                let mut codec = super::ffi::make_codec(&filename).map_err(io::Error::other)?;
+                if codec.is_null() {
+                    return Err(io::Error::other("Missing media decoder"));
+                }
+                let queue: Arc<Q> = prepare(codec.pin_mut()).map_err(io::Error::other)?.into();
+                Ok((codec, queue))
+            };
+            match open() {
+                Ok((mut codec, queue)) => {
+                    if ready.send(Ok(Arc::clone(&queue))).is_ok() {
+                        run(codec.pin_mut(), &*queue, &stop);
+                    }
+                }
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                }
+            }
         })?;
-        Ok(Self {
-            queue,
-            quit,
-            worker: Some(worker),
-        })
+        let startup = result
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("Decoder stopped during startup")));
+        match startup {
+            Ok(queue) => Ok(Self {
+                queue,
+                quit,
+                worker: Some(worker),
+            }),
+            Err(error) => {
+                let _ = worker.join();
+                Err(error)
+            }
+        }
     }
 }
 
@@ -113,25 +134,25 @@ pub struct AudioReader(Reader<Stream>);
 pub struct VideoReader(Reader<Video>);
 
 pub(super) fn audio_reader(
-    codec: UniquePtr<Codec>,
+    filename: &[u8],
     capacity: usize,
     rate: u32,
-    duration: f64,
-    gain: f32,
 ) -> io::Result<Box<AudioReader>> {
-    if capacity == 0 || rate == 0 {
+    if capacity == 0 || rate == 0 || rate > i32::MAX as u32 {
         return Err(io::Error::other("Invalid audio buffer"));
     }
-    let mut samples = stream(capacity, rate);
-    samples.configure(duration, gain);
-    Ok(Box::new(AudioReader(Reader::start(samples, codec)?)))
+    let reader = Reader::start(filename, move |codec| {
+        let info = codec.open_audio(rate)?;
+        let mut samples = stream(capacity, rate);
+        samples.configure(info.duration, info.gain);
+        Ok(samples)
+    })?;
+    Ok(Box::new(AudioReader(reader)))
 }
 
-pub(super) fn video_reader(codec: UniquePtr<Codec>, gap: f64) -> io::Result<Box<VideoReader>> {
-    Ok(Box::new(VideoReader(Reader::start(
-        video_queue(gap),
-        codec,
-    )?)))
+pub(super) fn video_reader(filename: &[u8], gap: f64) -> io::Result<Box<VideoReader>> {
+    let reader = Reader::start(filename, move |_| Ok(video_queue(gap)))?;
+    Ok(Box::new(VideoReader(reader)))
 }
 
 impl AudioReader {

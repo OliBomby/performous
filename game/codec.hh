@@ -2,6 +2,8 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
+#include <stdexcept>
 
 namespace playback {
 	enum class Packet: std::uint8_t;
@@ -9,12 +11,13 @@ namespace playback {
 	struct Timeline;
 	struct Video;
 	struct Stream;
+	struct AudioInfo;
 
-	// Exclusive ownership transfers to one Rust worker. Implementations must
-	// own all resources, support destruction on that worker and never retain
-	// references passed to their methods.
+	// Constructed, used and destroyed on one worker. No implementation
+	// retains references to the queues or to the filename slice.
 	struct Codec {
 		virtual ~Codec() = default;
+		virtual AudioInfo open_audio(std::uint32_t rate) = 0;
 		virtual void open_video() = 0;
 		virtual bool seek(std::int64_t timestamp) = 0;
 		virtual Packet read_packet() = 0;
@@ -23,4 +26,13 @@ namespace playback {
 		virtual Status receive_video(Timeline& time, Video const& out) = 0;
 		virtual void report(rust::Str message) const = 0;
 	};
+#ifdef PERFORMOUS_CORE_ONLY
+	// Standalone Cargo tests link the queue and timeline without FFmpeg.
+	// MinGW also resolves unused CXX entry points in this translation unit.
+	inline std::unique_ptr<Codec> make_codec(rust::Slice<std::uint8_t const>) {
+		throw std::runtime_error("Opening media requires the Performous desktop build");
+	}
+#else
+	std::unique_ptr<Codec> make_codec(rust::Slice<std::uint8_t const> filename);
+#endif
 }

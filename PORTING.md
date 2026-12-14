@@ -152,10 +152,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   frontend is unchanged.
 * The CXX bridge includes the existing replaceable animation clock,
   the shared C random number sequence used by the audio clock and opaque
-  shared song references. Rust denies unsafe code by default. In addition
-  to the CXX modules, the decoder has one documented Send implementation
-  in src/playback/reader.rs. One worker takes exclusive ownership of the
-  native codec and drops it on exit. Miri was unavailable on the installed
+  shared song references. Rust denies unsafe code by default. Native calls
+  are declared at the CXX boundary. The reader sends owned filename bytes
+  to its worker, which constructs and drops the native codec on that same
+  thread. Miri was unavailable on the installed
   stable toolchain and cannot exercise FFmpeg calls. Extremely large MIDI beat
   grids are rejected before expansion to prevent unbounded memory use
   (8,388,608 beat entries, 64 MiB). The video queue holds up to 20 frames
@@ -653,10 +653,31 @@ and folder frames and their selected rows matched the original. All 229
 Rust tests passed on stable and 1.88, Clippy passed and all 293 Linux
 desktop tests passed.
 
+### Decoder construction and shutdown
+
+The Rust reader no longer has a handwritten unsafe Send implementation.
+One bounded channel returns the configured queue or the startup error.
+The audio caller receives duration and normalization gain before mixer
+attachment. Video opens asynchronously. Failed startup joins the worker
+before returning. CMake links the FFmpeg factory and the desktop test
+executable supplies its own factory for recording native calls. Standalone
+Cargo builds have no FFmpeg backend. They report that explicitly at the
+bridge, which also lets MinGW resolve the unused factory entry point.
+
+All 229 Rust tests passed on stable and 1.88. Clippy passed with warnings
+denied. Windows GNU passed 225 Rust tests under Wine. All 294 native tests
+passed on Linux, under ASan/UBSan on the C++ side and under Wine. The six
+decoder tests passed 100 sanitizer repetitions. The format-change check
+found 400/440 Hz, then 220 Hz on both channels and then 400/440 Hz again.
+All 317,440 samples from the normal 620-block comparison and all 26,245
+chart lines matched. The video playback run and a second 360-request
+browser stress run with two reloads exited normally. The Windows desktop
+loaded the test song and exited normally under Wine.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays
-and audio devices. The MinGW x64 cross-build, 291 Windows tests and a song
+and audio devices. The MinGW x64 cross-build, 294 Windows tests and a song
 launch have been exercised through Wine. That leaves native drivers and
 packaging unverified. Full visual equivalence across themes and screens,
 long-running stability and end-to-end response time remain open.

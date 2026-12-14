@@ -1,8 +1,8 @@
 # Performous Rust port handoff
 
 Continue in the existing checkout at `/workspaces/performous` on
-`rust-rewrite-2`. The user authorized incremental commits here. All code
-through `5c326778` is committed locally. Keep those commits. The original
+`rust-rewrite-2`. The user authorized incremental commits here. Keep the
+local commits already made on this branch. The original
 C++ comparison point is `d7ed6e21`. Read [PORTING.md](PORTING.md) for the
 feature inventory, original measurements and known differences. Update it
 as work advances. The user removed the six-hour reminder. Leave it off.
@@ -25,22 +25,23 @@ library, with CXX as temporary scaffolding. Substantial work remains.
 Start by checking the branch and working tree, then continue implementing.
 The most recent completed changes are as follows.
 
-* `5480c9ac` keeps StepMania charts and stops in Rust through gameplay and
-  recording. Native sorting preserves simultaneous step order.
-* `6bbbdd20` owns interleaved mic capture and the scoring worker in Rust.
-  No C++ player, song or device reference is retained by that worker.
-* `5c326778` owns decoder threads, packet dispatch, retry, queue shutdown
-  and seeking in Rust. The FFmpeg adapter validates planes and reconfigures
-  on a sample rate or channel count change. There is a synthetic AAC
-  regression recording under `testing/replays`. The CXX adapter's exclusive
-  transfer to the worker is documented in `src/playback/reader.rs`.
+* `5c326778` moved the decoder threads to Rust. The current reader
+  constructs and destroys each codec on its worker. See the startup and
+  shutdown tests in `testing/decoderreadertest.cc`. The desktop links the
+  FFmpeg factory through CMake. Cargo alone builds the core without FFmpeg.
+* `7aee9fa8` and `02dbd218` cover song timing, previews, duet selection,
+  instrument and stage presentation and the browser high-score panel.
+* `89852a2b` stores the library, reload state, cache index and snapshots
+  in Rust. The loader still runs on a native thread and publishes native
+  song objects. Keep the list and browser lock order intact.
+* `ea0e5204`, `db0125ae`, `2d95d8a1`, `a35fc147` and `16db6822` cover
+  search, translated prompts, path sorting, playlist options and timer,
+  notification animation and folder selection. The reference returns
+  the cover target directly because its easing song count stays zero.
 
-A useful next slice is the remaining playback and song presentation logic
-in `game/song_playback.cc`, `game/screen_sing.cc` and `game/screen_songs.cc`.
-Move decisions into Rust, keeping native calls thin, and verify against
-the original desktop at each step. Then work down the remaining native
-sources. Important areas include game startup and main loop, screen
-ownership, menu construction and drawing, the song store and loading thread,
+Continue moving screen logic, media and host ownership to Rust. Important
+areas include game startup and main loop, screen
+ownership, menu construction and drawing, the song objects and loading thread,
 live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server dispatcher also remains. Preserve the web frontend. Finish the Rust
@@ -50,14 +51,15 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-At the last checkpoint 206 Rust tests passed on stable and 1.88. Clippy
-passed with warnings denied. The 291 desktop tests passed on Linux, Linux
-with ASan/UBSan on the C++ side, and Windows x64 under Wine. The five
-decoder tests passed 100 consecutive sanitizer repetitions after waiting
-for the whole pitch measurement window. A full desktop run of the
+The decoder worker changes passed 229 Rust tests on stable and 1.88.
+Clippy passed with warnings denied. All 294 desktop tests passed on Linux,
+Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
+six decoder tests passed 100 consecutive sanitizer repetitions. The
+Windows Rust suite passed 225 tests under Wine. A full desktop run of the
 changing-format song completed. The 620-block normal playback capture
 matched all 317,440 reference samples. Miri was unavailable. Wine is
-partial coverage. Native Windows and macOS, long sessions, all visuals
+partial coverage. See PORTING.md for remaining artist and file time sort
+regressions. Native Windows and macOS, long sessions, all visuals
 and action latency remain open. No absolute stability or parity claims.
 
 Use the reproducible commands in PORTING.md. These additional temporary
@@ -82,6 +84,12 @@ before use and adapt them to changed interfaces.
   frames. Check the actual equality counts in the output files. Different
   stages of audio preload or asynchronous texture upload can cause a
   mismatch. Compare the same readiness state using the original as oracle.
+* `bash /tmp/folderbuild` compares 215 menu frames using an offscreen
+  scripted device. It adapts the playlist driver to the Rust viewer.
+  `bash /tmp/dlgbuild` checks notifications and `bash /tmp/codecstress`
+  runs the sanitizer suite, video playback, repeated decoder tests and
+  concurrent local song queries during reloading. The desktop tests
+  require the factory linked by CMake.
 * Keep `git apply --check testing/replays/generate/autoplay.patch` passing
   when changing audio, screens and instrument code. Check formatting,
   test the final desktop and commit coherent increments on this branch.

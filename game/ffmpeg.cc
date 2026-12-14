@@ -56,11 +56,12 @@ AudioBuffer::uFvec AudioBuffer::makePreviewBuffer() {
 }
 
 static rust::Box<playback::AudioReader> openAudio(fs::path const& file, unsigned rate, size_t size) {
-	auto codec = std::make_unique<FFmpeg>(file);
-	codec->openAudio(static_cast<int>(rate));
-	auto duration = codec->duration();
-	auto gain = codec->gain();
-	return playback::audio_reader(std::move(codec), size, rate, duration, gain);
+	auto name = file.u8string();
+	try {
+		return playback::audio_reader({reinterpret_cast<std::uint8_t const*>(name.data()), name.size()}, size, rate);
+	} catch (rust::Error const& error) {
+		throw std::runtime_error(error.what());
+	}
 }
 
 AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
