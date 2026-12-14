@@ -6,9 +6,8 @@
 #include "hiscore.hh"
 #include "players.hh"
 #include "performous-core/src/playback.rs.h"
-#include "scoreitem.hh"
+#include "performous-core/src/scores.rs.h"
 #include "songitems.hh"
-#include <list>
 #include <optional>
 #include <string>
 #include <ostream>
@@ -43,11 +42,9 @@ public:
 	friend class NoteGraph;
 	friend class Engine;
 private: // will be bypassed by above friend declaration
-	typedef std::list<ScoreItem> cur_scores_t;
-
-	//This fields are misused as additional parameters
+	// The singing and player selection screens share the final results.
 	rust::Box<vocals::Singers> cur = vocals::singers();
-	cur_scores_t scores;
+	rust::Box<highscores::Board> scores = highscores::board();
 
 public: // methods for database management
 

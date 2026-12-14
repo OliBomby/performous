@@ -1,7 +1,8 @@
 use performous_core::scores::{
     self,
-    ffi::{Award, Category, Entry, Filter, ResultItem},
+    ffi::{Award, Category, Entry, Filter},
 };
+use performous_core::{input::ffi::DevType, vocals::ffi::StarColor};
 
 fn entry(score: u32, player: u32) -> Entry {
     Entry {
@@ -83,32 +84,29 @@ fn awards_use_strict_thresholds_and_the_first_winner_of_a_tie() {
         (Category::Dancing, 8001, Award::Maniac),
         (Category::Band, 10000, Award::Virtuoso),
     ] {
-        assert_eq!(
-            scores::results(&[ResultItem { category, score }]).award,
-            expected
-        );
+        let mut board = scores::board();
+        match category {
+            Category::Singing => board.singer(score, BLUE),
+            Category::Dancing => {
+                board.instrument(score, DevType::DANCEPAD, "Dance".into(), "Dance")
+            }
+            Category::Band => board.instrument(score, DevType::GUITAR, "Guitar".into(), "Guitar"),
+            _ => unreachable!(),
+        }
+        assert_eq!(board.rank(), expected);
     }
-    let results = scores::results(&[
-        ResultItem {
-            category: Category::Dancing,
-            score: 4000,
-        },
-        ResultItem {
-            category: Category::Singing,
-            score: 8100,
-        },
-        ResultItem {
-            category: Category::Band,
-            score: 8100,
-        },
-        ResultItem {
-            category: Category::Band,
-            score: 0,
-        },
-    ]);
-    assert_eq!(results.order, [1, 2, 0]);
-    assert_eq!(results.award, Award::HitSinger);
-    assert_eq!(scores::results(&[]).award, Award::NoPlayer);
+    let mut board = scores::board();
+    assert_eq!(board.rank(), Award::NoPlayer);
+    board.instrument(4000, DevType::DANCEPAD, "Dance".into(), "Dance");
+    board.singer(8100, BLUE);
+    board.instrument(8100, DevType::GUITAR, "Bass Hard".into(), "Bass");
+    board.instrument(0, DevType::DRUMS, "Drums".into(), "Drums");
+    assert_eq!(board.rank(), Award::HitSinger);
+    let rows = board.rows();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].category, Category::Singing);
+    assert_eq!(rows[1].category, Category::Band);
+    assert_eq!(rows[2].category, Category::Dancing);
     assert_eq!(scores::bar(5000, 0, 1).fraction, 0.5);
     assert_eq!(scores::bar(5000, 0, 1).x, 0.0);
     assert_eq!(scores::bar(5000, 0, 3).x, -scores::bar(5000, 2, 3).x);
@@ -165,4 +163,68 @@ fn browser_groups_eight_tracks_without_limiting_players_or_reordering_ties() {
     assert_eq!(rows.len(), 8);
     assert_eq!(history.entries()[rows[7].index].track, "Guitar 7");
     assert!(history.panel(0, 2).is_empty());
+}
+
+const BLUE: StarColor = StarColor {
+    r: 0.,
+    g: 0.,
+    b: 1.,
+    a: 0.25,
+};
+
+#[test]
+fn results_keep_the_visible_track_and_the_difficulty_until_player_entry() {
+    let mut board = scores::board();
+    board.singer(5000, BLUE);
+    board.instrument(5000, DevType::GUITAR, "Bass Expert".into(), "Bass");
+    board.instrument(700, DevType::DRUMS, "Drums Easy".into(), "Drums");
+    board.instrument(600, DevType::GUITAR, "Guitar Easy".into(), "Guitar");
+    assert_eq!(board.rank(), Award::RisingStar);
+    let rows = board.rows();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].track, "Vocals");
+    assert_eq!(rows[0].label, "vocals");
+    assert_eq!(rows[0].text, "5000");
+    assert_eq!(rows[0].color, StarColor { a: 1., ..BLUE });
+    assert_eq!(rows[0].bar.fraction, 0.5);
+    assert_eq!(rows[0].bar.x, -rows[3].bar.x);
+    assert_eq!(
+        rows[1].color,
+        StarColor {
+            r: 0.5,
+            g: 0.3,
+            b: 0.1,
+            a: 1.
+        }
+    );
+    assert_eq!(
+        rows[2].color,
+        StarColor {
+            r: 0.1,
+            g: 0.1,
+            b: 0.1,
+            a: 1.
+        }
+    );
+    assert_eq!(
+        rows[3].color,
+        StarColor {
+            r: 1.,
+            g: 0.,
+            b: 0.,
+            a: 1.
+        }
+    );
+    board.advance();
+    assert_eq!(board.rows()[0].label, "Bass");
+    assert_eq!(board.rows()[0].track, "Bass Expert");
+    for _ in 0..4 {
+        board.advance();
+    }
+    assert!(board.rows().is_empty());
+    board.clear();
+    board.singer(8100, BLUE);
+    assert_eq!(board.rank(), Award::HitSinger);
+    assert_eq!(board.rows().len(), 1);
+    assert_eq!(board.rows()[0].bar.x, 0.);
 }

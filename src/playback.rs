@@ -201,14 +201,10 @@ pub mod ffi {
         pitch: Vec<Pitch>,
     }
     #[namespace = "vocals"]
-    struct SingerResult {
-        score: u32,
-        color: StarColor,
-    }
-    #[namespace = "vocals"]
     extern "Rust" {
         type Session;
         fn new_session() -> Box<Session>;
+        #[derive(ExternType)]
         type Singers;
         fn singers() -> Box<Singers>;
         fn clear(self: &mut Singers);
@@ -224,7 +220,6 @@ pub mod ffi {
         fn wave(self: &Singers, player: usize) -> &Wave;
         fn prepare_scores(self: &mut Singers, name: &str, position: SingerPosition);
         fn score_rows(self: &Singers) -> &[ScoreRow];
-        fn finish(self: &mut Singers) -> Vec<SingerResult>;
         fn record(self: &Session, readings: &[Reading], difficulty: u32);
         fn delay(self: &Session, position: f64) -> f64;
     }

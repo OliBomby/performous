@@ -1,6 +1,6 @@
 //! The render thread drains completed scoring ticks in microphone order.
 //! Players refer to the chosen part by index. Several can sing the same part.
-use super::ffi::{ScoreRow, SingerResult, Wave};
+use super::ffi::{ScoreRow, Wave};
 use crate::animation::Animation;
 use crate::charts::ffi::VocalParts;
 use crate::graph::{
@@ -161,19 +161,13 @@ impl Singers {
         &self.rows
     }
 
-    pub fn finish(&mut self) -> Vec<SingerResult> {
+    pub(crate) fn finish(&mut self) -> impl ExactSizeIterator<Item = (u32, StarColor)> {
         self.players
             .retain(|p| active(p.score(), Category::Singing));
         self.order.clear();
         self.order.extend(0..self.players.len());
         self.sort_waves();
-        self.players
-            .iter()
-            .map(|p| SingerResult {
-                score: p.score(),
-                color: p.wave.color,
-            })
-            .collect()
+        self.players.iter().map(|p| (p.score(), p.wave.color))
     }
 }
 
@@ -247,9 +241,9 @@ mod tests {
         assert_eq!(rows[2].slot, 2);
         players.prepare_scores("Other", SingerPosition::Full);
         assert!(players.score_rows().is_empty());
-        let results = players.finish();
+        let results: Vec<_> = players.finish().collect();
         assert_eq!(results.len(), 2);
-        assert_eq!(results[1].color, blue);
+        assert_eq!(results[1].1, blue);
         assert_eq!(players.wave_order(), [0, 1]);
         players.clear();
         assert!(players.wave_order().is_empty());

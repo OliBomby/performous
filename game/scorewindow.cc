@@ -4,7 +4,6 @@
 #include "unicode.hh"
 
 #include <algorithm>
-#include <vector>
 
 namespace {
 	using highscores::Award;
@@ -39,44 +38,15 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 {
 	game.showLogo();
 	m_pos.setTarget(0.0);
-	m_database.scores.clear();
-	std::vector<ScoreItem> candidates;
-	std::vector<highscores::ResultItem> scores;
-	auto singers = m_database.cur->finish();
-	candidates.reserve(singers.size() + instruments.size());
-	scores.reserve(singers.size() + instruments.size());
-	auto add = [&](unsigned score, input::DevType type, std::string const& track, std::string const& name, Color color) {
-		auto category = type == input::DevType::VOCALS ? Category::Singing :
-			(type == input::DevType::DANCEPAD ? Category::Dancing : Category::Band);
-		candidates.emplace_back(score, type, track, name, color);
-		scores.push_back({score, category});
-	};
-
-	// Singers
-	for (auto const& singer: singers) {
-		auto const& color = singer.color;
-		add(singer.score, input::DevType::VOCALS, "Vocals", "vocals", Color(color.r, color.g, color.b));
+	auto& board = *m_database.scores;
+	board.collect(*m_database.cur);
+	instruments.erase(std::remove_if(instruments.begin(), instruments.end(), [](auto const& i) {
+		return !highscores::active(i->getScore(), Category::Band);
+	}), instruments.end());
+	for (auto const& i: instruments) {
+		board.instrument(i->getScore(), i->getGraphType(), UnicodeUtil::toTitle(i->getModeId()), i->getTrack());
 	}
-
-	// Instruments
-	instruments.erase(std::remove_if(instruments.begin(), instruments.end(),[](std::unique_ptr<InstrumentGraph> const& i){ return !highscores::active(i->getScore(), Category::Band); }), instruments.end()); // Dead.
-	for (std::unique_ptr<InstrumentGraph> const& i: instruments) {
-		input::DevType const& type = i->getGraphType();
-		std::string const& track_simple = i->getTrack();
-		std::string const& track = UnicodeUtil::toTitle(i->getModeId()); // Capitalize
-		Color color = Color(1.0f, 0.0f, 0.0f);
-
-		if (track_simple == TrackName::DRUMS)
-			color = Color(0.1f, 0.1f, 0.1f);
-		else if (track_simple == TrackName::BASS)
-			color = Color(0.5f, 0.3f, 0.1f);
-
-		add(i->getScore(), type, track, track_simple, color);
-	}
-
-	auto results = highscores::results({scores.data(), scores.size()});
-	for (auto i: results.order) m_database.scores.push_back(std::move(candidates.at(i)));
-	m_rank = awardText(results.award);
+	m_rank = awardText(board.rank());
 	m_bg.dimensions.middle().center();
 }
 
@@ -89,25 +59,23 @@ void ScoreWindow::draw() {
 	auto& window = m_game.getWindow();
 	Transform trans(window, display::translation(0.0f, static_cast<float>(m_pos.get()), 0.0f));
 	m_bg.draw(window);
-	unsigned i = 0;
-	for (ScoreItem const& s: m_database.scores) {
-		unsigned score = s.score;
-		ColorTrans c(window, s.color);
-		auto bar = highscores::bar(score, i, m_database.scores.size());
+	for (auto const& row: m_database.scores->rows()) {
+		auto const& color = row.color;
+		ColorTrans c(window, Color(color.r, color.g, color.b));
+		auto const& bar = row.bar;
 		m_scoreBar.dimensions.fixedWidth(0.09f).middle(bar.x).bottom(0.20f);
 		m_scoreBar.draw(window, bar.fraction);
-		m_score_text.render(std::to_string(score));
+		m_score_text.render(std::string(row.text));
 		m_score_text.dimensions().middle(bar.x).top(0.24f).fixedHeight(0.042f);
 		m_score_text.draw(window);
-		m_score_text.render(s.track_simple);
+		m_score_text.render(std::string(row.label));
 		m_score_text.dimensions().middle(bar.x).top(0.20f).fixedHeight(0.042f);
 		m_score_text.draw(window);
-		++i;
 	}
 	m_score_rank.draw(window, m_rank);
 }
 
 bool ScoreWindow::empty() {
-	return m_database.scores.empty();
+	return m_database.scores->rows().empty();
 }
 

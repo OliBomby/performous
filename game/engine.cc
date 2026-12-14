@@ -15,7 +15,7 @@ Engine::Engine(Audio& audio, charts::VocalParts& vocals, rust::Slice<std::uint16
 	if (analyzers.size() != selected.size()) throw std::logic_error("Engine requires the same number of vocal tracks as there are analyzers.");
 	// Clear old player information
 	m_players.clear();
-	database.scores.clear();
+	database.scores->clear();
 	unsigned i = 0;
 	for (Analyzer& a: analyzers) {
 		auto color = getMicrophoneColor(a.getId());

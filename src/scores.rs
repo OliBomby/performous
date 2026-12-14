@@ -1,5 +1,7 @@
 //! Score history and end-of-song results. Stable ties matter both when
 //! choosing a winner and when writing old scores back to the XML database.
+mod board;
+pub use board::{Board, board};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -11,6 +13,15 @@ pub mod ffi {
         #[namespace = "saved"]
         #[cxx_name = "Score"]
         type Entry = crate::database::ffi::Score;
+        include!("performous-core/src/playback.rs.h");
+        #[namespace = "vocals"]
+        type Singers = crate::playback::Singers;
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type StarColor = crate::vocals::ffi::StarColor;
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type DevType = crate::input::ffi::DevType;
     }
     #[derive(Copy, Clone, Default)]
     struct Filter {
@@ -41,14 +52,16 @@ pub mod ffi {
         Loser,
         ToneDeaf,
     }
-    struct ResultItem {
+    struct Placement {
         score: u32,
         category: Category,
+        track: String,
+        label: String,
+        color: StarColor,
+        text: String,
+        bar: Bar,
     }
-    struct Results {
-        order: Vec<usize>,
-        award: Award,
-    }
+    #[derive(Default)]
     struct Bar {
         x: f32,
         fraction: f32,
@@ -88,12 +101,18 @@ pub mod ffi {
         fn for_song(self: &History, song: u32, level: u16) -> &[usize];
         fn top(self: &History, song: u32, level: u16) -> u32;
         fn active(score: u32, category: Category) -> bool;
-        fn results(items: &[ResultItem]) -> Results;
-        fn bar(score: u32, index: usize, count: usize) -> Bar;
+        type Board;
+        fn board() -> Box<Board>;
+        fn clear(self: &mut Board);
+        fn collect(self: &mut Board, singers: &mut Singers);
+        fn instrument(self: &mut Board, score: u32, device: DevType, track: String, label: &str);
+        fn rank(self: &mut Board) -> Award;
+        fn rows(self: &Board) -> &[Placement];
+        fn advance(self: &mut Board);
     }
 }
 
-use ffi::{Award, Bar, Category, Entry, Filter, ResultItem, Results};
+use ffi::{Award, Bar, Category, Entry, Filter};
 
 const MAX_SCORE: u32 = 10_000;
 const TOP: usize = 16;
@@ -280,12 +299,8 @@ pub fn active(score: u32, category: Category) -> bool {
         }
 }
 
-pub fn results(items: &[ResultItem]) -> Results {
-    let mut order: Vec<_> = (0..items.len())
-        .filter(|&i| active(items[i].score, items[i].category))
-        .collect();
-    order.sort_by_key(|&i| Reverse(items[i].score));
-    let award = match order.first().map(|&i| (items[i].category, items[i].score)) {
+fn award(best: Option<(Category, u32)>) -> Award {
+    match best {
         None => Award::NoPlayer,
         Some((Category::Singing, 8001..)) => Award::HitSinger,
         Some((Category::Dancing, 8001..)) => Award::Maniac,
@@ -297,8 +312,7 @@ pub fn results(items: &[ResultItem]) -> Results {
         Some((_, 2001..)) => Award::Amateur,
         Some((Category::Dancing, _)) => Award::Loser,
         _ => Award::ToneDeaf,
-    };
-    Results { order, award }
+    }
 }
 
 pub fn bar(score: u32, index: usize, count: usize) -> Bar {

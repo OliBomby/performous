@@ -26,7 +26,7 @@ void ScreenPlayers::enter() {
 	m_players.setFilter("");
 	m_audio.fadeout(getGame());
 	m_entry->start(config["game/highscore_timeout"].ui());
-	if (m_database.scores.empty() || !m_database.reachedHiscore(m_song)) {
+	if (m_database.scores->rows().empty() || !m_database.reachedHiscore(m_song)) {
 		getGame().activateScreen("Playlist");
 	}
 }
@@ -42,7 +42,7 @@ void ScreenPlayers::exit() {
 
 void ScreenPlayers::manageEvent(input::Action const& event) {
 	using Action = profiles::Action;
-	auto action = m_entry->navigate(event.button, m_players.isEmpty(), !m_database.scores.empty());
+	auto action = m_entry->navigate(event.button, m_players.isEmpty(), !m_database.scores->rows().empty());
 	switch (action) {
 		case Action::Idle: break;
 		case Action::Songs: getGame().activateScreen("Songs"); break;
@@ -61,8 +61,8 @@ void ScreenPlayers::manageEvent(input::Action const& event) {
 		}
 		case Action::Save:
 			m_database.addHiscore(m_song);
-			m_database.scores.pop_front();
-			if (m_entry->next_score(!m_database.scores.empty() && m_database.reachedHiscore(m_song)))
+			m_database.scores->advance();
+			if (m_entry->next_score(!m_database.scores->rows().empty() && m_database.reachedHiscore(m_song)))
 				m_players.setFilter("");
 			else getGame().activateScreen("Playlist");
 			break;
@@ -89,7 +89,7 @@ void ScreenPlayers::draw() {
 	theme->bg.draw(window);
 	std::string song, order;
 	using Prompt = profiles::Prompt;
-	switch (m_entry->prompt(m_players.isEmpty(), !m_database.scores.empty())) {
+	switch (m_entry->prompt(m_players.isEmpty(), !m_database.scores->rows().empty())) {
 		case Prompt::Empty:
 			song = _("No Players found!");
 			order = _("Enter a name to create a new player.");
@@ -102,8 +102,8 @@ void ScreenPlayers::draw() {
 			song = _("No players worth mentioning!");
 			break;
 		case Prompt::Player: {
-			auto const& score = m_database.scores.front();
-			song = fmt::format("{}\n{}", score.track, fmt::format(_("You reached {0} points!"), score.score));
+			auto const& score = m_database.scores->rows().front();
+			song = fmt::format("{}\n{}", std::string(score.track), fmt::format(_("You reached {0} points!"), score.score));
 			order = fmt::format("{}\n{} {}\n\n", _("Change player with arrow keys."), _("Name:"), m_players.current().name);
 			if (m_entry->search().empty()) order += _("Type text to filter or create a new player.");
 			else order += fmt::format("{} {}\n", _("Search Text:"), std::string(m_entry->search()));
