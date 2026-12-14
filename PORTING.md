@@ -412,6 +412,14 @@ samples. Accepting its final buffer at EOF produced 281 non-silent blocks
 and completed playback. A new seek clears the old EOF state. The longer
 620-block comparison still matched byte for byte after this change.
 
+A second run using two Vorbis streams with track normalization enabled
+matched all 317,440 samples. The decoder selected R128 over ReplayGain
+when both were present and applied ReplayGain to the other stream.
+Rust now calculates gain, seek targets, presentation times and stereo
+sample indices. It ignores truncated gain values and values that would
+produce infinite mixer gains. The host still calls libav to open,
+demultiplex, decode, resample and convert images.
+
 ### Web service checks
 
 * The Rust HTTP server replaces cpprest. A local comparison of 21 requests

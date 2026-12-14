@@ -6,6 +6,7 @@ static SVG_LOD: AtomicU32 = AtomicU32::new(1.5_f32.to_bits());
 static MUSIC: AtomicU32 = AtomicU32::new(0);
 static PREVIEW: AtomicU32 = AtomicU32::new(0);
 static EFFECT: AtomicU32 = AtomicU32::new(0);
+static NORMALIZE: AtomicBool = AtomicBool::new(true);
 static MONITOR: AtomicBool = AtomicBool::new(false);
 static RATIO: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
 static ROUND_TRIP: AtomicU32 = AtomicU32::new(0);
@@ -18,6 +19,7 @@ pub fn publish(name: &str, value: f64) {
         "audio/music_volume" => MUSIC.store(value as u32, Relaxed),
         "audio/preview_volume" => PREVIEW.store(value as u32, Relaxed),
         "audio/fail_volume" => EFFECT.store(value as u32, Relaxed),
+        "audio/normalize_songs" => NORMALIZE.store(value != 0.0, Relaxed),
         "audio/pass-through" => MONITOR.store(value != 0.0, Relaxed),
         "audio/pass-through_ratio" => RATIO.store((value as f32).to_bits(), Relaxed),
         "audio/round-trip" => ROUND_TRIP.store((value as f32).to_bits(), Relaxed),
@@ -25,6 +27,10 @@ pub fn publish(name: &str, value: f64) {
         "game/playlist_screen_timeout" => PLAYLIST_TIMEOUT.store(value as u32, Relaxed),
         _ => {}
     }
+}
+
+pub fn normalize_songs() -> bool {
+    NORMALIZE.load(Relaxed)
 }
 
 pub fn svg_lod() -> f32 {
@@ -70,6 +76,10 @@ mod tests {
     use super::*;
     #[test]
     fn workers_see_settings_without_accessing_the_menu() {
+        publish("audio/normalize_songs", 0.0);
+        assert!(!normalize_songs());
+        publish("audio/normalize_songs", 1.0);
+        assert!(normalize_songs());
         publish("audio/preview_volume", 75.0);
         publish("audio/music_volume", 80.0);
         publish("audio/fail_volume", 25.0);

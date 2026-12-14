@@ -62,22 +62,19 @@ class FFmpeg {
 	void handleOneFrame();
 
 	/** Seek to the chosen time. **/
-	virtual void seek(double time);
+	void seek(double time);
 
 	/// duration
 	double duration() const;
 
-	/// replay gain, in +/- decibels.  Can be zero, and is zero if not defined for the track
-	double getReplayGainInDecibels() const;
-	double getReplayGainVolumeFactor() const;
-	double calculateLinearGain(double gainInDB) const;
+	float gain() const { return static_cast<float>(m_gain.factor); }
+	bool failed(bool seeking = false) { return m_timeline.failed(seeking); }
 
 	virtual ~FFmpeg() = default;
 
   protected:
 	static void frameDeleter(AVFrame *f) { if (f) av_frame_free(&f); }
-	bool readReplayGain(const AVStream *stream);
-	bool readR128Gain(const AVStream *stream);
+	void readGain(AVStream const& stream);
 	using uFrame = std::unique_ptr<AVFrame, std::integral_constant<decltype(&frameDeleter), &frameDeleter>>;
 
 	virtual void processFrame(uFrame frame) = 0;
@@ -88,12 +85,10 @@ class FFmpeg {
 	static void avcodec_free_context(AVCodecContext *avctx);
 
 	fs::path m_filename;
-	double m_position = 0.0;
-	double m_replayGainDecibels = 0.0; ///< dB gain factor to normalise perceived loudness
-	double m_replayGainFactor = 0.0;   ///< Replay Gain converted into a volume correction
+	playback::Timeline m_timeline = playback::timeline();
+	playback::Gain m_gain = playback::gain(0.0, {});
 	// libav-specific variables
 	int m_streamId = -1;
-	bool m_waitForKeyframe = false;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};
 	std::unique_ptr<AVCodecContext, decltype(&avcodec_free_context)> m_codecContext{nullptr, avcodec_free_context};
 };
@@ -105,7 +100,7 @@ class FFmpeg {
 #define FFMPEG_CHECKED(func, args, caller) FFmpeg::check(func args, caller)
 
 class DurationFFmpeg : public FFmpeg {
-  public:public:
+  public:
 	DurationFFmpeg(fs::path const& file) : FFmpeg(file, AVMEDIA_TYPE_AUDIO) {};
 	void processFrame(uFrame) override { return; };
 };
@@ -115,11 +110,9 @@ class AudioFFmpeg : public FFmpeg {
 	using AudioCb = std::function<void(const std::int16_t *data, std::int64_t count, std::int64_t sample_position)>;
 	AudioFFmpeg(fs::path const& file, int rate, AudioCb audioCb);
 
-	void seek(double time) override;
   protected:
 	void processFrame(uFrame frame) override;
   private:
-	std::int64_t m_position_in_48k_frames = -1;
 	int m_rate = 0;
 	AudioCb handleAudioData;
 	std::unique_ptr<SwrContext, void(*)(SwrContext*)> m_resampleContext{nullptr, [] (auto p) { swr_close(p); swr_free(&p); }};

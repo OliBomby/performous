@@ -17,7 +17,6 @@ Video::Video(fs::path const& videoFile, double videoGap):
 			VideoFFmpeg decoder(file, [this](playback::VideoFrame frame) {
 				m_queue->push(std::move(frame));
 			});
-			int errors = 0;
 			bool eof = false;
 			for (;;) {
 				auto request = m_queue->request(eof);
@@ -29,14 +28,13 @@ Video::Video(fs::path const& videoFile, double videoGap):
 				}
 				try {
 					decoder.handleOneFrame();
-					errors = 0;
 				} catch (FFmpeg::Eof const&) {
 					m_queue->push({}); // EOF marker
 					SpdLogger::debug(LogSystem::FFMPEG, "File={}, done loading.", file);
 					eof = true;
 				} catch (std::exception const& e) {
 					SpdLogger::error(LogSystem::FFMPEG, "Error={}, reading file={}.", e.what(), file);
-					if (++errors > 2) {
+					if (decoder.failed()) {
 						SpdLogger::error(LogSystem::FFMPEG, "Terminating due to multiple errors.");
 						break;
 					}

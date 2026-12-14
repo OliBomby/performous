@@ -4,8 +4,8 @@ use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
 pub use live::{
-    attenuate, difficulty, effect_volume, music_volume, playlist_timeout, publish, round_trip,
-    svg_lod,
+    attenuate, difficulty, effect_volume, music_volume, normalize_songs, playlist_timeout, publish,
+    round_trip, svg_lod,
 };
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
@@ -68,6 +68,7 @@ pub mod ffi {
         fn round_trip() -> f32;
         fn difficulty() -> u32;
         fn playlist_timeout() -> u32;
+        fn normalize_songs() -> bool;
         fn svg_lod() -> f32;
 
         type Settings;

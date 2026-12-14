@@ -4,7 +4,6 @@
 #include "chrono.hh"
 #include "config.hh"
 #include "log.hh"
-#include "screen_songs.hh"
 #include "util.hh"
 
 #include "aubio/aubio.h"
@@ -16,7 +15,8 @@
 #include <system_error>
 #include <string_view>
 #include <thread>
-#include <cmath>
+#include <cstdlib>
+#include <cstddef>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -70,10 +70,8 @@ AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
 	m_size(size), m_stream(playback::stream(size, rate)) {
 	auto ffmpeg = std::make_unique<AudioFFmpeg>(file, rate, std::ref(*this));
 	auto duration = ffmpeg->duration();
-	auto gain = ffmpeg->getReplayGainInDecibels() == 0.0 ? 1.0f : static_cast<float>(ffmpeg->getReplayGainVolumeFactor());
-	m_stream->configure(duration, gain);
+	m_stream->configure(duration, ffmpeg->gain());
 	reader_thread = std::async(std::launch::async, [this, ffmpeg = std::move(ffmpeg)] {
-		unsigned errors = 0;
 		bool eof = false;
 		for (;;) {
 			auto request = m_stream->request(eof);
@@ -82,15 +80,11 @@ AudioBuffer::AudioBuffer(fs::path const& file, unsigned rate, size_t size):
 			try {
 				if (request.action == playback::Action::Seek) ffmpeg->seek(request.seconds);
 				else ffmpeg->handleOneFrame();
-				errors = 0;
 			} catch (FFmpeg::Eof const&) {
 				eof = true;
 			} catch (std::exception const& e) {
 				SpdLogger::error(LogSystem::FFMPEG, "Error={}.", e.what());
-				if (++errors > 2 || request.action == playback::Action::Seek) {
-					eof = true;
-					errors = 0;
-				}
+				eof = ffmpeg->failed(request.action == playback::Action::Seek);
 			}
 		}
 	});
@@ -154,7 +148,7 @@ FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename)
 	av_log_set_level(AV_LOG_ERROR);
 	{
 		AVFormatContext *avfctx = nullptr;
-		FFMPEG_CHECKED(avformat_open_input, (&avfctx, m_filename.string().c_str(), nullptr, nullptr), __PRETTY_FUNCTION__);
+		FFMPEG_CHECKED(avformat_open_input, (&avfctx, m_filename.u8string().c_str(), nullptr, nullptr), __PRETTY_FUNCTION__);
 		m_formatContext.reset(avfctx);
 	}
 	FFMPEG_CHECKED(avformat_find_stream_info, (m_formatContext.get(), nullptr), __PRETTY_FUNCTION__);
@@ -167,11 +161,7 @@ FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename)
 	m_streamId = av_find_best_stream(m_formatContext.get(), static_cast<AVMediaType>(mediaType), -1, -1, &codec, 0);
 	if (m_streamId < 0) throw Error(*this, m_streamId, __PRETTY_FUNCTION__);
 
-	// Possibly the stream defines an audio loudness normalisation factor; read it
-	if (!readR128Gain(m_formatContext->streams[m_streamId])) // Prefer EBU R 128 over REPLAYGAIN 
-	{
-		readReplayGain(m_formatContext->streams[m_streamId]); 
-	}
+	if (settings::normalize_songs()) readGain(*m_formatContext->streams[m_streamId]);
 
 	decltype(m_codecContext) pCodecCtx{avcodec_alloc_context3(codec), avcodec_free_context};
 	if (!pCodecCtx) throw std::bad_alloc();
@@ -188,114 +178,35 @@ FFmpeg::FFmpeg(fs::path const& _filename, int mediaType) : m_filename(_filename)
 }
 
 
-/**
-  * \brief    Fetch the Replay Gain "loudness" factor from the stream
-  *
-  * \details  Replay Gain is a decibels "loudness" factor that can be used to normalise
-  *           the human-perceived loudness of a given audio sample.  It is useful for
-  *           normalising the volume of recordings mastered at different volumes.
-  *           Libav reads this information in, storing it in the side channel blocks.
-  *           This function requests this value from the side channel.
-  *
-  *           Ref: https://en.wikipedia.org/wiki/ReplayGain
-  *                https://www.smithsonianmag.com/smart-news/music-does-get-louder-every-year-835681/
-  *
-  * \note     The libav function av_stream_get_side_data() has been deprecated
-  *           It will need to be updated along with all the others
-  *
-  * \return   True if any gain tag was read from the file
-  */
-bool FFmpeg::readReplayGain(const AVStream *stream)
-{
-	bool gainFound = false;
-	m_replayGainDecibels = 0.0;  // 0.0 indicates not defined
-	m_replayGainFactor   = 1.0;
-
-	// Only use Replay Gain if the option for normalisation is enabled
-	if (stream != nullptr && config["audio/normalize_songs"].b() == true) {
-#if (LIBAVFORMAT_VERSION_MAJOR) < 61 // arrived at experimentally with the pipeline
-#if (LIBAVFORMAT_VERSION_MAJOR) <= 58
-		int replay_gain_size;
+void FFmpeg::readGain(AVStream const& stream) {
+	auto* tag = av_dict_get(stream.metadata, "R128_TRACK_GAIN", nullptr, 0);
+	double r128 = tag && tag->value ? std::strtod(tag->value, nullptr) : 0.0;
+	// FFmpeg stores track_gain first. Pass the original bytes so even a
+	// truncated or unaligned side-data block is safe to inspect.
+	static_assert(offsetof(AVReplayGain, track_gain) == 0 && sizeof(AVReplayGain::track_gain) == 4);
+	rust::Slice<std::uint8_t const> bytes{};
+#if LIBAVFORMAT_VERSION_MAJOR < 61
+#if LIBAVFORMAT_VERSION_MAJOR <= 58
+	int size = 0;
 #else
-		size_t replay_gain_size;
-#endif // <=58
-		const AVReplayGain *replay_gain = (AVReplayGain *)av_stream_get_side_data(stream, AV_PKT_DATA_REPLAYGAIN, &replay_gain_size);
+	std::size_t size = 0;
+#endif
+	auto* data = av_stream_get_side_data(&stream, AV_PKT_DATA_REPLAYGAIN, &size);
+	if (data && size > 0) bytes = {data, static_cast<std::size_t>(size)};
 #else
-        // av_packet_side_data_get() appears first in VERSION 58
-		size_t replay_gain_size = 0;
-        const AVReplayGain *replay_gain = nullptr;
-	    const AVCodecParameters *cp = stream->codecpar;
-	    const AVPacketSideData *psd = av_packet_side_data_get(cp->coded_side_data, cp->nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
-        if (psd) {
-            replay_gain_size = psd->size;
-            replay_gain = static_cast<const AVReplayGain*>(static_cast<const void *>(psd->data)); // double-cast ... is there a better way?
-        }
-#endif // <60
-		if (replay_gain_size > 0 && replay_gain != nullptr) {
-			m_replayGainDecibels = static_cast<double>(replay_gain->track_gain);
-			m_replayGainDecibels /= 100000.0;   // convert from microbels to decibels
-			m_replayGainFactor = calculateLinearGain(m_replayGainDecibels);
-			SpdLogger::debug(LogSystem::FFMPEG, "REPLAY Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_replayGainDecibels, m_replayGainFactor);
-			gainFound = true;
-		}
-		else {
-			SpdLogger::debug(LogSystem::FFMPEG, "No REPLAY Audio Gain in file");
-		}
+	auto const& params = *stream.codecpar;
+	auto* data = av_packet_side_data_get(params.coded_side_data, params.nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
+	if (data && data->data) bytes = {data->data, data->size};
+#endif
+	m_gain = playback::gain(r128, bytes);
+	if (m_gain.source == playback::GainSource::R128) {
+		SpdLogger::debug(LogSystem::FFMPEG, "R128 Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_gain.db, m_gain.factor);
+	} else {
+		SpdLogger::debug(LogSystem::FFMPEG, "No R128 Audio Gain in file");
+		if (m_gain.source == playback::GainSource::Replay)
+			SpdLogger::debug(LogSystem::FFMPEG, "REPLAY Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_gain.db, m_gain.factor);
+		else SpdLogger::debug(LogSystem::FFMPEG, "No REPLAY Audio Gain in file");
 	}
-	return gainFound;
-}
-
-/**
-  * \brief    Fetch the R128 "loudness" factor from the stream
-  *
-  * \details  "EBU R128" was adopted as the loudness calculation standard for television & radio.
-  *           The recommended LUFS setting for EBU R128 is -23, wheres REPLAYGAIN is -18.
-  *           There are arguments about how this is too low, and not everyone uses -23.  
-  *           But it is the standard so we will. Ref: https://en.wikipedia.org/wiki/EBU_R_128
-  *           This function reads any "r128_track_gain" tag in the file (not album gain)
-  *
-  * \return   True if any gain tag was read from the file
-  */
-bool FFmpeg::readR128Gain(const AVStream *stream)
-{
-	const char *R128_GAIN_TAG = "R128_TRACK_GAIN";
-	bool gainFound = false;
-	m_replayGainDecibels = 0.0;  // 0.0 indicates not defined
-	m_replayGainFactor   = 1.0;
-
-	// Only use Replay Gain if the option for normalisation is enabled
-	if (stream != nullptr && config["audio/normalize_songs"].b() == true) {
-		const AVDictionaryEntry *r128Tag = av_dict_get(stream->metadata, R128_GAIN_TAG, nullptr, 0);
-		if (r128Tag != nullptr) {
-			double r128Gain = strtod(r128Tag->value, nullptr);
-			if (std::fpclassify(r128Gain) == FP_NORMAL) { // not zero, nan, etc.
-				// ref: https://github.com/performous/performous/issues/1078#issuecomment-3206359884  Kudos to @complexlogic
-				m_replayGainDecibels = (r128Gain / 256.0) + 5.0;  // +5 to match REPLAYGAIN at -18 LUFS
-				m_replayGainFactor = calculateLinearGain(m_replayGainDecibels);
-				SpdLogger::debug(LogSystem::FFMPEG, "R128 Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_replayGainDecibels, m_replayGainFactor);
-				gainFound = true;
-			}
-		}
-		if (!gainFound) {
-			SpdLogger::debug(LogSystem::FFMPEG, "No R128 Audio Gain in file");
-		}
-	}
-	return gainFound;
-}
-
-
-/**
-  * \brief    Calculate the linear gain, given a decibels factor
-  *
-  * \note     This function will return a gain of 1 for zero decibels, but
-  *           in this case, it's better to not apply the gain at all
-  */
-double FFmpeg::calculateLinearGain(double gainInDB) const {
-	// Ref: https://stackoverflow.com/a/1149105/1730895
-	if (gainInDB == 0.0)
-		return 1.0;
-	else
-		return pow(10.0, gainInDB / 20.0);
 }
 
 VideoFFmpeg::VideoFFmpeg(fs::path const& filename, VideoCb videoCb):
@@ -335,9 +246,6 @@ AudioFFmpeg::AudioFFmpeg(fs::path const& filename, int rate, AudioCb audioCb) :
 
 double FFmpeg::duration() const { return double(m_formatContext->duration) / double(AV_TIME_BASE); }
 
-double FFmpeg::getReplayGainInDecibels() const { return m_replayGainDecibels; }
-double FFmpeg::getReplayGainVolumeFactor() const { return m_replayGainFactor; }
-
 void FFmpeg::avformat_close_input(AVFormatContext *fctx) {
 	if (fctx) ::avformat_close_input(&fctx);
 }
@@ -361,8 +269,7 @@ void FFmpeg::handleOneFrame() {
 
 		if (pkt->stream_index != m_streamId) continue;
 
-		if (m_waitForKeyframe && !(pkt->flags & AV_PKT_FLAG_KEY)) continue;
-		m_waitForKeyframe = false;
+		if (!m_timeline.accept_packet((pkt->flags & AV_PKT_FLAG_KEY) != 0)) continue;
 
 		ret = avcodec_send_packet(m_codecContext.get(), pkt.get());
 		if (ret == AVERROR_EOF) throw Eof();
@@ -372,31 +279,18 @@ void FFmpeg::handleOneFrame() {
 		}
 		check(ret, "avcodec_send_packet");
 		handleSomeFrames();
+		m_timeline.errors = 0;
 		read_one = true;
 	} while (!read_one);
 }
 
 void FFmpeg::seek(double time) {
-	// AVSEEK_FLAG_BACKWARD makes sure we always get a keyframe BEFORE the
-	// request time, thus it allows us to drop some frames to reach the
-	// exact point where asked to seek
-	int flags = AVSEEK_FLAG_BACKWARD;
-	double timestamp = time * AV_TIME_BASE;
-	if (!std::isfinite(timestamp) || std::abs(timestamp) >= 0x1p63)
-		throw std::runtime_error("Invalid seek position");
-	check(av_seek_frame(m_formatContext.get(), -1, static_cast<std::int64_t>(timestamp), flags), "av_seek_frame");
-	// Discard reference frames and delayed pictures from the old timeline.
-	if (m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO) {
-		avcodec_flush_buffers(m_codecContext.get());
-		// MPEG transport streams may seek to a predictive picture, even
-		// with AVSEEK_FLAG_BACKWARD. It cannot be decoded in isolation.
-		m_waitForKeyframe = std::string_view(m_formatContext->iformat->name) == "mpegts";
-	}
-}
-
-void AudioFFmpeg::seek(double time) {
-	FFmpeg::seek(time);
-	m_position_in_48k_frames = -1; //kill previous position
+	auto timestamp = playback::seek_timestamp(time);
+	check(av_seek_frame(m_formatContext.get(), -1, timestamp, AVSEEK_FLAG_BACKWARD), "av_seek_frame");
+	bool video = m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO;
+	if (video) avcodec_flush_buffers(m_codecContext.get());
+	else m_timeline.errors = 0;
+	m_timeline.after_seek(video, m_formatContext->iformat->name);
 }
 
 void FFmpeg::handleSomeFrames() {
@@ -414,19 +308,14 @@ void FFmpeg::handleSomeFrames() {
 		} else if (ret < 0) {
 			throw Error(*this, ret, __PRETTY_FUNCTION__);
 		}
-		// frame is available here
-		if (frame->pts != std::int64_t(AV_NOPTS_VALUE)) {
-			auto new_position = double(frame->pts) * av_q2d(m_formatContext->streams[m_streamId]->time_base);
-			if (m_formatContext->streams[m_streamId]->start_time != std::int64_t(AV_NOPTS_VALUE))
-				new_position -= double(m_formatContext->streams[m_streamId]->start_time) * av_q2d(m_formatContext->streams[m_streamId]->time_base);
-			m_position = new_position;
-		}
+		auto const& stream = *m_formatContext->streams[m_streamId];
+		m_timeline.timestamp(frame->pts, stream.start_time, av_q2d(stream.time_base));
 		processFrame(std::move(frame));
 	} while (ret >= 0);
 }
 
 void VideoFFmpeg::processFrame(uFrame frame) {
-	auto rgb = playback::rgb_frame(frame->width, frame->height, m_position);
+	auto rgb = playback::rgb_frame(frame->width, frame->height, m_timeline.position);
 	// A decoder can change format or dimensions mid-stream. The cached
 	// converter consumes the previous context, including on failure.
 	auto format = static_cast<AVPixelFormat>(frame->format);
@@ -455,18 +344,9 @@ void AudioFFmpeg::processFrame(uFrame frame) {
 	int count = swr_convert(m_resampleContext.get(), &output, capacity,
 		const_cast<const std::uint8_t**>(frame->extended_data), frame->nb_samples);
 	check(count, "swr_convert");
-	if (m_position_in_48k_frames == -1) {
-		double position = m_position * m_rate + 0.5;
-		if (!std::isfinite(position) || std::abs(position) >= 0x1p62)
-			throw std::runtime_error("Invalid decoded audio timestamp");
-		m_position_in_48k_frames = static_cast<std::int64_t>(position);
-	}
-	if (m_position_in_48k_frames > std::numeric_limits<std::int64_t>::max() / AUDIO_CHANNELS - count)
-		throw std::runtime_error("Audio timestamp overflow");
-	handleAudioData(reinterpret_cast<const std::int16_t*>(output), std::int64_t(count) * AUDIO_CHANNELS,
-		m_position_in_48k_frames * AUDIO_CHANNELS);
-	m_position_in_48k_frames += count;
-	m_position += frame->nb_samples * av_q2d(m_formatContext->streams[m_streamId]->time_base);
+	auto position = m_timeline.audio_block(m_rate, frame->nb_samples, count,
+		av_q2d(m_formatContext->streams[m_streamId]->time_base));
+	handleAudioData(reinterpret_cast<const std::int16_t*>(output), std::int64_t(count) * AUDIO_CHANNELS, position);
 }
 
 

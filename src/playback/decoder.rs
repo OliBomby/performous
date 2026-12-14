@@ -1,0 +1,113 @@
+//! FFmpeg time bases, seek decisions and per-stream loudness normalization.
+use super::ffi::{Gain, GainSource, Timeline};
+
+/// FFmpeg exposes ReplayGain as native-endian, signed four-byte track gain
+/// in units of 1/100000 dB. R128 metadata is a signed Q7.8 value.
+pub fn gain(r128: f64, replay: &[u8]) -> Gain {
+    let (source, db) = if r128.is_normal() {
+        (GainSource::R128, r128 / 256.0 + 5.0)
+    } else if let Some(bytes) = replay.first_chunk() {
+        (
+            GainSource::Replay,
+            f64::from(i32::from_ne_bytes(*bytes)) / 100000.0,
+        )
+    } else {
+        return Gain::default();
+    };
+    let factor = 10.0_f64.powf(db / 20.);
+    if !(factor as f32).is_finite() {
+        return Gain::default();
+    }
+    Gain { source, db, factor }
+}
+
+impl Default for Gain {
+    fn default() -> Self {
+        Self {
+            source: GainSource::NoneFound,
+            db: 0.,
+            factor: 1.,
+        }
+    }
+}
+
+pub fn timeline() -> Timeline {
+    Timeline {
+        position: 0.,
+        frames: -1,
+        waiting: false,
+        errors: 0,
+    }
+}
+
+pub fn seek_timestamp(seconds: f64) -> Result<i64, &'static str> {
+    let timestamp = seconds * 1_000_000.0;
+    if !timestamp.is_finite() || timestamp.abs() >= 9223372036854775808.0 {
+        return Err("Invalid seek position");
+    }
+    Ok(timestamp as i64)
+}
+
+impl Timeline {
+    pub fn after_seek(&mut self, video: bool, format: &str) {
+        self.frames = -1;
+        // Transport streams can land on predictive pictures after a backward seek.
+        self.waiting = video && format == "mpegts";
+    }
+    pub fn accept_packet(&mut self, keyframe: bool) -> bool {
+        self.waiting &= !keyframe;
+        !self.waiting
+    }
+
+    pub fn timestamp(&mut self, pts: i64, start_time: i64, time_base: f64) {
+        if pts != i64::MIN {
+            self.position = pts as f64 * time_base;
+            // Keep the two rounded products separate, as in the original player.
+            if start_time != i64::MIN {
+                self.position -= start_time as f64 * time_base;
+            }
+        }
+    }
+
+    /// Return the interleaved stereo sample index of the converted block.
+    /// Decoded sample counts and resampled frame counts use different rates.
+    pub fn audio_block(
+        &mut self,
+        rate: i32,
+        input: i32,
+        output: i32,
+        time_base: f64,
+    ) -> Result<i64, &'static str> {
+        if rate <= 0 || input < 0 || output < 0 {
+            return Err("Invalid decoded audio block");
+        }
+        let frames = if self.frames == -1 {
+            let at = self.position * f64::from(rate) + 0.5;
+            if !at.is_finite() || at.abs() >= 4611686018427387904.0 {
+                return Err("Invalid decoded audio timestamp");
+            }
+            at as i64
+        } else {
+            self.frames
+        };
+        let next = frames
+            .checked_add(i64::from(output))
+            .ok_or("Audio timestamp overflow")?;
+        if next > i64::MAX / 2 {
+            return Err("Audio timestamp overflow");
+        }
+        let index = frames.checked_mul(2).ok_or("Audio timestamp overflow")?;
+        self.frames = next;
+        self.position += f64::from(input) * time_base;
+        Ok(index)
+    }
+
+    pub fn failed(&mut self, seeking: bool) -> bool {
+        self.errors = self.errors.saturating_add(1);
+        if seeking || self.errors >= 3 {
+            self.errors = 0;
+            return true;
+        }
+        false
+    }
+}

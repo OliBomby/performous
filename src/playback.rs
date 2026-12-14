@@ -1,11 +1,13 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
 mod clock;
+mod decoder;
 mod mixer;
 mod output;
 mod preview;
 mod video;
 use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
+pub use decoder::{gain, seek_timestamp, timeline};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use output::{Output, Ticket, output};
 pub use preview::{Preview, preview_beats};
@@ -26,6 +28,25 @@ pub mod ffi {
         Waiting,
         Ready,
         Analyze,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum GainSource {
+        NoneFound,
+        R128,
+        Replay,
+    }
+    #[derive(Debug)]
+    struct Gain {
+        source: GainSource,
+        db: f64,
+        factor: f64,
+    }
+    #[derive(Debug)]
+    struct Timeline {
+        position: f64,
+        frames: i64,
+        waiting: bool,
+        errors: u8,
     }
     struct Request {
         action: Action,
@@ -51,6 +72,20 @@ pub mod ffi {
         fn dither(length: f64) -> f64;
     }
     extern "Rust" {
+        fn gain(r128: f64, replay: &[u8]) -> Gain;
+        fn seek_timestamp(seconds: f64) -> Result<i64>;
+        fn timeline() -> Timeline;
+        fn after_seek(self: &mut Timeline, video: bool, format: &str);
+        fn accept_packet(self: &mut Timeline, keyframe: bool) -> bool;
+        fn timestamp(self: &mut Timeline, pts: i64, start_time: i64, time_base: f64);
+        fn audio_block(
+            self: &mut Timeline,
+            rate: i32,
+            input: i32,
+            output: i32,
+            time_base: f64,
+        ) -> Result<i64>;
+        fn failed(self: &mut Timeline, seeking: bool) -> bool;
         type Output;
         type Ticket;
         fn output() -> Box<Output>;
