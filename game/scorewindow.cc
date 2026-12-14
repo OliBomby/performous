@@ -42,8 +42,9 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 	m_database.scores.clear();
 	std::vector<ScoreItem> candidates;
 	std::vector<highscores::ResultItem> scores;
-	candidates.reserve(m_database.cur.size() + instruments.size());
-	scores.reserve(m_database.cur.size() + instruments.size());
+	auto singers = m_database.cur->finish();
+	candidates.reserve(singers.size() + instruments.size());
+	scores.reserve(singers.size() + instruments.size());
 	auto add = [&](unsigned score, input::DevType type, std::string const& track, std::string const& name, Color color) {
 		auto category = type == input::DevType::VOCALS ? Category::Singing :
 			(type == input::DevType::DANCEPAD ? Category::Dancing : Category::Band);
@@ -52,9 +53,9 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 	};
 
 	// Singers
-	m_database.cur.remove_if([](Player const& p){ return !highscores::active(p.getScore(), Category::Singing); }); // Dead.
-	for (Player const& p: m_database.cur) {
-		add(p.getScore(), input::DevType::VOCALS, "Vocals", "vocals", Color(p.m_color.r, p.m_color.g, p.m_color.b));
+	for (auto const& singer: singers) {
+		auto const& color = singer.color;
+		add(singer.score, input::DevType::VOCALS, "Vocals", "vocals", Color(color.r, color.g, color.b));
 	}
 
 	// Instruments

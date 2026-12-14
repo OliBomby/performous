@@ -1,50 +1,6 @@
 #pragma once
-#include "color.hh"
 #include "fs.hh"
-#include "notes.hh"
-#include "animvalue.hh"
-#include "performous-core/src/playback.rs.h"
-#include "performous-core/src/graph.rs.h"
-
-#include <optional>
 #include <string>
-#include <vector>
-#include <utility>
-
-class Song;
-
-/// player class
-struct Player {
-	/// currently played vocal track
-	VocalTrack& m_vocal;
-	/// player color for bars, waves, scores
-	Color m_color;
-	/// typedef for pitch
-	using pitch_t = std::vector<notegraph::Pitch>;
-	/// player's pitch
-	pitch_t m_pitch;
-	/// score for current song
-	double m_score;
-	/// score for the previous line (normalized [0,1])
-	double m_prevLineScore;
-	/// fader for text feedback display
-	AnimValue m_feedbackFader;
-	/// activity timer
-	unsigned m_activitytimer;
-	Player(VocalTrack& vocal, std::string const& mic, vocals::Session& session);
-	void apply(vocals::Frame const& frame, rust::Slice<vocals::Light const> lights);
-	/// player activity singing
-	float activity() const { return static_cast<float>(m_activitytimer / 300.0); }
-	/// get player's score
-	unsigned getScore() const {
-		return static_cast<unsigned>(10000.0 * m_score);
-	}
-	/**Operator for sorting by score.*/
-	bool operator < (Player const& other) const
-	{
-		return other.m_score < m_score;
-	}
-};
 
 using PlayerId = unsigned;
 

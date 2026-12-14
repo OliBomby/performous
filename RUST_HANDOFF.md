@@ -91,9 +91,14 @@ The most recent completed changes are as follows.
   live notes and cached placeholder tracks. The duet menu reads the
   same collection. Finish parsing before borrowing tracks for gameplay.
 
-* `src/graph/staff.rs` replaces the C++ note graph scaler classes.
+* In `334dcab4` `src/graph/staff.rs` replaces the C++ note graph scaler classes.
   Lyrics and the staff now read the song's normalized notes directly.
   The six scaling modes matched the reference on a 20-semitone chart.
+
+* `src/playback/singers.rs` owns the current players, their pitch
+  histories, score labels and animation. Apply pending scoring ticks
+  before removing inactive singers. The two-mic replay uses a single
+  shared part and compares the score and wave overlays.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -106,11 +111,11 @@ the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
-The vocal graph changes passed 266 Rust tests on stable, release and 1.88.
+The singer changes passed 267 Rust tests on stable, release and 1.88.
 Clippy passed with warnings denied. All 301 desktop tests passed on Linux,
 Linux with ASan/UBSan on the C++ side, and Windows x64 under Wine. The
 nine decoder tests passed 100 consecutive sanitizer repetitions. The
-Windows Rust suite passed 261 tests under Wine. A full desktop run of the
+Windows Rust suite passed 262 tests under Wine. A full desktop run of the
 changing-format song completed. Six 620-block playback captures matched all
 1,904,640 reference samples. Median callback p95 fell from 47.08 to 2.31 µs.
 The software-rendered intro frame median was 6.62 ms versus 6.495 ms

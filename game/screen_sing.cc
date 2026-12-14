@@ -91,7 +91,7 @@ void ScreenSing::prepareVoicesMenu() {
 
 void ScreenSing::setupVocals() {
 	m_engine.reset();
-	m_database.cur.clear();
+	m_database.cur->clear();
 	auto voices = m_stage->selected_parts();
 	if (!voices.visible.empty()) {
 		m_layout_singer.clear();
@@ -104,9 +104,8 @@ void ScreenSing::setupVocals() {
 		}
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
 		if (!m_audio.analyzers().empty()) {
-			Engine::VocalTrackPtrs tracks;
-			for (auto index: voices.selected) tracks.push_back(&m_song->getVocalTrack(index));
-			m_engine = std::make_unique<Engine>(m_audio, std::move(tracks), m_database);
+			auto selected = rust::Slice<std::uint16_t const>(voices.selected.data(), voices.selected.size());
+			m_engine = std::make_unique<Engine>(m_audio, m_song->vocalTracks, selected, m_database);
 		}
 	}
 	createPauseMenu();
@@ -186,7 +185,7 @@ void ScreenSing::exit() {
 	getGame().controllers.enableEvents(false);
 	m_engine.reset();
 	m_score_window.reset();
-	m_database.cur.clear();
+	m_database.cur->clear();
 	m_instruments.clear();
 	m_layout_singer.clear();
 	m_help.reset();

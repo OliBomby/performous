@@ -1205,6 +1205,25 @@ and MinGW under Wine each passed 301 desktop tests. The sanitizer
 build completed 1,000 reload cycles. Wine passed 261 Rust tests and a
 song run. Both macOS archive slices matched.
 
+### Live singer feedback
+
+Rust owns the pitch history, line score, rank fade and note feedback
+for each microphone in `src/playback/singers.rs`. A render update
+drains the scoring queue in order. Pitch waves are sorted once per
+batch by rising score with microphone index as the tie breaker. The
+score display keeps microphone order. The results screen still drops
+inactive singers after the worker stops and its last updates arrive.
+
+On Linux the synthetic two-microphone replay matched the C++ reference
+on both intro frames and all 26 gameplay frames. All 26 gameplay frames
+differed from the single-microphone control. The 28 single-mic, 28 silent,
+48 results, 52 duet and 66 staff frames matched the reference, as did
+317,440 mixed audio samples. The sanitizer build completed another
+1,000 song reloads. Linux passed 267 Rust tests on stable, release and
+1.88, 61 library tests without default features and Clippy. All 301
+desktop tests passed on Linux release, ASan/UBSan and MinGW under Wine.
+Wine passed 262 Rust tests and a song run. Both macOS archive slices matched.
+
 ### Remaining checks
 
 Exercise native Windows and macOS builds with physical controllers, displays

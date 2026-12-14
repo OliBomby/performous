@@ -2,7 +2,6 @@
 
 #include "configuration.hh"
 #include "database.hh"
-#include "player.hh"
 #include "graphic/color_trans.hh"
 #include "graphic/transform.hh"
 
@@ -81,15 +80,13 @@ namespace {
 void NoteGraph::drawWaves(Window& window, Database const& database, notegraph::StaffFrame const& frame) {
 	if (m_vocal.line.notes.empty()) return; // Cannot draw without notes
 	UseTexture tblock(window, m_wave);
-	auto sortedPlayers = std::list<std::reference_wrapper<const Player>>(database.cur.begin(), database.cur.end());
-	sortedPlayers.sort([](const Player& playerOne, const Player& playerTwo) {return playerOne.m_score < playerTwo.m_score; });
-	for (const Player& player: sortedPlayers) {
-		if (player.m_vocal.name != m_vocal.name)
-			continue;
-		auto const& pitch = player.m_pitch;
+	for (auto index: database.cur->wave_order()) {
+		auto const& wave = database.cur->wave(index);
+		if (wave.name != m_vocal.name) continue;
+		auto const& pitch = wave.pitch;
 		frame.view.wave(chart(), {pitch.data(), pitch.size()}, m_vocal.tuning, frame.wave_width, m_waveVertices);
 		glutil::VertexArray va;
-		glmath::vec4 color(player.m_color.r, player.m_color.g, player.m_color.b, 1.0f);
+		glmath::vec4 color(wave.color.r, wave.color.g, wave.color.b, 1.0f);
 		for (auto const& p: m_waveVertices) {
 			if (p.v == 0.5f) strip(va);
 			va.texCoord(p.u, p.v).color(color).vertex(p.x, p.y);

@@ -217,6 +217,7 @@ pub mod ffi {
         offset: f32,
         zoom: Vec<f32>,
     }
+    impl Vec<Pitch> {}
     extern "C++" {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
@@ -236,13 +237,6 @@ pub mod ffi {
         fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout;
         fn lines(self: &mut Lyrics, notes: &[SungNote], time: f64, spacing: f32, progressive: bool);
         fn visible(self: &Lyrics) -> &[Line];
-        fn score_layout(
-            position: SingerPosition,
-            count: usize,
-            active: usize,
-            previous: f64,
-            fade: f64,
-        ) -> ScoreLayout;
         fn font(
             anchor: &str,
             weight: &str,

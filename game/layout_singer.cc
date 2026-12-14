@@ -6,9 +6,6 @@
 #include "database.hh"
 #include "graphic/color_trans.hh"
 
-#include <list>
-#include <fmt/format.h>
-
 LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme):
   m_vocal(vocal), m_noteGraph(vocal), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
 	m_score_text[0] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
@@ -44,16 +41,13 @@ namespace {
 }
 
 void LayoutSinger::drawScore(Window& window, PositionMode position) {
-	size_t index = 0, active = 0;
-	for (auto const& player: m_database.cur) {
-		auto slot = index++ % 4;
-		if (player.m_vocal.name != m_vocal.name) continue;
-		Color color(player.m_color.r, player.m_color.g, player.m_color.b, player.activity());
-		if (color.a == 0.0f) continue;
+	m_database.cur->prepare_scores(m_vocal.name, position);
+	for (auto const& row: m_database.cur->score_rows()) {
+		auto slot = row.slot;
+		Color color(row.color.r, row.color.g, row.color.b, row.color.a);
 		auto& score = *m_score_text[slot];
-		score.render(fmt::format("{:04d}", player.getScore()));
-		auto layout = notegraph::score_layout(position, m_database.cur.size(), active++,
-			player.m_prevLineScore, player.m_feedbackFader.get());
+		score.render(std::string(row.text));
+		auto const& layout = row.layout;
 		auto place = [&](Dimensions& dim, float x, float y, float size, bool icon = false) {
 			if (layout.align_right) dim.right(x);
 			else if (icon) dim.left(x);

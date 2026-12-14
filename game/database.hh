@@ -5,6 +5,7 @@
 #include "fs.hh"
 #include "hiscore.hh"
 #include "players.hh"
+#include "performous-core/src/playback.rs.h"
 #include "scoreitem.hh"
 #include "songitems.hh"
 #include <list>
@@ -42,11 +43,10 @@ public:
 	friend class NoteGraph;
 	friend class Engine;
 private: // will be bypassed by above friend declaration
-	typedef std::list<Player> cur_players_t;
 	typedef std::list<ScoreItem> cur_scores_t;
 
 	//This fields are misused as additional parameters
-	cur_players_t cur;
+	rust::Box<vocals::Singers> cur = vocals::singers();
 	cur_scores_t scores;
 
 public: // methods for database management

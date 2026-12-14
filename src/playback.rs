@@ -7,7 +7,9 @@ mod mixer;
 mod output;
 mod preview;
 mod queue;
+mod singers;
 use queue::{Music, Queue, music, queue};
+pub use singers::{Singers, singers};
 mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
@@ -127,15 +129,56 @@ pub mod ffi {
         #[namespace = "charts"]
         type SungNote = crate::charts::ffi::SungNote;
         #[namespace = "vocals"]
-        type Updates = crate::vocals::ffi::Updates;
+        type StarColor = crate::vocals::ffi::StarColor;
+        #[namespace = "charts"]
+        type VocalParts = crate::charts::ffi::VocalParts;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Pitch = crate::graph::ffi::Pitch;
+        #[namespace = "notegraph"]
+        type SingerPosition = crate::graph::ffi::SingerPosition;
+        #[namespace = "notegraph"]
+        type ScoreLayout = crate::graph::ffi::ScoreLayout;
+    }
+    #[namespace = "vocals"]
+    struct ScoreRow {
+        slot: usize,
+        color: StarColor,
+        text: String,
+        layout: ScoreLayout,
+    }
+    #[namespace = "vocals"]
+    struct Wave {
+        name: String,
+        color: StarColor,
+        pitch: Vec<Pitch>,
+    }
+    #[namespace = "vocals"]
+    struct SingerResult {
+        score: u32,
+        color: StarColor,
     }
     #[namespace = "vocals"]
     extern "Rust" {
         type Session;
         fn new_session() -> Box<Session>;
-        fn add_voice(self: &mut Session, notes: &[SungNote], factor: f64, end: f64);
+        type Singers;
+        fn singers() -> Box<Singers>;
+        fn clear(self: &mut Singers);
+        fn join(
+            self: &mut Singers,
+            session: &mut Session,
+            vocals: &mut VocalParts,
+            part: u16,
+            color: StarColor,
+        ) -> f64;
+        fn present(self: &mut Singers, session: &Session, vocals: &mut VocalParts);
+        fn wave_order(self: &Singers) -> &[usize];
+        fn wave(self: &Singers, player: usize) -> &Wave;
+        fn prepare_scores(self: &mut Singers, name: &str, position: SingerPosition);
+        fn score_rows(self: &Singers) -> &[ScoreRow];
+        fn finish(self: &mut Singers) -> Vec<SingerResult>;
         fn record(self: &Session, readings: &[Reading], difficulty: u32);
-        fn receive(self: &Session, updates: &mut Updates);
         fn delay(self: &Session, position: f64) -> f64;
     }
     #[namespace = "microphone"]
