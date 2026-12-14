@@ -1,6 +1,7 @@
 //! Saved player profiles and the circular selection shown after a song.
 //! Visible indices remain valid across insertions until the next UI update.
-use ffi::Profile;
+use crate::{animation::Animation, input::ffi::NavButton};
+use ffi::{Action, Avatar, Avatars, Profile, Prompt};
 use std::collections::BTreeMap;
 
 #[allow(unsafe_code)]
@@ -16,7 +17,58 @@ pub mod ffi {
         picture: String,
     }
 
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type NavButton = crate::input::ffi::NavButton;
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Action {
+        Idle,
+        Songs,
+        Filter,
+        Save,
+        Create,
+        Pause,
+        Previous,
+        Next,
+        PageUp,
+        PageDown,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum Prompt {
+        Empty,
+        NewPlayer,
+        NoScore,
+        Player,
+    }
+    #[derive(Copy, Clone, Default, Debug)]
+    struct Avatar {
+        index: isize,
+        x: f32,
+        bottom: f32,
+        top: f32,
+        size: f32,
+    }
+    #[derive(Default, Debug)]
+    struct Avatars {
+        count: usize,
+        items: [Avatar; 7],
+    }
+
     extern "Rust" {
+        type ScoreEntry;
+        fn score_entry() -> Box<ScoreEntry>;
+        fn start(self: &mut ScoreEntry, timeout: u32);
+        fn expired(self: &ScoreEntry) -> bool;
+        fn edit(self: &mut ScoreEntry, text: &[u8], backspace: bool) -> bool;
+        fn search(self: &ScoreEntry) -> &str;
+        fn prompt(self: &ScoreEntry, empty: bool, score: bool) -> Prompt;
+        fn navigate(self: &mut ScoreEntry, button: NavButton, empty: bool, score: bool) -> Action;
+        fn next_score(self: &mut ScoreEntry, qualifies: bool) -> bool;
+        fn avatars(position: f64, count: usize) -> Avatars;
+
         type Profiles;
         fn new_profiles() -> Box<Profiles>;
         fn add(
@@ -145,5 +197,178 @@ impl Profiles {
 
     pub fn selection(&self) -> usize {
         self.selection
+    }
+}
+
+/// Entering a score starts one countdown. Any event, even one that does
+/// not edit the text, cancels automatic dismissal for the rest of the screen.
+pub struct ScoreEntry {
+    search: String,
+    timeout: Animation,
+    interacted: bool,
+}
+
+pub fn score_entry() -> Box<ScoreEntry> {
+    Box::new(ScoreEntry {
+        search: String::new(),
+        timeout: Animation::new(0.0, 1.0),
+        interacted: false,
+    })
+}
+
+impl ScoreEntry {
+    pub fn start(&mut self, timeout: u32) {
+        self.search.clear();
+        self.interacted = false;
+        self.timeout.value.set(f64::from(timeout));
+    }
+
+    pub fn expired(&self) -> bool {
+        self.timeout.get() == 0.0 && !self.interacted
+    }
+
+    pub fn search(&self) -> &str {
+        &self.search
+    }
+
+    pub fn edit(&mut self, text: &[u8], backspace: bool) -> bool {
+        self.interacted = true;
+        if backspace {
+            self.search.pop().is_some()
+        } else if let Ok(text) = std::str::from_utf8(text) {
+            self.search.push_str(text);
+            !text.is_empty()
+        } else {
+            false
+        }
+    }
+
+    pub fn prompt(&self, empty: bool, score: bool) -> Prompt {
+        match (empty, self.search.is_empty(), score) {
+            (true, true, _) => Prompt::Empty,
+            (true, false, _) => Prompt::NewPlayer,
+            (_, _, false) => Prompt::NoScore,
+            _ => Prompt::Player,
+        }
+    }
+
+    pub fn navigate(&mut self, button: NavButton, empty: bool, score: bool) -> Action {
+        use NavButton as B;
+        self.interacted = true;
+        match button {
+            B::CANCEL if self.search.is_empty() => Action::Songs,
+            B::CANCEL => {
+                self.search.clear();
+                Action::Filter
+            }
+            // Events may still arrive after the last score was committed.
+            B::START if !score => Action::Idle,
+            B::START if empty => Action::Create,
+            B::START => Action::Save,
+            _ if empty => Action::Idle,
+            B::PAUSE => Action::Pause,
+            B::LEFT | B::UP => Action::Previous,
+            B::RIGHT | B::DOWN => Action::Next,
+            B::MOREUP => Action::PageUp,
+            B::MOREDOWN => Action::PageDown,
+            _ => Action::Idle,
+        }
+    }
+
+    pub fn next_score(&mut self, qualifies: bool) -> bool {
+        if qualifies {
+            self.search.clear();
+        }
+        qualifies
+    }
+}
+
+pub fn avatars(position: f64, count: usize) -> Avatars {
+    let mut list = Avatars::default();
+    list.count = count.min(list.items.len());
+    // The integer truncation happens after the subtraction in the original.
+    let base = (position + 1.5) - 1.0;
+    let shift = position - base;
+    for (i, avatar) in list.items[..list.count].iter_mut().enumerate() {
+        let offset = i as isize - 2;
+        let slot = offset + 3_usize.saturating_sub(count) as isize;
+        let diff = if slot == 0 {
+            ((0.5 - shift.abs()) * 0.07) as f32
+        } else {
+            0.0
+        };
+        let y = 0.27 + 0.5 * diff;
+        *avatar = Avatar {
+            index: (base as isize).saturating_add(offset),
+            x: (f64::from(-0.2_f32) + f64::from(0.17_f32) * (slot as f64 - shift)) as f32,
+            bottom: y - 0.2 * diff,
+            top: y + 0.2 * diff,
+            size: 0.14 + diff,
+        };
+    }
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+    use NavButton as B;
+
+    #[test]
+    fn score_entry_filters_one_unicode_scalar_at_a_time() {
+        let mut entry = score_entry();
+        entry.start(10);
+        assert_eq!(entry.prompt(true, true), Prompt::Empty);
+        assert!(entry.edit("Zoë夏".as_bytes(), false));
+        assert!(entry.edit(&[], true));
+        assert!(!entry.edit(&[0x80], false));
+        assert_eq!(entry.search(), "Zoë");
+        assert_eq!(entry.prompt(true, true), Prompt::NewPlayer);
+        assert_eq!(entry.navigate(B::START, true, true), Action::Create);
+        assert!(entry.next_score(true));
+        assert_eq!(entry.search(), "");
+        assert_eq!(entry.prompt(false, true), Prompt::Player);
+        assert_eq!(entry.navigate(B::START, false, true), Action::Save);
+        assert!(!entry.next_score(false));
+        assert_eq!(entry.prompt(false, false), Prompt::NoScore);
+        assert_eq!(entry.navigate(B::START, false, false), Action::Idle);
+        assert_eq!(entry.navigate(B::START, true, false), Action::Idle);
+    }
+
+    #[test]
+    fn entry_timeout_cancels_on_any_event_and_restarts_on_entry() {
+        WALL.set(0);
+        let mut entry = score_entry();
+        entry.start(2);
+        WALL.set(1_000_000_000);
+        assert!(!entry.expired());
+        WALL.set(2_000_000_000);
+        assert!(entry.expired());
+        entry.start(0);
+        assert!(!entry.edit(&[], false));
+        assert!(!entry.expired());
+        entry.start(0);
+        assert_eq!(entry.navigate(B::PAUSE, true, true), Action::Idle);
+        assert!(!entry.expired());
+        entry.edit(b"ab", false);
+        assert_eq!(entry.navigate(B::CANCEL, true, true), Action::Filter);
+        assert_eq!(entry.navigate(B::CANCEL, false, true), Action::Songs);
+    }
+
+    #[test]
+    fn avatar_slots_cover_negative_wrap_and_short_lists() {
+        let row = avatars(-1.25, 12);
+        assert_eq!(row.count, 7);
+        assert_eq!(row.items[0].index, -2);
+        assert_eq!(row.items[6].index, 4);
+        let single = avatars(0.0, 1);
+        assert_eq!(single.count, 1);
+        assert_eq!(single.items[0].index, -2);
+        assert_eq!(single.items[0].x, -0.115);
+        assert_eq!(single.items[0].top, 0.27);
+        let pair = avatars(1.0, 2);
+        assert_eq!(pair.items[1].x, single.items[0].x);
+        assert_eq!(avatars(0.0, 0).count, 0);
     }
 }
