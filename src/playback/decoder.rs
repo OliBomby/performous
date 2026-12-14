@@ -1,5 +1,5 @@
 //! FFmpeg time bases, seek decisions and per-stream loudness normalization.
-use super::ffi::{Gain, GainSource};
+use super::ffi::TimestampMode;
 use std::collections::VecDeque;
 
 #[derive(Debug)]
@@ -9,6 +9,55 @@ pub struct Timeline {
     waiting: bool,
     pub(super) errors: u8,
     avi_ticks: VecDeque<i64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GainSource {
+    NoneFound,
+    R128,
+    Replay,
+}
+
+#[derive(Debug)]
+pub struct Gain {
+    pub source: GainSource,
+    pub db: f64,
+    pub factor: f64,
+}
+
+pub(super) fn track_gain(r128: f64, replay: &[u8]) -> f32 {
+    use crate::logging::{
+        ffi::{Level, System},
+        record,
+    };
+    let gain = gain(r128, replay);
+    let log = |message: &str| record(System::FFMPEG, Level::Debug, message.as_bytes());
+    if gain.source != GainSource::R128 {
+        log("No R128 Audio Gain in file");
+    }
+    let source = match gain.source {
+        GainSource::R128 => "R128",
+        GainSource::Replay => "REPLAY",
+        GainSource::NoneFound => {
+            log("No REPLAY Audio Gain in file");
+            return 1.;
+        }
+    };
+    log(&format!(
+        "{source} Audio Gain is [{:.2}] dB, Linear Gain is [{:.2}]",
+        gain.db, gain.factor
+    ));
+    gain.factor as f32
+}
+
+// Only the video stream needs a container-specific packet clock. Audio
+// continues counting resampled stereo frames even in the same container.
+pub fn timestamp_mode(format: &str, video: bool, h264: bool) -> TimestampMode {
+    match (format, video, h264) {
+        ("avi", true, true) => TimestampMode::AviH264,
+        ("mpegts", true, _) => TimestampMode::Transport,
+        _ => TimestampMode::Normal,
+    }
 }
 
 /// FFmpeg exposes ReplayGain as native-endian, signed four-byte track gain
@@ -60,11 +109,11 @@ pub fn seek_timestamp(seconds: f64) -> Result<i64, &'static str> {
 }
 
 impl Timeline {
-    pub fn after_seek(&mut self, video: bool, format: &str) {
+    pub fn after_seek(&mut self, mode: TimestampMode) {
         self.frames = -1;
         self.avi_ticks.clear();
         // Transport streams can land on predictive pictures after a backward seek.
-        self.waiting = video && format == "mpegts";
+        self.waiting = mode == TimestampMode::Transport;
     }
     pub fn accept_packet(&mut self, keyframe: bool) -> bool {
         self.waiting &= !keyframe;

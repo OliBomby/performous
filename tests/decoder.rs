@@ -1,4 +1,6 @@
-use performous_core::playback::{ffi::GainSource, gain, seek_timestamp, timeline};
+use performous_core::playback::{
+    GainSource, ffi::TimestampMode, gain, seek_timestamp, timeline, timestamp_mode,
+};
 
 #[test]
 fn r128_precedes_replaygain_except_for_zero_and_non_normal_tags() {
@@ -33,15 +35,15 @@ fn timestamps_follow_packet_pts_and_count_output_frames_after_resampling() {
     assert_eq!(time.position, at + 441. * base);
     time.timestamp(0, i64::MIN, base);
     assert_eq!(time.audio_block(48000, 441, 480, base), Ok(96960));
-    time.after_seek(false, "mpegts");
+    time.after_seek(timestamp_mode("mpegts", false, true));
     assert!(time.accept_packet(false));
     time.timestamp(0, 4410, base);
     assert_eq!(time.audio_block(48000, 441, 480, base), Ok(-9598));
-    time.after_seek(true, "mpegts");
+    time.after_seek(timestamp_mode("mpegts", true, true));
     assert!(!time.accept_packet(false));
     assert!(time.accept_packet(true));
     assert!(time.accept_packet(false));
-    time.after_seek(true, "matroska");
+    time.after_seek(timestamp_mode("matroska", true, true));
     assert!(time.accept_packet(false));
 }
 
@@ -74,8 +76,27 @@ fn avi_slots_preserve_gaps_explicit_pts_and_seek_boundaries() {
         time.timestamp(pts, 20, 1.);
         assert_eq!(time.position, expected);
     }
-    time.after_seek(true, "avi");
+    time.after_seek(timestamp_mode("avi", true, true));
     time.avi_packet(200);
     time.timestamp(i64::MIN, 20, 1.);
     assert_eq!(time.position, 180.);
+}
+
+#[test]
+fn avi_packet_slots_only_apply_to_h264_video() {
+    assert_eq!(timestamp_mode("avi", true, true), TimestampMode::AviH264);
+    assert_eq!(timestamp_mode("avi", true, false), TimestampMode::Normal);
+    assert_eq!(timestamp_mode("avi", false, true), TimestampMode::Normal);
+    assert_eq!(
+        timestamp_mode("matroska", true, true),
+        TimestampMode::Normal
+    );
+    assert_eq!(
+        timestamp_mode("mpegts", false, false),
+        TimestampMode::Normal
+    );
+    assert_eq!(
+        timestamp_mode("mpegts", true, false),
+        TimestampMode::Transport
+    );
 }

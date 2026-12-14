@@ -49,17 +49,17 @@ class FFmpeg final: public playback::Codec {
 		FFmpeg(fs::u8path(std::string(reinterpret_cast<char const*>(filename.data()), filename.size()))) {}
 	void openAudio(int rate = 0);
 	double duration() const;
-	float gain() const { return static_cast<float>(m_gain.factor); }
+	float gain() const { return m_gain; }
 
   private:
-	void open(AVMediaType mediaType);
+	playback::TimestampMode open(AVMediaType mediaType);
 	playback::AudioInfo open_audio(std::uint32_t rate) override {
 		openAudio(static_cast<int>(rate));
 		return {duration(), gain()};
 	}
-	void open_video() override { open(AVMEDIA_TYPE_VIDEO); }
-	bool seek(std::int64_t timestamp) override;
-	playback::Packet read_packet(playback::Timeline& time) override;
+	playback::TimestampMode open_video() override { return open(AVMEDIA_TYPE_VIDEO); }
+	void seek(std::int64_t timestamp) override;
+	playback::EncodedPacket read_packet() override;
 	playback::Status send_packet(bool retry, bool drain) override;
 	playback::Status receive(AVMediaType type);
 	playback::AudioFrame receive_audio() override;
@@ -74,10 +74,9 @@ class FFmpeg final: public playback::Codec {
 	static void avcodec_free_context(AVCodecContext *avctx);
 
 	fs::path m_filename;
-	playback::Gain m_gain = playback::gain(0.0, {});
+	float m_gain = 1.f;
 	// libav-specific variables
 	int m_streamId = -1;
-	bool m_aviH264 = false;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};
 	std::unique_ptr<AVCodecContext, decltype(&avcodec_free_context)> m_codecContext{nullptr, avcodec_free_context};
 	std::unique_ptr<AVPacket, void(*)(AVPacket*)> m_packet{nullptr, [](auto p) { av_packet_free(&p); }};

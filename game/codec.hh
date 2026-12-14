@@ -8,7 +8,8 @@
 namespace playback {
 	enum class Packet: std::uint8_t;
 	enum class Status: std::uint8_t;
-	struct Timeline;
+	enum class TimestampMode: std::uint8_t;
+	struct EncodedPacket;
 	struct VideoFrame;
 	struct AudioFrame;
 	struct AudioBlock;
@@ -19,9 +20,9 @@ namespace playback {
 	struct Codec {
 		virtual ~Codec() = default;
 		virtual AudioInfo open_audio(std::uint32_t rate) = 0;
-		virtual void open_video() = 0;
-		virtual bool seek(std::int64_t timestamp) = 0;
-		virtual Packet read_packet(Timeline& time) = 0;
+		virtual TimestampMode open_video() = 0;
+		virtual void seek(std::int64_t timestamp) = 0;
+		virtual EncodedPacket read_packet() = 0;
 		virtual Status send_packet(bool retry, bool drain) = 0;
 		virtual AudioFrame receive_audio() = 0;
 		// The output slice borrows the codec until its next mutable call.

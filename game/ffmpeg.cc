@@ -13,7 +13,6 @@
 #include <memory>
 #include <stdexcept>
 #include <system_error>
-#include <string_view>
 #include <mutex>
 #include <cstdlib>
 #include <cstddef>
@@ -94,7 +93,7 @@ std::string FFmpeg::Error::msgFmt(const FFmpeg &self, int errorValue, const char
 		return fmt::format("Error processing file={}, error={}({}), in function={}.", self.m_filename, errorValue, message, func);
 }
 
-void FFmpeg::open(AVMediaType mediaType) {
+playback::TimestampMode FFmpeg::open(AVMediaType mediaType) {
 	if (m_formatContext) throw std::logic_error("Decoder already open");
 	static std::once_flag static_infos;
 	std::call_once(static_infos, &printFFmpegInfo);
@@ -115,9 +114,8 @@ void FFmpeg::open(AVMediaType mediaType) {
 	if (m_streamId < 0) throw Error(*this, m_streamId, __PRETTY_FUNCTION__);
 
 	// GENPTS attaches decode-order timestamps to reordered AVI pictures.
-	m_aviH264 = mediaType == AVMEDIA_TYPE_VIDEO && codec->id == AV_CODEC_ID_H264 &&
-		std::string_view(m_formatContext->iformat->name) == "avi";
-	if (!m_aviH264) m_formatContext->flags |= AVFMT_FLAG_GENPTS;
+	auto mode = playback::timestamp_mode(m_formatContext->iformat->name, mediaType == AVMEDIA_TYPE_VIDEO, codec->id == AV_CODEC_ID_H264);
+	if (mode != playback::TimestampMode::AviH264) m_formatContext->flags |= AVFMT_FLAG_GENPTS;
 
 	if (settings::normalize_songs()) readGain(*m_formatContext->streams[m_streamId]);
 
@@ -133,6 +131,7 @@ void FFmpeg::open(AVMediaType mediaType) {
 	}
 	pCodecCtx->workaround_bugs = FF_BUG_AUTODETECT;
 	m_codecContext = std::move(pCodecCtx);
+	return mode;
 }
 
 
@@ -156,15 +155,7 @@ void FFmpeg::readGain(AVStream const& stream) {
 	auto* data = av_packet_side_data_get(params.coded_side_data, params.nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
 	if (data && data->data) bytes = {data->data, data->size};
 #endif
-	m_gain = playback::gain(r128, bytes);
-	if (m_gain.source == playback::GainSource::R128) {
-		SpdLogger::debug(LogSystem::FFMPEG, "R128 Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_gain.db, m_gain.factor);
-	} else {
-		SpdLogger::debug(LogSystem::FFMPEG, "No R128 Audio Gain in file");
-		if (m_gain.source == playback::GainSource::Replay)
-			SpdLogger::debug(LogSystem::FFMPEG, "REPLAY Audio Gain is [{0:.2f}] dB, Linear Gain is [{1:.2f}]", m_gain.db, m_gain.factor);
-		else SpdLogger::debug(LogSystem::FFMPEG, "No REPLAY Audio Gain in file");
-	}
+	m_gain = playback::track_gain(r128, bytes);
 }
 
 void FFmpeg::openAudio(int rate) {
@@ -215,17 +206,16 @@ void FFmpeg::report(rust::Str message) const {
 	else SpdLogger::error(LogSystem::FFMPEG, "Error={}, reading file={}.", std::string(message), m_filename);
 }
 
-playback::Packet FFmpeg::read_packet(playback::Timeline& time) {
+playback::EncodedPacket FFmpeg::read_packet() {
 	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	if (!m_packet) m_packet.reset(av_packet_alloc());
 	if (!m_packet) throw std::bad_alloc();
 	av_packet_unref(m_packet.get());
 	auto ret = av_read_frame(m_formatContext.get(), m_packet.get());
-	if (ret == AVERROR_EOF) return playback::Packet::End;
+	if (ret == AVERROR_EOF) return {playback::Packet::End, 0};
 	check(ret, "av_read_frame");
-	if (m_packet->stream_index != m_streamId) return playback::Packet::Other;
-	if (m_aviH264) time.avi_packet(m_packet->dts);
-	return m_packet->flags & AV_PKT_FLAG_KEY ? playback::Packet::Keyframe : playback::Packet::Predictive;
+	if (m_packet->stream_index != m_streamId) return {playback::Packet::Other, 0};
+	return {m_packet->flags & AV_PKT_FLAG_KEY ? playback::Packet::Keyframe : playback::Packet::Predictive, m_packet->dts};
 }
 
 playback::Status FFmpeg::send_packet(bool retry, bool drain) {
@@ -237,11 +227,10 @@ playback::Status FFmpeg::send_packet(bool retry, bool drain) {
 	return playback::Status::Ready;
 }
 
-bool FFmpeg::seek(std::int64_t timestamp) {
+void FFmpeg::seek(std::int64_t timestamp) {
 	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	check(av_seek_frame(m_formatContext.get(), -1, timestamp, AVSEEK_FLAG_BACKWARD), "av_seek_frame");
 	if (m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO) avcodec_flush_buffers(m_codecContext.get());
-	return std::string_view(m_formatContext->iformat->name) == "mpegts";
 }
 
 playback::Status FFmpeg::receive(AVMediaType type) {

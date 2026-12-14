@@ -2,7 +2,7 @@
 //! producers before joining them, including readers waiting at EOF.
 use super::{
     Stream, Timeline, Video,
-    ffi::{Action, AudioFrame, Codec, Conversion, Packet, Request, Status},
+    ffi::{Action, AudioFrame, Codec, Conversion, Packet, Request, Status, TimestampMode},
     seek_timestamp, stream, timeline,
     video::Picture,
     video_queue,
@@ -250,12 +250,17 @@ impl VideoReader {
 }
 
 fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
-    if Q::VIDEO
-        && let Err(error) = codec.as_mut().open_video()
-    {
-        let _ = codec.report(error.what());
-        return;
-    }
+    let mode = if Q::VIDEO {
+        match codec.as_mut().open_video() {
+            Ok(mode) => mode,
+            Err(error) => {
+                let _ = codec.report(error.what());
+                return;
+            }
+        }
+    } else {
+        TimestampMode::Normal
+    };
     let mut time = timeline();
     let mut eof = false;
     while !quit.load(Ordering::Relaxed) {
@@ -267,8 +272,8 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                     .map_err(str::to_owned)
                     .and_then(|ts| codec.as_mut().seek(ts).map_err(|e| e.to_string()));
                 match result {
-                    Ok(transport) => {
-                        time.after_seek(Q::VIDEO, if transport { "mpegts" } else { "" });
+                    Ok(()) => {
+                        time.after_seek(mode);
                         if !Q::VIDEO {
                             time.errors = 0;
                         }
@@ -282,7 +287,7 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                     }
                 }
             }
-            Action::Decode => match decode(codec.as_mut(), out, &mut time, quit) {
+            Action::Decode => match decode(codec.as_mut(), out, &mut time, mode, quit) {
                 Ok(Status::End) => eof = true,
                 Ok(_) => time.errors = 0,
                 Err(error) => {
@@ -303,11 +308,12 @@ fn decode<Q: Sink>(
     mut codec: Pin<&mut Codec>,
     out: &Q,
     time: &mut Timeline,
+    mode: TimestampMode,
     quit: &AtomicBool,
 ) -> DecodeResult {
     while !quit.load(Ordering::Relaxed) {
-        let packet = codec.as_mut().read_packet(time)?;
-        match packet {
+        let packet = codec.as_mut().read_packet()?;
+        match packet.kind {
             // Drain the pictures whose AVI timestamps are still pending.
             // Other streams retain the desktop player's EOF marker and fade.
             Packet::End if Q::VIDEO && time.pending_avi() => {}
@@ -323,9 +329,19 @@ fn decode<Q: Sink>(
         }
         let mut retry = false;
         loop {
-            let status = codec.as_mut().send_packet(retry, packet == Packet::End)?;
+            let status = codec
+                .as_mut()
+                .send_packet(retry, packet.kind == Packet::End)?;
             if status == Status::End {
                 return Ok(Status::End);
+            }
+            // A rejected packet has no picture. Commit its presentation
+            // slot only once, after a successful send (including a retry).
+            if mode == TimestampMode::AviH264
+                && status == Status::Ready
+                && packet.kind != Packet::End
+            {
+                time.avi_packet(packet.dts);
             }
             // EAGAIN means the same packet must be sent again after
             // draining all available frames from the codec.
@@ -337,7 +353,7 @@ fn decode<Q: Sink>(
                 }
             }
             if status != Status::Again || retry || quit.load(Ordering::Relaxed) {
-                return Ok(if packet == Packet::End {
+                return Ok(if packet.kind == Packet::End {
                     Status::End
                 } else {
                     Status::Ready
@@ -377,7 +393,7 @@ mod tests {
         assert!(stream.read(&mut out, 0, 1.));
         assert_eq!(out, [1., -1., 0., 0.]);
 
-        clock.after_seek(false, "");
+        clock.after_seek(TimestampMode::Normal);
         clock.timestamp(12, 0, 1. / 48000.);
         assert_eq!(
             stream.publish_pcm(&mut clock, &frame, &[3, 5]),
@@ -386,7 +402,7 @@ mod tests {
                 received: 24
             }))
         );
-        clock.after_seek(false, "");
+        clock.after_seek(TimestampMode::Normal);
         clock.timestamp(-12, 0, 1. / 48000.);
         assert_eq!(
             stream.publish_pcm(&mut clock, &frame, &[7, 9]),

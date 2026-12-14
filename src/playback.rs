@@ -14,7 +14,8 @@ mod video;
 use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
 pub use clock::{AudioClock, audio_clock};
-pub use decoder::{Timeline, gain, seek_timestamp, timeline};
+use decoder::track_gain;
+pub use decoder::{Gain, GainSource, Timeline, gain, seek_timestamp, timeline, timestamp_mode};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use output::{Output, Ticket, output};
 pub use preview::{Preview, preview_beats};
@@ -39,6 +40,17 @@ pub mod ffi {
         Ready,
         Again,
         End,
+    }
+    #[repr(u8)]
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    enum TimestampMode {
+        Normal,
+        AviH264,
+        Transport,
+    }
+    struct EncodedPacket {
+        kind: Packet,
+        dts: i64,
     }
     struct VideoFrame {
         status: Status,
@@ -80,9 +92,9 @@ pub mod ffi {
         type Codec;
         fn make_codec(filename: &[u8]) -> Result<UniquePtr<Codec>>;
         fn open_audio(self: Pin<&mut Codec>, rate: u32) -> Result<AudioInfo>;
-        fn open_video(self: Pin<&mut Codec>) -> Result<()>;
-        fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<bool>;
-        fn read_packet(self: Pin<&mut Codec>, time: &mut Timeline) -> Result<Packet>;
+        fn open_video(self: Pin<&mut Codec>) -> Result<TimestampMode>;
+        fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<()>;
+        fn read_packet(self: Pin<&mut Codec>) -> Result<EncodedPacket>;
         fn send_packet(self: Pin<&mut Codec>, retry: bool, drain: bool) -> Result<Status>;
         fn receive_audio(self: Pin<&mut Codec>) -> Result<AudioFrame>;
         fn convert_audio(self: Pin<&mut Codec>, retry: bool) -> Result<AudioBlock<'_>>;
@@ -109,18 +121,6 @@ pub mod ffi {
         Idle,
         Preview,
         Started,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum GainSource {
-        NoneFound,
-        R128,
-        Replay,
-    }
-    #[derive(Debug)]
-    struct Gain {
-        source: GainSource,
-        db: f64,
-        factor: f64,
     }
     struct Request {
         action: Action,
@@ -238,9 +238,8 @@ pub mod ffi {
         fn samples(self: &AudioReader) -> &Stream;
         fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
-        fn gain(r128: f64, replay: &[u8]) -> Gain;
-        type Timeline;
-        fn avi_packet(self: &mut Timeline, dts: i64);
+        fn track_gain(r128: f64, replay: &[u8]) -> f32;
+        fn timestamp_mode(format: &str, video: bool, h264: bool) -> TimestampMode;
         type Output;
         fn output() -> Box<Output>;
         type Music;

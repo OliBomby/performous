@@ -24,7 +24,7 @@ namespace {
 		std::int64_t timestamp = -1;
 	};
 
-	enum class Scenario { Retry, Seek, Corrupt, Full, OtherStream, OpenError };
+	enum class Scenario { Reject, Retry, Seek, Corrupt, Full, OtherStream, OpenError };
 
 	// Only the desktop test executable links this factory. Hand a trace to
 	// the next simulated decoder without sharing a native decoder instance.
@@ -48,38 +48,48 @@ namespace {
 			if (m_scenario == Scenario::OpenError) throw std::runtime_error("audio open failed");
 			return {2., 1.f};
 		}
-		void open_video() override { m_trace->opened = std::this_thread::get_id(); m_trace->calls += 'o'; }
-		bool seek(std::int64_t timestamp) override {
+		playback::TimestampMode open_video() override {
+			m_trace->opened = std::this_thread::get_id();
+			m_trace->calls += 'o';
+			return m_scenario == Scenario::Reject ? playback::TimestampMode::AviH264 : playback::TimestampMode::Transport;
+		}
+		void seek(std::int64_t timestamp) override {
 			m_trace->calls += 's';
 			m_trace->timestamp = timestamp;
-			return true;
 		}
-		Packet read_packet(playback::Timeline&) override {
+		playback::EncodedPacket read_packet() override {
 			++m_packets;
 			switch (m_scenario) {
+				case Scenario::Reject:
+					if (m_packets > 2) return {Packet::End, 0};
+					return {Packet::Keyframe, m_packets == 1 ? 0 : 50};
 				case Scenario::OpenError: throw std::logic_error("Read after failed open");
 				case Scenario::OtherStream:
 					if (m_packets == 1) m_trace->ready.set_value();
-					return Packet::Other;
+					return {Packet::Other, 0};
 				case Scenario::Corrupt:
 					throw std::runtime_error("bad packet");
 				case Scenario::Seek:
 					if (m_packets == 1) {
 						m_trace->ready.set_value();
-						return Packet::End;
+						return {Packet::End, 0};
 					}
-					if (m_packets == 2) return Packet::Predictive;
-					if (m_packets == 3) return Packet::Keyframe;
+					if (m_packets == 2) return {Packet::Predictive, 0};
+					if (m_packets == 3) return {Packet::Keyframe, 0};
 					break;
 				case Scenario::Retry:
-					if (m_packets == 1) return Packet::Keyframe;
+					if (m_packets == 1) return {Packet::Keyframe, 0};
 					break;
-				case Scenario::Full: return Packet::Keyframe;
+				case Scenario::Full: return {Packet::Keyframe, 0};
 			}
 			m_trace->done.set_value();
-			return Packet::End;
+			return {Packet::End, 0};
 		}
 		Status send_packet(bool retry, bool drain) override {
+			if (m_scenario == Scenario::Reject) {
+				if (m_packets == 1) throw std::runtime_error("invalid packet");
+				return Status::Ready;
+			}
 			if (drain) return Status::End;
 			m_trace->calls += retry ? 'r' : 'p';
 			if (m_scenario == Scenario::Retry && !retry) return Status::Again;
@@ -98,6 +108,11 @@ namespace {
 		void audio_log(bool, rust::Str message) const override { m_trace->errors.emplace_back(message); }
 		playback::VideoFrame receive_video() override {
 			m_trace->calls += 'v';
+			if (m_scenario == Scenario::Reject && m_packets > 2) {
+				if (!m_frames++) return {Status::Ready, 1, 1, INT64_MIN, 0, 1. / 25.};
+				m_trace->done.set_value();
+				return {Status::End, 0, 0, 0, 0, 0.};
+			}
 			if (m_scenario != Scenario::Full) return {Status::Again, 0, 0, 0, 0, 0.};
 			if (++m_frames == 21) m_trace->ready.set_value();
 			return {Status::Ready, 1, 1, 0, 0, 1.};
@@ -288,4 +303,16 @@ TEST(DecoderReader, presentsEveryUntimedAviPictureIncludingDelayedFramesAfterRew
 			ASSERT_NEAR(picture.timestamp, i / 25., 1e-9);
 		}
 	}
+}
+
+TEST(DecoderReader, rejectedAviPacketDoesNotShiftDelayedPictures) {
+	auto trace = prepare(Scenario::Reject);
+	{
+		auto reader = playback::video_reader({}, 0.);
+		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
+		auto picture = reader->frames().take(2.);
+		ASSERT_FALSE(picture.pixels.empty());
+		EXPECT_DOUBLE_EQ(picture.timestamp, 2.);
+	}
+	EXPECT_THAT(trace->errors, ElementsAre("invalid packet"));
 }
