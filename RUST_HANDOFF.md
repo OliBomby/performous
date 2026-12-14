@@ -186,6 +186,11 @@ The most recent completed changes are as follows.
   `1c32a097` centralizes language options and saves. `1040cb7a` drives
   the cache, song scan, export and cancellation sequence in Rust.
 
+* `1075540f` fixes rejected AVI packets and moves timing policy into Rust.
+  `fa0baa61` moves platform defaults and audio device reports. `11aefa25`
+  imports profiles and high scores in Rust and protects the catalog's
+  broken-song flag when rescan and gameplay overlap.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -198,9 +203,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `f4525151`. All 725 files matched the staging copy. Linux release
-passed 310 CTest cases. Windows under Wine passed 309 GoogleTests and
-328 Rust tests. Both log files can be held open during launch without
+from `1075540f`. All 725 files matched the staging copy. Linux release
+passed 311 CTest cases. Windows under Wine passed 310 GoogleTests and
+332 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`

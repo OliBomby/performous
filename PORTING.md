@@ -1814,3 +1814,44 @@ same folder through two configured paths and cancels the next scan.
 The prior complete cache survives and the cancelled scan skips export.
 The desktop's exported song list, database and cache matched the
 reference for 32 songs, as did the remote control responses.
+
+### Packet acceptance, platform defaults and database ownership
+
+`1075540f` transfers container timing policy and ReplayGain reporting
+to Rust. A failed send must leave the AVI timestamp queue alone. A test
+decoder rejects a packet at zero seconds, accepts one at two seconds and
+returns its picture during the drain. The previous reader dated that
+picture at zero. The corrected test passed 100 repetitions. Linux and
+Windows under Wine both returned 6,309 and 3,903 ordered pictures from
+the two supplied clips. The portable Windows executable displayed the
+movies behind the singing notes and lyrics, including after a seek.
+All 725 installed files matched the ZIP. Linux passed 336 Rust tests
+and 311 desktop tests. Windows under Wine passed 332 Rust and 310
+desktop tests. Linux ASan/UBSan passed 310 desktop tests. The macOS
+arm64 and x86_64 Rust slices matched their individual archives.
+
+The virtual Linux audio device reported underruns during simultaneous
+builds and a library refresh test. In a separate comparison with the
+compiler idle, all 317,440 interleaved audio samples matched the original
+for playback, fades and seeks. Neither run logged an underrun.
+
+In `fa0baa61` Rust selects the platform shortcut modifier and PortAudio
+defaults and constructs the macOS bundle paths. Native CoreFoundation
+queries now release their objects on return. Rust supplies the sorted
+backend list and formats the diagnostic tree in device order. All 14
+lines of audio help, 89,055 keyboard device records and 2,317 navigation
+log lines matched the reference. The controller mappings also matched
+with and without local overrides. Stable, release and Rust 1.88 passed
+339 Rust tests. Windows passed 335 Rust tests under Wine.
+
+`11aefa25` moves loaded profile and high-score rows into their Rust
+stores. Database serialization reads song status under the catalog
+lock. A replaced song still on screen cannot mark the replacement
+broken. Linux passed 312 desktop tests and 311 sanitizer cases. The
+32-song export, database and cache matched the original with missing
+and duplicate player IDs, a broken song, non-ASCII names, tied scores
+and one score below the threshold. In this comparison the port also
+accepted an empty picture element. The reference crashed on that element
+so its input omitted it. Both inputs produced the same saved database.
+The guitar, drums and dance comparisons matched 38 menu frames, 100
+gameplay frames and 100 score states apiece.
