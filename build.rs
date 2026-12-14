@@ -1,43 +1,12 @@
 fn main() {
     generate_buttons();
-    let bridges = [
-        "src/dance.rs",
-        "src/database.rs",
-        "src/game.rs",
-        "src/cli.rs",
-        "src/display.rs",
-        "src/shader.rs",
-        "src/animation.rs",
-        "src/assets.rs",
-        "src/graph.rs",
-        "src/guitar.rs",
-        "src/input.rs",
-        "src/instrument.rs",
-        "src/image.rs",
-        "src/midi.rs",
-        "src/playback.rs",
-        "src/playlist.rs",
-        "src/profiles.rs",
-        "src/recording.rs",
-        "src/scores.rs",
-        "src/settings.rs",
-        "src/web.rs",
-        #[cfg(feature = "webserver")]
-        "src/http.rs",
-        "src/sing.rs",
-        "src/textures.rs",
-        "src/vocals.rs",
-        "src/audio.rs",
-        "src/devices.rs",
-        "src/browser.rs",
-        "src/library.rs",
-        "src/menu.rs",
-        "src/catalog.rs",
-        "src/charts.rs",
-    ];
+    println!("cargo:rerun-if-changed=src/bridges.txt");
+    let bridges = include_str!("src/bridges.txt").lines();
+    #[cfg(feature = "webserver")]
+    let bridges = bridges.chain(["src/http.rs"]);
     // Only the CMake desktop targets link a native FFmpeg factory.
     println!("cargo:rerun-if-env-changed=PERFORMOUS_DESKTOP");
-    let mut build = cxx_build::bridges(bridges);
+    let mut build = cxx_build::bridges(bridges.clone());
     if std::env::var_os("PERFORMOUS_DESKTOP").is_none() {
         build.define("PERFORMOUS_CORE_ONLY", None);
     }

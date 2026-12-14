@@ -26,11 +26,24 @@ endif()
 
 set(rust_lib "${rust_output}/${CMAKE_STATIC_LIBRARY_PREFIX}performous_core${CMAKE_STATIC_LIBRARY_SUFFIX}")
 file(GLOB_RECURSE rust_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.rs")
+# Ninja must know which headers Cargo may replace before checking the
+# C++ dependency files. Otherwise it can link objects built for an older ABI.
+set(bridge_list "${CMAKE_SOURCE_DIR}/src/bridges.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${bridge_list}")
+file(STRINGS "${bridge_list}" bridges)
+if(ENABLE_WEBSERVER)
+    list(APPEND bridges src/http.rs)
+endif()
+set(bridge_headers)
+foreach(bridge IN LISTS bridges)
+    list(APPEND bridge_headers "${rust_dir}/cxxbridge/performous-core/${bridge}.h")
+endforeach()
 add_custom_command(OUTPUT "${rust_lib}"
+    BYPRODUCTS ${bridge_headers}
     COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${CARGO_EXECUTABLE}"
         build --lib --locked --release --target-dir "${rust_dir}" ${rust_args}
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/chrono.hh game/codec.hh game/song_fwd.hh ${rust_sources}
+    DEPENDS "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/chrono.hh game/codec.hh game/song_fwd.hh ${rust_sources}
     COMMENT "Building Performous Rust core and C++ bindings"
     VERBATIM)
 add_custom_target(performous_cargo DEPENDS "${rust_lib}")
