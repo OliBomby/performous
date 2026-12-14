@@ -2058,3 +2058,52 @@ The Windows 11 x64 portable build at `2fb2ee15` passed 245 desktop
 and 364 selected Rust tests under Wine. Launch with locked logs and
 Unicode song paths reached gameplay. All 725 packaged files matched.
 The AVI reader returned 6,309 frames in 36.89 s and 3,903 in 11.69 s.
+
+### Playlist actions, results and score entry
+
+`41f7cc3c` applies playlist popup commands to the live queue in one
+operation. If the selected song disappeared, a failed play request
+leaves the menu available. A replay matched 59 frames, the selection
+and queue state at each frame, and the resulting configuration file.
+
+`cd11fe1e` keeps stable end-of-song standings in a Rust board shared by
+the results and player screens. The draw loop reuses the bar positions,
+labels and formatted numbers. The player screen advances through this
+same order and saves the full difficulty-specific track. A fixed-clock
+OpenGL run at 640 by 360 matched all 60 frames against the previous
+desktop, including tied guitar and bass results, drums and dance.
+
+`eab2351d` deliberately changes the empty sorting-ignore list. The old
+builder emitted an incomplete regular expression and could prevent
+database loading. With no ignored words Rust keeps the original title
+and artist. The desktop test switches from ordinary words to a custom
+expression to an empty list and back. Nonempty lists keep the native
+delimiter and matching rules.
+
+`c9838917` removes the native high-score store and copies of score rows.
+Rust checks admission again on save, including level, the full track
+name, minimum and the top-sixteen cutoff. A desktop test loads and saves
+a real database file and checks the exact score panel with local date
+formatting, tied scores and an unknown player. The query-limit, XML and
+invalid-entry checks now run as Rust tests. All 60 results frames and 59
+playlist frames still matched. Linux passed 244 desktop tests, 243 with
+ASan/UBSan and a separate playback run. Stable, Rust 1.88 and release
+each passed 375 selected Rust tests. The arm64 and x86_64 Rust slices
+of the macOS universal archive matched the separate builds.
+
+The Windows 11 x64 portable build at `c9838917` passed 243 desktop
+and 371 selected Rust tests under Wine. Launch with both logs in use
+and a separate library with Unicode names reached gameplay. All 725
+packaged files matched. Unpaced reading of the two supplied AVIs
+returned 6,309 frames in 25.46 s and 3,903 in 6.27 s. Separate runs of
+the packaged game showed both movies in preview and behind gameplay
+lyrics and exited normally. These checks use Wine and virtual devices.
+
+`850f72a0` keeps the player picker in Rust, including selection after
+filtering, paging, duplicate-name lookup, picture paths and creation of
+new profiles. The host resolves theme pictures and uses the existing ICU
+collator. An offscreen replay with five profiles exercised arrow keys,
+paging, searching for Zoë, cancellation, Unicode backspace, creating Ava
+and entering four scores. All 55 frames matched the previous desktop.
+Saved XML matched after excluding only the wall-clock save timestamps.
+The desktop passed 241 tests after the move of profile tests to Rust.

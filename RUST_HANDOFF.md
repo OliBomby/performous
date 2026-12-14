@@ -218,6 +218,17 @@ The most recent completed changes are as follows.
   icons, cover fallbacks and category filters. Use `bash /tmp/filterframes`
   for search and navigation after rebuilding the desktop.
 
+* `41f7cc3c` edits the live playlist under its queue lock.
+  `cd11fe1e` and `c9838917` keep end-of-song results and high-score
+  admission in Rust. `eab2351d` handles an empty sorting-ignore list.
+  `850f72a0` removes the native player model. The adapter in players.cc
+  resolves pictures and uses ICU for filtering. In this workspace
+  `python /tmp/boardprobe.py TAG` and `python /tmp/pickplayerprobe.py TAG`
+  build temporary score-window and name-entry probes in /tmp. Run them
+  with `bash /tmp/withdisplay 116 bash /tmp/recordboard TAG` or
+  `bash /tmp/withdisplay 116 bash /tmp/recordplayer TAG` using fresh tags.
+  Compare against /tmp/podiumframesold and /tmp/pickplayerframesbefore.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -230,10 +241,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `2fb2ee15`. All 725 files matched the staging copy. Linux release
-passed 246 CTest cases. Windows under Wine passed 245 GoogleTests and
-364 selected Rust tests. The desktop count decreased when 70 C++ tests
-were grouped into Rust cases. Both AVI readers returned all 10,212
+from `c9838917`. All 725 files matched the staging copy. Linux release
+passed 244 CTest cases. Windows under Wine passed 243 GoogleTests and
+371 selected Rust tests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
