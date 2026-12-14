@@ -53,9 +53,17 @@ or packaging procedure for the desktop executable, dependencies and data.
   computes the dance and fretboard geometry and owns decoded RGB buffers,
   the video queue, presentation timing and seek coordination. Singer
   layout, lyric timing, syllable animation and line ranks are in Rust.
+* Rust computes practice notation, captions and meter positions. It selects
+  drum samples, parses device strings, matches and assigns audio devices,
+  builds the device grid and verifies opened channels. The host enumerates
+  PortAudio hardware and opens the streams. Rust synchronizes the playback
+  clock and mixes the tracks, crossfades and effects. Each decoder and
+  mixer share a bounded PCM buffer. The render and scoring threads can
+  seek or query the clock without borrowing the mixer's working buffers.
 * Rust stores the song catalog, player profiles and score history. It
   handles song ID allocation, live song links, filtered player selection,
   score admission, queries, winner selection, awards and bar placement.
+  Rust handles score entry, Unicode editing, timeout and avatar placement.
   Rust reads and writes the XML database. The host still calls ICU for
   collation and search, resolves picture paths and draws the results.
 * Rust walks song directories, lists folders, reads and writes the JSON
@@ -64,8 +72,10 @@ or packaging procedure for the desktop executable, dependencies and data.
   The host supplies live metadata and native filesystem path comparisons.
   Each preview publishes detected beats to its own Rust timeline. The
   audio callback no longer accesses the screen or edits the selected song.
-* Rust holds menu selection paths and calculates scrolling layouts for
-  the intro, playlist and folder picker. Playlist input, auto-advance,
+* Rust handles global shortcuts, screen transitions, loading and
+  notification timing. It owns menu selection paths, intro animation,
+  scrolling layouts and navigation for the intro and folder picker.
+  Playlist input, auto-advance,
   timestamp captions and cover spacing are in Rust. The host still builds
   translated options, calls their actions and draws the text and textures.
 * Rust reads chart files, detects formats, parses TXT, INI, SingStar XML,
@@ -79,14 +89,16 @@ or packaging procedure for the desktop executable, dependencies and data.
 * Rust controls singing-screen navigation, participation rules, breaks,
   shortcuts, results and outro timing, track levels and lane placement.
   Rust handles configuration layers and XML output, including song lists,
-  and parses the text templates used by the SVG themes. The build no
+  and parses the text templates used by the SVG themes. Rust calculates
+  text placement, zoom, tab stops and font parameters. The build no
   longer needs libxml++. Pango, Cairo and librsvg are still in use.
 * The remaining C++ host includes startup, hardware access, screen objects,
   OpenGL, fonts, FFmpeg and PortAudio integration, live configuration and
   song objects, database adapters, networking and the web server. The web
   frontend is unchanged.
-* The CXX bridge includes the existing replaceable animation clock and
-  opaque shared song references. Rust denies unsafe code outside the bridge
+* The CXX bridge includes the existing replaceable animation clock,
+  the shared C random number sequence used by the audio clock and opaque
+  shared song references. Rust denies unsafe code outside the bridge
   modules. The host still needs native sanitizers. Extremely large MIDI beat
   grids are rejected before expansion to prevent unbounded memory use
   (8,388,608 beat entries, 64 MiB). The video queue holds up to 20 frames
@@ -312,10 +324,38 @@ native host and leak detection disabled for GUI runs.
   A database that fails to load is preserved on shutdown. This avoids
   replacing a damaged file with a partial database. A failed write leaves
   the prior file intact. Invalid empty option lists retain the prior choices.
-* In one run, the top 90 rows differed in the first sampled score-panel
-  frame, with 47 of 48 frames matching. A new run of both builds matched
-  all 48. The panel loads asynchronously. The cause of the one-frame
-  difference remains unconfirmed.
+
+### Screen and playback comparisons through `f01be937`
+
+* With matching clocks and inputs, all RGBA bytes matched in 215 sampled
+  menu, playlist, path and browser frames, 59 frames of tabbed high-score
+  text, and 28 singing frames each with silence and synthetic pitch.
+* In some runs the first sampled results frame differed in the top 90
+  rows. Both builds initially draw a 1×1 placeholder while the 1200×900
+  score panel loads. The same image was ready in different frames.
+  With the test driver waiting for both uploads, all 48 samples matched.
+  The normal asynchronous loading path still has a timing difference.
+* The practice replay compared 79 frames with two microphones, including
+  silence, sharps, tones below middle C and changes of lead microphone.
+  The score-entry replay compared 43 frames including filters, deletion
+  and creating a Unicode name. The audio settings replay compared 59
+  frames with 16 simulated devices. Every sampled frame matched. The
+  score databases matched for a fixed song after excluding wall timestamps.
+* A deterministic audio clock test checks 24,576 positions against a
+  reference hash from `d7ed6e21`. Adding both durations in nanoseconds
+  before converting the sum to seconds preserves the reference rounding.
+* A Linux driver played a 48 kHz stereo WAV and a 44.1 kHz stereo Vorbis
+  track together. It varied track levels, switched center suppression and
+  faded out. All 251,392 float samples matched byte for byte. Across 491
+  blocks of 256 stereo frames, median mixing time was 14.81 µs for C++
+  and 11.83 µs for the mixed build. The 95th percentiles were 27.16 and
+  22.31 µs respectively. This was one run after decoder prebuffering.
+  It excludes the hardware callback, UI latency and song loading.
+* The host publishes the microphone list only once initialization finishes.
+  Opening the device screen with an empty list now shows a message and
+  returns to the intro. Malformed input counts are rejected before
+  allocating channels. Large counts in device strings no longer allocate
+  a correspondingly large list of empty microphone names.
 
 ### Remaining checks
 
