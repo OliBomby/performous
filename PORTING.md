@@ -1741,3 +1741,76 @@ supplied AVI files decoded to the end with all 10,212 presentation
 timestamps checked on Linux and under Wine. Wine also passed 322 Rust
 tests. These are local test inputs and remain
 outside the package and repository history.
+
+### Live parser dispatch and pixel buffers
+
+In `35ad15bf`, `src/library/parser.rs` selects the source encoding,
+runs header and notes passes, discovers media and imports MIDI lyrics,
+instruments and sections. The shared locale adapter supplies ICU text
+and translations. Diagnostic records survive a failed import and are
+reported before the native song exception is raised. A comparison of
+15 valid, incomplete and malformed inputs matched the preceding build
+on all 22 outputs including exception text and line numbers. The original
+chart comparison matched all 26,449 rows including 204 tempo entries.
+Cache, database and exported song list matched for 32 songs.
+
+In `0b97315b` the decoder reuses buffers from frames skipped during
+catch-up and cleared during seeks. The pool releases storage at end
+of stream. In a 20-frame allocation test at 1920 by 1080 touching one
+byte per page, the two median refill times dropped from 21.33 and
+20.12 ms to 0.19 and 0.63 ms after warmup. This isolates allocation
+and page faults, excluding decoding and GPU transfers.
+
+In `8a9aea58` Rust owns the rasters passed to Cairo, OpenGL and the
+texture worker. Cairo draws directly into the Rust allocation. Keep
+premultiplied blending for text and straight alpha for uploads from
+the queue. The original 164-frame video replay matched byte for byte,
+including the fade and rewind. The three instrument replays also matched.
+With the two supplied AVI files, the Linux desktop presented 75 sequential
+pictures per three-second preview sample and 150 per six-second gameplay
+sample. Median and 95th percentile upload times were 6.07 and 7.94 ms
+in preview and 5.51 and 7.48 ms in gameplay for 1080p. For 720p they
+were 1.72 and 2.33 ms in preview and 1.63 and 2.13 ms during play.
+
+Linux passed 331 Rust tests on stable, release and Rust 1.88, Clippy
+with warnings denied, 310 desktop tests and 309 sanitizer tests. The
+six MIDI fixtures passed 100 parallel repetitions each after `dfddec8a`
+isolated their temporary files. Both macOS Rust archive slices matched
+and 327 Windows Rust tests passed under Wine.
+
+Four paired Linux menu runs recorded 420 frames each after warmup.
+The median of the runs' median, p95 and p99 frame times was 8.92,
+10.03 and 11.12 ms on the reference and 8.69, 9.76 and 10.28 ms on
+the port. This measures the menu with software rendering. Hardware
+input latency and performance across other screens remain open.
+
+### Remote controls, language changes and cache reloads
+
+In `f4525151` Rust handles the desktop's remote control requests,
+replies and playlist notifications. The native host still owns the
+dispatcher thread and access to live screens. All 21 captured responses
+matched the reference. Ten sorts, ten filters and 100 concurrent
+searches returned the expected lists from a 32-song library. The Linux
+sanitizer build also handled 360 queries during refresh. The Windows
+package from this commit passed 309 desktop and 328 Rust tests under
+Wine. It displayed both supplied movies during gameplay and returned
+all 10,212 frames from the decoder in timestamp order.
+
+In `1c32a097` a single Rust language table drives displayed names,
+saved IDs, system-locale selection and fallback. An in-progress ICU
+conversion retains the locale it started with across menu changes.
+The original desktop and the port agreed on 37 captures of language
+selection, translated menu text and case conversion. Four settings
+files and all 59 captured menu frames were byte-identical. Stable,
+release and Rust 1.88 passed 334 tests, Windows under Wine passed 330,
+and both macOS archive slices matched. Linux passed 310 desktop and
+309 sanitizer cases.
+
+In `1040cb7a` Rust reads or rebuilds the song cache, scans the configured
+roots in order, counts published songs and controls export and cache
+replacement. The loading thread and live Song construction remain in
+the desktop host. A regression test rebuilds invalid JSON, visits the
+same folder through two configured paths and cancels the next scan.
+The prior complete cache survives and the cancelled scan skips export.
+The desktop's exported song list, database and cache matched the
+reference for 32 songs, as did the remote control responses.

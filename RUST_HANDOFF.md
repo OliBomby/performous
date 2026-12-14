@@ -179,11 +179,18 @@ The most recent completed changes are as follows.
 * `d509c1bf` coalesces window events. `900d88e8` coordinates the
   gameplay timer, status prompts and results around the drawing calls.
 
+* `35ad15bf` replaces native chart parser dispatch and file selection.
+  `0b97315b` recycles skipped movie frames and `8a9aea58` moves image
+  and text pixels to Rust rasters. `dfddec8a` isolates MIDI test files.
+* `f4525151` handles remote control commands and responses in Rust.
+  `1c32a097` centralizes language options and saves. `1040cb7a` drives
+  the cache, song scan, export and cancellation sequence in Rust.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
-server dispatcher also remains. Preserve the web frontend. Finish the Rust
+server thread and UI callbacks also remain. Preserve the web frontend. Finish the Rust
 desktop entry point, replace temporary bridges and build dependencies, and
 verify packaging and native runs on all three platforms. Do not remove
 the reference inputs or substitute approximations to reach a line count.
@@ -191,9 +198,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `900d88e8`. All 725 files matched the staging copy. Linux release
+from `f4525151`. All 725 files matched the staging copy. Linux release
 passed 310 CTest cases. Windows under Wine passed 309 GoogleTests and
-322 Rust tests. Both log files can be held open during launch without
+328 Rust tests. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
