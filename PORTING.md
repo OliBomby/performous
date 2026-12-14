@@ -2014,3 +2014,47 @@ The Windows 11 x64 package at `b8fba2ce` passed 245 desktop tests under
 Wine. All 725 files matched the extracted copy. Both launches with open
 logs and with Unicode song names reached gameplay and exited normally.
 The Windows reader delivered 6,309 frames in 33.69 s and 3,903 in 9.37 s.
+
+### Stage mixing, duet timing and library scans
+
+`cbb1d80f` keeps translated instrument names and mix storage on the
+stage. A frame queues the gain and optional bend together. Track names
+are shared with the audio queue and survive a screen change. In six
+alternating pairs of six-stem runs on one CPU, each timed batch prepared
+and consumed 100,000 command sets. The median fell from 496.5 to 381.5 ns
+per set and p95 from 539 to 412 ns. This isolates command handling.
+It excludes rendering, decoding, actual PCM mixing and device latency.
+
+`39411e11` chooses the combined or solo timing track in Rust, resolves
+pause and duet selections, and handles guide tones, Home and section
+seeks on the Rust output. A section seek borrows the actual section.
+The desktop resets the lyric cursors only on Home and backward seeks.
+The desktop replay matched all 52 duet frames and selection states,
+677 shortcut fields, 114 instrument menus and 300 gameplay frames and
+score states. The stereo comparison including guide tones and rests,
+fades, pause and effects matched all 317,440 samples. Linux passed 246
+desktop and 245 sanitizer tests, including a separate live playback
+check after the suite. Rust passed 366 selected tests on stable, release
+and 1.88, and 362 on Windows under Wine. Both macOS archive slices matched.
+
+`ab22c848` keeps traversal events, timestamp decisions and scan messages
+in Rust. The platform file clock still compares against existing cache
+timestamps. Only nonzero matching timestamps can reuse a live song.
+Publishing a duplicate still holds the browser lock through header capture
+and database insertion. A two-pass scan with valid charts, an invalid
+chart and editor backups matched both cache files and both normalized
+logs. The comparison removes per-run times and temporary profile paths.
+
+`2fb2ee15` reads the chart directly for cover selection, instrument
+icons and category filters. Search still treats cached drum subtracks
+as guitar parts, while the icons only show actual guitar channels.
+Both 38-frame browser replays matched the reference, including filter
+and selection states. A 512-song library matched 13,365 lines of sort,
+filter and selection results and 10,240 file-time records. Linux passed
+246 desktop tests and 245 with ASan/UBSan. Stable, Rust 1.88 and release
+each passed 368 selected Rust tests. Both macOS archive slices matched.
+
+The Windows 11 x64 portable build at `2fb2ee15` passed 245 desktop
+and 364 selected Rust tests under Wine. Launch with locked logs and
+Unicode song paths reached gameplay. All 725 packaged files matched.
+The AVI reader returned 6,309 frames in 36.89 s and 3,903 in 11.69 s.

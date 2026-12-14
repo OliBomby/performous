@@ -208,6 +208,16 @@ The most recent completed changes are as follows.
   source detection, parsing and warnings into one Rust operation.
   Use `bash /tmp/verifychartframes` for the updated video constructor.
 
+* `cbb1d80f` caches translated stage tracks and shares their command
+  names with the output queue. `39411e11` handles timing-track selection,
+  pause and duet actions, section navigation and guide tones in Rust.
+  `bash /tmp/stagemix` compares the guide using the new shortcut handler.
+  `bash /tmp/stageduetverify` uses input actions in duet and pause menus.
+* `ab22c848` keeps scan events, timestamp decisions and asset discovery
+  messages in Rust. `2fb2ee15` reads the chart directly for instrument
+  icons, cover fallbacks and category filters. Use `bash /tmp/filterframes`
+  for search and navigation after rebuilding the desktop.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -220,9 +230,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `b8fba2ce`. All 725 files matched the staging copy. Linux release
+from `2fb2ee15`. All 725 files matched the staging copy. Linux release
 passed 246 CTest cases. Windows under Wine passed 245 GoogleTests and
-357 selected Rust tests. The desktop count decreased when 70 C++ tests
+364 selected Rust tests. The desktop count decreased when 70 C++ tests
 were grouped into Rust cases. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
@@ -293,7 +303,7 @@ before use and adapt them to changed interfaces.
   `bash /tmp/voicetimes` afterward without background builds for timing.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
-  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/tempomix`
+  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/stagemix`
   compare other singing frames and the mix with guide tones and rests.
 * `bash /tmp/transformdesktop` rebuilds the temporary desktop probes,
   including the two-microphone vertex and uniform captures. Keep the
