@@ -87,17 +87,11 @@ namespace input {
 			event.time = timestamp(ev.time);
 			return event;
 		}
-
-		struct Definition {
-			Profile profile;
-			// Preserve std::regex's ECMAScript grammar for existing custom profiles.
-			std::regex filter;
-		};
 	}
 
 	struct Controllers::Impl {
-		std::map<std::string, Definition> m_controllerDefs;
-		std::map<SourceId, Profile const*> m_assignments;
+		rust::Box<Bindings> m_bindings = bindings();
+		std::map<std::size_t, std::regex> m_nativeFilters;
 		std::map<SourceType, Hardware::ptr> m_hw;
 		rust::Box<Router> m_router = router();
 
@@ -120,12 +114,19 @@ namespace input {
 				for (auto const& warning: profiles.warnings)
 					SpdLogger::warn(LogSystem::CONTROLLERS, "{}", std::string(warning));
 				for (auto& profile: profiles.definitions) {
-					std::string name(profile.name);
-					std::regex filter;
-					if (profile.has_regex) filter = std::string(profile.pattern);
+					std::string name(profile.name), description(profile.description);
+					auto pattern = profile.pattern;
+					bool hasRegex = profile.has_regex;
+					auto def = m_bindings->define(std::move(profile));
+					if (def.native) {
+						std::regex filter;
+						if (hasRegex) filter = std::string(pattern);
+						m_nativeFilters.insert_or_assign(def.index, std::move(filter));
+					} else if (def.replaced) {
+						m_nativeFilters.erase(def.index);
+					}
 					SpdLogger::info(LogSystem::CONTROLLERS, "{} definition: {}: {}.",
-						m_controllerDefs.count(name) ? "Overriding" : "Controller", name, std::string(profile.description));
-					m_controllerDefs.insert_or_assign(name, Definition{std::move(profile), std::move(filter)});
+						def.replaced ? "Overriding" : "Controller", name, description);
 				}
 			} catch (rust::Error const& e) {
 				throw std::runtime_error(file.string() + ":" + e.what());
@@ -176,19 +177,20 @@ namespace input {
 			return false;
 		}
 
-		Profile const* assign(SourceId source) {
-			auto [it, inserted] = m_assignments.emplace(source, nullptr);
-			if (!inserted) return it->second;
+		void assign(SourceId source) {
 			auto name = m_hw.at(source.type)->getName(static_cast<int>(source.device));
-			for (auto const& [id, def]: m_controllerDefs) {
-				if (def.profile.matches(sourceOf(source)) && std::regex_search(name, def.filter)) {
-					SpdLogger::info(LogSystem::CONTROLLERS, "Controller {} assigned as: {}.", static_cast<unsigned>(source), id);
-					it->second = &def.profile;
-					return it->second;
-				}
+			std::vector<std::size_t> matches;
+			for (auto const& [index, filter]: m_nativeFilters) {
+				if (std::regex_search(name, filter)) matches.push_back(index);
 			}
-			SpdLogger::warn(LogSystem::CONTROLLERS, "Controller {} {} not found in controllers.xml. Please report a bug if this is a game controller.", name, static_cast<unsigned>(source));
-			return nullptr;
+			auto result = m_bindings->assign(sourceOf(source),
+				{reinterpret_cast<std::uint8_t const*>(name.data()), name.size()},
+				{matches.data(), matches.size()});
+			if (result.found) {
+				SpdLogger::info(LogSystem::CONTROLLERS, "Controller {} assigned as: {}.", static_cast<unsigned>(source), std::string(result.name));
+			} else {
+				SpdLogger::warn(LogSystem::CONTROLLERS, "Controller {} {} not found in controllers.xml. Please report a bug if this is a game controller.", name, static_cast<unsigned>(source));
+			}
 		}
 
 		void pushHWEvent(Event const& event) {
@@ -197,9 +199,12 @@ namespace input {
 				if (m_router->direct(input)) logInput(input);
 				return;
 			}
-			auto profile = assign(event.source);
-			if (!profile) return;
-			auto batch = m_router->route(input, *profile);
+			auto batch = m_router->route_device(input, *m_bindings);
+			if (batch.state == SourceState::Unknown) {
+				assign(event.source);
+				batch = m_router->route_device(input, *m_bindings);
+			}
+			if (batch.state == SourceState::Missing) return;
 			for (std::size_t i = 0; i < batch.count; ++i) logInput(batch.events[i]);
 			if (!batch.mapped) SpdLogger::warn(LogSystem::CONTROLLERS, "Controller event {} not mapped.", event);
 			else if (batch.count == 0) SpdLogger::info(LogSystem::CONTROLLERS, "Controller event {} ignored.", event);

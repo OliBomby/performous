@@ -130,8 +130,9 @@ lipo -archs build-mac/cargo/universal/libperformous_core.a
 * Rust translates keyboard, MIDI and joystick events, parses controller
   definitions, maps axes and hats, filters duplicate values, owns player
   event queues and handles device claims, navigation and repeat timing.
-  The host opens hardware, applies ECMAScript regular expressions and
-  passes the claimed queue to the appropriate instrument graph.
+  Rust selects profiles and caches assignments. The host opens hardware,
+  handles the remaining ECMAScript filters and passes the claimed queue
+  to the appropriate instrument graph.
 * Rust controls singing-screen navigation, participation rules, breaks,
   shortcuts, results and outro timing, track levels and lane placement.
   It assigns duet parts to microphones, chooses the visible vocal lines and
@@ -1084,6 +1085,23 @@ Dispatch includes logging. Its p95 varied from 4.3 to 11.6 µs across
 runs for both builds, so this does not establish a tail latency advantage.
 The instrument replay matched 414 sampled menu and gameplay frames and
 their states. All 300 Linux release desktop tests passed.
+
+### Controller profile selection
+
+Rust stores controller definitions, applies overrides in load order,
+matches names in sorted profile order and caches hits and misses per
+source. All shipped joystick patterns run on raw device name bytes in
+Rust. Default-constructed native expressions and custom patterns outside
+the supported subset still use the platform ECMAScript engine. An absent
+pattern and an explicit empty pattern have different behavior.
+
+A Linux desktop harness supplied 111 simulated joystick and MIDI names
+with multiple channels, repeated values, axes and diagonal hats. It ran
+with the shipped configuration and with overrides including a lookahead
+and a backreference. The two configurations matched all 6,142 records
+of device queries, events and navigation, plus 8,887 log lines from the
+original. All 300 Linux desktop tests, nine Rust input tests and Clippy
+passed.
 
 ### Remaining checks
 

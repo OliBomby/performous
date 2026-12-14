@@ -300,3 +300,102 @@ fn disabling_devices_preserves_claims_and_queued_events_on_distinct_channels() {
     assert_eq!(event.time, 500);
     assert_eq!(router.claim(other).unwrap().source, other);
 }
+
+#[test]
+fn shipped_joysticks_match_raw_names_in_profile_name_order() {
+    let mut bindings = bindings();
+    for profile in parse_profiles(include_str!("../data/config/controllers.xml"))
+        .unwrap()
+        .definitions
+    {
+        let expected_native = profile.source == SourceType::MIDI;
+        let definition = bindings.define(profile);
+        assert!(!definition.replaced);
+        assert_eq!(definition.native, expected_native);
+    }
+    for (device, (name, expected)) in [
+        (&b"USB Joystick USB Gamepad"[..], "DANCEPAD_2TECH"),
+        (
+            b"\xffHarmonix Guitar Wireless Xbox",
+            "GUITAR_ROCKBAND_XBOX360",
+        ),
+        (b"Harmonix Guitar X\r Xbox", ""),
+        (b"Harmonix Drum Kit for Xbox", "DRUMS_ROCKBAND_XBOX360"),
+        (b"Harmonix Drum kit for Xbox", "DRUMS_ROCKBAND_XBOX360"),
+        (b"WiseGroup.,Ltd USB Deluxe Dance Mat", "DANCEPAD_GENERIC"),
+        (b"WiseGroupX,Ltd USB Deluxe Dance Mat", ""),
+        (
+            b"Licensed by Sony Computer Entertainment Guitar Hero4 for PlayStation (R) 3",
+            "GUITAR_GUITARHERO4_PS3",
+        ),
+        (b"GuitarHero for Playstation", "GUITAR_GUITARHERO5"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = Source {
+            device: device as u32,
+            ..SOURCE
+        };
+        let assignment = bindings.assign(source, name, &[]);
+        assert_eq!(assignment.found, !expected.is_empty());
+        assert_eq!(assignment.name, expected);
+    }
+}
+
+#[test]
+fn profile_overrides_retain_filter_priority_and_cache_even_misses() {
+    let mut bindings = bindings();
+    let mut profiles = parse_profiles(
+        r#"<controllers><joystick>
+            <controller type="guitar" name="Z"><device regex="Pad"/></controller>
+            <controller type="drumkit" name="A"><device regex="Pad"/></controller>
+            <controller type="dancepad" name="A"><device regex="^Pad(?=1)" min="42"/>
+                <mapping><button hw="0" map="up"/></mapping></controller>
+        </joystick></controllers>"#,
+    )
+    .unwrap()
+    .definitions
+    .into_iter();
+    bindings.define(profiles.next().unwrap());
+    let first = bindings.define(profiles.next().unwrap());
+    let replacement = bindings.define(profiles.next().unwrap());
+    assert_eq!(first.index, replacement.index);
+    assert!(replacement.native && replacement.replaced);
+    let matches = [replacement.index];
+    let mut router = router();
+    assert_eq!(
+        router.route_device(RAW, &bindings).state,
+        SourceState::Unknown
+    );
+    assert_eq!(bindings.assign(SOURCE, b"Pad1", &matches).name, "A");
+    assert_eq!(bindings.assign(SOURCE, b"Other", &[]).name, "A");
+    let batch = router.route_device(RAW, &bindings);
+    assert_eq!(batch.state, SourceState::Assigned);
+    assert_eq!(batch.count, 1);
+    assert_eq!(batch.events[0].device, DevType::DANCEPAD);
+    assert_eq!(batch.events[0].button, DANCEPAD_UP);
+    let outside = Source {
+        device: 41,
+        ..SOURCE
+    };
+    assert_eq!(bindings.assign(outside, b"Pad1", &matches).name, "Z");
+    let unknown = Source {
+        channel: 1,
+        ..SOURCE
+    };
+    assert!(!bindings.assign(unknown, b"Other", &[]).found);
+    assert!(!bindings.assign(unknown, b"Pad1", &matches).found);
+    assert_eq!(
+        router
+            .route_device(
+                InputEvent {
+                    source: unknown,
+                    ..RAW
+                },
+                &bindings
+            )
+            .state,
+        SourceState::Missing
+    );
+}

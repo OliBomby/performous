@@ -76,9 +76,11 @@ The most recent completed changes are as follows.
   callback. The host still determines the native hash iteration order
   and runs aubio on the resulting mono buffer. In `83be57b5` the effect
   bank owns its readers. It releases the bank lock before joining a reader.
-* Instrument event delivery and device claims now happen in the Rust
+* In `22f3876e` instrument event delivery and device claims now happen in the Rust
   input router. Keep queue producers and consumers on the desktop event
   thread. Releasing the last handle lets the next event start a fresh queue.
+  Rust also owns profile selection and assignment caching. Keep the
+  ECMAScript fallback for custom filters and default expressions.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and main loop, screen drawing, song objects
@@ -145,6 +147,8 @@ before use and adapt them to changed interfaces.
 * `bash /tmp/inputcompare` compares instrument queues, navigation and
   device lifetimes. `bash /tmp/compareDevices` times the same workload.
   `bash /tmp/instreplay` checks guitar, drum and dance screens.
+  `bash /tmp/checkmapped` injects hardware names and compares assignments
+  with and without a custom controllers.xml.
 * Keep `git apply --check testing/replays/generate/autoplay.patch` passing
   when changing audio, screens and instrument code. Check formatting,
   test the final desktop and commit coherent increments on this branch.

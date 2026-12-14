@@ -1,5 +1,7 @@
 //! Controller translation, gameplay input and menu navigation.
 //! Hardware timestamps are integer steady-clock nanoseconds.
+mod assignments;
+pub use assignments::{Bindings, bindings};
 mod devices;
 pub use devices::{EventQueue, queue};
 mod keyboard;
@@ -139,7 +141,23 @@ pub mod ffi {
         time: i64,
         repeat: u32,
     }
+    struct Definition {
+        index: usize,
+        native: bool,
+        replaced: bool,
+    }
+    struct Assignment {
+        found: bool,
+        name: String,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum SourceState {
+        Unknown,
+        Missing,
+        Assigned,
+    }
     struct Batch {
+        state: SourceState,
         events: [InputEvent; 7],
         count: usize,
         mapped: bool,
@@ -160,11 +178,15 @@ pub mod ffi {
         fn joystick_axis(raw: i16) -> f64;
         fn midi_note(message: u32) -> MidiNote;
         fn parse_profiles(text: &str) -> Result<Profiles>;
-        fn matches(self: &Profile, source: Source) -> bool;
+        type Bindings;
+        fn bindings() -> Box<Bindings>;
+        fn define(self: &mut Bindings, profile: Profile) -> Definition;
+        fn assign(self: &mut Bindings, source: Source, name: &[u8], native: &[usize])
+        -> Assignment;
 
         type Router;
         fn router() -> Box<Router>;
-        fn route(self: &mut Router, event: InputEvent, profile: &Profile) -> Batch;
+        fn route_device(self: &mut Router, event: InputEvent, bindings: &Bindings) -> Batch;
         fn direct(self: &mut Router, event: &mut InputEvent) -> bool;
         fn process(self: &mut Router, now: i64);
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
@@ -235,15 +257,22 @@ pub fn router() -> Box<Router> {
     Box::default()
 }
 
+impl Batch {
+    fn empty(event: InputEvent, state: SourceState) -> Self {
+        Self {
+            state,
+            events: [event; 7],
+            count: 0,
+            mapped: false,
+        }
+    }
+}
+
 impl Router {
     pub fn route(&mut self, mut event: InputEvent, profile: &Profile) -> Batch {
         event.device = profile.device;
         event.time = event.time.saturating_sub((profile.latency * 1e9) as i64);
-        let mut batch = Batch {
-            events: [event; 7],
-            count: 0,
-            mapped: false,
-        };
+        let mut batch = Batch::empty(event, SourceState::Assigned);
         let Ok(index) = profile.mappings.binary_search_by_key(&event.hw, |m| m.hw) else {
             return batch;
         };
