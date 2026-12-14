@@ -10,10 +10,10 @@
 #include "video.hh"
 #include "playlist.hh"
 #include "menu.hh"
-#include "aubio/aubio.h"
 #include <unordered_map>
 
 class Audio;
+class PreviewBeats;
 class Database;
 class Song;
 class Texture;
@@ -38,7 +38,6 @@ public:
 	void drawCovers(); ///< draw the cover browser
 	Texture& getCover(Song const& song); ///< get appropriate cover image for the song (incl. no cover)
 	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
-	static std::unique_ptr<fvec_t, void(*)(fvec_t*)> previewBeatsBuffer;
 private:
 	void drawInstruments(Dimensions dim) const;
 	void drawMultimedia();
@@ -57,6 +56,8 @@ private:
 	std::unique_ptr<Video> m_video;
 	std::unique_ptr<ThemeSongs> theme;
 	Song::MusicFiles m_playing;
+	SongPtr m_previewSong;
+	std::shared_ptr<PreviewBeats> m_previewBeats;
 	AnimValue m_clock;
 	AnimValue m_idleTimer;
 	TextInput m_search;

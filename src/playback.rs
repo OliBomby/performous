@@ -1,6 +1,8 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
+mod preview;
 mod video;
 use crate::vocals::note_to_frequency;
+pub use preview::{Preview, preview_beats};
 use std::sync::{Condvar, Mutex, MutexGuard};
 pub use video::{Video, rgb_frame, video_queue};
 
@@ -31,6 +33,11 @@ pub mod ffi {
         pixels: Vec<u8>,
     }
     extern "Rust" {
+        type Preview;
+        fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;
+        fn publish(self: &Preview, detected: &[f64], first_period: f64);
+        fn take_beats(self: &Preview) -> Vec<f64>;
+
         type Video;
         fn video_queue(gap: f64) -> Box<Video>;
         fn rgb_frame(width: i32, height: i32, timestamp: f64) -> Result<VideoFrame>;

@@ -191,3 +191,31 @@ fn video_seeks_replace_queued_frames_and_cancel_pending_writes() {
         assert_eq!(reader.join().unwrap().action, Action::Stop);
     });
 }
+
+#[test]
+fn preview_beats_are_delivered_once_to_the_originating_song() {
+    use performous_core::playback::preview_beats;
+    let first = preview_beats(5.0, false);
+    let next = preview_beats(30.0, true);
+    std::thread::scope(|scope| {
+        scope.spawn(|| first.publish(&[1.5, 2.0], 0.5));
+        scope.spawn(|| next.publish(&[1.5, 2.0], 0.5));
+    });
+    assert_eq!(first.take_beats(), [5.5, 6.0, 6.5, 7.0]);
+    assert_eq!(next.take_beats(), [31.5, 32.0]);
+    assert!(first.take_beats().is_empty());
+    first.publish(&[1.5, 2.0], 0.5);
+    assert_eq!(first.take_beats(), [6.5, 7.0]);
+}
+
+#[test]
+fn preview_rejects_bad_detector_values_and_unbounded_extrapolation() {
+    use performous_core::playback::preview_beats;
+    let p = preview_beats(f64::NAN, false);
+    p.publish(&[f64::NAN, f64::INFINITY], 0.0);
+    assert!(p.take_beats().is_empty());
+    p.publish(&[1.0], 1e-12);
+    let beats = p.take_beats();
+    assert!(beats.len() <= 2_160_128 / 768 + 1);
+    assert_eq!(beats.last(), Some(&1.0));
+}

@@ -73,6 +73,18 @@ struct Device {
 extern int getBackend();
 class ConfigItem;
 
+/// The detector belongs to one preview stream. Only the audio callback
+/// uses aubio, and only the UI drains the resulting Rust timeline.
+class PreviewBeats {
+public:
+	PreviewBeats(double start, bool hasBeats);
+	void analyze(AudioBuffer& buffer);
+	rust::Vec<double> take() const { return m_timeline->take_beats(); }
+private:
+	std::unique_ptr<aubio_tempo_t, decltype(&del_aubio_tempo)> m_tempo;
+	rust::Box<playback::Preview> m_timeline;
+};
+
 /** @short High level audio playback API **/
 class Audio {
 	friend int getBackend();
@@ -80,7 +92,6 @@ class Audio {
 	std::unique_ptr<Impl> self;
 	friend class ScreenSongs;
 	friend class Music;
-	static std::recursive_mutex aubio_mutex;
   public:
 	typedef std::map<std::string, fs::path> Files;
 	static ConfigItem& backendConfig();
@@ -100,7 +111,7 @@ class Audio {
 	 */
 	void playMusic(Game&, fs::path const& filename, bool preview = false, double fadeTime = 0.5, double startPos = 0.0);
 	/** Plays a list of songs **/
-	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0);
+	void playMusic(Game&, Files const& filenames, bool preview = false, double fadeTime = 0.5, double startPos = 0.0, std::shared_ptr<PreviewBeats> beats = {});
 	/** Loads/plays/unloads a sample **/
 	void loadSample(std::string const& streamId, fs::path const& filename);
 	void playSample(std::string const& streamId);
@@ -138,9 +149,6 @@ class Audio {
 	void streamBend(std::string track, double pitchFactor);
 	/** Get sample rate */
 	static float getSR() { return 48000.0f; }
-	static unsigned aubio_hop_size;
-	static unsigned aubio_win_size;
-	static std::unique_ptr<aubio_tempo_t, void(*)(aubio_tempo_t*)> aubioTempo;
 };
 
 class Music {
@@ -165,7 +173,7 @@ class Music {
 	double fadeLevel = 0.0;
 	double fadeRate = 0.0;
 	std::vector<float> mixbuf;
-	Music(Game&, Audio::Files const& files, unsigned int sr, bool preview);
+	Music(Audio::Files const& files, unsigned int sr, bool preview, std::shared_ptr<PreviewBeats> beats);
 	/// Sums the stream to output sample range, returns true if the stream still has audio left afterwards.
 	bool operator()(float* begin, float* end);
 	void seek(double time) {
@@ -181,5 +189,5 @@ class Music {
 	void trackPitchBend(std::string const& name, double pitchFactor);
 
   private:
-	Game& m_game;
+	std::shared_ptr<PreviewBeats> m_beats;
 };

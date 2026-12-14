@@ -14,8 +14,6 @@
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
 
-#include "aubio/aubio.h"
-
 #include <iostream>
 #include <iomanip>
 #include <mutex>
@@ -67,6 +65,8 @@ void ScreenSongs::exit() {
 	m_songbg_default.reset();
 	m_songbg_ground.reset();
 	m_playing.clear();
+	m_previewSong.reset();
+	m_previewBeats.reset();
 }
 
 namespace {
@@ -153,6 +153,10 @@ void ScreenSongs::manageEvent(SDL_Event event) {
 
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker.jukebox);
+	if (m_previewBeats) {
+		auto beats = m_previewBeats->take();
+		m_previewSong->beats.insert(m_previewSong->beats.end(), beats.begin(), beats.end());
+	}
 	if (m_idleTimer.get() < 0.3) return;  // Only update when the user gives us a break
 	m_songs.update(); // Poll for new songs
 	bool songChange = false;  // Do we need to switch songs?
@@ -175,17 +179,17 @@ void ScreenSongs::update() {
 	if (m_playing != music) songChange = true;
 	// Switch songs if needed, only when the user is not browsing for a moment
 	if (!songChange) return;
-	ScreenSongs::previewBeatsBuffer.reset(new_fvec(1));
-	{
-	std::lock_guard<std::recursive_mutex> l(Audio::aubio_mutex);
-	Audio::aubioTempo.reset(new_aubio_tempo("default", Audio::aubio_win_size, Audio::aubio_hop_size, static_cast<uint_t>(Audio::getSR())));
-	}
 	if (song && song->hasControllers()) { song->loadNotes(); } // Needed for BPM info.
 	m_playing = music;
 	// Clear the old content and load new content if available
 	m_songbg.reset(); m_video.reset();
 	double pstart = (!m_picker.jukebox && song ? song->getPreviewStart() : 0.0);
-	m_audio.playMusic(getGame(), music, true, 1.0, pstart);
+	m_previewSong = song;
+	m_previewBeats.reset();
+	if (song && pstart > 0.0 && !song->hasControllers()) {
+		m_previewBeats = std::make_shared<PreviewBeats>(pstart, !song->beats.empty());
+	}
+	m_audio.playMusic(getGame(), music, true, 1.0, pstart, m_previewBeats);
 	if (song) {
 		fs::path const& background = song->background.empty() ? song->cover : song->background;
 		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(background); } catch (std::exception const&) {}
@@ -519,8 +523,6 @@ void ScreenSongs::drawMenu() {
 	}
 	m_menu.dimensions.stretch(w, h);
 }
-
-std::unique_ptr<fvec_t, void(*)(fvec_t*)> ScreenSongs::previewBeatsBuffer = std::unique_ptr<fvec_t, void(*)(fvec_t*)>(new_fvec(1), [](fvec_t* p){del_fvec(p);});
 
 void ScreenSongs::createPlaylistMenu() {
 	m_menu.clear();

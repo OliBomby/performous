@@ -4,10 +4,8 @@
 #include "configuration.hh"
 #include "libda/portaudio.hpp"
 #include "log.hh"
-#include "screen_songs.hh"
 #include "game.hh"
 #include "analyzer.hh"
-#include "songs.hh"
 #include "util.hh"
 
 #include "aubio/aubio.h"
@@ -117,8 +115,8 @@ Seconds AudioClock::pos() const {
 	return pos_internal(Clock::now());
 }
 
-Music::Music(Game& game, Audio::Files const& files, unsigned int sr, bool preview)
-: srate(sr), m_preview(preview), m_game(game) {
+Music::Music(Audio::Files const& files, unsigned int sr, bool preview, std::shared_ptr<PreviewBeats> beats)
+: srate(sr), m_preview(preview), m_beats(std::move(beats)) {
 	for (auto const& tf /* trackname-filename pair */: files) {
 		if (tf.second.empty()) continue; // Skip tracks with no filenames; FIXME: Why do we even have those here, shouldn't they be eliminated earlier?
 		tracks.emplace(tf.first, std::make_unique<Track>(tf.second, sr));
@@ -126,23 +124,31 @@ Music::Music(Game& game, Audio::Files const& files, unsigned int sr, bool previe
 	suppressCenterChannel = config["audio/suppress_center_channel"].b();
 }
 
-unsigned Audio::aubio_win_size = 1536;
-unsigned Audio::aubio_hop_size = 768;
+namespace {
+	constexpr uint_t previewHop = 768;
+	constexpr uint_t previewWindow = 1536;
+}
 
-std::unique_ptr<aubio_tempo_t, void(*)(aubio_tempo_t*)> Audio::aubioTempo =
-					std::unique_ptr<aubio_tempo_t, void(*)(aubio_tempo_t*)>(
-						new_aubio_tempo(
-							"default",
-							Audio::aubio_win_size,
-							Audio::aubio_hop_size,
-							static_cast<uint_t>(Audio::getSR())),[](aubio_tempo_t* p) {
-							if (p != nullptr) {
-								del_aubio_tempo(p);
-								}
-							}
-					);
+PreviewBeats::PreviewBeats(double start, bool hasBeats)
+: m_tempo(new_aubio_tempo("default", previewWindow, previewHop, static_cast<uint_t>(Audio::getSR())), &del_aubio_tempo),
+  m_timeline(playback::preview_beats(start, hasBeats)) {}
 
-std::recursive_mutex Audio::aubio_mutex;
+void PreviewBeats::analyze(AudioBuffer& buffer) {
+	if (!m_tempo) return;
+	auto samples = buffer.makePreviewBuffer();
+	smpl_t value = 0.0f;
+	fvec_t result{1, &value};
+	std::vector<double> detected;
+	double firstPeriod = 0.0;
+	for (std::size_t offset = 0; offset + previewHop <= samples->length; offset += previewHop) {
+		fvec_t input{previewHop, samples->data + offset};
+		aubio_tempo_do(m_tempo.get(), &input, &result);
+		if (value == 0) continue;
+		if (detected.empty()) firstPeriod = aubio_tempo_get_period_s(m_tempo.get());
+		detected.push_back(aubio_tempo_get_last_s(m_tempo.get()));
+	}
+	m_timeline->publish({detected.data(), detected.size()}, firstPeriod);
+}
 
 bool Music::operator()(float* begin, float* end) {
 	auto samples = static_cast<std::size_t>(end - begin);
@@ -165,53 +171,18 @@ double Music::duration() const {
 }
 
 bool Music::prepare() {
-	bool ready = true;
 	for (auto& kv: tracks) {
 		auto& audioBuffer = kv.second->audioBuffer;
-		if (audioBuffer.prepare(m_pos)) {
-			if (kv.first == "background" && m_preview && m_pos > 0) {
-				auto previewSamples = audioBuffer.makePreviewBuffer();
-				fvec_t* previewBeats = ScreenSongs::previewBeatsBuffer.get();
-				intptr_t readptr = 0;
-				fvec_t tempoSample{Audio::aubio_hop_size, nullptr};
-				std::lock_guard<std::recursive_mutex> l(Audio::aubio_mutex);
-				ScreenSongs* sSongs = dynamic_cast<ScreenSongs*>(m_game.getScreen("Songs"));
-				if (!sSongs || !previewBeats || !Audio::aubioTempo || !sSongs->getSongs().currentPtr()) return false;
-				double pstart = sSongs->getSongs().currentPtr()->getPreviewStart();
-				pstart = (std::isnan(pstart) ? 0.0 : pstart);
-				double first_period = 0.0, first_beat = 0.0;
-				std::vector<double> extra_beats;
-				Song::Beats& beats = sSongs->getSongs().currentPtr()->beats;
-				if (!sSongs->getSongs().currentPtr()->hasControllers()) {
-				while ((readptr + Audio::aubio_hop_size) <= previewSamples->length) {
-					tempoSample.data = &previewSamples->data[readptr];
-					aubio_tempo_do(Audio::aubioTempo.get(), &tempoSample, previewBeats);
-					if (previewBeats->data[0] != 0) {
-						double beatSecs = aubio_tempo_get_last_s(Audio::aubioTempo.get());
-							if (beats.empty()) { // Store time and period of first detected beat.
-								first_beat = beatSecs;
-								first_period = aubio_tempo_get_period_s(Audio::aubioTempo.get());
-							}
-						beats.push_back(beatSecs + pstart);
-					}
-					readptr += Audio::aubio_hop_size;
-				}
-					if (!beats.empty()) {
-						double newBeat = first_beat - first_period;
-						while (newBeat > 0.02 && first_period > 0.0 && newBeat - first_period < newBeat) {
-							extra_beats.push_back(newBeat + pstart);
-							newBeat -= first_period;
-						}
-						beats.insert(beats.begin(),extra_beats.rbegin(),extra_beats.rend());
-					}
-				}
+		if (!audioBuffer.prepare(m_pos)) return false;
+		if (kv.first == "background" && m_preview && m_pos > 0 && m_beats) {
+			try {
+				m_beats->analyze(audioBuffer);
+			} catch (std::exception const& e) {
+				SpdLogger::warn(LogSystem::AUDIO, "Preview analysis failed: {}", e.what());
 			}
-		continue;  // Buffering done
 		}
-		ready = false;  // Need to wait for buffering
-		break;
 	}
-	return ready;
+	return true;
 }
 
 void Music::trackFade(std::string const& name, double fadeLevel) {
@@ -537,8 +508,6 @@ struct Audio::Impl {
 };
 
 Audio::Audio() {
-	aubio_tempo_set_silence(Audio::aubioTempo.get(), -50.0f);
-	aubio_tempo_set_threshold(Audio::aubioTempo.get(), 0.4f);
 	populateBackends(portaudio::AudioBackends().getBackends());
 	self = std::make_unique<Impl>();
 }
@@ -588,9 +557,9 @@ void Audio::unloadSample(std::string const& streamId) {
 	self->output.samples.erase(streamId);
 }
 
-void Audio::playMusic(Game& game, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
+void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos, std::shared_ptr<PreviewBeats> beats) {
 	Output& o = self->output;
-	auto m = std::make_unique<Music>(game, filenames, getSR(), preview);
+	auto m = std::make_unique<Music>(filenames, getSR(), preview, std::move(beats));
 	m->seek(startPos);
 	m->fadeRate = 1.0 / getSR() / fadeTime;
 	// Format debug message
