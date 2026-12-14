@@ -2,8 +2,10 @@
 //! deliver its pixels to a later texture, including one with the same filename.
 mod camera;
 mod geometry;
+mod mesh;
 pub use camera::{Camera, camera};
 use ffi::{Format, Load, Raster};
+pub use mesh::load_obj;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
@@ -55,7 +57,6 @@ pub mod ffi {
         vertices: [Vertex; 4],
         repeating: bool,
     }
-    impl Vec<Vertex> {}
 
     #[namespace = "pix"]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -90,6 +91,7 @@ pub mod ffi {
         fn top(self: &Layout, virtual_height: f32) -> f32;
         fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
 
+        fn load_obj(filename: &[u8], scale: f32, out: &mut Vec<Vertex>) -> Result<()>;
         type Camera;
         fn camera() -> Box<Camera>;
         fn pause(self: &Camera, paused: bool);

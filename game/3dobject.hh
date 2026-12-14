@@ -5,9 +5,6 @@
 #include <memory>
 #include <string>
 
-// TODO: Exception handling
-// TODO: Texture loading
-
 class Texture;
 class Window;
 
@@ -29,8 +26,6 @@ class Object3d {
 	void draw(Window&, float x, float y, float z = 0.0f, float s = 1.0f);
 
   private:
-	/// load a Wavefront .obj 3d object file
-	void loadWavefrontObj(fs::path const& filepath, float scale = 1.0f);
-	glutil::VertexArray m_va;
+	rust::Vec<textures::Vertex> m_vertices;
 	std::unique_ptr<Texture> m_texture; /// texture
 };
