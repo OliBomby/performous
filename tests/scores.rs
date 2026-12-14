@@ -228,3 +228,149 @@ fn results_keep_the_visible_track_and_the_difficulty_until_player_entry() {
     assert_eq!(board.rows().len(), 1);
     assert_eq!(board.rows()[0].bar.x, 0.);
 }
+
+#[test]
+fn score_history_preserves_join_order_and_the_original_query_limit() {
+    let mut scores = scores::history();
+    for (score, player, level, track) in [
+        (5000, 1, 0, "Vocals"),
+        (6000, 3, 0, "Bass"),
+        (5000, 2, 0, "Vocals"),
+        (9000, 1, 1, "Vocals"),
+    ] {
+        scores
+            .insert(
+                Entry {
+                    level,
+                    track: track.into(),
+                    ..entry(score, player)
+                },
+                2000,
+            )
+            .unwrap();
+    }
+    assert!(scores.for_song(1, 0).is_empty());
+    assert_eq!(scores.top(0, 0), 6000);
+    let all: Vec<_> = scores
+        .for_song(0, 0)
+        .iter()
+        .map(|&i| scores.entries()[i].player)
+        .collect();
+    assert_eq!(all, [3, 1, 2]);
+    let filter = Filter {
+        by_player: true,
+        player: 1,
+        by_song: true,
+        ..Default::default()
+    };
+    assert_eq!(scores.query(filter, "Vocals"), [0]);
+    assert_eq!(scores.query(Filter::default(), ""), [1, 0, 2]);
+    assert!(
+        scores
+            .query(
+                Filter {
+                    maximum: 1,
+                    ..Default::default()
+                },
+                ""
+            )
+            .is_empty()
+    );
+    assert_eq!(
+        scores.query(
+            Filter {
+                by_song: true,
+                maximum: 3,
+                ..Default::default()
+            },
+            ""
+        ),
+        [1, 0]
+    );
+}
+
+#[test]
+fn stored_score_fields_survive_xml_round_trip() {
+    use performous_core::database::{decode, ffi::Records};
+    let mut scores = scores::history();
+    scores
+        .insert(
+            Entry {
+                song: 12,
+                level: 0,
+                timestamp: 4567,
+                track: "夏 & Rock".into(),
+                ..entry(3000, 42)
+            },
+            2000,
+        )
+        .unwrap();
+    scores
+        .insert(
+            Entry {
+                song: 12,
+                level: 0,
+                track: "Vocals".into(),
+                ..entry(2000, 2)
+            },
+            2000,
+        )
+        .unwrap();
+    let records = Records {
+        scores: scores.saved_scores(),
+        ..Default::default()
+    };
+    let decoded = decode(&records.xml().unwrap()).unwrap();
+    let mut loaded = scores::history();
+    loaded.restore(decoded.scores, 2000).unwrap();
+    assert_eq!(loaded.for_song(12, 0), [0, 1]);
+    assert_eq!(loaded.entries(), records.scores);
+}
+
+#[test]
+fn invalid_and_below_minimum_results_are_not_stored() {
+    let mut scores = scores::history();
+    assert!(scores.insert(entry(10001, 1), 2000).is_err());
+    assert!(
+        scores
+            .insert(
+                Entry {
+                    track: String::new(),
+                    ..entry(5000, 1)
+                },
+                2000
+            )
+            .is_err()
+    );
+    scores.insert(entry(1999, 1), 2000).unwrap();
+    assert!(scores.entries().is_empty());
+}
+
+#[test]
+fn ranking_and_saving_use_the_same_difficulty_and_player() {
+    let mut history = scores::history();
+    let mut board = scores::board();
+    board.instrument(5000, DevType::GUITAR, "Bass Hard".into(), "Bass");
+    board.instrument(5000, DevType::GUITAR, "Bass Easy".into(), "Bass");
+    board.rank();
+    let hard = &board.rows()[0];
+    assert!(!hard.eligible(&history, 12, 1, 5001).unwrap());
+    for id in 1..=16 {
+        assert!(hard.eligible(&history, 12, 1, 2000).unwrap());
+        hard.record(&mut history, id, 12, 1, 2000).unwrap();
+    }
+    assert!(!hard.eligible(&history, 12, 1, 2000).unwrap());
+    hard.record(&mut history, 17, 12, 1, 2000).unwrap();
+    assert_eq!(history.entries().len(), 16);
+    assert!(hard.eligible(&history, 12, 0, 2000).unwrap());
+    board.advance();
+    let easy = &board.rows()[0];
+    assert!(easy.eligible(&history, 12, 1, 2000).unwrap());
+    easy.record(&mut history, 42, 12, 1, 2000).unwrap();
+    let entry = &history.entries()[16];
+    assert_eq!(entry.player, 42);
+    assert_eq!(entry.track, "Bass Easy");
+    assert_eq!(entry.score, 5000);
+    assert!(entry.timestamp > 0);
+    assert_eq!(history.for_song(12, 1).len(), 17);
+}

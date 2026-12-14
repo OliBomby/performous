@@ -88,16 +88,21 @@ pub mod ffi {
         fn entries(self: &History) -> &[Entry];
         fn restore(self: &mut History, scores: Vec<Entry>, minimum: u32) -> Result<()>;
         fn saved_scores(self: &History) -> Vec<Entry>;
-        fn qualifies(
-            self: &History,
-            score: u32,
+        fn eligible(
+            self: &Placement,
+            history: &History,
             song: u32,
             level: u16,
-            track: &str,
             minimum: u32,
         ) -> Result<bool>;
-        fn insert(self: &mut History, item: Entry, minimum: u32) -> Result<()>;
-        fn query(self: &History, filter: Filter, track: &str) -> Vec<usize>;
+        fn record(
+            self: &Placement,
+            history: &mut History,
+            player: u32,
+            song: u32,
+            level: u16,
+            minimum: u32,
+        ) -> Result<()>;
         fn for_song(self: &History, song: u32, level: u16) -> &[usize];
         fn top(self: &History, song: u32, level: u16) -> u32;
         fn active(score: u32, category: Category) -> bool;

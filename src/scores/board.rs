@@ -1,7 +1,7 @@
 //! Final results are shared by the score window and the player entry screen.
 //! Keep the difficulty in the stored track and show its short label on the bar.
-use super::ffi::{Award, Category, Placement};
-use super::{active, award, bar};
+use super::ffi::{Award, Category, Entry, Placement};
+use super::{History, active, award, bar};
 use crate::input::ffi::DevType;
 use crate::playback::Singers;
 use crate::vocals::ffi::StarColor;
@@ -96,5 +96,45 @@ impl Board {
         if self.next < self.rows.len() {
             self.next += 1;
         }
+    }
+}
+
+impl Placement {
+    pub fn eligible(
+        &self,
+        history: &History,
+        song: u32,
+        level: u16,
+        minimum: u32,
+    ) -> Result<bool, String> {
+        history.qualifies(self.score, song, level, &self.track, minimum)
+    }
+
+    /// Check the cutoff again at entry time. An earlier player may have
+    /// taken the last qualifying place since the results were displayed.
+    pub fn record(
+        &self,
+        history: &mut History,
+        player: u32,
+        song: u32,
+        level: u16,
+        minimum: u32,
+    ) -> Result<(), String> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let timestamp = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(age) => age.as_secs() as i64,
+            Err(error) => -(error.duration().as_secs() as i64),
+        };
+        history.insert(
+            Entry {
+                player,
+                song,
+                level,
+                timestamp,
+                track: self.track.clone(),
+                score: self.score,
+            },
+            minimum,
+        )
     }
 }
