@@ -249,19 +249,6 @@ void jstestLoop() {
 	return;
 }
 
-static std::string argumentText(cli::Argument const& arg) {
-	return {arg.bytes.begin(), arg.bytes.end()};
-}
-
-static void confOverride(rust::Vec<cli::Argument> const& values, std::string const& name) {
-	if (values.empty()) return;
-	auto& sl = config[name].sl();
-	sl.clear();
-	for (auto const& value: values) sl.emplace_back(argumentText(value));
-}
-
-void outputOptionalFeatureStatus();
-
 // Fatal error handling: an error popup for users AND a full stack trace for developers.
 //
 // main() deliberately has no top-level try/catch. Catching an exception in main() means the
@@ -333,6 +320,67 @@ void outputOptionalFeatureStatus();
 	std::abort(); // Not exit(): abort keeps the stack intact for the debugger / core dump.
 }
 
+// Device enumeration during configuration needs PortAudio. Keep the native
+// objects alive through the final game callback, then release them in reverse
+// order. On Windows the console already exists when logging starts.
+class NativeApplication final : public cli::Application {
+	std::optional<portaudio::Init> audioSystem;
+	std::optional<SpdLogger> logger;
+#if !BOOST_OS_WINDOWS
+	std::optional<Platform> platform;
+#endif
+
+	static std::string text(rust::Slice<std::uint8_t const> bytes) {
+		return {bytes.begin(), bytes.end()};
+	}
+
+public:
+	void print(bool error, rust::Slice<std::uint8_t const> bytes) noexcept override {
+		auto& out = error ? std::cerr : std::cout;
+		out.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		out.flush();
+	}
+
+	bool initialize(rust::Slice<std::uint8_t const> level) noexcept override {
+		auto consoleLevel = logging::level(UnicodeUtil::toUpper(text(level)));
+		try {
+			audioSystem.emplace();
+		} catch (portaudio::Error const& e) {
+			std::cerr << e.what() << " (" << e.code() << ')' << std::endl;
+			return false;
+		}
+		PathCache::pathBootstrap();
+		logger.emplace(consoleLevel);
+#if !BOOST_OS_WINDOWS
+		platform.emplace();
+#endif
+		return true;
+	}
+
+	cli::Features features() const noexcept override {
+		return {input::Hardware::midiEnabled(), Webcam::enabled(), WebServer::enabled()};
+	}
+
+	void configure() noexcept override {
+		readConfig();
+		SpdLogger::toggleProfilerLogger();
+	}
+
+	void audio_help(rust::Str usage) noexcept override {
+		Audio audio;
+		std::cout << portaudio::AudioBackends().dump() << std::string(usage) << std::flush;
+	}
+
+	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {
+		auto& list = config[std::string(name)].sl();
+		list.clear();
+		for (auto const& value: values) list.emplace_back(value.bytes.begin(), value.bytes.end());
+	}
+
+	void joystick_test() noexcept override { jstestLoop(); }
+	void play(rust::Slice<std::uint8_t const> songlist) noexcept override { mainLoop(text(songlist)); }
+};
+
 int main(int argc, char** argv) {
 	// Installed first so that it covers everything below. See fatalErrorHandler() for why we
 	// use this instead of wrapping main() in a try/catch.
@@ -348,80 +396,6 @@ int main(int argc, char** argv) {
 		auto bytes = reinterpret_cast<std::uint8_t const*>(argv[i]);
 		args.push_back(cli::argument({bytes, std::strlen(argv[i])}));
 	}
-	auto options = cli::parse(std::move(args));
-	if (!options.diagnostic.empty())
-		std::cerr.write(reinterpret_cast<char const*>(options.diagnostic.data()), static_cast<std::streamsize>(options.diagnostic.size()));
-	if (options.failed) return EXIT_FAILURE;
-	if (options.version) {
-		std::cout << PACKAGE " " VERSION << std::endl;
-		return EXIT_SUCCESS;
-	}
-	if (options.help) {
-		std::cout << std::string(cli::usage()) << std::flush;
-		return EXIT_SUCCESS;
-	}
-	auto levelEnum = logging::level(UnicodeUtil::toUpper(argumentText(options.log)));
-	// Configuration queries the host APIs. Keep PortAudio alive until after
-	// the game shuts down, but handle unavailable audio before creating it.
-	std::optional<portaudio::Init> audioSystem;
-	try {
-		audioSystem.emplace();
-	} catch (portaudio::Error const& e) {
-		std::cerr << e.what() << " (" << e.code() << ')' << std::endl;
-		return EXIT_FAILURE;
-	}
-	PathCache::pathBootstrap();
-	SpdLogger spdLogger(levelEnum);
-#if !BOOST_OS_WINDOWS
-	Platform platform;
-#endif
-	// No try/catch here on purpose: uncaught exceptions go to fatalErrorHandler().
-	outputOptionalFeatureStatus();
-
-	readConfig();
-	SpdLogger::toggleProfilerLogger();
-
-	if (options.audiohelp) {
-		SpdLogger::notice(LogSystem::LOGGER, "Starting the audio subsystem for audiohelp (errors printed on console may be ignored).");
-		Audio audio;
-		// Print the devices
-		std::cout << portaudio::AudioBackends().dump();
-		std::cout << std::string(cli::audio_usage()) << std::flush;
-		return EXIT_SUCCESS;
-	}
-	// Override XML config for options that were specified from commandline or performous.conf
-	confOverride(options.folders, "paths/songs");
-	confOverride(options.devices, "audio/devices");
-	if (options.jstest) { // Joystick test program
-		SpdLogger::info(LogSystem::CONTROLLERS, 
-			"Starting jstest input test utility.\n"
-			"Joystick utility - Touch your joystick to see buttons here\n"
-			"Hit ESC (window focused) to quit"
-		);
-		jstestLoop();
-		SpdLogger::info(LogSystem::LOGGER, "Exiting normally.");
-		return EXIT_SUCCESS;
-	}
-	// Run the game init and main loop
-	mainLoop(argumentText(options.songlist));
-	SpdLogger::info(LogSystem::LOGGER, "Exiting normally.");
-	return EXIT_SUCCESS; // Do not remove. SDL_Main (which this function is called on some platforms) needs return statement.
-}
-
-void outputOptionalFeatureStatus() {
-	SpdLogger::notice(LogSystem::LOGGER,
-		fmt::runtime(
-			"{0} {1} starting...\n"
-			"{5}Internationalization:     Enabled.\n"
-			"{5}MIDI Hardware I/O:        {2}.\n"
-			"{5}Webcam support:           {3}.\n"
-			"{5}Webserver support:        {4}.\n"
-		),
-		PACKAGE,
-		VERSION,
-		input::Hardware::midiEnabled() ? "Enabled" : "Disabled",
-		Webcam::enabled() ? "Enabled" : "Disabled",
-		WebServer::enabled() ? "Enabled" : "Disabled",
-		SpdLogger::newLineDec
-	);
+	NativeApplication app;
+	return cli::launch(app, std::move(args), PACKAGE, VERSION) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

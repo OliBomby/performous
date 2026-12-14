@@ -1,0 +1,134 @@
+use super::{
+    audio_usage,
+    ffi::{Application, Argument, Options},
+    parse, usage,
+};
+use crate::logging::{
+    self,
+    ffi::{Level, System},
+};
+
+use std::pin::Pin;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Exit {
+    Failure,
+    Print(String),
+}
+
+fn early_exit(options: &Options, package: &str, version: &str) -> Option<Exit> {
+    if options.failed {
+        Some(Exit::Failure)
+    } else if options.version {
+        Some(Exit::Print(format!("{package} {version}\n")))
+    } else if options.help {
+        Some(Exit::Print(usage().to_owned()))
+    } else {
+        None
+    }
+}
+
+fn feature_report(package: &str, version: &str, midi: bool, webcam: bool, server: bool) -> String {
+    let state = |flag| if flag { "Enabled" } else { "Disabled" };
+    format!(
+        "{package} {version} starting...\n\
+        {0}Internationalization:     Enabled.\n\
+        {0}MIDI Hardware I/O:        {1}.\n\
+        {0}Webcam support:           {2}.\n\
+        {0}Webserver support:        {3}.\n",
+        "             └---",
+        state(midi),
+        state(webcam),
+        state(server)
+    )
+}
+
+pub(super) fn launch(
+    mut app: Pin<&mut Application>,
+    args: Vec<Argument>,
+    package: &str,
+    version: &str,
+) -> bool {
+    let options = parse(args);
+    if !options.diagnostic.is_empty() {
+        app.as_mut().print(true, &options.diagnostic);
+    }
+    if let Some(exit) = early_exit(&options, package, version) {
+        return match exit {
+            Exit::Failure => false,
+            Exit::Print(message) => {
+                app.as_mut().print(false, message.as_bytes());
+                true
+            }
+        };
+    }
+    if !app.as_mut().initialize(&options.log.bytes) {
+        return false;
+    }
+    let features = app.features();
+    let report = feature_report(
+        package,
+        version,
+        features.midi,
+        features.webcam,
+        features.server,
+    );
+    logging::record(System::LOGGER, Level::Notice, report.as_bytes());
+    app.as_mut().configure();
+    if options.audiohelp {
+        let message = b"Starting the audio subsystem for audiohelp (errors printed on console may be ignored).";
+        logging::record(System::LOGGER, Level::Notice, message);
+        app.audio_help(audio_usage());
+        return true;
+    }
+    for (name, list) in [
+        ("paths/songs", options.folders),
+        ("audio/devices", options.devices),
+    ] {
+        if !list.is_empty() {
+            app.as_mut().override_list(name, &list);
+        }
+    }
+    if options.jstest {
+        let message = concat!(
+            "Starting jstest input test utility.\n",
+            "Joystick utility - Touch your joystick to see buttons here\n",
+            "Hit ESC (window focused) to quit",
+        );
+        logging::record(System::CONTROLLERS, Level::Info, message.as_bytes());
+        app.joystick_test();
+    } else {
+        app.play(&options.songlist.bytes);
+    }
+    logging::record(System::LOGGER, Level::Info, b"Exiting normally.");
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::argument;
+
+    #[test]
+    fn early_exits_do_not_create_audio_or_load_configuration() {
+        for (args, expected) in [
+            (
+                vec!["--help", "--version", "--jstest"],
+                Exit::Print("Game v\n".into()),
+            ),
+            (vec!["--help", "--audiohelp"], Exit::Print(usage().into())),
+            (vec!["--audio", "-v"], Exit::Failure),
+        ] {
+            let options = parse(args.iter().map(|arg| argument(arg.as_bytes())).collect());
+            assert_eq!(early_exit(&options, "Game", "v"), Some(expected));
+        }
+    }
+
+    #[test]
+    fn optional_features_keep_the_startup_log_alignment() {
+        assert_eq!(
+            feature_report("Performous", "1.3.1", true, false, true),
+            "Performous 1.3.1 starting...\n             └---Internationalization:     Enabled.\n             └---MIDI Hardware I/O:        Enabled.\n             └---Webcam support:           Disabled.\n             └---Webserver support:        Enabled.\n"
+        );
+    }
+}

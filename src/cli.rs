@@ -1,6 +1,8 @@
 //! Desktop command line. Preserve Boost.Program_options short groups, unique
 //! long prefixes, composing device and path lists, and diagnostic precedence.
 use ffi::{Argument, Options};
+mod launch;
+use launch::launch;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "cli")]
@@ -29,15 +31,40 @@ pub mod ffi {
         axis: u8,
         value: i16,
     }
+    struct Features {
+        midi: bool,
+        webcam: bool,
+        server: bool,
+    }
+
+    // SAFETY: the application remains pinned for the synchronous launch.
+    // Platform calls consume the argument views before returning and never
+    // propagate C++ exceptions through Rust.
+    unsafe extern "C++" {
+        include!("application.hh");
+        type Application;
+        fn print(self: Pin<&mut Application>, error: bool, bytes: &[u8]);
+        fn initialize(self: Pin<&mut Application>, level: &[u8]) -> bool;
+        fn features(self: &Application) -> Features;
+        fn configure(self: Pin<&mut Application>);
+        fn audio_help(self: Pin<&mut Application>, usage: &str);
+        fn override_list(self: Pin<&mut Application>, name: &str, values: &[Argument]);
+        fn joystick_test(self: Pin<&mut Application>);
+        fn play(self: Pin<&mut Application>, songlist: &[u8]);
+    }
+
     extern "Rust" {
+        fn launch(
+            app: Pin<&mut Application>,
+            args: Vec<Argument>,
+            package: &str,
+            version: &str,
+        ) -> bool;
         fn keycode(code: i32, name: &str, mods: u16) -> String;
         fn button(device: i32, button: u8, state: u8) -> String;
         fn motion(self: &mut JoystickTest, device: i32, axis: u8, value: i16) -> String;
         fn hat(device: i32, hat: u8, value: u8) -> String;
         fn argument(value: &[u8]) -> Argument;
-        fn parse(args: Vec<Argument>) -> Options;
-        fn usage() -> &'static str;
-        fn audio_usage() -> &'static str;
     }
 }
 
