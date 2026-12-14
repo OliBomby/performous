@@ -50,7 +50,6 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
 
 	m_popupText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_popup_text.svg"), config["graphic/text_lod"].f());
 	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
-	for (auto& elem: m_pressed) elem = false;
 }
 
 InstrumentGraph::~InstrumentGraph() = default;  // For destruction of unique_ptrs (only forward-declared in header)
@@ -220,22 +219,6 @@ void InstrumentGraph::handleCountdown(double time, double beginTime) {
 		  Color(0.0f, 0.0f, 1.0f), 2.0f, m_popupText.get()));
 		  --m_countdown;
 	}
-}
-
-Color const& InstrumentGraph::color(unsigned fret) const {
-	static Color fretColors[5] = {
-		Color(0.0f, 0.9f, 0.0f),
-		Color(0.9f, 0.0f, 0.0f),
-		Color(0.9f, 0.9f, 0.0f),
-		Color(0.0f, 0.0f, 1.0f),
-		Color(0.9f, 0.4f, 0.0f)
-	};
-	if (fret >= m_pads) throw std::logic_error("Invalid fret number in InstrumentGraph::color");
-	if (getGraphType() == input::DevType::DRUMS) {
-		if (fret == 0) fret = 4;
-		else if (fret == 4) fret = 0;
-	}
-	return fretColors[static_cast<size_t>(fret)];
 }
 
 void InstrumentGraph::unjoin() {

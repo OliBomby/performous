@@ -1,0 +1,379 @@
+//! Instrument renderer state. Reads advance animations in draw order, including
+//! the second read when a kick or a timing marker reaches its target.
+use super::{
+    Animation, Guitar, WINDOW,
+    ffi::{TailRow, Tint, Vertex},
+    fret_y,
+};
+
+pub struct Effects {
+    pressed: [Animation; 10],
+    flames: [Vec<Animation>; 5],
+    error: Animation,
+    flash: Animation,
+    fade: Animation,
+    jump: Animation,
+    sum: [f32; 4],
+    glow: [f32; 4],
+}
+
+pub fn new_effects() -> Box<Effects> {
+    Box::new(Effects {
+        pressed: std::array::from_fn(|_| Animation::new(0., 5.)),
+        flames: std::array::from_fn(|_| Vec::new()),
+        error: Animation::new(0., 2.),
+        flash: Animation::new(0., 4.),
+        fade: Animation::new(0., 0.333),
+        jump: Animation::new(0., 12.),
+        sum: [0.; 4],
+        glow: [0.; 4],
+    })
+}
+
+pub fn fret_x(fret: u32, drums: bool, lefty: bool) -> f32 {
+    let x = -2. + fret as f32 - if drums { 0.5 } else { 0. };
+    if lefty { -x } else { x }
+}
+
+pub fn fret_color(fret: u32, drums: bool) -> Tint {
+    let index = match (drums, fret) {
+        (true, 0) => 4,
+        (true, 4) => 0,
+        _ => fret,
+    };
+    let channels = match index {
+        0 => [0., 0.9, 0., 1.],
+        1 => [0.9, 0., 0., 1.],
+        2 => [0.9, 0.9, 0., 1.],
+        3 => [0., 0., 1., 1.],
+        4 => [0.9, 0.4, 0., 1.],
+        _ => [0.; 4],
+    };
+    Tint { channels }
+}
+
+impl Guitar {
+    fn colorize(&self, mut c: Tint, time: f64) -> Tint {
+        if self
+            .solos()
+            .iter()
+            .any(|span| time >= span.begin && time <= span.end)
+        {
+            c.channels = [0.2, 0.9, 0.2, 1.];
+        }
+        let power = self.starpower() as f32;
+        if power < 0.001 {
+            return c;
+        }
+        let f = power.sqrt().sqrt();
+        for (out, god) in c.channels.iter_mut().zip([0.5, 0.5, 1.]) {
+            *out = god * f + *out * (1. - f);
+        }
+        c
+    }
+
+    pub fn fret_tint(&self, fret: u32, time: f64) -> Tint {
+        self.colorize(fret_color(fret, self.drums), time)
+    }
+
+    pub fn neck_strip(&self, time: f64, beats: &[f64], out: &mut Vec<Vertex>) {
+        out.clear();
+        let width = if self.drums { 2. } else { 2.5 };
+        super::neck::visit_beats(time, beats, |beat| {
+            let [r, g, b, a] = self
+                .colorize(
+                    Tint {
+                        channels: [1., 1., 1., beat.alpha],
+                    },
+                    beat.time,
+                )
+                .channels;
+            for (x, u) in [(-width, 0.), (width, 1.)] {
+                out.push(Vertex {
+                    position: [x, beat.y, 0.],
+                    uv: [u, beat.texture],
+                    normal: [0., 1., 0.],
+                    color: [r * a, g * a, b * a, a],
+                });
+            }
+        });
+    }
+}
+
+impl Effects {
+    pub fn flash_button(&self, button: u32) {
+        if let Some(light) = self.pressed.get(button as usize) {
+            light.value.set(1.);
+        }
+    }
+
+    pub fn hold_buttons(&mut self, engine: &Guitar) {
+        for (i, light) in self.pressed.iter_mut().enumerate() {
+            light.target = f64::from(engine.pressed(i as u32));
+        }
+    }
+
+    pub fn brightness(&self, button: u32) -> f32 {
+        self.pressed
+            .get(button as usize)
+            .map_or(0., |light| light.get() as f32)
+    }
+
+    pub fn kick(&mut self) {
+        self.jump.target = 1.;
+    }
+
+    pub fn jump(&mut self) -> f32 {
+        let v = self.jump.get() as f32;
+        if v == 1. {
+            self.jump.target = 0.;
+        }
+        if v > 0. {
+            (-self.jump.get() * f64::from(0.01f32)) as f32
+        } else {
+            0.
+        }
+    }
+
+    pub fn ignite(&mut self, fret: u32) {
+        if let Some(lane) = self.flames.get_mut(fret as usize) {
+            let mut flame = Animation::new(0., 6.);
+            flame.target = 1.;
+            lane.push(flame);
+        }
+    }
+
+    pub fn flames(&mut self, fret: u32, drums: bool, lefty: bool, out: &mut Vec<Vertex>) {
+        out.clear();
+        let Some(lane) = self.flames.get_mut(fret as usize) else {
+            return;
+        };
+        if drums && fret == 0 {
+            lane.clear();
+            return;
+        }
+        let x = fret_x(fret, drums, lefty);
+        lane.retain(|flame| {
+            let f = flame.get() as f32;
+            if f == 1. {
+                return false;
+            }
+            for (z, v) in [(0., 1.), (f * 4. * 0.5, 0.)] {
+                for (dx, u) in [(-0.5, 0.), (0.5, 1.)] {
+                    out.push(Vertex {
+                        position: [x + dx, fret_y(0.), z],
+                        uv: [u, v],
+                        normal: [0.; 3],
+                        color: [1., 1., 1., 1. - f],
+                    });
+                }
+            }
+            true
+        });
+    }
+
+    pub fn timing(&mut self, error: f64) {
+        let normalized = error / WINDOW;
+        self.error.step(normalized);
+        self.fade.value.set(1.);
+        if normalized.abs() < f64::from(0.10f32) {
+            self.flash.value.set(1.);
+        }
+    }
+
+    pub fn meter(&mut self, out: &mut Vec<Vertex>) {
+        out.clear();
+        let alpha = self.fade.get() as f32;
+        let bg = self.flash.get() as f32;
+        let y = fret_y(0.);
+        let x = -2.5 - 0.12;
+        let mut strip = |a: f32, b: f32, color: [f32; 4]| {
+            for dy in [a, b] {
+                for x in [x - 0.12, x] {
+                    out.push(Vertex {
+                        position: [x, y + dy, 0.],
+                        uv: [0.; 2],
+                        normal: [0.; 3],
+                        color,
+                    });
+                }
+            }
+        };
+        strip(1.5, -1.5, [bg, bg, bg, 0.6 * alpha]);
+        let error = self.error.get() as f32;
+        if error != 0. {
+            if self.error.get() == self.error.target {
+                self.error.target = 0.;
+            }
+            if error > 0. {
+                strip(0., -1.5 * error, [0., 1., 0., alpha]);
+            } else {
+                strip(-1.5 * error, 0., [1., 0., 0., alpha]);
+            }
+        }
+    }
+
+    pub fn note_color(
+        &mut self,
+        engine: &Guitar,
+        fret: u32,
+        begin: f64,
+        glow: f32,
+        joining: bool,
+    ) -> Tint {
+        if joining {
+            return Tint {
+                channels: [0.5, 0.5, 0.5, 1.],
+            };
+        }
+        let mut c = engine.fret_tint(fret, begin);
+        if glow > 0.1 {
+            for (sum, value) in self.sum.iter_mut().zip(c.channels) {
+                *sum += value;
+            }
+        }
+        for v in &mut c.channels[..3] {
+            *v += glow * 0.2;
+        }
+        c
+    }
+
+    pub fn finish_glow(&mut self, engine: &Guitar) {
+        if self.sum[3] > 0. {
+            let factor = (engine.correctness() / f64::from(self.sum[3])) as f32;
+            for v in &mut self.sum {
+                *v *= factor;
+            }
+        }
+        // glmath::mix promotes the f32 blend to double before subtracting
+        // it from one, then rounds the two products separately to f32.
+        let blend = 0.05_f32;
+        for (old, new) in self.glow.iter_mut().zip(self.sum) {
+            let faded = ((1. - f64::from(blend)) * f64::from(*old)) as f32;
+            *old = faded + blend * new;
+        }
+        self.sum = [0.; 4];
+    }
+
+    pub fn neck_glow(&self) -> Tint {
+        Tint {
+            channels: self.glow,
+        }
+    }
+}
+
+pub fn bar(time: f64, half: f32, out: &mut Vec<Vertex>) {
+    out.clear();
+    for dt in [half, -half] {
+        let y = fret_y((time + f64::from(dt)) as f32);
+        for x in [-2.5, 2.5] {
+            out.push(Vertex {
+                position: [x, y, 0.],
+                uv: [0.; 2],
+                normal: [0., 1., 0.],
+                color: [1.; 4],
+            });
+        }
+    }
+}
+
+pub fn tail_strip(x: f32, rows: &[TailRow], color: Tint, whammy: f32, out: &mut Vec<Vertex>) {
+    out.clear();
+    for row in rows {
+        let mut center = x;
+        let mut dz = 0.;
+        if row.shake {
+            let angle = f64::from(row.y * whammy);
+            center =
+                (f64::from(x) + f64::from(0.2f32) * (angle.cos() + f64::from(row.noise[0]))) as f32;
+            dz = (f64::from(0.1f32) * (angle.sin() + f64::from(row.noise[1]))) as f32;
+        }
+        let mut color = color.channels;
+        color[3] = row.alpha;
+        for (px, z, u) in [(center - 0.5, 0.1 + dz, 0.), (center + 0.5, 0.1 - dz, 1.)] {
+            out.push(Vertex {
+                position: [px, row.y, z],
+                uv: [u, row.texture],
+                normal: [0.; 3],
+                color,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{animation::WALL, guitar::new_guitar};
+
+    #[test]
+    fn neck_glow_preserves_the_reference_rounding_between_frames() {
+        let engine = new_guitar(false, false, false);
+        let mut fx = new_effects();
+        fx.glow = [f32::from_bits(0x3e7310f3); 4];
+        fx.finish_glow(&engine);
+        assert_eq!(fx.neck_glow().channels, [f32::from_bits(0x3e66e9b4); 4]);
+    }
+
+    #[test]
+    fn flames_are_ordered_per_fret_and_the_kick_has_no_flame() {
+        WALL.set(0);
+        let mut fx = new_effects();
+        let mut vertices = Vec::new();
+        fx.ignite(1);
+        fx.ignite(0);
+        WALL.set(50_000_000);
+        fx.ignite(1);
+        WALL.set(100_000_000);
+        fx.flames(0, true, false, &mut vertices);
+        assert!(vertices.is_empty());
+        fx.flames(1, true, true, &mut vertices);
+        assert_eq!(vertices.len(), 8);
+        assert_eq!(vertices[0].position, [1., fret_y(0.), 0.]);
+        assert_eq!(vertices[3].position, [2., fret_y(0.), 1.2]);
+        assert_eq!(vertices[7].position, [2., fret_y(0.), 0.6]);
+        assert_eq!(vertices[7].color, [1., 1., 1., 0.7]);
+        WALL.set(500_000_000);
+        fx.flames(1, true, true, &mut vertices);
+        assert!(vertices.is_empty());
+    }
+
+    #[test]
+    fn error_indicator_returns_to_center_and_drum_jump_reverses_at_peak() {
+        WALL.set(0);
+        let mut fx = new_effects();
+        let mut vertices = Vec::new();
+        fx.timing(0.075);
+        fx.meter(&mut vertices);
+        assert_eq!(vertices.len(), 8);
+        assert_eq!(vertices[4].color, [0., 1., 0., 1.]);
+        assert_eq!(vertices[7].position[1], fret_y(0.) - 0.75);
+        fx.kick();
+        WALL.set(100_000_000);
+        assert_eq!(fx.jump(), -0.01);
+        WALL.set(300_000_000);
+        assert_eq!(fx.jump(), 0.);
+        fx.meter(&mut vertices);
+        assert_eq!(vertices.len(), 4);
+        fx.timing(-0.005);
+        fx.meter(&mut vertices);
+        assert_eq!(vertices[0].color, [1., 1., 1., 0.6]);
+        assert_eq!(vertices[5].color, [1., 0., 0., 1.]);
+    }
+
+    #[test]
+    fn drums_swap_green_and_orange_and_power_preserves_opacity() {
+        let mut engine = new_guitar(true, false, false);
+        assert_eq!(engine.fret_tint(0, 0.), fret_color(4, false));
+        assert_eq!(engine.fret_tint(4, 0.), fret_color(0, false));
+        engine.power.step(1.);
+        assert_eq!(engine.fret_tint(1, 0.).channels, [0.5, 0.5, 1., 1.]);
+        let mut vertices = Vec::new();
+        engine.neck_strip(0., &[0., 100.], &mut vertices);
+        assert_eq!(vertices.len(), 4);
+        assert_eq!(vertices[0].position[0], -2.);
+        assert_eq!(vertices[1].position[0], 2.);
+        assert_eq!(vertices[0].color, [0.5, 0.5, 1., 1.]);
+        assert_eq!(vertices[3].color, [0.; 4]);
+    }
+}

@@ -51,7 +51,7 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 
 	// Reuse geometry buffers between frames.
 	rust::Vec<instrument::Fret> m_visible;
-	rust::Vec<instrument::NeckBeat> m_neckBeats;
+	rust::Vec<textures::Vertex> m_vertices;
 	rust::Vec<instrument::TailRow> m_strip;
 
 	// Media
@@ -62,7 +62,6 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	Texture m_flame_godmode;
 	Texture m_tap; /// image for 2d HOPO note cap
 	Texture m_neckglow; /// image for the glow from the bottom of the neck
-	glmath::vec4 m_neckglowColor;
 	Object3d m_fretObj; /// 3d object for regular note
 	Object3d m_tappableObj; /// 3d object for the HOPO note cap
 	std::vector<std::string> m_samples; /// sound effects
@@ -86,23 +85,17 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	InstrumentTracksConstPtr::const_iterator m_track_index;
 
 	// Graphics functions
-	Color const colorize(Color c, double time) const;
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates
 	void drawNotes(double time);  ///< Frets etc.
 	void drawBar(double time, float h);
 	void drawNote(unsigned fret, Color, double tBeg, double tEnd, float whammy = 0.0f, bool tappable = false, bool hit = false, double hitAnim = 0.0, double releaseTime = 0.0);
 	void drawDrumfill(double tBeg, double tEnd);
 	void drawInfo(double time);
-	float getFretX(unsigned fret) { return (-2.0f + static_cast<float>(fret) - (m_drums ? 0.5f : 0.0f)) * (m_leftymode.b() ? -1 : 1); }
+	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_leftymode.b()); }
 	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
 	// Gameplay rules and scoring
 	GuitarEngine m_engine;
 
-	// Animation
-	std::vector<AnimValue> m_flames[max_panels]; /// flame effect queues for each fret
-	AnimValue m_errorMeter;
-	AnimValue m_errorMeterFlash;
-	AnimValue m_errorMeterFade;
-	AnimValue m_drumJump;
+	rust::Box<instrument::Effects> m_effects = instrument::new_effects();
 	GameRecorder m_recorder; /// what happened, for bug reports
 };

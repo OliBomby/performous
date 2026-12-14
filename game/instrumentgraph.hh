@@ -131,9 +131,6 @@ public:
 	/// Save a game report and tell the player where
 	void writeReport(nlohmann::json const& report);
 
-	// Functions not really shared, but needed here
-	Color const& color(unsigned fret) const;
-
 	// Media
 	Texture m_button;
 	Texture m_arrow_up;
@@ -155,8 +152,6 @@ public:
 
 	// Misc counters etc.
 	unsigned m_pads; /// how many panels the current gaming mode uses
-	bool m_pressed[max_panels]; /// is certain panel pressed currently
-	AnimValue m_pressed_anim[max_panels]; /// animation for panel pressing
 	AnimValue m_correctness;
 	double m_score; /// unnormalized scores
 	double m_scoreFactor; /// normalization factor

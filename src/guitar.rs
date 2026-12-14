@@ -1,7 +1,9 @@
 //! Guitar, bass and drums. Chords own their timing data. Holds reference hit
 //! events by index, so neither event growth nor a chart change can dangle them.
+mod effects;
 mod neck;
 use crate::animation::Animation;
+pub use effects::{Effects, bar, fret_color, fret_x, new_effects, tail_strip};
 pub use neck::{fill_strip, fret_alpha, fret_y, head, neck_beats, tail};
 
 #[allow(unsafe_code)]
@@ -95,9 +97,48 @@ pub mod ffi {
         alpha: f32,
         texture: f32,
         shake: bool,
+        noise: [f32; 2],
+    }
+
+    extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
+    }
+    #[derive(Debug, Copy, Clone, PartialEq)]
+    struct Tint {
+        channels: [f32; 4],
     }
 
     extern "Rust" {
+        type Effects;
+        fn new_effects() -> Box<Effects>;
+        fn fret_x(fret: u32, drums: bool, lefty: bool) -> f32;
+        fn fret_color(fret: u32, drums: bool) -> Tint;
+        fn fret_tint(self: &Guitar, fret: u32, time: f64) -> Tint;
+        fn neck_strip(self: &Guitar, time: f64, beats: &[f64], out: &mut Vec<Vertex>);
+        fn flash_button(self: &Effects, button: u32);
+        fn hold_buttons(self: &mut Effects, engine: &Guitar);
+        fn brightness(self: &Effects, button: u32) -> f32;
+        fn kick(self: &mut Effects);
+        fn jump(self: &mut Effects) -> f32;
+        fn ignite(self: &mut Effects, fret: u32);
+        fn flames(self: &mut Effects, fret: u32, drums: bool, lefty: bool, out: &mut Vec<Vertex>);
+        fn timing(self: &mut Effects, error: f64);
+        fn meter(self: &mut Effects, out: &mut Vec<Vertex>);
+        fn note_color(
+            self: &mut Effects,
+            engine: &Guitar,
+            fret: u32,
+            begin: f64,
+            glow: f32,
+            joining: bool,
+        ) -> Tint;
+        fn finish_glow(self: &mut Effects, engine: &Guitar);
+        fn neck_glow(self: &Effects) -> Tint;
+        fn bar(time: f64, half: f32, out: &mut Vec<Vertex>);
+        fn tail_strip(x: f32, rows: &[TailRow], color: Tint, whammy: f32, out: &mut Vec<Vertex>);
+
         type Guitar;
         fn visible(self: &Guitar, time: f64, out: &mut Vec<Fret>);
         fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>);

@@ -18,10 +18,21 @@ namespace {
 	#endif
 	const float g_angle = 1.4f; // How many radians to rotate the fretboards
 	const float future = GuitarEngine::future;
-	const float flameSpd = 6.0f; // Multiplier for flame growth
-	const double maxTolerance = GuitarEngine::maxTolerance;
 	const float drumfill_min_rate = GuitarEngine::drumfill_min_rate;
-	inline float blend(float a, float b, float f) { return a*f + b*(1.0f-f); }
+
+	Color toColor(instrument::Tint tint) {
+		auto const& c = tint.channels;
+		return Color(c[0], c[1], c[2], c[3]);
+	}
+
+	void drawStrip(rust::Vec<textures::Vertex> const& vertices) {
+		glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
+	}
+
+	void drawQuads(rust::Vec<textures::Vertex> const& vertices) {
+		for (std::size_t i = 0; i + 4 <= vertices.size(); i += 4)
+			glutil::VertexArray::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + i, 4);
+	}
 }
 
 void GuitarGraph::initGuitar() {
@@ -78,14 +89,9 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
   m_flame_godmode(findFile("flame_godmode.svg")),
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
-  m_neckglowColor(),
   m_drums(dev->type == input::DevType::DRUMS),
   m_track_index(m_instrumentTracks.end()),
-  m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE),
-  m_errorMeter(0.0, 2.0),
-  m_errorMeterFlash(0.0, 4.0),
-  m_errorMeterFade(0.0, 0.333),
-  m_drumJump(0.0, 12.0)
+  m_engine(*this, m_drums, config["game/drum_promode"].b(), song.hasBRE)
 {
 	if(m_drums) {
 		initDrums();
@@ -98,9 +104,6 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Devi
 	// Score calculator (TODO a better one)
 	m_scoreText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_streakText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	for (size_t i = 0; i < max_panels; ++i) {
-		m_pressed_anim[i].setRate(5.0);
-	}
 	m_pads = 5;
 	m_track_index = m_instrumentTracks.begin();
 	while (number--)
@@ -299,7 +302,7 @@ void GuitarGraph::engine() {
 					m_engine.setPressed(num, static_cast<bool>(ev.value));
 					m_recorder.pressed(num, m_engine.pressed(num));
 				}
-				if (ev.pressed()) m_pressed_anim[num].setValue(1.0); // Hit flash
+				if (ev.pressed()) m_effects->flash_button(num); // Hit flash
 			}
 		}
 		m_dead = 0; // Keep alive
@@ -345,11 +348,7 @@ void GuitarGraph::engine() {
 		m_recorder.input(to_underlying(ev.button.id), ev.value, m_engine.whammy());
 	}
 	// Handle fret hold markers
-	if (!m_drums) {
-		for (unsigned num = 0; num < max_panels; ++num) {
-			m_pressed_anim[num].setTarget(m_engine.pressed(num) ? 1.0 : 0.0);
-		}
-	}
+	if (!m_drums) m_effects->hold_buttons(m_engine.core());
 	m_engine.update(time);
 	m_recorder.state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
 }
@@ -407,58 +406,9 @@ void GuitarGraph::onMiss(int fret) {
 	m_audio.playSample(m_samples[unsigned(fret) % m_samples.size()]);
 }
 
-void GuitarGraph::onFlame(unsigned fret) {
-	m_flames[fret].push_back(AnimValue(0.0, flameSpd));
-	m_flames[fret].back().setTarget(1.0);
-}
-
-void GuitarGraph::onDrumKick() {
-	m_drumJump.setTarget(1.0);
-}
-
-/// New hit for the error indicator
-void GuitarGraph::onErrorMeter(double error) {
-	error /=  maxTolerance;
-	m_errorMeter.setTarget(error, true);
-	m_errorMeterFade.setValue(1.0f);
-	if (std::abs(error) < 0.10f) m_errorMeterFlash.setValue(1.0f);
-}
-
-/// Modify color based on things like GodMode and solos
-Color const GuitarGraph::colorize(Color c, double time) const {
-	const static Color godmodeC(0.5f, 0.5f, 1.0f); // Color for full GodMode
-	const static Color soloC(0.2f, 0.9f, 0.2f); // Color for solo notes
-	// Solo? (cannot use m_solo, as time can be in future)
-	for (auto const& solo: m_engine.solos()) {
-		if (time >= solo.begin && time <= solo.end) { c = soloC; break; }
-	}
-	float f = static_cast<float>(m_engine.starpower());
-	if (f < 0.001f) return c;
-	f = std::sqrt(std::sqrt(f));
-	c.r = blend(godmodeC.r, c.r, f);
-	c.g = blend(godmodeC.g, c.g, f);
-	c.b = blend(godmodeC.b, c.b, f);
-	return c;
-}
-
-namespace {
-	const float fretWid = 0.5f; // The actual width is two times this
-
-	void vertexPair(glutil::VertexArray& va, float x, instrument::TailRow const& row, Color color, float whammy = 0.0f) {
-		float zn = 0.0f;
-		if (row.shake) {
-			// Share the original RNG sequence with the controller and menu.
-			float r1 = float(rand()) / float(RAND_MAX) - 0.5f;
-			float r2 = float(rand()) / float(RAND_MAX) - 0.5f;
-			x += 0.2f * (cos(row.y * whammy) + r1);
-			zn = 0.1f * (sin(row.y * whammy) + r2);
-		}
-		glmath::vec4 c(color.r, color.g, color.b, row.alpha);
-		va.color(c).texCoord(0.0f, row.texture).vertex(x - fretWid, row.y, 0.1f + zn);
-		va.color(c).texCoord(1.0f, row.texture).vertex(x + fretWid, row.y, 0.1f - zn);
-	}
-
-}
+void GuitarGraph::onFlame(unsigned fret) { m_effects->ignite(fret); }
+void GuitarGraph::onDrumKick() { m_effects->kick(); }
+void GuitarGraph::onErrorMeter(double error) { m_effects->timing(error); }
 
 void GuitarGraph::drawNotes(double time) {
 	glutil::UseDepthTest depthtest;
@@ -472,13 +422,11 @@ void GuitarGraph::drawNotes(double time) {
 		if (m_drums && (!m_song.hasBRE || (dfIt != (--drumfills.end())))) {
 			Color c(0.7f, 0.7f, 0.7f);
 			if (m_engine.drumfillHits() >= drumfill_min_rate * (dfIt->end - dfIt->begin))
-				c = colorize(color(4), dfIt->end);
+				c = toColor(m_engine.core().fret_tint(4, dfIt->end));
 			drawNote(4, c, dfIt->end - time, dfIt->end - time, 0.0f, false, false, 0.0, 0.0);
 		}
 	}
 	if (time != time) return;  // Check that time is not NaN
-
-	glmath::vec4 neckglow{};  // Used for calculating the average neck color
 
 	m_engine.visible(time, m_visible);
 	auto chords = m_engine.chords();
@@ -492,26 +440,12 @@ void GuitarGraph::drawNotes(double time) {
 			glow = static_cast<float>(m_engine.glow(event));
 			whammy = static_cast<float>(m_engine.whammy(event));
 		}
-		// Set the default color (disabled state)
-		Color c(0.5f, 0.5f, 0.5f);
-		if (!joining(time)) {
-			// Get a color for the fret and adjust it if GodMode is on
-			c = colorize(color(fret), chord.begin);
-			if (glow > 0.1f) { neckglow = neckglow + glmath::vec4(c.r, c.g, c.b, 1.0f); } // neck glow tracking
-			// Further adjust the color if the note is hit
-			c.r += glow * 0.2f;
-			c.g += glow * 0.2f;
-			c.b += glow * 0.2f;
-		}
+		auto c = toColor(m_effects->note_color(m_engine.core(), fret, chord.begin, glow, joining(time)));
 		auto& hitAnim = m_engine.hitAnimation(note.chord, fret);
 		if (glow > 0.5f && note.end < 0.1f && hitAnim.get() == 0.0) hitAnim.setTarget(1.0);
 		drawNote(fret, c, note.begin, note.end, whammy, note.tap, glow > 0.5f, hitAnim.get(), note.release);
 	}
-	// Mangle neck glow color as needed
-	// Convert sum into average and apply correctness as premultiplied alpha
-	if (neckglow.w > 0.0f) neckglow = static_cast<float>((correctness() / neckglow.w)) * neckglow;
-	// Blend into use slowly
-	m_neckglowColor = glmath::mix(m_neckglowColor, neckglow, 0.05f);
+	m_effects->finish_glow(m_engine.core());
 }
 
 float GuitarGraph::neckWidth() const {
@@ -523,9 +457,8 @@ void GuitarGraph::drawNeckStuff(double time) {
 	mat4 m = translate(vec3(0.0f, 0.5f * virtH(), 0.0f)) * rotate(g_angle, vec3(1.0f, 0.0f, 0.0f)) * scale(neckWidth() / 5.0f);
 	// Do some jumping for drums
 	if (m_drums) {
-		float jumpanim = static_cast<float>(m_drumJump.get());
-		if (jumpanim == 1.0f) m_drumJump.setTarget(0.0f);
-		if (jumpanim > 0.0f) m = translate(vec3(0.0f, -m_drumJump.get() * 0.01f, 0.0f)) * m;
+		float jump = m_effects->jump();
+		if (jump != 0.0f) m = translate(vec3(0.0f, jump, 0.0f)) * m;
 	}
 
 	auto& window = m_game.getWindow();
@@ -535,31 +468,24 @@ void GuitarGraph::drawNeckStuff(double time) {
 	// Draw the neck
 	{
 		UseTexture tex(m_game.getWindow(), *m_neck);
-		glutil::VertexArray va;
-		float w = (m_drums ? 2.0f : 2.5f);
-		instrument::neck_beats(time, {m_song.beats.data(), m_song.beats.size()}, m_neckBeats);
-		for (auto const& beat: m_neckBeats) {
-			glmath::vec4 c = colorize(Color::alpha(beat.alpha), beat.time).linear();
-			va.normal(0.0f, 1.0f, 0.0f).color(c).texCoord(0.0f, beat.texture).vertex(-w, beat.y);
-			va.normal(0.0f, 1.0f, 0.0f).color(c).texCoord(1.0f, beat.texture).vertex(w, beat.y);
-		}
-		va.draw();
+		m_engine.core().neck_strip(time, {m_song.beats.data(), m_song.beats.size()}, m_vertices);
+		drawStrip(m_vertices);
 	}
 
 	if (!menuOpen()) {
 		// Draw the cursor
 		{
-			float level = static_cast<float>(m_pressed_anim[0].get());
+			float level = m_effects->brightness(0);
 			ColorTrans c(window, Color(level, level, level));
 			drawBar(0.0f, 0.01f);
 		}
 		// Fret buttons on cursor
 		for (unsigned fret = m_drums; fret < m_pads; ++fret) {
 			float x = getFretX(fret);
-			float l = static_cast<float>(m_pressed_anim[fret + !m_drums].get());
+			float l = m_effects->brightness(fret + !m_drums);
 			// The note head
 			{
-				ColorTrans c(window, colorize(color(fret), time)); // Get a color for the fret and adjust it if GodMode is on
+				ColorTrans c(window, toColor(m_engine.core().fret_tint(fret, time))); // Get a color for the fret and adjust it if GodMode is on
 				m_button.dimensions.center(instrument::fret_y(0.0f)).middle(x);
 				m_button.draw(window);
 			}
@@ -574,66 +500,18 @@ void GuitarGraph::drawNeckStuff(double time) {
 
 	drawNotes(time);
 
-	auto drumsKickButtonId = to_underlying(input::ButtonId::DRUMS_KICK);
-	// Draw flames
-	for (unsigned fret = 0; fret < m_pads; ++fret) { // Loop through the frets
-		if (m_drums && fret == drumsKickButtonId) { // Skip bass drum
-			m_flames[fret].clear(); continue;
-		}
-		Texture* ftex = &m_flame;
-		if (m_engine.starpower() > 0.01f) ftex = &m_flame_godmode;
-		float x = getFretX(fret);
-		for (auto it = m_flames[fret].begin(); it != m_flames[fret].end();) {
-			float flameAnim = static_cast<float>(it->get());
-			if (flameAnim == 1.0f) {
-				it = m_flames[fret].erase(it);
-				continue;
-			}
-			float h = flameAnim * 4.0f * fretWid;
-			UseTexture tblock(window, *ftex);
-			glutil::VertexArray va;
-			glmath::vec4 c(1.0f, 1.0f, 1.0f, 1.0f - flameAnim);
-			va.texCoord(0.0f, 1.0f).color(c).vertex(x - fretWid, instrument::fret_y(0.0f), 0.0f);
-			va.texCoord(1.0f, 1.0f).color(c).vertex(x + fretWid, instrument::fret_y(0.0f), 0.0f);
-			va.texCoord(0.0f, 0.0f).color(c).vertex(x - fretWid, instrument::fret_y(0.0f), h);
-			va.texCoord(1.0f, 0.0f).color(c).vertex(x + fretWid, instrument::fret_y(0.0f), h);
-			va.draw();
-			++it;
+	for (unsigned fret = 0; fret < m_pads; ++fret) {
+		bool powered = !(m_drums && fret == 0) && m_engine.starpower() > 0.01f;
+		m_effects->flames(fret, m_drums, m_leftymode.b(), m_vertices);
+		if (!m_vertices.empty()) {
+			UseTexture texture(window, powered ? m_flame_godmode : m_flame);
+			drawQuads(m_vertices);
 		}
 	}
-	// Accuracy indicator
+
 	UseShader us(getShader(window, "color"));
-	float maxsize = 1.5f;
-	float thickness = 0.12f;
-	float x = -2.5f - thickness;
-	float y = instrument::fret_y(0.0f);
-	float alpha = static_cast<float>(m_errorMeterFade.get());
-	float bgcol = static_cast<float>(m_errorMeterFlash.get());
-	// Indicator background
-	{
-		glmath::vec4 c(bgcol, bgcol, bgcol, 0.6f * alpha);
-		glutil::VertexArray va;
-		va.color(c).texCoord(0.0f,0.0f).vertex(x - thickness, y + maxsize);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x, y + maxsize);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x - thickness, y - maxsize);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x, y - maxsize);
-		va.draw();
-	}
-	// Indicator bar
-	float error = static_cast<float>(m_errorMeter.get());
-	if (error != 0.0f) {
-		if (m_errorMeter.get() == m_errorMeter.getTarget()) m_errorMeter.setTarget(0.0);
-		float y1 = 0.0f, y2 = 0.0f;
-		glmath::vec4 c;
-		if (error > 0.0f) { c = glmath::vec4(0.0f, 1.0f, 0.0f, alpha); y2 = -maxsize * error; }
-		else { c = glmath::vec4(1.0f, 0.0f, 0.0f, alpha); y1 = -maxsize * error; }
-		glutil::VertexArray va;
-		va.color(c).texCoord(0.0f,0.0f).vertex(x - thickness, y1 + y);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x, y1 + y);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x - thickness, y2 + y);
-		va.color(c).texCoord(0.0f,0.0f).vertex(x, y2 + y);
-		va.draw();
-	}
+	m_effects->meter(m_vertices);
+	drawQuads(m_vertices);
 }
 
 /// Main drawing function (projection, neck, cursor...)
@@ -644,10 +522,11 @@ void GuitarGraph::draw(double time) {
 
 	drawNeckStuff(time);
 
-	if (m_neckglowColor.w > 0.0f) {
+	auto glow = m_effects->neck_glow().channels;
+	if (glow[3] > 0.0f) {
 		// Neck glow drawing
 		using namespace glmath;
-		ColorTrans c(window, glmath::diagonal(m_neckglowColor));
+		ColorTrans c(window, glmath::diagonal(glmath::vec4(glow[0], glow[1], glow[2], glow[3])));
 		m_neckglow.dimensions.screenBottom(0.0f).middle().fixedWidth(neckWidth());
 		m_neckglow.draw(window);
 	}
@@ -677,11 +556,14 @@ void GuitarGraph::drawNote(unsigned fret, Color color, double tBeg, double tEnd,
 	if (head.sustain) {
 		bool glow = hit || hitAnim > 0.0;
 		UseTexture tblock(window, glow ? m_tail_glow : m_tail);
-		glutil::VertexArray va;
 		instrument::tail(head, glow, m_audio.getPosition(), whammy, m_strip);
-		for (auto const& row: m_strip) vertexPair(va, x, row, color, whammy);
+		// Share the original RNG sequence with the controller and menu.
+		for (auto& row: m_strip) if (row.shake) {
+			for (auto& v: row.noise) v = float(std::rand()) / float(RAND_MAX) - 0.5f;
+		}
+		instrument::tail_strip(x, {m_strip.data(), m_strip.size()}, {{color.r, color.g, color.b, color.a}}, whammy, m_vertices);
 		glDisable(GL_DEPTH_TEST);
-		va.draw();
+		drawStrip(m_vertices);
 		glEnable(GL_DEPTH_TEST);
 		ColorTrans c(window, color);
 		m_fretObj.draw(window, x, head.y, 0.0f);
@@ -703,12 +585,10 @@ void GuitarGraph::drawDrumfill(double tBeg, double tEnd) {
 	auto& window = m_game.getWindow();
 	instrument::fill_strip(tBeg, tEnd, m_strip);
 	for (unsigned fret = m_drums; fret < m_pads; ++fret) {
-		float x = -2.0f + static_cast<float>(fret) - 0.5f * m_drums;
-		Color c = color(fret);
 		UseTexture tblock(window, m_tail_drumfill);
-		glutil::VertexArray va;
-		for (auto const& row: m_strip) vertexPair(va, x, row, c);
-		va.draw();
+		instrument::tail_strip(instrument::fret_x(fret, m_drums, false), {m_strip.data(), m_strip.size()},
+			instrument::fret_color(fret, m_drums), 0.0f, m_vertices);
+		drawStrip(m_vertices);
 	}
 }
 
@@ -759,12 +639,6 @@ void GuitarGraph::drawInfo(double time) {
 void GuitarGraph::drawBar(double time, float h) {
 	auto& window = m_game.getWindow();
 	UseShader shader(getShader(window, "color"));
-	glutil::VertexArray va;
-
-	va.normal(0.0f, 1.0f, 0.0f).texCoord(0,0).vertex(-2.5f, instrument::fret_y(static_cast<float>(time + h)));
-	va.normal(0.0f, 1.0f, 0.0f).texCoord(0,0).vertex(2.5f, instrument::fret_y(static_cast<float>(time + h)));
-	va.normal(0.0f, 1.0f, 0.0f).texCoord(0,0).vertex(-2.5f, instrument::fret_y(static_cast<float>(time - h)));
-	va.normal(0.0f, 1.0f, 0.0f).texCoord(0,0).vertex(2.5f, instrument::fret_y(static_cast<float>(time - h)));
-
-	va.draw();
+	instrument::bar(time, h, m_vertices);
+	drawStrip(m_vertices);
 }

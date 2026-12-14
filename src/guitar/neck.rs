@@ -78,6 +78,10 @@ pub fn fret_alpha(time: f32) -> f32 {
 
 pub fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>) {
     out.clear();
+    visit_beats(time, beats, |beat| out.push(beat));
+}
+
+pub(super) fn visit_beats(time: f64, beats: &[f64], mut emit: impl FnMut(NeckBeat)) {
     let mut begin = 0.0;
     let mut texture = 0.0;
     for beat in beats {
@@ -86,7 +90,7 @@ pub fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>) {
             texture -= TEXTURE_STEP * (end - FUTURE) / (end - begin);
             end = FUTURE;
         }
-        out.push(NeckBeat {
+        emit(NeckBeat {
             time: time + f64::from(begin),
             y: fret_y(end),
             texture,
@@ -136,6 +140,7 @@ fn row(y: f32, texture: f32, shake: bool) -> TailRow {
         texture,
         alpha: fret_alpha(PAST - y / SCALE * (FUTURE - PAST)),
         shake,
+        noise: [0.; 2],
     }
 }
 
