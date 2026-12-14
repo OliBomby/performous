@@ -1,0 +1,94 @@
+#include "common.hh"
+#include "performous-core/src/textures.rs.h"
+
+#include <chrono>
+#include <memory>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+namespace {
+	struct CaptureTrace {
+		std::vector<int> attempts;
+		std::thread::id opened, captured, closed;
+		int width = 639;
+		int height = 720;
+		bool recording = false;
+		unsigned images = 0;
+	};
+
+	// Only the desktop test executable supplies this factory. Set the trace
+	// before starting the worker and read it only after the join.
+	std::shared_ptr<CaptureTrace> trace;
+
+	class TestSource final : public textures::FrameSource {
+		std::uint8_t pixel[3] = {23, 45, 67};
+	public:
+		~TestSource() override { trace->closed = std::this_thread::get_id(); }
+		double width() const override { return trace->width; }
+		double height() const override { return trace->height; }
+		void set_size(std::int32_t width, std::int32_t height) override {
+			trace->width = width;
+			trace->height = height;
+		}
+		bool start_recording() override {
+			trace->recording = true;
+			return false;
+		}
+		textures::Captured read_image() override {
+			trace->captured = std::this_thread::get_id();
+			if (++trace->images == 1) throw std::runtime_error("bad camera image");
+			return {1, 1, 3, {pixel, 3}};
+		}
+	};
+}
+
+std::unique_ptr<textures::FrameSource> textures::open_device(std::int32_t id) {
+	if (!trace) throw std::logic_error("Missing test source");
+	trace->attempts.push_back(id);
+	trace->opened = std::this_thread::get_id();
+	if (id) return {};
+	return std::make_unique<TestSource>();
+}
+
+TEST(CameraCapture, retriesDefaultDeviceAndRecoversAfterAnInvalidImage) {
+	trace = std::make_shared<CaptureTrace>();
+	{
+		auto capture = textures::open_camera(5, true);
+		auto const& frames = capture->frames();
+		EXPECT_TRUE(frames.running());
+		auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		auto image = frames.take();
+		while (!image.width && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			image = frames.take();
+		}
+		ASSERT_EQ(image.pixels.size(), 4u);
+		EXPECT_EQ(image.format, pix::Format::BGR);
+		EXPECT_EQ(image.pixels[0], 23);
+		EXPECT_EQ(image.pixels[2], 67);
+		frames.pause(true);
+		EXPECT_FALSE(frames.running());
+		EXPECT_EQ(frames.take().width, 0u);
+	}
+	EXPECT_EQ(trace->attempts, (std::vector<int>{5, 0}));
+	EXPECT_TRUE(trace->recording);
+	EXPECT_GE(trace->images, 2u);
+	EXPECT_EQ(trace->width, 640);
+	EXPECT_EQ(trace->height, 480);
+	EXPECT_NE(trace->opened, std::this_thread::get_id());
+	EXPECT_EQ(trace->opened, trace->captured);
+	EXPECT_EQ(trace->captured, trace->closed);
+	trace.reset();
+}
+
+TEST(CameraCapture, leavesLargerFramesAtTheirNativeResolution) {
+	trace = std::make_shared<CaptureTrace>();
+	trace->width = 1280;
+	{ auto capture = textures::open_camera(0, true); }
+	EXPECT_EQ(trace->attempts, (std::vector<int>{0}));
+	EXPECT_EQ(trace->width, 1280);
+	EXPECT_EQ(trace->height, 720);
+	EXPECT_EQ(trace->opened, trace->closed);
+	trace.reset();
+}

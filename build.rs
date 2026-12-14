@@ -17,6 +17,7 @@ fn main() {
         .compile("performous-bridge");
     println!("cargo:rerun-if-changed=game/chrono.hh");
     println!("cargo:rerun-if-changed=game/codec.hh");
+    println!("cargo:rerun-if-changed=game/capture.hh");
     println!("cargo:rerun-if-changed=game/texturedecode.hh");
     println!("cargo:rerun-if-changed=game/framehost.hh");
     println!("cargo:rerun-if-changed=game/logplatform.hh");

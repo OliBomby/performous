@@ -1,6 +1,8 @@
 //! One decoder serves ordered texture requests. A cancelled request can never
 //! deliver its pixels to a later texture, including one with the same filename.
 mod camera;
+mod capture;
+pub use capture::{Capture, open_camera};
 mod geometry;
 pub use geometry::{solid, song_icon};
 mod mesh;
@@ -124,6 +126,25 @@ pub mod ffi {
         timestamp: f64,
         format: Format,
     }
+    struct Captured<'a> {
+        width: u32,
+        height: u32,
+        stride: usize,
+        pixels: &'a [u8],
+    }
+    // SAFETY: the device and borrowed BGR image stay on one worker.
+    // The source holds the contiguous data until its next mutable call.
+    unsafe extern "C++" {
+        include!("capture.hh");
+        type FrameSource;
+        fn open_device(id: i32) -> Result<UniquePtr<FrameSource>>;
+        fn width(self: &FrameSource) -> Result<f64>;
+        fn height(self: &FrameSource) -> Result<f64>;
+        fn set_size(self: Pin<&mut FrameSource>, width: i32, height: i32) -> Result<()>;
+        fn start_recording(self: Pin<&mut FrameSource>) -> Result<bool>;
+        fn read_image(self: Pin<&mut FrameSource>) -> Result<Captured<'_>>;
+    }
+
     // SAFETY: the decoder is synchronous and retains neither the path
     // nor the raster. The worker exclusively owns the raster during I/O.
     unsafe extern "C++" {
@@ -152,20 +173,13 @@ pub mod ffi {
 
         fn load_obj(filename: &[u8], scale: f32, out: &mut Vec<Vertex>) -> Result<()>;
         type Camera;
-        fn camera() -> Box<Camera>;
+        type Capture;
+        fn open_camera(id: i32, enabled: bool) -> Result<Box<Capture>>;
+        fn frames(self: &Capture) -> &Camera;
         fn pause(self: &Camera, paused: bool);
         fn running(self: &Camera) -> bool;
-        fn submit(
-            self: &Camera,
-            width: u32,
-            height: u32,
-            stride: usize,
-            pixels: &[u8],
-        ) -> Result<()>;
         fn take(self: &Camera) -> Raster;
         fn recycle(self: &Camera, pixels: Vec<u8>);
-        fn sleep(self: &Camera) -> bool;
-        fn shutdown(self: &Camera);
 
         type Jobs;
         type Worker;

@@ -1,112 +1,82 @@
 #include "webcam.hh"
 
-#include "chrono.hh"
 #include "fs.hh"
 #include "graphic/transform.hh"
-#include "log.hh"
 
 #include <cstdint>
 #include <stdexcept>
-#include <thread>
 
 #ifdef USE_OPENCV
 #include <opencv2/videoio.hpp>
 
+namespace {
+	class OpenCvSource final : public textures::FrameSource {
+		cv::VideoCapture capture;
+		cv::Mat image;
+#ifdef SAVE_WEBCAM_VIDEO
+		cv::VideoWriter writer;
+#endif
+	public:
+		explicit OpenCvSource(std::int32_t id): capture(id) {}
+		bool opened() const { return capture.isOpened(); }
+		double width() const override { return capture.get(cv::CAP_PROP_FRAME_WIDTH); }
+		double height() const override { return capture.get(cv::CAP_PROP_FRAME_HEIGHT); }
+		void set_size(std::int32_t w, std::int32_t h) override {
+			capture.set(cv::CAP_PROP_FRAME_WIDTH, w);
+			capture.set(cv::CAP_PROP_FRAME_HEIGHT, h);
+		}
+		bool start_recording() override {
+#ifdef SAVE_WEBCAM_VIDEO
+			auto fps = static_cast<float>(capture.get(cv::CAP_PROP_FPS));
+			auto size = cv::Size(static_cast<int>(width()), static_cast<int>(height()));
+			auto file = (PathCache::getHomeDir() / "performous-webcam_out.mpg").string();
+			return writer.open(file, cv::VideoWriter::fourcc('P','I','M','1'), fps > 0 ? fps : 30.0f, size);
 #else
-// Dummy classes
-namespace cv {
-	class VideoCapture {};
-	class VideoWriter {};
+			return true;
+#endif
+		}
+		textures::Captured read_image() override {
+			capture >> image;
+			if (image.empty() || image.type() != CV_8UC3)
+				throw std::runtime_error("Invalid BGR webcam frame");
+#ifdef SAVE_WEBCAM_VIDEO
+			if (writer.isOpened()) writer << image;
+#endif
+			// Do not expose uninitialized padding from a strided camera image.
+			if (!image.isContinuous()) image = image.clone();
+			return {static_cast<unsigned>(image.cols), static_cast<unsigned>(image.rows),
+				static_cast<std::size_t>(image.cols) * 3, {image.data, image.total() * 3}};
+		}
+	};
 }
 #endif
 
+std::unique_ptr<textures::FrameSource> textures::open_device(std::int32_t id) {
+#ifdef USE_OPENCV
+	auto source = std::make_unique<OpenCvSource>(id);
+	if (source->opened()) return source;
+#else
+	(void)id;
+#endif
+	return {};
+}
+
 Webcam::Webcam(Window& window, int cam_id):
-  m_window(window)
-{
-	#ifdef USE_OPENCV
-	// Initialize the capture device
-	m_capture.reset(new cv::VideoCapture(cam_id));
-	if (!m_capture->isOpened()) {
-		if (cam_id != m_autoDetect) {
-			SpdLogger::warn(LogSystem::WEBCAM, "Failed opening webcam id={}. Trying autoddection...", cam_id);
-			m_capture.reset(new cv::VideoCapture(m_autoDetect));
-		}
-		if (!m_capture->isOpened())
-			throw std::runtime_error("Could not initialize webcam capturing!");
-	}
-	// Try to get at least VGA resolution
-	if (m_capture->get(cv::CAP_PROP_FRAME_WIDTH) < 640
-	  || m_capture->get(cv::CAP_PROP_FRAME_HEIGHT) < 480) {
-		m_capture->set(cv::CAP_PROP_FRAME_WIDTH, 640);
-		m_capture->set(cv::CAP_PROP_FRAME_HEIGHT, 480);
-	}
-	// Print actual values
-	SpdLogger::info(LogSystem::WEBCAM, "Frame dimensions={}x{}", m_capture->get(cv::CAP_PROP_FRAME_WIDTH), m_capture->get(cv::CAP_PROP_FRAME_HEIGHT));
-
-	// Initialize the video writer
-	#ifdef SAVE_WEBCAM_VIDEO
-	float fps = m_capture->get(cv::CAP_PROP_FPS);
-	int framew = m_capture->get(cv::CAP_PROP_FRAME_WIDTH);
-	int frameh = m_capture->get(cv::CAP_PROP_FRAME_HEIGHT);
-	int codec = cv::VideoWriter::fourcc('P','I','M','1'); // MPEG-1
-	std::string out_file = (PathCache::getHomeDir() / "performous-webcam_out.mpg").string();
-	m_writer.reset(new cv::VideoWriter(out_file.c_str(), codec, fps > 0 ? fps : 30.0f, cv::cvSize(framew,frameh)));
-	if (!m_writer->isOpened()) {
-		SpdLogger::warning(LogSystem::WEBCAM, "Could not initialize saving of webcam video.");
-		m_writer.reset();
-	}
-	#endif
-	// Start thread
-	m_thread.reset(new std::thread(std::ref(*this)));
-	#else
-	(void)cam_id; // Avoid unused warning
-	#endif
-}
-
-Webcam::~Webcam() {
-	m_frames->shutdown();
-	#ifdef USE_OPENCV
-	if (m_thread) m_thread->join();
-	#endif
-}
-
-void Webcam::operator()() {
-	#ifdef USE_OPENCV
-	m_frames->pause(false);
-	do {
-		if (m_frames->running()) {
-			try {
-				// Get a new frame
-				cv::Mat frame;
-				*m_capture >> frame;
-				if (frame.empty() || frame.type() != CV_8UC3)
-					throw std::runtime_error("Invalid BGR webcam frame");
-				if (m_writer) *m_writer << frame;
-				m_frames->submit(static_cast<unsigned>(frame.cols), static_cast<unsigned>(frame.rows),
-					frame.step[0], {frame.data, static_cast<std::size_t>(frame.dataend - frame.data)});
-			}
-			catch (std::exception const& e) { 
-				SpdLogger::warning(LogSystem::WEBCAM, "Error capturing frame. Exception={}", e.what());
-			}
-		}
-	} while (m_frames->sleep());
-	#endif
-}
+	m_window(window), m_capture(textures::open_camera(cam_id, enabled())) {}
 
 void Webcam::pause(bool do_pause) {
-	m_frames->pause(do_pause);
+	m_capture->frames().pause(do_pause);
 }
 
 void Webcam::render() {
-	#ifdef USE_OPENCV
-	if (!m_capture || !m_frames->running()) return;
-	auto frame = m_frames->take();
+	auto const& frames = m_capture->frames();
+	if (!frames.running()) return;
+	auto frame = frames.take();
 	if (frame.width) {
 		Bitmap bitmap(std::move(frame));
 		m_texture.load(bitmap);
-		m_frames->recycle(std::move(bitmap.buf));
+		frames.recycle(std::move(bitmap.buf));
 	}
 	Transform trans(m_window, display::scale(-1.0f, 1.0f, 1.0f));
-	m_texture.draw(m_window); // Draw
-	#endif
+	m_texture.draw(m_window);
 }
