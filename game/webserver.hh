@@ -2,6 +2,8 @@
 
 #ifdef USE_WEBSERVER
 #include "requesthandler.hh"
+#include <future>
+#include <thread>
 
 class Game;
 
@@ -14,9 +16,12 @@ public:
 
 private:
 	void StartServer(int tried, bool fallbackPortInUse);
+	void notify(std::string message);
 	std::string getIPaddr();
-	std::shared_ptr<std::thread> m_serverThread;
-	std::shared_ptr<RequestHandler> m_server;
+	std::promise<void> m_stop;
+	std::future<void> m_stopping = m_stop.get_future();
+	std::thread m_serverThread;
+	std::unique_ptr<RequestHandler> m_server;
 	Game& m_game;
 	Songs& m_songs;
 };

@@ -7,20 +7,23 @@
 #ifdef USE_WEBSERVER
 #include <boost/asio.hpp>
 
+void WebServer::notify(std::string message) {
+	auto lock = m_songs.lockBrowser();
+	m_game.notificationFromWebserver(std::move(message));
+}
+
 void WebServer::StartServer(int tried, bool fallbackPortInUse) {
 	if(tried > 2) {
 		if(fallbackPortInUse == false) {
 			SpdLogger::error(LogSystem::WEBSERVER, "Couldn't start webserver after 3 tries. Will now try fallback port.");
 			// not changing this message for now because it's potentially translatable. 
-			m_game.notificationFromWebserver("Couldn't start webserver tried 3 times. Trying fallback port...");
+			notify("Couldn't start webserver tried 3 times. Trying fallback port...");
 			StartServer(0, true);
 			return;
 		}
 		SpdLogger::error(LogSystem::WEBSERVER, "Couldn't start webserver after 3 tries, using the normal and fallback ports.");
-		m_game.notificationFromWebserver("Couldn't start webserver.");
-		if(m_server) {
-			m_server->close().wait();
-		}
+		notify("Couldn't start webserver.");
+		return;
 	}
 
 	std::string portToUse = fallbackPortInUse ? std::to_string(config["game/webserver_fallback_port"].ui()) : std::to_string(config["game/webserver_port"].ui());
@@ -41,17 +44,18 @@ void WebServer::StartServer(int tried, bool fallbackPortInUse) {
 	}
 
 	try {
-		m_server = std::shared_ptr<RequestHandler>(new RequestHandler(m_game, addr, m_songs));
-		m_server->open().wait();
+		auto server = std::make_unique<RequestHandler>(m_game, addr, m_songs);
+		server->open().get();
+		m_server = std::move(server);
 		std::string message = getIPaddr() + ":" +  portToUse;
-		m_game.notificationFromWebserver(message);
+		notify(message);
 	} catch (std::exception& e) {
 		tried = tried + 1;
 		SpdLogger::error(LogSystem::WEBSERVER, "Exception={}. Trying again... (tried {} times).", e.what(), tried);
 		std::string message = fmt::format("{}. Trying again... (tried {} times).", e.what(), tried);
-		m_game.notificationFromWebserver(message);
-		std::this_thread::sleep_for(20s);
-		StartServer(tried, fallbackPortInUse);
+		notify(message);
+		if (m_stopping.wait_for(20s) == std::future_status::timeout)
+			StartServer(tried, fallbackPortInUse);
 	}
 }
 
@@ -61,18 +65,26 @@ WebServer::WebServer(Game &game, Songs& songs)
 	if(config["game/webserver_access"].ui() == 0) {
 		SpdLogger::notice(LogSystem::WEBSERVER, "Not starting webserver.");
 	} else {
-		m_serverThread = std::make_unique<std::thread>([this] { StartServer(0, false); });
+		m_serverThread = std::thread([this] {
+			try {
+				StartServer(0, false);
+			} catch (std::exception const& e) {
+				SpdLogger::error(LogSystem::WEBSERVER, "Error starting webserver. Exception={}.", e.what());
+			}
+		});
 	}
 }
 
 WebServer::~WebServer() {
-	if( m_server ) {
-            try {
-		m_server->close().wait();
-		m_serverThread->join();
-            } catch (const pplx::invalid_operation &e) {
-            	SpdLogger::error(LogSystem::WEBSERVER, "Error stopping webserver. Exception={}.", e.what());
-            }
+	// The starter may still be opening the listener or waiting to retry.
+	// Stop it before reading its result, including after a failed bind.
+	m_stop.set_value();
+	if (m_serverThread.joinable()) m_serverThread.join();
+	if (!m_server) return;
+	try {
+		m_server->close().get();
+	} catch (std::exception const& e) {
+		SpdLogger::error(LogSystem::WEBSERVER, "Error stopping webserver. Exception={}.", e.what());
 	}
 }
 

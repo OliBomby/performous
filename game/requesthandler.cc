@@ -5,6 +5,21 @@
 #include <cstdint>
 
 #ifdef USE_WEBSERVER
+namespace {
+	// cpprest's string reply overloads reinterpret a char stream buffer as
+	// an unsigned-char buffer. Build a byte stream with the correct type.
+	void replyBytes(web::http::http_request const& request, web::http::status_code status,
+		std::string const& text, std::string const& mime = "text/plain; charset=utf-8") {
+		std::vector<unsigned char> bytes(text.begin(), text.end());
+		auto body = concurrency::streams::bytestream::open_istream(std::move(bytes));
+		request.reply(status, body, text.size(), utility::conversions::to_string_t(mime));
+	}
+
+	void replyJson(web::http::http_request const& request, web::json::value const& value) {
+		replyBytes(request, web::http::status_codes::OK, utility::conversions::to_utf8string(value.serialize()), "application/json");
+	}
+}
+
 RequestHandler::RequestHandler(Game& game, Songs& songs)
 	: m_game(game), m_songs(songs) {
 }
@@ -38,7 +53,7 @@ void RequestHandler::HandleFile(web::http::http_request request, std::string fil
 	catch (std::exception const& e) {  // findFile("") (e.g. GET /js/) throws std::logic_error
 		SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() File Not Found. Client {}. {}"), clientIp, e.what());
 		auto const errorMsg = std::string("INTERNAL ERROR, MISSING FILE: ") + e.what();
-		request.reply(web::http::status_codes::NotFound, utility::conversions::to_string_t(errorMsg));
+		replyBytes(request, web::http::status_codes::NotFound, errorMsg);
 		return;
 	}
 
@@ -76,17 +91,17 @@ void RequestHandler::HandleFile(web::http::http_request request, std::string fil
 			catch (const web::http::http_exception &e) {
 				SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() HTTP Exception. Client {}. {}"), clientIp, e.what());
 				auto const errorMsg = std::string("HTTP ERROR: ") + e.what();
-				request.reply(web::http::status_codes::InternalError, utility::conversions::to_string_t(errorMsg));
+				replyBytes(request, web::http::status_codes::InternalError, errorMsg);
 			}
 			catch (const std::exception &e)
 			{
 				SpdLogger::error(LogSystem::WEBSERVER, std::string("HandleFile() Std. Exception. Client {}. {}"), clientIp, e.what());
 				auto const errorMsg = std::string("INTERNAL ERROR: ") + e.what();
-				request.reply(web::http::status_codes::InternalError, utility::conversions::to_string_t(errorMsg));
+				replyBytes(request, web::http::status_codes::InternalError, errorMsg);
 			}
 			catch (...) {
 				SpdLogger::error(LogSystem::WEBSERVER, "HandleFile() Unknown Exception. Client {}.", clientIp);
-				request.reply(web::http::status_codes::InternalError, utility::conversions::to_string_t("INTERNAL ERROR: Unknown Exception"));
+				replyBytes(request, web::http::status_codes::InternalError, "INTERNAL ERROR: Unknown Exception");
 			}
 		});
 }
@@ -111,7 +126,7 @@ void RequestHandler::Get(web::http::http_request request)
 		if (sort.valid) m_songs.sortSpecificChange(static_cast<unsigned short>(sort.order), sort.descending);
 		m_songs.update();
 		auto jsonRoot = SongsToJsonObject(std::move(lock), true);
-		request.reply(web::http::status_codes::OK, jsonRoot);
+		replyJson(request, jsonRoot);
 		return;
 	}
 	else if (path == "/api/language") {
@@ -127,7 +142,7 @@ void RequestHandler::Get(web::http::http_request request)
 			key = UnicodeUtil::toLower(key);
 			jsonRoot[utility::conversions::to_string_t(key)] = web::json::value(utility::conversions::to_string_t(kv.second));
 		}
-		request.reply(web::http::status_codes::OK, jsonRoot);
+		replyJson(request, jsonRoot);
 		return;
 	}
 	else if (path == "/api/getCurrentPlaylist.json") {
@@ -149,11 +164,11 @@ void RequestHandler::Get(web::http::http_request request)
 			i++;
 		}
 
-		request.reply(web::http::status_codes::OK, jsonRoot);
+		replyJson(request, jsonRoot);
 		return;
 	}
 	else if (path == "/api/getplaylistTimeout") {
-		request.reply(web::http::status_codes::OK, std::to_string(config["game/playlist_screen_timeout"].ui()));
+		replyBytes(request, web::http::status_codes::OK, std::to_string(config["game/playlist_screen_timeout"].ui()));
 		return;
 	}
 	else {
@@ -175,7 +190,7 @@ void RequestHandler::Post(web::http::http_request request)
 	web::json::value jsonPostBody = ExtractJsonFromRequest(request);
 
 	if (jsonPostBody == web::json::value::null()) {
-		request.reply(web::http::status_codes::BadRequest, "Post body is malformed. Please make a valid request.");
+		replyBytes(request, web::http::status_codes::BadRequest, "Post body is malformed. Please make a valid request.");
 		return;
 	}
 
@@ -185,13 +200,13 @@ void RequestHandler::Post(web::http::http_request request)
 		if (!songPointer) {
 			auto artist = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Artist")].as_string());
 			auto title = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Title")].as_string());
-			request.reply(web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" was not found.");
+			replyBytes(request, web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" was not found.");
 			return;
 		}
 		else if (songPointer->loadStatus == Song::LoadStatus::PARSERERROR) {
 			auto artist = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Artist")].as_string());
 			auto title = utility::conversions::to_utf8string(jsonPostBody[utility::conversions::to_string_t("Title")].as_string());
-			request.reply(web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" Song load status is error. Please check what's wrong with it.");
+			replyBytes(request, web::http::status_codes::NotFound, "Song \"" + artist + " - " + title + "\" Song load status is error. Please check what's wrong with it.");
 			return;
 		}
 		else {
@@ -200,36 +215,36 @@ void RequestHandler::Post(web::http::http_request request)
 			ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
 			m_pp->triggerSongListUpdate();
 
-			request.reply(web::http::status_codes::OK, "success");
+			replyBytes(request, web::http::status_codes::OK, "success");
 			return;
 		}
 	}
 	else if (path == "/api/remove") {
 		if (m_game.getCurrentPlayList().isEmpty()) {
-			request.reply(web::http::status_codes::BadRequest, "Playlist is empty.");
+			replyBytes(request, web::http::status_codes::BadRequest, "Playlist is empty.");
 			return;
 		}
 		try {
 			unsigned songIdToDelete = jsonPostBody[utility::conversions::to_string_t("songId")].as_number().to_uint32();
 			if (!m_game.getCurrentPlayList().removeSong(songIdToDelete)) {
-				request.reply(web::http::status_codes::BadRequest, "Unknown song id.");
+				replyBytes(request, web::http::status_codes::BadRequest, "Unknown song id.");
 				return;
 			}
 			ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
 			m_pp->triggerSongListUpdate();
 
-			request.reply(web::http::status_codes::OK, "success");
+			replyBytes(request, web::http::status_codes::OK, "success");
 			return;
 		}
 		catch (web::json::json_exception const& e) {
 			std::string str = std::string("JSON Exception: ") + e.what();
-			request.reply(web::http::status_codes::BadRequest, str);
+			replyBytes(request, web::http::status_codes::BadRequest, str);
 			return;
 		}
 	}
 	else if (path == "/api/setposition") {
 		if (m_game.getCurrentPlayList().isEmpty()) {
-			request.reply(web::http::status_codes::BadRequest, "Playlist is empty.");
+			replyBytes(request, web::http::status_codes::BadRequest, "Playlist is empty.");
 			return;
 		}
 		try {
@@ -237,24 +252,24 @@ void RequestHandler::Post(web::http::http_request request)
 			unsigned positionToMoveTo = jsonPostBody[utility::conversions::to_string_t("position")].as_number().to_uint32();
 			unsigned sizeOfPlaylist = static_cast<unsigned>(m_game.getCurrentPlayList().size());
 			if (songIdToMove >= sizeOfPlaylist) {
-				request.reply(web::http::status_codes::BadRequest, "Not gonna move the unknown song you've provided \"" + std::to_string(songIdToMove + 1) + "\". Please make a valid request.");
+				replyBytes(request, web::http::status_codes::BadRequest, "Not gonna move the unknown song you've provided \"" + std::to_string(songIdToMove + 1) + "\". Please make a valid request.");
 				return;
 			}
 			if (positionToMoveTo < sizeOfPlaylist) {
 				m_game.getCurrentPlayList().move(songIdToMove, positionToMoveTo);
 				ScreenPlaylist* m_pp = dynamic_cast<ScreenPlaylist*>(m_game.getScreen("Playlist"));
 				m_pp->triggerSongListUpdate();
-				request.reply(web::http::status_codes::OK, "success");
+				replyBytes(request, web::http::status_codes::OK, "success");
 				return;
 			}
 			else {
-				request.reply(web::http::status_codes::BadRequest, "Not gonna move the song to \"" + std::to_string(positionToMoveTo + 1) + "\" since the list ain't that long. Please make a valid request.");
+				replyBytes(request, web::http::status_codes::BadRequest, "Not gonna move the song to \"" + std::to_string(positionToMoveTo + 1) + "\" since the list ain't that long. Please make a valid request.");
 				return;
 			}
 		}
 		catch (web::json::json_exception const& e) {
 			std::string str = std::string("JSON Exception: ") + e.what();
-			request.reply(web::http::status_codes::BadRequest, str);
+			replyBytes(request, web::http::status_codes::BadRequest, str);
 			return;
 		}
 	}
@@ -263,11 +278,11 @@ void RequestHandler::Post(web::http::http_request request)
 		auto lock = m_songs.lockBrowser();
 		m_songs.setFilter(query);
 		auto jsonRoot = SongsToJsonObject(std::move(lock), false);
-		request.reply(web::http::status_codes::OK, jsonRoot);
+		replyJson(request, jsonRoot);
 		return;
 	}
 	else {
-		request.reply(web::http::status_codes::NotFound, "The path \"" + path + "\" was not found.");
+		replyBytes(request, web::http::status_codes::NotFound, "The path \"" + path + "\" was not found.");
 		return;
 	}
 }
