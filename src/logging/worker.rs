@@ -253,28 +253,37 @@ impl Output {
     }
 
     fn run(mut self, receiver: Receiver<Message>) {
-        for message in receiver {
-            match message {
-                Message::Profile(enabled) => {
-                    self.attached = enabled;
-                    self.dated &= !enabled;
+        while let Ok(first) = receiver.recv() {
+            let mut controllers = false;
+            for message in std::iter::once(first).chain(receiver.try_iter()) {
+                match message {
+                    Message::Profile(enabled) => {
+                        self.attached = enabled;
+                        self.dated &= !enabled;
+                    }
+                    Message::Record {
+                        at,
+                        system,
+                        level,
+                        bytes,
+                    } => {
+                        controllers |= system == System::CONTROLLERS;
+                        let name = SYSTEMS
+                            .get(usize::from(system.repr))
+                            .map_or("UNKNOWN", |entry| entry.1);
+                        let dest = if system == System::PROFILER {
+                            Destination::Profiler
+                        } else {
+                            Destination::Normal
+                        };
+                        self.line(at, name, level, &bytes, dest);
+                    }
                 }
-                Message::Record {
-                    at,
-                    system,
-                    level,
-                    bytes,
-                } => {
-                    let name = SYSTEMS
-                        .get(usize::from(system.repr))
-                        .map_or("UNKNOWN", |entry| entry.1);
-                    let dest = if system == System::PROFILER {
-                        Destination::Profiler
-                    } else {
-                        Destination::Normal
-                    };
-                    self.line(at, name, level, &bytes, dest);
-                }
+            }
+            // Let the input thread deliver the rest of a controller burst
+            // without waking the log writer for every button and axis.
+            if controllers {
+                thread::sleep(std::time::Duration::from_micros(250));
             }
         }
         // Both buffered files close before the worker is joined. In
