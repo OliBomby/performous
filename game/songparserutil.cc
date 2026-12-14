@@ -17,6 +17,30 @@
 
 namespace SongParserUtil {
 
+	void importMetadata(Song& song, charts::Metadata const& meta) {
+		song.title = std::string(meta.title);
+		song.artist = std::string(meta.artist);
+		song.edition = std::string(meta.edition);
+		song.genre = std::string(meta.genre);
+		song.creator = std::string(meta.creator);
+		song.language = std::string(meta.language);
+		song.providedBy = std::string(meta.provider);
+		song.comment = std::string(meta.comment);
+		song.tags = std::string(meta.tags);
+		song.year = meta.year;
+		song.start = meta.start;
+		song.end = meta.end;
+		song.videoGap = meta.video_gap;
+		song.preview_start = meta.preview_start;
+		auto file = [&](rust::String const& name) { return absolute(fs::u8path(std::string(name)), song.path); };
+		if (!meta.cover.empty()) song.cover = file(meta.cover);
+		if (!meta.video.empty()) song.video = file(meta.video);
+		if (!meta.background.empty()) song.background = file(meta.background);
+		if (!meta.audio.empty()) song.music[TrackName::BGMUSIC] = file(meta.audio);
+		if (!meta.instrumental.empty()) song.music[TrackName::INSTRUMENTAL] = file(meta.instrumental);
+		if (!meta.vocals.empty()) song.music[TrackName::VOCAL_LEAD] = file(meta.vocals);
+	}
+
 	void importNotes(VocalTrack& track, charts::Voice const& voice) {
 		track.noteMin = voice.low;
 		track.noteMax = voice.high;
@@ -254,30 +278,30 @@ namespace SongParserUtil {
 		}
 	}
 
-	void parseSong(Song& song, std::function<void(Song&)> const& parseHeader, std::function<void(Song&)> const& parseNotes) {
-		bool headerAlreadyParsed = song.loadStatus == Song::LoadStatus::HEADER;
-		if (!headerAlreadyParsed) parseHeader(song);
-
+	void prepareNotes(Song& song) {
 		guessFiles(song);
+		if (!song.m_bpms.empty()) {
+			double gap = song.m_bpms.front().begin;
+			float bpm = static_cast<float>(15.0 / song.m_bpms.front().step);
+			song.m_bpms.clear();
+			addBPM(song, 0, bpm, gap);
+		}
+	}
 
-		if (headerAlreadyParsed) {
-			if (!song.m_bpms.empty()) {
-				// The initial gap is already baked into the cached BPM entry's begin time; recover it from
-				// there instead of relying on it having been re-parsed from the file on this fresh instance.
-				double gap = song.m_bpms.front().begin;
-				float bpm = static_cast<float>(15.0 / song.m_bpms.front().step);
-				song.m_bpms.clear();
-				addBPM(song, 0, bpm, gap);
-			}
-			parseNotes(song);
-			song.loadStatus = Song::LoadStatus::FULL;
+	void finishHeader(Song& song) {
+		guessFiles(song);
+		if (!song.midifilename.empty()) MidiParser::parseHeader(song);
+		if (song.loadStatus != Song::LoadStatus::PARSERERROR) song.loadStatus = Song::LoadStatus::HEADER;
+	}
+
+	void parseSong(Song& song, std::function<void(Song&)> const& parseHeader, std::function<void(Song&)> const& parseNotes) {
+		if (song.loadStatus != Song::LoadStatus::HEADER) {
+			parseHeader(song);
+			finishHeader(song);
 			return;
 		}
-		if (!song.midifilename.empty()) {
-			MidiParser::parseHeader(song);
-		}
-		if (song.loadStatus != Song::LoadStatus::PARSERERROR) {
-			song.loadStatus = Song::LoadStatus::HEADER;
-		}
+		prepareNotes(song);
+		parseNotes(song);
+		song.loadStatus = Song::LoadStatus::FULL;
 	}
 }

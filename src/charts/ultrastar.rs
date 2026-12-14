@@ -1,6 +1,6 @@
 //! UltraStar note rows, relative timing and two-player chart assembly.
-use super::ffi::{Lyrics, Syllable, Tempo, Voice};
-use super::seconds;
+use super::ffi::{Lyrics, Syllable, Voice};
+use super::{seconds, tempo};
 
 const LAST_TICK: u32 = 262_144;
 const MAX_LENGTH: u32 = 2048;
@@ -32,27 +32,6 @@ struct Timing {
     previous_end: f64,
     tick: u32,
     shift: u32,
-}
-
-fn tempo(map: &mut Vec<Tempo>, tick: u32, bpm: f32, gap: f64) -> Result<(), &'static str> {
-    if !(1.0..1e12).contains(&f64::from(bpm)) {
-        return Err("Invalid BPM value");
-    }
-    let tick = f64::from(tick);
-    if map.last().is_some_and(|t| t.tick >= tick) {
-        map.pop();
-    }
-    let begin = if map.is_empty() && tick == 0.0 {
-        gap
-    } else {
-        seconds(map, tick)?
-    };
-    map.push(Tempo {
-        tick,
-        begin,
-        step: 15.0 / f64::from(bpm),
-    });
-    Ok(())
 }
 
 fn tick(text: &str) -> Option<u32> {
@@ -142,7 +121,7 @@ pub fn ultrastar(
     let mut singer = b'1';
     let mut state = Timing::default();
     if bpm != 0.0 {
-        tempo(&mut track.tempos, 0, bpm, gap)?;
+        tempo(&mut track.tempos, 0.0, bpm, gap)?;
     }
     for (index, row) in input.split_terminator('\n').enumerate() {
         if index > 0 {
@@ -165,7 +144,7 @@ pub fn ultrastar(
                     .filter(|&t| t <= LAST_TICK)
                     .ok_or(INVALID)?;
                 let value = word(&mut rest).parse().map_err(|_| INVALID)?;
-                tempo(&mut track.tempos, ts, value, gap)?;
+                tempo(&mut track.tempos, f64::from(ts), value, gap)?;
                 continue;
             }
             b'P' => {
@@ -187,7 +166,7 @@ pub fn ultrastar(
                 state = Timing::default();
                 track.tempos.clear();
                 if bpm != 0.0 {
-                    tempo(&mut track.tempos, 0, bpm, gap)?;
+                    tempo(&mut track.tempos, 0.0, bpm, gap)?;
                 }
                 continue;
             }

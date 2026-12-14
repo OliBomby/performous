@@ -1,5 +1,7 @@
 //! Text song charts. The host supplies UTF-8 after charset detection.
+mod metadata;
 mod singstar;
+pub use metadata::{ini_header, stepmania, txt_header};
 mod source;
 pub use source::{format, read_chart};
 mod ultrastar;
@@ -25,6 +27,49 @@ pub mod ffi {
         value: String,
     }
 
+    struct Metadata {
+        title: String,
+        artist: String,
+        edition: String,
+        genre: String,
+        creator: String,
+        language: String,
+        provider: String,
+        comment: String,
+        tags: String,
+        cover: String,
+        background: String,
+        video: String,
+        audio: String,
+        instrumental: String,
+        vocals: String,
+        first: String,
+        second: String,
+        year: i32,
+        start: f64,
+        end: f64,
+        video_gap: f64,
+        preview_start: f64,
+        bpm: f32,
+        gap: f64,
+        relative: bool,
+        body: usize,
+    }
+
+    struct Stop {
+        begin: f64,
+        duration: f64,
+    }
+
+    struct DanceChart {
+        meta: Metadata,
+        tempos: Vec<Tempo>,
+        stops: Vec<Stop>,
+        beats: Vec<f64>,
+        tracks: Vec<Steps>,
+    }
+
+    #[derive(Copy, Clone)]
     struct Tempo {
         tick: f64,
         begin: f64,
@@ -101,6 +146,14 @@ pub mod ffi {
     extern "Rust" {
         fn read_chart(filename: &[u8]) -> Result<Vec<u8>>;
         fn format(raw: &[u8], text: &str) -> Result<Format>;
+        fn ini_header(input: &str, line: &mut u32) -> Result<Metadata>;
+        fn txt_header(input: &str, line: &mut u32, full: bool, turkic: bool) -> Result<Metadata>;
+        fn stepmania(
+            input: &str,
+            line: &mut u32,
+            cached: &[Tempo],
+            full: bool,
+        ) -> Result<DanceChart>;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],
@@ -328,4 +381,24 @@ pub fn steps(
         }
     }
     Ok(tracks)
+}
+
+fn tempo(map: &mut Vec<Tempo>, tick: f64, bpm: f32, gap: f64) -> Result<(), &'static str> {
+    if !(1.0..1e12).contains(&f64::from(bpm)) {
+        return Err("Invalid BPM value");
+    }
+    if map.last().is_some_and(|t| t.tick >= tick) {
+        map.pop();
+    }
+    let begin = if map.is_empty() && tick == 0.0 {
+        gap
+    } else {
+        seconds(map, tick)?
+    };
+    map.push(Tempo {
+        tick,
+        begin,
+        step: 15.0 / f64::from(bpm),
+    });
+    Ok(())
 }

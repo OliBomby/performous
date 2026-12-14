@@ -3,7 +3,6 @@
 #include "isongparser.hh"
 #include "song.hh"
 
-#include <sstream>
 #include <string>
 
 /// Parses the UltraStar TXT song format.
@@ -13,14 +12,5 @@ public:
 	void parse(Song&) override;
 
 private:
-	void txtParseHeader(Song&);
-	void txtParse(Song&);
-	bool txtParseField(Song&, std::string const& line);
-	bool getline(std::string& line);
-
-	std::stringstream m_ss;
-	unsigned m_linenum = 0;
-	bool m_relative = false;
-	double m_gap = 0.0;
-	float m_bpm = 0.0f;
+	std::string m_content;
 };

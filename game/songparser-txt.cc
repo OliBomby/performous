@@ -1,56 +1,12 @@
 #include "songparser-txt.hh"
-
-#include "fs.hh"
 #include "log.hh"
 #include "songparserutil.hh"
-#include "unicode.hh"
-#include "util.hh"
-
-#include <fmt/format.h>
-
 #include "performous-core/src/charts.rs.h"
 #include "rust/cxx.h"
-#include <iterator>
-#include <stdexcept>
-
-/// @file
-/// Functions used for parsing the UltraStar TXT song format
 
 using namespace SongParserUtil;
 
-TxtSongParser::TxtSongParser(std::string content) : m_ss(std::move(content)) {}
-
-bool TxtSongParser::getline(std::string& line) { return SongParserUtil::getLine(m_ss, line, m_linenum); }
-
-void TxtSongParser::parse(Song& song) {
-	try {
-		SongParserUtil::parseSong(song,
-			[this](Song& s) { txtParseHeader(s); },
-			[this](Song& s) { txtParse(s); SongParserUtil::finalize(s, 0, 0, m_gap); });
-	}
-	catch (SongParserException&) {
-		throw;
-	}
-	catch (std::exception& e) {
-		throw SongParserException(song, fmt::format("Caught exception={}", e.what()), m_linenum, false);
-	}
-}
-
-
-/// Parse header data for Songs screen
-void TxtSongParser::txtParseHeader(Song& song) {
-	std::string line;
-	song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(TrackName::VOCAL_LEAD)); // Dummy note to indicate there is a track
-	while (getline(line) && txtParseField(song, line)) {}
-	if (song.title.empty() || song.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
-	if (!fs::exists(song.music[TrackName::BGMUSIC]))
-	{
-		song.loadStatus = Song::LoadStatus::PARSERERROR;
-		SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
-	}
-	if (m_bpm != 0.0f)
-		addBPM(song, 0, m_bpm, m_gap);
-}
+TxtSongParser::TxtSongParser(std::string content) : m_content(std::move(content)) {}
 
 namespace {
 	void importVoice(Song& song, std::string const& name, charts::Voice const& voice) {
@@ -62,16 +18,35 @@ namespace {
 	}
 }
 
-void TxtSongParser::txtParse(Song& song) {
-	std::string line;
-	song.vocalTracks.clear();
-	song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(TrackName::VOCAL_LEAD));
-	song.insertVocalTrack(DUET_P2, VocalTrack(DUET_P2));
-	while (getline(line) && txtParseField(song, line)) {}
-	line.push_back('\n');
-	line.append(std::istreambuf_iterator<char>{m_ss}, {});
+void TxtSongParser::parse(Song& song) {
+	unsigned line = 0;
+	bool readingNotes = false;
+	bool const full = song.loadStatus == Song::LoadStatus::HEADER;
 	try {
-		auto parsed = charts::ultrastar(line, m_linenum, m_bpm, m_gap, m_relative);
+		auto language = std::string_view(TranslationEngine::getIcuLocale().getLanguage());
+		auto meta = charts::txt_header(m_content, line, full, language == "tr" || language == "az");
+		if (full) song.vocalTracks.clear();
+		song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(meta.first.empty() ? TrackName::VOCAL_LEAD : std::string(meta.first)));
+		if (full || !meta.second.empty())
+			song.insertVocalTrack(DUET_P2, VocalTrack(meta.second.empty() ? DUET_P2 : std::string(meta.second)));
+
+		if (!full) {
+			importMetadata(song, meta);
+			if (song.title.empty() || song.artist.empty()) throw SongParserException(song, "Required header fields missing", 0);
+			if (!fs::exists(song.music[TrackName::BGMUSIC])) {
+				song.loadStatus = Song::LoadStatus::PARSERERROR;
+				SpdLogger::error(LogSystem::SONGPARSER, "TXT Parser ({}) -- Required song file is not available at path={}", song.filename, song.music[TrackName::BGMUSIC].string());
+			}
+			if (meta.bpm != 0.0f) addBPM(song, 0, meta.bpm, meta.gap);
+			finishHeader(song);
+			return;
+		}
+
+		guessFiles(song);
+		auto body = std::string_view(m_content).substr(meta.body);
+		readingNotes = true;
+		auto parsed = charts::ultrastar({body.data(), body.size()}, line, meta.bpm, meta.gap, meta.relative);
+		readingNotes = false;
 		song.m_bpms.clear();
 		for (auto const& t: parsed.tempos)
 			song.m_bpms.emplace_back(t.begin, t.tick, static_cast<float>(15.0 / t.step));
@@ -93,50 +68,15 @@ void TxtSongParser::txtParse(Song& song) {
 			song.insertVocalTrack(DUET_BOTH, name);
 			importVoice(song, DUET_BOTH, parsed.duet);
 		}
+		finalize(song, 0, 0, meta.gap);
+		song.loadStatus = Song::LoadStatus::FULL;
+	} catch (SongParserException const&) {
+		throw;
 	} catch (rust::Error const& e) {
-		throw SongParserException(song, e.what(), m_linenum);
+		if (readingNotes || std::string_view(e.what()) == "Invalid txt format, should be #key:value")
+			throw SongParserException(song, e.what(), line);
+		throw SongParserException(song, fmt::format("Caught exception={}", e.what()), line, false);
+	} catch (std::exception const& e) {
+		throw SongParserException(song, fmt::format("Caught exception={}", e.what()), line, false);
 	}
-}
-
-bool TxtSongParser::txtParseField(Song& song, std::string const& line) {
-	if (line.empty()) return true;
-	if (line[0] != '#') return false;
-	std::string::size_type pos = line.find(':');
-	if (pos == std::string::npos) throw SongParserException(song, "Invalid txt format, should be #key:value", m_linenum);
-	std::string key = UnicodeUtil::toUpper(trim(line.substr(1, pos - 1)));
-	std::string value = trim(line.substr(pos + 1));
-	if (value.empty()) return true;
-
-	// Parse header data that is stored in the parser rather than in song (and thus needs to be read every time)
-	if (key == "BPM") assign(m_bpm, value);
-	else if (key == "RELATIVE") assign(m_relative, value);
-	else if (key == "GAP") { assign(m_gap, value); m_gap *= 1e-3; }
-	else if (key == "DUETSINGERP1" || key == "P1") song.insertVocalTrack(TrackName::VOCAL_LEAD, VocalTrack(value.substr(value.find_first_not_of(" "))));
-	// Strong hint that this is a duet, so it will be readily displayed with two singers in browser and properly filtered
-	else if (key == "DUETSINGERP2" || key == "P2") song.insertVocalTrack(DUET_P2, VocalTrack(value.substr(value.find_first_not_of(" "))));
-
-	if (song.loadStatus >= Song::LoadStatus::HEADER) return true;  // Only re-parsing now, skip any other data
-
-	// Parse header data that is directly stored in song
-	if (key == "TITLE") song.title = value.substr(value.find_first_not_of(" :"));
-	else if (key == "ARTIST") song.artist = value.substr(value.find_first_not_of(" "));
-	else if (key == "EDITION") song.edition = value.substr(value.find_first_not_of(" "));
-	else if (key == "GENRE") song.genre = value.substr(value.find_first_not_of(" "));
-	else if (key == "CREATOR") song.creator = value.substr(value.find_first_not_of(" "));
-	else if (key == "COVER") song.cover = absolute(value, song.path);
-	else if (key == "MP3" || key == "AUDIO") song.music[TrackName::BGMUSIC] = absolute(value, song.path);
-	else if (key == "INSTRUMENTAL") song.music[TrackName::INSTRUMENTAL] = absolute(value, song.path);
-	else if (key == "VOCALS") song.music[TrackName::VOCAL_LEAD] = absolute(value, song.path);
-	else if (key == "VIDEO") song.video = absolute(value, song.path);
-	else if (key == "BACKGROUND") song.background = absolute(value, song.path);
-	else if (key == "START") assign(song.start, value);
-	else if (key == "END") assign(song.end, value);
-	else if (key == "YEAR") assign(song.year, value);
-	else if (key == "VIDEOGAP") assign(song.videoGap, value);
-	else if (key == "PREVIEWSTART") assign(song.preview_start, value);
-	else if (key == "LANGUAGE") song.language = value.substr(value.find_first_not_of(" "));
-	else if (key == "PROVIDEDBY") song.providedBy = value.substr(value.find_first_not_of(" "));
-	else if (key == "COMMENT") song.comment = value.substr(value.find_first_not_of(" "));
-	else if (key == "TAGS") song.tags = value.substr(value.find_first_not_of(" "));
-	return true;
 }

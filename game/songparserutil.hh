@@ -6,9 +6,10 @@
 #include <istream>
 #include <string>
 
-namespace charts { struct Voice; }
+namespace charts { struct Voice; struct Metadata; }
 
 namespace SongParserUtil {
+	void importMetadata(Song& song, charts::Metadata const& meta);
 	void importNotes(VocalTrack& track, charts::Voice const& voice);
 	const std::string DUET_P2 = "Duet singer";	// FIXME
 	const std::string DUET_BOTH = "Both singers";	// FIXME
@@ -42,6 +43,8 @@ namespace SongParserUtil {
 
 	/// Shared two-pass load control flow: header-only pass on first load, full notes pass once the
 	/// header is already known. Also handles guessFiles, BPM recompute, and the MIDI header hook.
+	void finishHeader(Song& song);
+	void prepareNotes(Song& song);
 	void parseSong(Song& song, std::function<void(Song&)> const& parseHeader, std::function<void(Song&)> const& parseNotes);
 }
 
