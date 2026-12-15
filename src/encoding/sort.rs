@@ -79,7 +79,7 @@ impl Rules {
     }
 }
 
-pub(super) fn sort_keys(
+pub(crate) fn sort_keys(
     host: &Codecs,
     settings: &Registry,
     artist: &[u8],

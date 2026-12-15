@@ -5,7 +5,7 @@
 #include "performous-core/src/catalog.rs.h"
 
 namespace catalog {
-	Text const& locale() noexcept;
+	inline Text const& locale() noexcept { return chartLocale(); }
 
 	// Only the desktop mutates a live chart. These calls run before its
 	// first publication or under the browser lock for an existing chart.

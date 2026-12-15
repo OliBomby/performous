@@ -8,11 +8,14 @@
 #include <unicode/errorcode.h>
 #include <unicode/tblcoll.h>
 
+namespace encoding { struct Codecs; }
+
 class UnicodeUtil {
 	public:
 	UnicodeUtil() = delete;
 	~UnicodeUtil() = delete;
 	static std::pair<std::string, std::string> collate(std::string_view artist, std::string_view title);
+	static encoding::Codecs const& codecs() noexcept;
 	static rust::String transcode(std::string_view text, rust::Str encoding);
 	static std::string convertToUTF8(std::string_view text, std::string_view filename = {});
 	static bool caseEqual (std::string_view lhs, std::string_view rhs, bool assumeUTF8 = false);

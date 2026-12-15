@@ -8,7 +8,7 @@ use crate::logging::{
 mod sort;
 use cxx::SharedPtr;
 use ffi::{Codecs, Mapping};
-use sort::sort_keys;
+pub(crate) use sort::sort_keys;
 use std::{cell::RefCell, collections::HashMap, pin::Pin};
 
 #[allow(unsafe_code)]
@@ -148,12 +148,12 @@ fn decoder(host: &Codecs, name: &str) -> Result<SharedPtr<ffi::Converter>, cxx::
     }
 }
 
-fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<String, cxx::Exception> {
+pub(crate) fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<String, cxx::Exception> {
     let source = converter(host, name)?;
     host.decode(bytes, &source)
 }
 
-fn convert(
+pub(crate) fn convert(
     host: &Codecs,
     bytes: &[u8],
     filename: &[u8],
@@ -185,7 +185,7 @@ fn convert(
     Ok(())
 }
 
-fn case_equal(
+pub(crate) fn case_equal(
     host: &Codecs,
     left: &[u8],
     right: &[u8],

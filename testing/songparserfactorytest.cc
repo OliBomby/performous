@@ -184,6 +184,12 @@ TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) 
     check(missing, 0, "Could not open song file");
 }
 
+TEST(UnitTest_SongParserFactory, invalid_utf8_after_signature_is_a_binary_song_warning) {
+    auto song = makeSong("invalid.txt", "\xef\xbb\xbf" + TXT_CONTENT + "\xff");
+    EXPECT_THROW(song.load_song(chartLocale(), library::LoadPass::Parse, false), rust::Error);
+    EXPECT_EQ(std::string(song.warnings), "Does not look like a song file (binary)");
+}
+
 TEST(UnitTest_SongParserFactory, missing_reload_keeps_a_playable_chart_intact) {
     auto song = makeSong("cached.txt", TXT_CONTENT);
     song.info.title = "Old title";

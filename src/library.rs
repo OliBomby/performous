@@ -51,12 +51,11 @@ pub mod ffi {
         include!("songloader.hh");
         type ChartText;
         fn folder_time(self: &ChartText, folder: &[u8]) -> Result<i64>;
-        fn collate_chart(self: &ChartText, chart: &mut Chart) -> Result<()>;
-        fn decode(self: &ChartText, bytes: &[u8], filename: &[u8]) -> Result<String>;
-        fn transcode(self: &ChartText, bytes: &[u8], encoding: &str) -> Result<String>;
-        fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
+        #[namespace = "catalog"]
+        type Text = crate::catalog::ffi::Text;
+        fn locale(self: &ChartText) -> &Text;
         fn together(self: &ChartText) -> Result<String>;
-        fn turkic(self: &ChartText) -> Result<bool>;
+        fn language(self: &ChartText) -> Result<String>;
         fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
         #[namespace = "catalog"]

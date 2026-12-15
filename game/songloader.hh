@@ -33,27 +33,23 @@ namespace library {
 #endif
 }
 
-namespace library {
-	// Native encoding and localization calls are synchronous on the reader.
-	struct ChartText {
-		virtual ~ChartText() = default;
-		virtual std::int64_t folder_time(rust::Slice<std::uint8_t const> folder) const = 0;
-		virtual void collate_chart(Chart&) const = 0;
-		virtual rust::String decode(rust::Slice<std::uint8_t const> bytes, rust::Slice<std::uint8_t const> filename) const = 0;
-		virtual rust::String transcode(rust::Slice<std::uint8_t const> bytes, rust::Str encoding) const = 0;
-		virtual rust::String section_title(rust::Slice<std::uint8_t const> bytes) const = 0;
-		virtual rust::String together() const = 0;
-		virtual bool turkic() const = 0;
-		virtual rust::String decimal(double value, bool single) const = 0;
+namespace encoding { struct Codecs; }
+namespace settings { struct Registry; }
+
+namespace catalog {
+	struct Text {
+		virtual ~Text() = default;
+		virtual encoding::Codecs const& codecs() const noexcept = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 	};
 }
 
-namespace catalog {
-	struct Keys;
-	// These calls borrow the current locale only during a catalog operation.
-	struct Text {
-		virtual ~Text() = default;
-		virtual Keys collate(rust::Str artist, rust::Str title) const = 0;
-		virtual bool equal(rust::Slice<std::uint8_t const> key, rust::Str value) const = 0;
+namespace library {
+	struct ChartText: catalog::Text {
+		catalog::Text const& locale() const noexcept { return *this; }
+		virtual std::int64_t folder_time(rust::Slice<std::uint8_t const> folder) const = 0;
+		virtual rust::String together() const = 0;
+		virtual rust::String language() const = 0;
+		virtual rust::String decimal(double value, bool single) const = 0;
 	};
 }

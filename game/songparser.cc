@@ -1,14 +1,11 @@
 #include "song.hh"
 
 #include "assets.hh"
+#include "configuration.hh"
 #include "unicode.hh"
 
 namespace {
 	using Bytes = rust::Slice<std::uint8_t const>;
-
-	std::string_view text(Bytes bytes) {
-		return {reinterpret_cast<char const*>(bytes.data()), bytes.size()};
-	}
 
 	struct ChartLocale final: library::ChartText {
 		std::int64_t folder_time(Bytes folder) const override {
@@ -17,41 +14,15 @@ namespace {
 			return static_cast<std::int64_t>(fs::last_write_time(path).time_since_epoch().count());
 		}
 
-		void collate_chart(library::Chart& chart) const override {
-			auto [artist, title] = UnicodeUtil::collate({chart.info.artist.data(), chart.info.artist.size()},
-				{chart.info.title.data(), chart.info.title.size()});
-#ifdef _WIN32
-			auto filename = assets::path({chart.filename.data(), chart.filename.size()}).string();
-			chart.collate(assets::bytes(artist), assets::bytes(title), assets::bytes(filename));
-#else
-			chart.collate(assets::bytes(artist), assets::bytes(title), {chart.filename.data(), chart.filename.size()});
-#endif
-		}
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
+		settings::Registry const& settings() const noexcept override { return *config.live; }
 
 		rust::String decimal(double value, bool single) const override {
 			return single ? fmt::format("{}", static_cast<float>(value)) : fmt::format("{}", value);
 		}
 
-		rust::String decode(Bytes bytes, Bytes filename) const override {
-			try {
-				return UnicodeUtil::convertToUTF8(text(bytes), std::string(text(filename)));
-			} catch (std::invalid_argument const&) {
-				if (filename.empty()) throw;
-				throw std::runtime_error("Does not look like a song file (binary)");
-			}
-		}
-
-		rust::String transcode(Bytes bytes, rust::Str encoding) const override {
-			return UnicodeUtil::transcode(text(bytes), encoding);
-		}
-
-		rust::String section_title(Bytes bytes) const override { return UnicodeUtil::toTitle(text(bytes)); }
 		rust::String together() const override { return _("Together"); }
-		bool turkic() const override {
-			auto locale = TranslationEngine::getIcuLocale();
-			auto language = std::string_view(locale->getLanguage());
-			return language == "tr" || language == "az";
-		}
+		rust::String language() const override { return TranslationEngine::getIcuLocale()->getLanguage(); }
 	};
 }
 

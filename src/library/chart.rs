@@ -33,10 +33,10 @@ impl Header {
         &self,
         random_index: i32,
         locale: &super::ffi::ChartText,
-    ) -> Result<Chart, cxx::Exception> {
+    ) -> Result<Chart, String> {
         let mut chart = self.restore(random_index);
         // Cached keys can belong to a different language or ignore list.
-        locale.collate_chart(&mut chart)?;
+        chart.refresh_keys(locale)?;
         Ok(chart)
     }
 
@@ -116,10 +116,30 @@ impl Chart {
         self.warnings.push_str(message);
     }
 
+    pub(super) fn refresh_keys(&mut self, host: &super::ffi::ChartText) -> Result<(), String> {
+        self.keys =
+            host.locale()
+                .with_keys(&self.info.artist, &self.info.title, |artist, title| {
+                    #[cfg(windows)]
+                    let filename = crate::logging::ffi::narrow_path(&self.filename)
+                        .map_err(|e| e.to_string())?;
+                    #[cfg(not(windows))]
+                    let filename = &self.filename;
+                    Ok(Collation::new(artist, title, filename.as_slice()))
+                })?;
+        Ok(())
+    }
+
+    pub fn collate(&mut self, artist: &[u8], title: &[u8], filename: &[u8]) {
+        self.keys = Collation::new(artist, title, filename);
+    }
+}
+
+impl Collation {
     /// Keep the native filename bytes as the final tie-breaker, even
     /// on filesystems where names need not be UTF-8. Catalog lookups use
     /// just the first field. Its length is independent of any "__" in it.
-    pub fn collate(&mut self, artist: &[u8], title: &[u8], filename: &[u8]) {
+    fn new(artist: &[u8], title: &[u8], filename: &[u8]) -> Self {
         let join = |first: &[u8], second: &[u8]| {
             let mut key = Vec::with_capacity(first.len() + second.len() + filename.len() + 4);
             key.extend_from_slice(first);
@@ -129,14 +149,16 @@ impl Chart {
             key.extend_from_slice(filename);
             key
         };
-        self.keys = Collation {
+        Self {
             by_artist: join(artist, title),
             by_title: join(title, artist),
             artist_len: artist.len(),
             title_len: title.len(),
-        };
+        }
     }
+}
 
+impl Chart {
     pub fn export_row(&self) -> Result<ExportSong, Utf8Error> {
         Ok(ExportSong {
             artist_key: str::from_utf8(&self.keys.by_artist)?.into(),

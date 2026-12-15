@@ -12,6 +12,36 @@ fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+impl ChartText {
+    fn decode(&self, bytes: &[u8], filename: &[u8]) -> Result<String, String> {
+        self.convert(bytes, filename, crate::encoding::ffi::Mapping::Keep)
+    }
+
+    fn convert(
+        &self,
+        bytes: &[u8],
+        filename: &[u8],
+        mapping: crate::encoding::ffi::Mapping,
+    ) -> Result<String, String> {
+        cxx::let_cxx_string!(out = "");
+        crate::encoding::convert(
+            self.locale().codecs(),
+            bytes,
+            filename,
+            mapping,
+            out.as_mut(),
+        )
+        .map_err(message)?;
+        out.to_str().map(str::to_owned).map_err(|_| {
+            if filename.is_empty() {
+                "data for rust::String is not utf-8".into()
+            } else {
+                "Does not look like a song file (binary)".into()
+            }
+        })
+    }
+}
+
 impl Chart {
     /// Reload first constructs a header just like the library scanner. An
     /// unreadable header leaves the previous performance intact. Once the new
@@ -41,7 +71,7 @@ impl Chart {
         report.platform_error = true;
         self.mtime = host.folder_time(&self.folder).map_err(message)?;
         self.load_chart(host, report)?;
-        host.collate_chart(self)
+        self.refresh_keys(host)
             .inspect_err(|_| report.platform_error = true)
             .map_err(message)
     }
@@ -80,7 +110,7 @@ impl Chart {
                 self.replace_header(song_random_index(), |next| next.header_pass(host, report))
                     .inspect_err(|_| report.warn = false)?;
                 self.load_chart(host, report)?;
-                host.collate_chart(self)
+                self.refresh_keys(host)
                     .inspect_err(|_| report.platform_error = true)
                     .map_err(message)
             }
@@ -109,7 +139,7 @@ impl Chart {
                 report.line = 0;
             }
         })?;
-        let text = host.decode(&bytes, filename).map_err(message)?;
+        let text = host.decode(&bytes, filename)?;
         let format = self.detect(&bytes, &text)?;
         // XML declares its own encoding. Preserve the original bytes until
         // we have inspected the declaration, including on the notes pass.
@@ -163,7 +193,8 @@ impl Chart {
         let text = if encoding.is_empty() {
             std::str::from_utf8(bytes).map_err(message)?
         } else {
-            converted = host.transcode(bytes, &encoding).map_err(message)?;
+            converted = crate::encoding::transcode(host.locale().codecs(), bytes, &encoding)
+                .map_err(message)?;
             &converted
         };
         if full && format != Format::Txt {
@@ -171,7 +202,12 @@ impl Chart {
             self.timeline.prepare_tempos()?;
         }
         match format {
-            Format::Txt => self.txt_pass(text, root, host.turkic().map_err(message)?, report)?,
+            Format::Txt => self.txt_pass(
+                text,
+                root,
+                matches!(host.language().map_err(message)?.as_str(), "tr" | "az"),
+                report,
+            )?,
             Format::Sm => self.read_sm(text, root, &mut report.status.line)?,
             Format::Xml if full => self.read_xml_notes(text, &mut report.changes)?,
             Format::Xml => self.read_xml_header(text, &host.together().map_err(message)?)?,
@@ -242,8 +278,7 @@ impl Chart {
                 .lyrics
                 .iter()
                 .map(|line| host.decode(&line.text, &[]))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(message)?;
+                .collect::<Result<Vec<_>, _>>()?;
             let mut voice = notes
                 .file
                 .voice(track, text, self.info.start)
@@ -263,8 +298,7 @@ impl Chart {
         report.reversed = notes.finish_instruments(self);
         for section in notes.file.sections {
             let name = host
-                .section_title(&section.name)
-                .map_err(message)?
+                .convert(&section.name, &[], crate::encoding::ffi::Mapping::Title)?
                 .replace('_', " ");
             self.timeline.sections.push(charts::ffi::Section {
                 begin: section.begin,

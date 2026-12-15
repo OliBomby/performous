@@ -98,6 +98,11 @@ namespace {
 	}
 }
 
+encoding::Codecs const& UnicodeUtil::codecs() noexcept {
+	static Icu const icu;
+	return icu;
+}
+
 rust::String UnicodeUtil::transcode(std::string_view text, rust::Str name) {
 	return encoding::transcode(Icu{}, raw(text), name);
 }

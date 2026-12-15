@@ -20,21 +20,21 @@ pub mod ffi {
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
     }
-    struct Keys {
-        artist: String,
-        title: String,
-    }
     struct SongMatch {
         found: bool,
         id: u32,
     }
-    // SAFETY: the desktop borrows the key slices synchronously and returns
-    // owned sort keys. Neither the locale nor the slices escape this call.
+    // SAFETY: both resources outlive every chart and catalog operation.
+    // The configuration is read through the registry lock.
     unsafe extern "C++" {
         include!("songloader.hh");
         type Text;
-        fn collate(self: &Text, artist: &str, title: &str) -> Result<Keys>;
-        fn equal(self: &Text, key: &[u8], value: &str) -> Result<bool>;
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+        fn codecs(self: &Text) -> &Codecs;
+        fn settings(self: &Text) -> &Registry;
     }
     struct Alphabet {
         lower: [u8; 256],
@@ -78,6 +78,32 @@ pub struct SongIndex(Arc<RwLock<Catalog>>);
 
 pub fn song_index() -> Box<SongIndex> {
     Box::default()
+}
+
+impl Text {
+    pub(crate) fn with_keys<T>(
+        &self,
+        artist: &str,
+        title: &str,
+        use_keys: impl FnOnce(&[u8], &[u8]) -> Result<T, String>,
+    ) -> Result<T, String> {
+        cxx::let_cxx_string!(artist_key = "");
+        cxx::let_cxx_string!(title_key = "");
+        crate::encoding::sort_keys(
+            self.codecs(),
+            self.settings(),
+            artist.as_bytes(),
+            title.as_bytes(),
+            artist_key.as_mut(),
+            title_key.as_mut(),
+        )
+        .map_err(|error| error.to_string())?;
+        use_keys(artist_key.as_bytes(), title_key.as_bytes())
+    }
+
+    fn equal(&self, key: &[u8], value: &str) -> Result<bool, cxx::Exception> {
+        crate::encoding::case_equal(self.codecs(), key, value.as_bytes(), true)
+    }
 }
 
 impl SongIndex {
@@ -201,9 +227,15 @@ impl Catalog {
         requested: u32,
         text: &Text,
     ) -> Result<u32, String> {
-        let keys = text.collate(artist, title).map_err(|e| e.to_string())?;
-        self.insert(keys.artist, keys.title, broken, has_id, requested)
-            .map_err(String::from)
+        text.with_keys(artist, title, |artist, title| {
+            let field = |key: &[u8]| {
+                std::str::from_utf8(key)
+                    .map(str::to_owned)
+                    .map_err(|_| "data for rust::String is not utf-8")
+            };
+            self.insert(field(artist)?, field(title)?, broken, has_id, requested)
+                .map_err(String::from)
+        })
     }
 
     fn matching_id(
