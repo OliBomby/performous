@@ -11,7 +11,6 @@
 #include "game.hh"
 #include "graphic/color_trans.hh"
 
-#include "analyzer.hh"
 #include "performous-core/src/menu.rs.h"
 
 int getBackend() {
@@ -116,13 +115,7 @@ void ScreenAudioDevices::draw() {
 }
 
 bool ScreenAudioDevices::load() {
-	std::vector<devices::Route> open;
-	for (auto const& device: m_audio.devices()) {
-		if (device.isOutput()) open.push_back({device.dev, "OUT"});
-		for (auto const* mic: device.mics)
-			if (mic) open.push_back({device.dev, rust::String(mic->getId())});
-	}
-	return m_assignment->load({open.data(), open.size()});
+	return m_assignment->load(m_audio.inputs().routes());
 }
 
 bool ScreenAudioDevices::save(bool skip_ui_config) {

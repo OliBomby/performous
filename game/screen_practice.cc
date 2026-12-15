@@ -8,7 +8,6 @@
 #include "theme.hh"
 #include "progressbar.hh"
 #include "game.hh"
-#include "analyzer.hh"
 
 ScreenPractice::ScreenPractice(Game &game, std::string const& name, Audio& audio):
   Screen(game, name), m_audio(audio)
@@ -17,7 +16,7 @@ ScreenPractice::ScreenPractice(Game &game, std::string const& name, Audio& audio
 void ScreenPractice::enter() {
 	m_audio.playMusic(getGame(), findFile("practice.ogg"));
 	// draw vu meters
-	for (size_t i = 0, mics = m_audio.analyzers().size(); i < mics; ++i) {
+	for (size_t i = 0, mics = m_audio.inputs().count(); i < mics; ++i) {
 		auto progressBarPtr = std::unique_ptr<ProgressBar>(std::make_unique<ProgressBar>(findFile("vumeter_bg.svg"), findFile("vumeter_fg.svg"), ProgressBar::Mode::VERTICAL, 0.136, 0.023));
 		m_vumeters.push_back(std::move(progressBarPtr));
 	}
@@ -58,10 +57,10 @@ void ScreenPractice::draw_analyzers() {
 	auto& window = getGame().getWindow();
 	theme->note.dimensions.fixedHeight(0.03f);
 	theme->sharp.dimensions.fixedHeight(0.09f);
-	auto& analyzers = m_audio.analyzers();
-	auto count = std::min(analyzers.size(), m_vumeters.size());
+	auto const& inputs = m_audio.inputs();
+	auto count = std::min(inputs.count(), m_vumeters.size());
 	for (std::size_t i = 0; i < count; ++i) {
-		analyzers[i].practice(i, m_frame);
+		inputs.mic(i).practice(i, m_frame);
 		m_vumeters[i]->dimensions.screenBottom().left(m_frame.meter_left).fixedWidth(0.04f);
 		m_vumeters[i]->draw(window, m_frame.level);
 		for (auto const& note: m_frame.notes) {

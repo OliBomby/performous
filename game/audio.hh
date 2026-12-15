@@ -8,43 +8,14 @@
 #include "performous-core/src/library.rs.h"
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 const unsigned AUDIO_MAX_ANALYZERS = 11;
 
 int PaHostApiNameToHostApiTypeId (const std::string& name);
 
 namespace browser { struct Screen; }
-struct Output;
-
-class Analyzer;
-
-struct Device {
-	// Init
-	const int in, out;
-	const double rate;
-	const PaDeviceIndex dev;
-	portaudio::Stream stream;
-	std::vector<Analyzer*> mics;
-	Output* outptr;
-
-	Device(int in, int out, double rate, PaDeviceIndex dev);
-	/// Start
-	void start();
-	/// Stop
-	void stop();
-	/// Callback
-	int operator()(float const* input, float* output, std::ptrdiff_t frames);
-	/// Returns true if this device is opened for output
-	bool isOutput() const { return outptr != nullptr; }
-
-};
-
 extern int getBackend();
 class ConfigItem;
 
@@ -61,8 +32,7 @@ class Audio {
 	~Audio();
 	void restart();
 	void close();
-	std::deque<Analyzer>& analyzers();
-	std::deque<Device>& devices();
+	microphone::Inputs const& inputs() const;
 	bool isOpen() const;
 	bool hasPlayback() const;
 	/** Play a song beginning at startPos (defaults to 0)

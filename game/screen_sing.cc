@@ -10,7 +10,6 @@
 #include "guitargraph.hh"
 #include "i18n.hh"
 #include "layout_singer.hh"
-#include "analyzer.hh"
 #include "menu.hh"
 #include "microphones.hh"
 #include "platform.hh"
@@ -88,7 +87,7 @@ void ScreenSing::enter() {
 }
 
 void ScreenSing::prepareVoicesMenu() {
-	auto players = std::min<std::size_t>(m_audio.analyzers().size(), AUDIO_MAX_ANALYZERS);
+	auto players = std::min<std::size_t>(m_audio.inputs().count(), AUDIO_MAX_ANALYZERS);
 	if (m_stage->choose_parts(players, m_song->chart.vocals, {
 		{_("Start"), _("Start performing")}, {_("Quit"), _("Exit to song browser")},
 		_("Duet mode"), _("Normal mode"), _("Switch between duet and regular singing mode"), _("Change vocal track")
@@ -109,7 +108,7 @@ void ScreenSing::setupVocals() {
 			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, theme));
 		}
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
-		if (!m_audio.analyzers().empty()) {
+		if (m_audio.inputs().count() != 0) {
 			auto selected = rust::Slice<std::uint16_t const>(voices.selected.data(), voices.selected.size());
 			m_engine = std::make_unique<Engine>(m_audio, m_song->chart.vocals, selected, m_database);
 		}
@@ -402,7 +401,7 @@ void ScreenSing::draw() {
 	}
 
 	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
-		!m_instruments.empty(), !m_layout_singer.empty(), !m_audio.analyzers().empty()});
+		!m_instruments.empty(), !m_layout_singer.empty(), m_audio.inputs().count() != 0});
 
 	// Compute and draw the timer and the progressbar
 	{
@@ -451,14 +450,14 @@ void ScreenSing::drawMenu() {
 	auto selected = m_stage->cursor();
 	if (selected >= rows.size()) return;
 	auto& window = getGame().getWindow();
-	auto& analyzers = m_audio.analyzers();
+	auto const& inputs = m_audio.inputs();
 	drawMenuOverlay(window, *m_menuTheme, m_menuDimensions, rows.size(), selected,
 		std::string(rows[selected].caption.comment),
 		[&](std::size_t i) { return std::string(rows[i].caption.name); },
 		[&](std::size_t i, float x, float y) {
 			auto player = rows[i].player;
-			if (player >= analyzers.size()) return;
-			ColorTrans color(window, getMicrophoneColor(analyzers[player].getId()));
+			if (player >= inputs.count()) return;
+			ColorTrans color(window, getMicrophoneColor(std::string(inputs.name(player))));
 			m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
 			m_player_icon->draw(window);
 		});

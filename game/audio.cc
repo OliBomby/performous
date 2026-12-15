@@ -7,13 +7,12 @@
 #include "libda/portaudio.hpp"
 #include "log.hh"
 #include "game.hh"
-#include "analyzer.hh"
 #include "assets.hh"
 #include "performous-core/src/browser.rs.h"
 #include "util.hh"
 
 #include <algorithm>
-#include <atomic>
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -53,30 +52,28 @@ namespace {
 	}
 }
 
-struct Output {
-	std::vector<Analyzer*> mics;
-	std::atomic<bool> monitorsReady{false};
-	// Only the iteration order of the native hash table is needed here.
-	std::unordered_set<std::string> sampleOrder;
-	rust::Box<playback::Output> bus = playback::output();
+namespace {
+	struct Device {
+		const std::size_t channels;
+		const double rate;
+		const PaDeviceIndex dev;
+		rust::Box<microphone::Capture> capture;
+		playback::Output const* outptr = nullptr;
+		// Close PortAudio before destroying the capture routes.
+		portaudio::Stream stream;
 
-	void callback(float* begin, float* end, double rate) {
-		rust::Slice<float> block{begin, static_cast<std::size_t>(end - begin)};
-		if (!bus->begin_block(block)) return;
-		if (monitorsReady.load(std::memory_order_acquire) && settings::attenuate(block)) {
-			for (auto* mic: mics) if (mic) mic->output(begin, end, rate);
-		}
-		bus->finish_block(block);
-	}
-};
+		Device(int in, int out, double rate, PaDeviceIndex dev);
+		void start();
+		void stop();
+		int operator()(float const* input, float* output, std::ptrdiff_t frames);
+	};
+}
 
 Device::Device(int in, int out, double rate, PaDeviceIndex dev):
-  in(in), out(out), rate(rate), dev(dev),
+  channels(static_cast<std::size_t>(in)), rate(rate), dev(dev), capture(microphone::capture(channels)),
   stream(*this,
   portaudio::Params().channelCount(in).device(dev).suggestedLatency(config["audio/latency"].f()),
-  portaudio::Params().channelCount(out).device(dev).suggestedLatency(config["audio/latency"].f()), rate),
-  mics(static_cast<size_t>(in), nullptr),
-  outptr()
+  portaudio::Params().channelCount(out).device(dev).suggestedLatency(config["audio/latency"].f()), rate)
 {}
 
 void Device::start() {
@@ -90,11 +87,9 @@ void Device::stop() {
 
 int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames) try {
 	if (frames <= 0) return paContinue;
-	for (std::size_t i = 0; i < mics.size(); ++i) {
-		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used
-		mics[i]->input({inbuf, static_cast<std::size_t>(frames) * mics.size()}, mics.size(), i);
-	}
-	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
+	auto count = static_cast<std::size_t>(frames);
+	if (inbuf) capture->receive({inbuf, count * channels});
+	if (outptr && outbuf) outptr->render_block({outbuf, count * 2}, rate);
 	return paContinue;
 } catch (std::exception& e) {
 
@@ -103,8 +98,10 @@ int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames)
 }
 
 struct Audio::Impl final : ::devices::StreamHost {
-	Output output;
-	std::deque<Analyzer> analyzers;
+	// Preserve native hash iteration order for sample mixing.
+	std::unordered_set<std::string> sampleOrder;
+	rust::Box<playback::Output> bus = playback::output();
+	rust::Box<microphone::Inputs> inputs = microphone::inputs();
 	std::deque<Device> devices;
 
 	rust::Vec<::devices::Device> available(std::int32_t backend) override {
@@ -117,11 +114,8 @@ struct Audio::Impl final : ::devices::StreamHost {
 
 	void connect(::devices::Routing const& routing) override {
 		auto& device = devices.back();
-		for (auto const& mic: routing.mics) {
-			auto& analyzer = analyzers.emplace_back(device.rate, std::string(mic.name));
-			device.mics.at(mic.channel) = &analyzer;
-		}
-		if (routing.playback) device.outptr = &output;
+		inputs->connect(*device.capture, device.dev, device.rate, routing);
+		if (routing.playback) device.outptr = &*bus;
 	}
 
 	// Keep an opened device until teardown even if Pa_StartStream fails.
@@ -133,15 +127,10 @@ struct Audio::Impl final : ::devices::StreamHost {
 		SpdLogger::info(LogSystem::AUDIO, portaudio::backendReport());
 		auto const& rules = config["audio/devices"].listControl().text;
 		::devices::start_streams(*this, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
-		// Assign mic buffers to the output for pass-through
-		for (size_t i = 0; i < analyzers.size(); ++i)
-			output.mics.push_back(&analyzers[i]);
-		output.monitorsReady.store(!output.mics.empty(), std::memory_order_release);
+		inputs->activate(*bus);
 	}
 	~Impl() {
-		// stop all audio streams befor destoying the object.
-		// else portaudio will keep sending data to those destroyed
-		// objects.
+		// Stop all callbacks before releasing any of their resources.
 		for (auto& device: devices) {
 			try {
 				device.stop();
@@ -181,28 +170,26 @@ bool Audio::isOpen() const {
 }
 
 bool Audio::hasPlayback() const {
-	for (size_t i = 0; i < self->devices.size(); ++i)
-		if (self->devices[i].isOutput()) return true;
-	return false;
+	return self->inputs->playback();
 }
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
-	auto& output = self->output;
+	auto& orderSet = self->sampleOrder;
 	auto reader = openAudio(assets::bytes(filename.u8string()), static_cast<unsigned>(getSR()));
-	if (!output.sampleOrder.insert(streamId).second) return;
+	if (!orderSet.insert(streamId).second) return;
 	rust::Vec<rust::String> order;
-	order.reserve(output.sampleOrder.size());
-	for (auto const& name: output.sampleOrder) order.push_back(rust::String(name));
-	output.bus->load_sample(rust::String(streamId), std::move(reader), std::move(order));
+	order.reserve(orderSet.size());
+	for (auto const& name: orderSet) order.push_back(rust::String(name));
+	self->bus->load_sample(rust::String(streamId), std::move(reader), std::move(order));
 }
 
 void Audio::playSample(std::string const& streamId) {
-	self->output.bus->trigger(rust::String(streamId));
+	self->bus->trigger(rust::String(streamId));
 }
 
 void Audio::unloadSample(std::string const& streamId) {
-	self->output.bus->remove_sample(streamId);
-	self->output.sampleOrder.erase(streamId);
+	self->bus->remove_sample(streamId);
+	self->sampleOrder.erase(streamId);
 }
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
@@ -231,26 +218,20 @@ void Audio::stopMusic(Game& game) {
 
 void Audio::fadeout(Game& game, double fadeTime) {
 	playMusic(game, Audio::Files(), false, fadeTime);
-	self->output.bus->stop_synth();
+	self->bus->stop_synth();
 }
 
 void Audio::fadeoutCurrent(double fadeTime) {
-	self->output.bus->fade_out(getSR(), fadeTime);
+	self->bus->fade_out(getSR(), fadeTime);
 }
 
-playback::Output const& Audio::output() const { return *self->output.bus; }
+playback::Output const& Audio::output() const { return *self->bus; }
 double Audio::getPosition() const { return output().position(); }
-double Audio::getLength() const { return self->output.bus->duration(); }
-bool Audio::isPlaying() const { return self->output.bus->playing(); }
-void Audio::seek(double offset) { self->output.bus->seek_all(offset, true); }
-void Audio::seekPos(double pos) { self->output.bus->seek_all(pos, false); }
-void Audio::pause(bool state) { self->output.bus->pause(state); }
-bool Audio::isPaused() const { return self->output.bus->paused(); }
+double Audio::getLength() const { return self->bus->duration(); }
+bool Audio::isPlaying() const { return self->bus->playing(); }
+void Audio::seek(double offset) { self->bus->seek_all(offset, true); }
+void Audio::seekPos(double pos) { self->bus->seek_all(pos, false); }
+void Audio::pause(bool state) { self->bus->pause(state); }
+bool Audio::isPaused() const { return self->bus->paused(); }
 
-std::deque<Analyzer>& Audio::analyzers() {
-	return self->analyzers;
-}
-
-std::deque<Device>& Audio::devices() {
-	return self->devices;
-}
+microphone::Inputs const& Audio::inputs() const { return *self->inputs; }

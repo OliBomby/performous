@@ -1,4 +1,6 @@
 //! Decoded audio and video. Audio positions count interleaved samples.
+mod callback;
+pub use callback::{Capture, Inputs, capture, inputs};
 mod clock;
 mod decoder;
 mod reader;
@@ -15,7 +17,7 @@ pub use singers::{Singers, singers};
 use stems::open_audio;
 pub(crate) use stems::read_music;
 mod video;
-use crate::audio::{Microphone, Monitor, Worker, microphone, new_monitor, worker};
+use crate::audio::{Microphone, Worker, worker};
 use crate::vocals::{Session, new_session, note_to_frequency};
 pub use clock::{AudioClock, audio_clock};
 use decoder::track_gain;
@@ -169,8 +171,11 @@ pub mod ffi {
         include!("performous-core/src/audio.rs.h");
         #[namespace = "microphone"]
         type Practice = crate::audio::ffi::Practice;
-        #[namespace = "microphone"]
-        type Tone = crate::audio::ffi::Tone;
+        include!("performous-core/src/devices.rs.h");
+        #[namespace = "devices"]
+        type Routing = crate::devices::ffi::Routing;
+        #[namespace = "devices"]
+        type Route = crate::devices::ffi::Route;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type Reading = crate::vocals::ffi::Reading;
@@ -225,18 +230,27 @@ pub mod ffi {
     }
     #[namespace = "microphone"]
     extern "Rust" {
-        type Monitor;
-        fn new_monitor(rate: f64) -> Box<Monitor>;
-        fn mix_capture(self: &mut Monitor, mic: &Microphone, output: &mut [f32], rate: f64);
+        type Capture;
+        fn capture(channels: usize) -> Box<Capture>;
+        fn receive(self: &Capture, samples: &[f32]);
+        type Inputs;
+        fn inputs() -> Box<Inputs>;
+        fn connect(
+            self: &mut Inputs,
+            stream: &mut Capture,
+            index: i32,
+            rate: f64,
+            routing: &Routing,
+        ) -> Result<()>;
+        fn playback(self: &Inputs) -> bool;
+        fn count(self: &Inputs) -> usize;
+        fn routes(self: &Inputs) -> &[Route];
+        fn name(self: &Inputs, index: usize) -> &str;
+        fn mic(self: &Inputs, index: usize) -> &Microphone;
+        fn activate(self: &Inputs, output: &Output);
 
         type Microphone;
-        fn microphone(rate: f64, step: usize) -> Result<Box<Microphone>>;
-        fn capture(self: &Microphone, samples: &[f32], channels: usize, channel: usize);
-        fn process(self: &Microphone);
-        fn reading(self: &Microphone, tuning: f64) -> Reading;
         fn practice(self: &Microphone, index: usize, frame: &mut Practice);
-        fn peak(self: &Microphone) -> f64;
-        fn tones(self: &Microphone) -> Vec<Tone>;
 
         type Worker;
         fn worker() -> Box<Worker>;
@@ -278,7 +292,7 @@ pub mod ffi {
         fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
         fn analyze_preview(self: &mut Music, preview: &Preview, rate: u32);
         fn play_music(self: &Output, song: Box<Music>);
-        fn begin_block(self: &Output, output: &mut [f32]) -> bool;
+        fn render_block(self: &Output, output: &mut [f32], rate: f64);
         type Queue;
         fn queue() -> Box<Queue>;
         fn enqueue(self: &mut Queue, output: &Output, song: Box<Music>);
@@ -301,7 +315,6 @@ pub mod ffi {
         fn stop_synth(self: &Output);
         fn playback_shortcut(self: &Output, chart: &Chart, key: Shortcut, rate: f64) -> bool;
         fn music(self: &Output, output: &mut [f32]) -> bool;
-        fn finish_block(self: &Output, output: &mut [f32]);
 
         type Preview;
         fn preview_beats(start: f64, has_beats: bool) -> Box<Preview>;

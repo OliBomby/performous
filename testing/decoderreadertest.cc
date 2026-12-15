@@ -353,7 +353,7 @@ TEST(DecoderReader, backgroundPreviewPublishesTheOriginalAubioBeatsOnce) {
 	settings::publish("audio/preview_volume", 100.);
 	float block[512]{};
 	for (unsigned i = 0; i < 3; ++i) {
-		if (output->begin_block({block, 512})) output->finish_block({block, 512});
+		output->render_block({block, 512}, 48000);
 	}
 	settings::publish("audio/preview_volume", volume);
 	auto deadline = std::chrono::steady_clock::now() + 5s;
@@ -387,7 +387,7 @@ TEST(DecoderReader, stemLoaderKeepsEmptyMusicAndOpensRealTracks) {
 	files.set_track("preview", {});
 	output->play_music(playback::read_music(files, {}, 48000, false, false, 0., 0.));
 	float pcm[1024]{};
-	if (output->begin_block({pcm, 1024})) output->finish_block({pcm, 1024});
+	output->render_block({pcm, 1024}, 48000);
 	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
 	files.set_track("background", assets::bytes(path));
 	std::size_t order[]{0};
@@ -395,7 +395,7 @@ TEST(DecoderReader, stemLoaderKeepsEmptyMusicAndOpensRealTracks) {
 	output->play_music(std::move(song));
 	auto deadline = std::chrono::steady_clock::now() + 5s;
 	do {
-		if (output->begin_block({pcm, 1024})) output->finish_block({pcm, 1024});
+		output->render_block({pcm, 1024}, 48000);
 		if (output->duration() > 0) break;
 		std::this_thread::sleep_for(1ms);
 	} while (std::chrono::steady_clock::now() < deadline);
@@ -417,7 +417,7 @@ TEST(DecoderReader, browserRestartsAndStopsRealPreviewAudio) {
 		picker->play_preview(*output, {order, 1}, 48000, false);
 		auto deadline = std::chrono::steady_clock::now() + 5s;
 		do {
-			if (output->begin_block({block, 512})) output->finish_block({block, 512});
+			output->render_block({block, 512}, 48000);
 			picker->collect_beats(chart);
 			if (output->duration() > 0) break;
 			std::this_thread::sleep_for(1ms);

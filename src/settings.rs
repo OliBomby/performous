@@ -160,7 +160,6 @@ pub mod ffi {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
         fn effect_volume() -> u32;
-        fn attenuate(output: &mut [f32]) -> bool;
         fn round_trip() -> f32;
         fn difficulty() -> u32;
         fn normalize_songs() -> bool;

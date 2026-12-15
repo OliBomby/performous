@@ -7,20 +7,6 @@ pub use worker::{Microphone, Worker, microphone, worker};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "microphone")]
 pub mod ffi {
-    #[derive(Copy, Clone, Default)]
-    struct Bin {
-        real: f32,
-        imag: f32,
-    }
-    #[derive(Clone)]
-    struct Tone {
-        freq: f64,
-        db: f64,
-        stabledb: f64,
-        harmonics: [f64; 48],
-        age: usize,
-    }
-
     #[derive(Debug, Default)]
     struct Practice {
         text_db: f64,
@@ -36,21 +22,27 @@ pub mod ffi {
         sharp: bool,
     }
 
-    impl Vec<Tone> {}
-
     extern "Rust" {
         fn caption(self: &Practice) -> String;
-        type Samples;
-        fn new_samples(capacity: usize) -> Box<Samples>;
-        fn available(self: &Samples) -> usize;
-        fn insert(self: &Samples, data: &[f32]);
-        fn read(self: &Samples, data: &mut [f32]) -> bool;
-        fn pop(self: &Samples, count: usize);
     }
 }
 
+#[derive(Copy, Clone, Default)]
+pub struct Bin {
+    pub real: f32,
+    pub imag: f32,
+}
+#[derive(Clone)]
+pub struct Tone {
+    pub freq: f64,
+    pub db: f64,
+    pub stabledb: f64,
+    pub harmonics: [f64; 48],
+    pub age: usize,
+}
+
 use crate::vocals::{ffi::Reading, frequency_to_note};
-use ffi::{Bin, Practice, PracticeNote, Tone};
+use ffi::{Practice, PracticeNote};
 
 const MIN_AGE: usize = 2;
 const NOTE_NAMES: [&str; 12] = [

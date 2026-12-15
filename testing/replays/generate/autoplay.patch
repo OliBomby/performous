@@ -7,13 +7,13 @@ diff --git a/game/audio.cc b/game/audio.cc
  #include "performous-core/src/settings.rs.h"
  #include "audio.hh"
  #include "rust/cxx.h"
-@@ -155,7 +157,15 @@
- 		if (!inbuf || !mics[i]) continue;  // No analyzer? -> Channel not used
- 		mics[i]->input({inbuf, static_cast<std::size_t>(frames) * mics.size()}, mics.size(), i);
- 	}
--	if (outptr && outbuf) outptr->callback(outbuf, outbuf + 2 * frames, rate);
+@@ -89,7 +91,15 @@
+ 	if (frames <= 0) return paContinue;
+ 	auto count = static_cast<std::size_t>(frames);
+ 	if (inbuf) capture->receive({inbuf, count * channels});
+-	if (outptr && outbuf) outptr->render_block({outbuf, count * 2}, rate);
 +	if (!(outptr && outbuf)) return paContinue;
-+	outptr->callback(outbuf, outbuf + 2 * frames, rate);
++	outptr->render_block({outbuf, count * 2}, rate);
 +	// AUTOPLAY: the null sound device takes samples as fast as it can, play them in real time instead
 +	if (std::getenv("PERFORMOUS_AUTOPLAY")) {
 +		static auto const start = std::chrono::steady_clock::now();

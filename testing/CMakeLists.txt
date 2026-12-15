@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.24)
 include(GoogleTest)
 
 set(SOURCE_FILES
-	"analyzertest.cc"
 	"cameratest.cc"
 	"colortest.cc"
 	"configitemtest.cc"
@@ -26,7 +25,6 @@ set(SOURCE_FILES
 	"songparserfactorytest.cc"
 	"smsongparsertest.cc"
 	"txtsongparsertest.cc"
-	"ringbuffertest.cc"
 	"utiltest.cc"
 	"xmlsongparsertest.cc"
 	"imagetypetest.cc"
@@ -37,7 +35,6 @@ set(SOURCE_FILES
 )
 set(GAME_SOURCES
 	"../game/tempo.cc"
-	"../game/analyzer.cc"
 	"../game/color.cc"
 	"../game/configitem.cc"
 	"../game/database.cc"

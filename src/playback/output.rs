@@ -75,6 +75,7 @@ struct Synth {
 
 #[derive(Default)]
 pub struct Output {
+    pub(super) monitors: super::callback::Monitors,
     preload: Mutex<super::Queue>,
     controls: Arc<Mutex<Controls>>,
     renderer: Mutex<Renderer>,
