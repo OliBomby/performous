@@ -6,6 +6,7 @@ mod controls;
 mod frame;
 mod load;
 pub use controls::{join_attempt, shortcut_edit};
+pub use load::{Load, Loading, enter};
 mod menu;
 mod mix;
 use mix::Level;
@@ -58,21 +59,37 @@ pub mod ffi {
         type Claim = crate::input::ffi::Claim;
     }
 
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum Loading {
-        Camera,
-        Video,
-        Notes,
-        Music,
-        Menu,
-        Complete,
-        Done,
+    struct LoadText {
+        camera: String,
+        video: String,
+        notes: String,
+        menu: String,
+        complete: String,
+        broken: String,
+        instrumental: String,
     }
-    struct Load {
-        step: Loading,
-        progress: f32,
-        delay: f64,
-        translate_stems: bool,
+
+    // SAFETY: the desktop owns the stage, chart and output throughout
+    // entry. Borrowed views end before calls that can mutate the screen.
+    unsafe extern "C++" {
+        include!("stagehost.hh");
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
+        type Loader;
+        fn runtime(self: Pin<&mut Loader>) -> &mut Stage;
+        fn chart(self: &Loader) -> &Chart;
+        fn output(self: &Loader) -> &Output;
+        fn progress(self: Pin<&mut Loader>, message: &str, fraction: f32) -> Result<()>;
+        fn option(self: &Loader, key: &str) -> Result<bool>;
+        fn camera(self: Pin<&mut Loader>) -> Result<()>;
+        fn video(self: Pin<&mut Loader>) -> Result<()>;
+        fn graphics(self: Pin<&mut Loader>) -> Result<()>;
+        fn notes(self: Pin<&mut Loader>) -> Result<()>;
+        fn return_to_songs(self: Pin<&mut Loader>) -> Result<()>;
+        fn warning(self: Pin<&mut Loader>, message: &str) -> Result<()>;
+        fn label(self: &Loader, name: &str) -> Result<String>;
+        fn voices(self: Pin<&mut Loader>) -> Result<()>;
+        fn hide_logo(self: Pin<&mut Loader>) -> Result<()>;
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -352,8 +369,7 @@ pub mod ffi {
         fn device(self: &InstrumentView) -> DevType;
     }
     extern "Rust" {
-        fn next_load(self: &mut Stage, chart: &Chart) -> Load;
-        fn abort_load(self: &mut Stage);
+        fn enter(loader: Pin<&mut Loader>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
         fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
         type VocalViews;
@@ -366,7 +382,6 @@ pub mod ffi {
         fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
-        fn start(self: &mut Stage);
         fn start_default(self: &Stage) -> bool;
         fn arm_results(self: &mut Stage, seconds: u32);
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
@@ -418,7 +433,6 @@ pub mod ffi {
         fn join_attempt(claim: &mut Claim) -> Join;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
-        fn translate_stem(self: &mut Stage, name: &str, label: String);
     }
 }
 
@@ -426,7 +440,7 @@ use ffi::*;
 
 #[derive(Default)]
 pub struct Stage {
-    loading: Option<ffi::Loading>,
+    loading: Option<Loading>,
     menu: menu::StageMenu,
     timers: Timers,
     interacted: bool,

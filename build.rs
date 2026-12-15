@@ -36,6 +36,7 @@ fn main() {
     println!("cargo:rerun-if-changed=game/logplatform.cc");
     println!("cargo:rerun-if-changed=game/songloader.hh");
     println!("cargo:rerun-if-changed=game/scorehost.hh");
+    println!("cargo:rerun-if-changed=game/stagehost.hh");
     println!("cargo:rerun-if-changed=game/instruments.hh");
     println!("cargo:rerun-if-changed=game/xmlcodec.hh");
     println!("cargo:rerun-if-changed=game/songview.hh");

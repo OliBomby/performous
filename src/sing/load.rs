@@ -2,9 +2,32 @@
 //! a progress update. Only the final progress update admits play input.
 use super::{
     Stage,
-    ffi::{Chart, Load, Loading},
+    ffi::{Chart, LoadText, Loader},
     setup_delay,
 };
+
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
+use std::pin::Pin;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Loading {
+    Camera,
+    Video,
+    Notes,
+    Music,
+    Menu,
+    Complete,
+    Done,
+}
+pub struct Load {
+    pub step: Loading,
+    pub progress: f32,
+    pub delay: f64,
+    pub translate_stems: bool,
+}
 
 impl Stage {
     pub fn abort_load(&mut self) {
@@ -16,6 +39,10 @@ impl Stage {
     }
 
     pub fn next_load(&mut self, chart: &Chart) -> Load {
+        self.advance(chart.has_controllers())
+    }
+
+    fn advance(&mut self, controllers: bool) -> Load {
         use Loading as L;
         let step = self.loading.unwrap_or(L::Done);
         let mut load = Load {
@@ -31,13 +58,13 @@ impl Stage {
             L::Music => {
                 // A cached header may no longer describe the tracks on disk.
                 // Choose the countdown only after the full chart is loaded.
-                load.translate_stems = chart.has_controllers();
+                load.translate_stems = controllers;
                 load.delay = setup_delay(load.translate_stems);
                 (L::Menu, 0.0)
             }
             L::Menu => (L::Complete, 0.7),
             L::Complete => (L::Done, 1.0),
-            _ => return load,
+            L::Done => return load,
         };
         self.loading = Some(next);
         load.progress = progress;
@@ -46,5 +73,83 @@ impl Stage {
 
     pub fn controller_events(&self, chart: &Chart, results: bool) -> bool {
         self.ready() && chart.has_controllers() && !self.menu_open() && !results
+    }
+}
+
+/// Progress callbacks may draw and dispatch input. Never hold the live
+/// stage or chart across one, or across the replacement of the note data.
+pub fn enter(
+    mut host: Pin<&mut Loader>,
+    text: &LoadText,
+) -> Result<(), Box<dyn std::error::Error>> {
+    host.as_mut().runtime().start();
+    loop {
+        let instruments = host.chart().has_controllers();
+        let load = host.as_mut().runtime().advance(instruments);
+        match load.step {
+            Loading::Camera => {
+                host.as_mut().progress(&text.camera, load.progress)?;
+                if host.option("graphic/webcam")?
+                    && let Err(error) = host.as_mut().camera()
+                {
+                    record(
+                        System::WEBCAM,
+                        Level::Error,
+                        format!("Exception={error}").as_bytes(),
+                    );
+                }
+            }
+            Loading::Video => {
+                host.as_mut().progress(&text.video, load.progress)?;
+                if !host.chart().video.bytes.is_empty() && host.option("graphic/video")? {
+                    host.as_mut().video()?;
+                }
+                host.as_mut().graphics()?;
+            }
+            Loading::Notes => {
+                host.as_mut().progress(&text.notes, load.progress)?;
+                if let Err(error) = host.as_mut().notes() {
+                    host.as_mut().runtime().abort_load();
+                    record(
+                        System::SINGING,
+                        Level::Warning,
+                        format!("Aborting Song: {error}").as_bytes(),
+                    );
+                    host.as_mut().return_to_songs()?;
+                }
+                let warnings = &host.chart().warnings;
+                if !warnings.is_empty() {
+                    let message = format!("{}\n\n{warnings}", text.broken);
+                    host.as_mut().warning(&message)?;
+                }
+            }
+            Loading::Music => {
+                if load.translate_stems {
+                    for index in 0..host.chart().music.stems.len() {
+                        let name = host.chart().music.stems[index].name.clone();
+                        let label = host.label(&name)?;
+                        host.as_mut().runtime().translate_stem(&name, label);
+                    }
+                    let label = text.instrumental.clone();
+                    host.as_mut()
+                        .runtime()
+                        .translate_stem("Instrumental", label);
+                }
+                host.output().pause(true);
+                let suppress = host.option("audio/suppress_center_channel")?;
+                host.output()
+                    .play_files(&host.chart().music, false, suppress, 0.0, load.delay)?;
+            }
+            Loading::Menu => {
+                host.as_mut().progress(&text.menu, load.progress)?;
+                host.as_mut().voices()?;
+                host.as_mut().hide_logo()?;
+            }
+            Loading::Complete => {
+                host.as_mut().progress(&text.complete, load.progress)?;
+                return Ok(());
+            }
+            Loading::Done => return Ok(()),
+        }
     }
 }

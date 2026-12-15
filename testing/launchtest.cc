@@ -2,6 +2,8 @@
 #include "performous-core/src/cli.rs.h"
 #include "performous-core/src/game.rs.h"
 
+#include "performous-core/src/playback.rs.h"
+#include "performous-core/src/sing.rs.h"
 #include <string>
 #include <vector>
 
@@ -161,4 +163,71 @@ TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 	EXPECT_THAT(app.calls, ElementsAre("audio debug"));
 	ASSERT_TRUE(app.run({"--log", "debug", "--version", "--help"}));
 	EXPECT_THAT(app.calls, ElementsAre("out Game v\n"));
+}
+
+namespace {
+	struct TestSongLoader final : sing::Loader {
+		rust::Box<sing::Stage> stage = sing::stage();
+		rust::Box<playback::Output> sound = playback::output();
+		library::Chart song = library::empty_chart(0);
+		mutable std::vector<std::string> events;
+		bool broken = true;
+		bool videoEnabled = true;
+
+		sing::Stage& runtime() noexcept override { return *stage; }
+		library::Chart const& chart() const noexcept override { return song; }
+		playback::Output const& output() const noexcept override { return *sound; }
+		void progress(rust::Str name, float fraction) override {
+			EXPECT_EQ(stage->ready(), fraction == 1.0f);
+			events.emplace_back(std::string(name) + std::to_string(int(fraction * 100)));
+		}
+		bool option(rust::Str key) const override {
+			if (key == "graphic/video") return videoEnabled;
+			return key == "graphic/webcam";
+		}
+		void camera() override {
+			events.emplace_back("camera");
+			throw std::runtime_error("camera unavailable");
+		}
+		void video() override { events.emplace_back("video"); }
+		void graphics() override { events.emplace_back("graphics"); }
+		void notes() override {
+			events.emplace_back("notes");
+			if (broken) {
+				song.warnings = "track";
+				throw std::runtime_error("bad notes");
+			}
+			song.warnings = "";
+			song.dance = charts::cached_dance();
+			song.music.stems.push_back({"Guitar", {}});
+		}
+		void return_to_songs() override { events.emplace_back("abort"); }
+		void warning(rust::Str message) override { events.emplace_back(message); }
+		rust::String label(rust::Str name) const override {
+			events.emplace_back(name);
+			return rust::String(std::string(name));
+		}
+		void voices() override {
+			EXPECT_TRUE(sound->paused());
+			EXPECT_FALSE(stage->ready());
+			events.emplace_back("voices");
+		}
+		void hide_logo() override { events.emplace_back("hide"); }
+	};
+}
+
+TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
+	TestSongLoader host;
+	host.song.video.bytes.push_back('v');
+	sing::LoadText labels{"C", "V", "N", "M", "F", "broken", "Instrumental"};
+	sing::enter(host, labels);
+	EXPECT_FALSE(host.stage->ready());
+	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "abort", "broken\n\ntrack"}));
+
+	host.events.clear();
+	host.broken = false;
+	host.videoEnabled = false;
+	sing::enter(host, labels);
+	EXPECT_TRUE(host.stage->ready());
+	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "hide", "F100"}));
 }

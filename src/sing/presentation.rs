@@ -1,5 +1,5 @@
 //! Singing setup, player-to-track assignment and stage presentation.
-use super::{Stage, ffi::*};
+use super::{Loading, Stage, ffi::*};
 use crate::animation::Animation;
 use crate::graph::ffi::SingerPosition;
 

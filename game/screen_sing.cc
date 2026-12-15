@@ -37,55 +37,32 @@ ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds
 {}
 
 void ScreenSing::enter() {
-	using Step = sing::Loading;
-	auto& game = getGame();
-	m_stage->start();
-	for (;;) {
-		auto load = m_stage->next_load(m_song->chart);
-		switch (load.step) {
-			case Step::Camera:
-				game.loading(_("Initializing webcam..."), load.progress);
-				if (config["graphic/webcam"].b() && Webcam::enabled()) {
-					try { m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui()); }
-					catch (std::exception const& e) { SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what()); }
-				}
-				break;
-			case Step::Video:
-				game.loading(_("Loading video..."), load.progress);
-				if (!m_song->chart.video.bytes.empty() && config["graphic/video"].b())
-					m_video = std::make_unique<Video>(m_song->chart);
-				reloadGL();
-				break;
-			case Step::Notes:
-				game.loading(_("Loading song..."), load.progress);
-				try { m_song->loadNotes(false); }
-				catch (std::exception const& e) {
-					m_stage->abort_load();
-					SpdLogger::warning(LogSystem::SINGING, "Aborting Song: {}", e.what());
-					game.activateScreen("Songs");
-				}
-				if (!m_song->chart.warnings.empty())
-					game.dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
-				break;
-			case Step::Music:
-				if (load.translate_stems) {
-					for (auto const& stem: m_song->chart.music.stems)
-						m_stage->translate_stem(stem.name, _(std::string(stem.name)));
-					m_stage->translate_stem("Instrumental", _("Instrumental"));
-				}
-				m_audio.pause();
-				m_audio.playMusic(game, m_song->chart.music, false, 0.0, load.delay);
-				break;
-			case Step::Menu:
-				game.loading(_("Loading menu..."), load.progress);
-				prepareVoicesMenu();
-				game.showLogo(false);
-				break;
-			case Step::Complete:
-				game.loading(_("Loading complete"), load.progress);
-				return;
-			case Step::Done: return;
+	struct Loader final: sing::Loader {
+		ScreenSing& screen;
+		Game& game;
+		explicit Loader(ScreenSing& target): screen(target), game(target.getGame()) {}
+		sing::Stage& runtime() noexcept override { return *screen.m_stage; }
+		library::Chart const& chart() const noexcept override { return screen.m_song->chart; }
+		playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
+		void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
+		bool option(rust::Str key) const override { return config[std::string(key)].b(); }
+		void camera() override {
+			if (Webcam::enabled()) screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
 		}
+		void video() override { screen.m_video = std::make_unique<Video>(chart()); }
+		void graphics() override { screen.reloadGL(); }
+		void notes() override { screen.m_song->loadNotes(false); }
+		void return_to_songs() override { game.activateScreen("Songs"); }
+		void warning(rust::Str message) override { game.dialog(std::string(message)); }
+		rust::String label(rust::Str name) const override { return _(std::string(name)); }
+		void voices() override { screen.prepareVoicesMenu(); }
+		void hide_logo() override { game.showLogo(false); }
+	} host(*this);
+	try {
+		sing::enter(host, {_("Initializing webcam..."), _("Loading video..."), _("Loading song..."),
+			_("Loading menu..."), _("Loading complete"), _("Song contains broken tracks!"), _("Instrumental")});
+	} catch (rust::Error const& error) {
+		throw std::runtime_error(error.what());
 	}
 }
 
