@@ -3168,3 +3168,33 @@ in that run. Native Windows hardware still needs a playback check.
   1274×720 H.264 AVI delivered 75 of 75 preview frames and 150 of
   150 gameplay frames at 25 fps with consecutive timestamps. Both
   gameplay seeks resumed frame uploads.
+
+### Locale, paths, fonts and screen audio
+
+* `793c58fe` moves language selection, catalog ordering and English
+  fallback into Rust. Keep the requested collation even on fallback.
+  Three Rust checks and a native mock passed. A German launch loaded
+  one song, saved language value 3 and exited normally.
+* `fec82b9b` moves startup path reporting and log destinations to Rust.
+  Two path checks passed and all 15 filesystem lines matched after
+  normalizing temporary directories and times. Both logs were written.
+  The Windows path adapter compiled with the desktop cross compiler.
+* `16ccb9f6` moves SVG styles, meshes and theme asset lookup to Rust.
+  Three asset checks passed. All 38 song picker frames and states matched.
+* `5851fabc` reuses search text storage and resolved directory prefixes
+  during a query. One Rust check and two catalog checks passed. The
+  38-frame search comparison matched, including accents, CJK, emoji,
+  Backspace, Cancel and the three filter shortcuts.
+* `190204e6` shares path formatting across scanner, parser, XML and
+  settings. Preserve the final lexical component for chart filenames.
+  Nine Rust and five desktop checks passed. Cold, cached and duplicate
+  roots loaded 32, 32 and 64 songs. Both exported files matched in
+  each run.
+* `73d29508` and `78e25d77` move font registration and Pango
+  selection to Rust. The native calls in game/fonts.cc are linked
+  into both targets. All 13 font log messages and 38 picker frames
+  and states matched the reference.
+* `c69a4eb2` resolves samples and menu and practice music in Rust.
+  Four focused desktop checks passed. The Linux desktop played the
+  menu track, entered practice, returned to the menu and faded into
+  song preview before a normal exit.

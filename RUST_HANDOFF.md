@@ -432,6 +432,13 @@ The most recent completed changes are as follows.
 * `92749856` moves the singing background transform and layer order
   into Rust. The playlist shares the camera draw path. Instrument
   `runtime().media().prepare` for the stage clock in temporary probes.
+* `793c58fe` through `190204e6` move locale fallback, path diagnostics,
+  theme resource lookup and scanner labels into Rust. Browser queries
+  reuse a text buffer and resolved folder prefixes. Preserve narrow
+  native path bytes for Windows logs and lexical chart basenames.
+* `73d29508` and `78e25d77` select and register fonts from Rust using
+  the Fontconfig and Pango adapters in game/fonts.cc. `c69a4eb2`
+  shares the same theme paths for effects, menu and practice music.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
