@@ -32,9 +32,8 @@ private: // will be bypassed by above friend declaration
 
 public: // methods for database management
 
-	/**A facade for SongItems::addSong.*/
-	void addSong(std::shared_ptr<Song> s);
-	void setBroken(SongPtr const& song, bool broken) { m_songs.setBroken(song, broken); }
+	void addSong(SongPtr const& song) { catalog::linkSong(*m_songs, song); }
+	void setBroken(SongPtr const& song, bool broken) { catalog::markBroken(*m_songs, song, broken); }
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);
 	bool reachedHiscore(SongPtr const& song) const;
 	rust::String scorePanel(SongPtr const& song, std::string const& dateFormat) const;
@@ -44,5 +43,5 @@ public: // methods for database management
 private:
 	fs::path m_filename;
 	rust::Box<highscores::Book> m_book;
-	SongItems m_songs;
+	rust::Box<catalog::SongIndex> m_songs = m_book->song_index();
 };

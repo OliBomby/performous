@@ -1,14 +1,15 @@
-//! Persistent player and score state. The scanner owns the live song handles
-//! separately, so a save needs only a snapshot of the song ID table.
+//! The scanner shares only the song index with the scorebook. Snapshot the
+//! ID table before saving, releasing its read guard before filesystem I/O.
 use super::{
     Board, History,
-    ffi::{Catalog, Decoder, Profiles, Resources, SavedSong, ScoreEntry, Text},
+    ffi::{Chart, Decoder, Profiles, Resources, Rules, ScoreEntry, SongIndex, Text},
 };
 use crate::database::{decode, ffi::Records};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
+use cxx::SharedPtr;
 use std::io;
 
 pub struct Book {
@@ -16,6 +17,7 @@ pub struct Book {
     failed: bool,
     players: Profiles,
     history: History,
+    songs: SongIndex,
 }
 
 pub fn book(filename: &[u8]) -> Box<Book> {
@@ -24,18 +26,22 @@ pub fn book(filename: &[u8]) -> Box<Book> {
         failed: false,
         players: Profiles::default(),
         history: History::default(),
+        songs: SongIndex::default(),
     })
 }
 
 impl Book {
+    pub fn song_index(&self) -> Box<SongIndex> {
+        Box::new(self.songs.clone())
+    }
+
     pub fn load(
         &mut self,
-        songs: &mut Catalog,
         text: &Text,
         resources: &Resources,
         decoder: &Decoder,
     ) -> Result<bool, String> {
-        let result = self.read(songs, text, resources, decoder);
+        let result = self.read(text, resources, decoder);
         // Keep the original file even if only the final score failed to
         // import. A later successful load must not clear an earlier failure.
         self.failed |= result.is_err();
@@ -44,7 +50,6 @@ impl Book {
 
     fn read(
         &mut self,
-        songs: &mut Catalog,
         text: &Text,
         resources: &Resources,
         decoder: &Decoder,
@@ -58,25 +63,25 @@ impl Book {
         self.players
             .load(rows.players, resources)
             .map_err(|e| e.to_string())?;
-        songs.restore(&rows.songs, text)?;
+        self.songs.restore(&rows.songs, text)?;
         let minimum = resources.minimum_score().map_err(|e| e.to_string())?;
         self.history.restore(rows.scores, minimum)?;
         Ok(true)
     }
 
-    pub fn snapshot(&self, songs: Vec<SavedSong>) -> Records {
+    pub fn snapshot(&self) -> Records {
         Records {
             players: self.players.saved_players(),
-            songs,
+            songs: self.songs.saved_songs(),
             scores: self.history.saved_scores(),
         }
     }
 
-    pub fn save(&self, songs: Vec<SavedSong>) -> io::Result<bool> {
+    pub fn save(&self) -> io::Result<bool> {
         if self.failed {
             return Ok(false);
         }
-        self.snapshot(songs).save(&self.filename)?;
+        self.snapshot().save(&self.filename)?;
         Ok(true)
     }
 
@@ -155,15 +160,7 @@ impl Book {
                 .as_bytes(),
             );
         } else {
-            record(
-                System::DATABASE,
-                Level::Error,
-                format!(
-                    "Cannot find player id for player={}",
-                    self.players.current_name()
-                )
-                .as_bytes(),
-            );
+            self.missing_player();
         }
 
         board.advance();
@@ -197,5 +194,116 @@ impl Book {
             );
         }
         Ok(text)
+    }
+}
+
+fn invalid_song(chart: &Chart, reason: Option<&str>) {
+    let mut message = format!(
+        "Invalid song ID for song: artist={}, title={}",
+        chart.info.artist, chart.info.title
+    );
+    if let Some(reason) = reason {
+        message.push_str(", error=");
+        message.push_str(reason);
+    }
+    record(System::DATABASE, Level::Error, message.as_bytes());
+}
+
+impl Book {
+    // Browser rankings use object identity. Score entry and the panel also
+    // work for a reloaded chart with the same collated artist and title.
+    pub fn live_count(&self, song: &SharedPtr<Chart>, level: u16) -> Result<usize, &'static str> {
+        Ok(self.score_count(self.songs.identify(song)?, level))
+    }
+
+    pub fn live_top(&self, song: &SharedPtr<Chart>, level: u16) -> Result<u32, &'static str> {
+        let Some(chart) = song.as_ref() else {
+            return Ok(0);
+        };
+        let id = self
+            .songs
+            .identify(song)
+            .inspect_err(|reason| invalid_song(chart, Some(reason)))?;
+        Ok(self.top(id, level))
+    }
+
+    pub fn qualifies(
+        &self,
+        board: &Board,
+        song: &SharedPtr<Chart>,
+        text: &Text,
+        rules: Rules,
+    ) -> Result<bool, String> {
+        let Some(chart) = song.as_ref() else {
+            return Ok(false);
+        };
+        if board.rows().is_empty() {
+            return Ok(false);
+        }
+        let found = self.songs.lookup(chart, text)?;
+        if !found.found {
+            invalid_song(chart, None);
+            return Ok(false);
+        }
+        self.reached(board, found.id, rules.level, rules.minimum)
+    }
+
+    pub fn award(
+        &mut self,
+        board: &mut Board,
+        entry: &mut ScoreEntry,
+        song: &SharedPtr<Chart>,
+        text: &Text,
+        rules: Rules,
+    ) -> Result<bool, String> {
+        if board.rows().is_empty() {
+            return Ok(false);
+        }
+        let Some(chart) = song.as_ref() else {
+            board.advance();
+            return Ok(false);
+        };
+        let found = self.songs.lookup(chart, text)?;
+        if found.found {
+            return self.submit(board, entry, found.id, rules.level, rules.minimum);
+        }
+        if self.players.selected_id().found {
+            invalid_song(chart, None);
+        } else {
+            self.missing_player();
+        }
+        board.advance();
+        self.qualifies(board, song, text, rules)
+    }
+
+    fn missing_player(&self) {
+        record(
+            System::DATABASE,
+            Level::Error,
+            format!(
+                "Cannot find player id for player={}",
+                self.players.current_name()
+            )
+            .as_bytes(),
+        );
+    }
+
+    pub fn live_panel(
+        &self,
+        song: &SharedPtr<Chart>,
+        text: &Text,
+        level: u16,
+        format: &str,
+        resources: &Resources,
+    ) -> Result<String, String> {
+        let Some(chart) = song.as_ref() else {
+            return Ok(String::new());
+        };
+        let found = self.songs.lookup(chart, text)?;
+        if !found.found {
+            return Ok(String::new());
+        }
+        self.panel(found.id, level, format, resources)
+            .map_err(|e| e.to_string())
     }
 }

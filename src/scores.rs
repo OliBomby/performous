@@ -18,12 +18,12 @@ pub mod ffi {
         #[namespace = "saved"]
         #[cxx_name = "Score"]
         type Entry = crate::database::ffi::Score;
-        #[namespace = "saved"]
-        #[cxx_name = "Song"]
-        type SavedSong = crate::database::ffi::Song;
         include!("performous-core/src/catalog.rs.h");
         #[namespace = "catalog"]
-        type Catalog = crate::catalog::Catalog;
+        type SongIndex = crate::catalog::SongIndex;
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         #[namespace = "catalog"]
         type Text = crate::catalog::ffi::Text;
         include!("performous-core/src/profiles.rs.h");
@@ -102,35 +102,47 @@ pub mod ffi {
         last: bool,
     }
 
+    #[derive(Copy, Clone)]
+    struct Rules {
+        level: u16,
+        minimum: u32,
+    }
+
     extern "Rust" {
         type Book;
         fn book(filename: &[u8]) -> Box<Book>;
         fn load(
             self: &mut Book,
-            songs: &mut Catalog,
             text: &Text,
             resources: &Resources,
             decoder: &Decoder,
         ) -> Result<bool>;
-        fn save(self: &Book, songs: Vec<SavedSong>) -> Result<bool>;
+        fn song_index(self: &Book) -> Box<SongIndex>;
+        fn save(self: &Book) -> Result<bool>;
         fn players(self: &mut Book) -> &mut Profiles;
         fn player_count(self: &Book) -> usize;
         fn total_scores(self: &Book) -> usize;
-        fn score_count(self: &Book, song: u32, level: u16) -> usize;
-        fn top(self: &Book, song: u32, level: u16) -> u32;
-        fn reached(self: &Book, board: &Board, song: u32, level: u16, minimum: u32)
-        -> Result<bool>;
-        fn submit(
+        fn live_count(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<usize>;
+        fn live_top(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<u32>;
+        fn qualifies(
+            self: &Book,
+            board: &Board,
+            song: &SharedPtr<Chart>,
+            text: &Text,
+            rules: Rules,
+        ) -> Result<bool>;
+        fn award(
             self: &mut Book,
             board: &mut Board,
             entry: &mut ScoreEntry,
-            song: u32,
-            level: u16,
-            minimum: u32,
+            song: &SharedPtr<Chart>,
+            text: &Text,
+            rules: Rules,
         ) -> Result<bool>;
-        fn panel(
+        fn live_panel(
             self: &Book,
-            song: u32,
+            song: &SharedPtr<Chart>,
+            text: &Text,
             level: u16,
             format: &str,
             resources: &Resources,

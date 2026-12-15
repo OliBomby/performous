@@ -1,11 +1,12 @@
 //! Persistent song IDs. Collation and case comparisons use the same ICU
-//! routines as the browser. The host holds the catalog lock while borrowing
-//! entries, including during replacement of a song after a library rescan.
+//! routines as the browser. The scan and scorebook share the index, but
+//! no catalog row can escape the read guard on a live index.
 mod prefixes;
 use cxx::SharedPtr;
-use ffi::{Chart, Record, Text};
+use ffi::{Chart, Text};
 pub use prefixes::{Prefixes, prefixes};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "catalog")]
@@ -35,13 +36,6 @@ pub mod ffi {
         fn collate(self: &Text, artist: &str, title: &str) -> Result<Keys>;
         fn equal(self: &Text, key: &[u8], value: &str) -> Result<bool>;
     }
-    struct Record {
-        id: u32,
-        artist: String,
-        title: String,
-        broken: bool,
-        song: SharedPtr<Chart>,
-    }
     struct Alphabet {
         lower: [u8; 256],
         space: [bool; 256],
@@ -53,15 +47,16 @@ pub mod ffi {
         fn reorder(self: &Prefixes, value: &[u8]) -> Vec<u8>;
 
         #[derive(ExternType)]
-        type Catalog;
-        fn new_catalog() -> Box<Catalog>;
-        fn records(self: &Catalog) -> &[Record];
-        fn saved_songs(self: &Catalog) -> Vec<SavedSong>;
-        fn set_broken(self: &mut Catalog, song: &SharedPtr<Chart>, broken: bool);
-        fn find(self: &Catalog, id: u32) -> &[Record];
-        fn restore(self: &mut Catalog, rows: &[SavedSong], text: &Text) -> Result<()>;
+        type SongIndex;
+        fn song_index() -> Box<SongIndex>;
+        fn count(self: &SongIndex) -> usize;
+        fn saved_songs(self: &SongIndex) -> Vec<SavedSong>;
+        fn set_broken(self: &SongIndex, song: &SharedPtr<Chart>, broken: bool);
+        fn live(self: &SongIndex, id: u32) -> SharedPtr<Chart>;
+        fn label(self: &SongIndex, id: u32) -> String;
+        fn restore(self: &SongIndex, rows: &[SavedSong], text: &Text) -> Result<()>;
         fn add(
-            self: &mut Catalog,
+            self: &SongIndex,
             artist: &str,
             title: &str,
             broken: bool,
@@ -69,14 +64,93 @@ pub mod ffi {
             requested: u32,
             text: &Text,
         ) -> Result<u32>;
-        fn lookup(self: &Catalog, chart: &Chart, text: &Text) -> Result<SongMatch>;
-        fn link(
-            self: &mut Catalog,
-            chart: &Chart,
-            song: SharedPtr<Chart>,
-            text: &Text,
-        ) -> Result<bool>;
-        fn identify(self: &Catalog, song: &SharedPtr<Chart>) -> Result<u32>;
+        fn lookup(self: &SongIndex, chart: &Chart, text: &Text) -> Result<SongMatch>;
+        fn link(self: &SongIndex, song: SharedPtr<Chart>, text: &Text) -> Result<bool>;
+        fn identify(self: &SongIndex, song: &SharedPtr<Chart>) -> Result<u32>;
+    }
+}
+
+pub struct Record {
+    pub id: u32,
+    pub artist: String,
+    pub title: String,
+    pub broken: bool,
+    pub song: SharedPtr<Chart>,
+}
+
+#[derive(Clone, Default)]
+pub struct SongIndex(Arc<RwLock<Catalog>>);
+
+pub fn song_index() -> Box<SongIndex> {
+    Box::default()
+}
+
+impl SongIndex {
+    fn read(&self) -> RwLockReadGuard<'_, Catalog> {
+        self.0.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, Catalog> {
+        self.0.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn count(&self) -> usize {
+        self.read().records.len()
+    }
+
+    pub fn saved_songs(&self) -> Vec<ffi::SavedSong> {
+        self.read().saved_songs()
+    }
+
+    pub fn restore(&self, rows: &[ffi::SavedSong], text: &Text) -> Result<(), String> {
+        self.write().restore(rows, text)
+    }
+
+    pub fn add(
+        &self,
+        artist: &str,
+        title: &str,
+        broken: bool,
+        has_id: bool,
+        requested: u32,
+        text: &Text,
+    ) -> Result<u32, String> {
+        self.write()
+            .add(artist, title, broken, has_id, requested, text)
+    }
+
+    pub fn lookup(&self, chart: &Chart, text: &Text) -> Result<ffi::SongMatch, String> {
+        self.read().lookup(chart, text)
+    }
+
+    pub fn link(&self, song: SharedPtr<Chart>, text: &Text) -> Result<bool, String> {
+        self.write().link(song, text)
+    }
+
+    pub fn identify(&self, song: &SharedPtr<Chart>) -> Result<u32, &'static str> {
+        self.read().identify(song)
+    }
+
+    pub fn set_broken(&self, song: &SharedPtr<Chart>, broken: bool) {
+        self.write().set_broken(song, broken);
+    }
+
+    pub fn live(&self, id: u32) -> SharedPtr<Chart> {
+        self.read()
+            .find(id)
+            .first()
+            .map_or_else(SharedPtr::null, |row| row.song.clone())
+    }
+
+    pub fn label(&self, id: u32) -> String {
+        let catalog = self.read();
+        let Some(row) = catalog.find(id).first() else {
+            return String::new();
+        };
+        match row.song.as_ref() {
+            Some(chart) => format!("{} - {}", chart.info.artist, chart.info.title),
+            None => format!("{} - {}", row.artist, row.title),
+        }
     }
 }
 
@@ -178,12 +252,8 @@ impl Catalog {
     }
 
     /// Return the persistent broken flag for the newly linked chart.
-    pub fn link(
-        &mut self,
-        chart: &Chart,
-        song: SharedPtr<Chart>,
-        text: &Text,
-    ) -> Result<bool, String> {
+    pub fn link(&mut self, song: SharedPtr<Chart>, text: &Text) -> Result<bool, String> {
+        let chart = song.as_ref().ok_or("Cannot link a null song")?;
         let id = match self.matching_id(chart, |key, value| text.equal(key, value))? {
             Some(id) => id,
             None => self.add(&chart.info.artist, &chart.info.title, false, false, 0, text)?,
@@ -289,6 +359,28 @@ impl Catalog {
 mod tests {
     use super::*;
     use crate::library::empty_chart;
+
+    #[test]
+    fn scorebook_and_scanner_share_ids_without_borrowing_each_other() {
+        let book = crate::scores::book(b"unused");
+        let scanner = book.song_index();
+        let live = SharedPtr::new(empty_chart(7));
+        std::thread::scope(|scope| {
+            let chart = live.clone();
+            scope.spawn(move || {
+                let mut rows = scanner.write();
+                rows.insert("Band".into(), "Title".into(), false, true, 3)
+                    .unwrap();
+                assert!(rows.attach(3, chart));
+            });
+        });
+        let index = book.song_index();
+        assert_eq!(index.identify(&live), Ok(3));
+        index.set_broken(&live, true);
+        let saved = book.snapshot();
+        assert_eq!(saved.songs[0].id, 3);
+        assert!(saved.songs[0].broken);
+    }
 
     #[test]
     fn exact_and_ascii_matches_do_not_need_the_locale() {

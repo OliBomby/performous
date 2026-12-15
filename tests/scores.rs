@@ -397,7 +397,7 @@ fn scorebook_keeps_the_first_profile_and_rechecks_after_each_award() {
     assert_eq!(book.score_count(0, 2), 0);
     assert!(!book.reached(&board, 0, 1, 2000).unwrap());
     assert!(book.reached(&board, 0, 2, 2000).unwrap());
-    let rows = book.snapshot(Vec::new());
+    let rows = book.snapshot();
     assert!(rows.scores.iter().all(|row| row.player == 2));
 }
 

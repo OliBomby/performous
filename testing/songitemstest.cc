@@ -31,52 +31,52 @@ namespace {
 }
 
 TEST_F(SongCatalog, DuplicateIdsAndMatchingOrder) {
-	SongItems items;
-	EXPECT_EQ(items.addSongItem("The Band", "TITLE", false, 9), 9u);
-	EXPECT_EQ(items.addSongItem("Band,the", "Title", false, 2), 2u);
-	EXPECT_EQ(items.addSongItem("Other", "Track", false, 9), 10u);
-	EXPECT_EQ(items.addSongItem("Third", "Track"), 11u);
-	EXPECT_EQ(items.lookup(example()), 2u);
-	EXPECT_EQ(items.lookup(9u), "Band,The - TITLE");
-	EXPECT_FALSE(items.lookup(0u));
-	EXPECT_FALSE(items.getSong(2u));
+	auto items = catalog::song_index();
+	EXPECT_EQ(items->add("The Band", "TITLE", false, true, 9, catalog::locale()), 9u);
+	EXPECT_EQ(items->add("Band,the", "Title", false, true, 2, catalog::locale()), 2u);
+	EXPECT_EQ(items->add("Other", "Track", false, true, 9, catalog::locale()), 10u);
+	EXPECT_EQ(items->add("Third", "Track", false, false, 0, catalog::locale()), 11u);
+	EXPECT_EQ(items->lookup(*example(), catalog::locale()).id, 2u);
+	EXPECT_EQ(items->label(9u), "Band,The - TITLE");
+	EXPECT_TRUE(items->label(0u).empty());
+	EXPECT_FALSE(items->live(2u));
 }
 
 TEST_F(SongCatalog, LiveSongAndBrokenStateSurviveRescan) {
-	SongItems items;
+	auto items = catalog::song_index();
 	auto first = example();
-	items.addSong(first);
-	EXPECT_EQ(items.getSongId(first), 0u);
-	items.setBroken(first, true);
+	catalog::linkSong(*items, first);
+	EXPECT_EQ(items->identify(first), 0u);
+	catalog::markBroken(*items, first, true);
 	EXPECT_TRUE(first->broken);
 	auto second = example();
-	items.addSong(second);
-	EXPECT_EQ(items.size(), 1u);
-	EXPECT_EQ(items.getSong(0), second);
+	catalog::linkSong(*items, second);
+	EXPECT_EQ(items->count(), 1u);
+	EXPECT_EQ(items->live(0), second);
 	EXPECT_TRUE(second->broken);
-	EXPECT_THROW(items.getSongId(first), std::logic_error);
-	EXPECT_EQ(items.lookup(0u), "The Band - Title");
+	EXPECT_THROW(items->identify(first), rust::Error);
+	EXPECT_EQ(items->label(0u), "The Band - Title");
 }
 
 TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
-	SongItems items;
-	items.addSongItem("Other", "Title", false, 14);
-	items.addSongItem("The Band", "Title", false, 7);
+	auto items = catalog::song_index();
+	items->add("Other", "Title", false, true, 14, catalog::locale());
+	items->add("The Band", "Title", false, true, 7, catalog::locale());
 	auto song = example();
-	items.addSong(song);
-	items.setBroken(song, true);
+	catalog::linkSong(*items, song);
+	catalog::markBroken(*items, song, true);
 	saved::Records records;
-	items.save(records);
+	records.songs = items->saved_songs();
 	auto decoded = saved::decode(records.xml());
 	ASSERT_EQ(decoded.songs.size(), 2u);
 	EXPECT_EQ(decoded.songs.at(0).id, 7u);
-	SongItems loaded;
-	loaded.load(decoded);
+	auto loaded = catalog::song_index();
+	loaded->restore({decoded.songs.data(), decoded.songs.size()}, catalog::locale());
 	auto replacement = example();
-	loaded.addSong(replacement);
+	catalog::linkSong(*loaded, replacement);
 	EXPECT_TRUE(replacement->broken);
-	EXPECT_EQ(loaded.getSongId(replacement), 7u);
-	EXPECT_EQ(loaded.size(), 2u);
+	EXPECT_EQ(loaded->identify(replacement), 7u);
+	EXPECT_EQ(loaded->count(), 2u);
 }
 
 TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
@@ -174,21 +174,21 @@ TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 }
 
 TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
-	SongItems items;
+	auto items = catalog::song_index();
 	auto playing = example();
-	items.addSong(playing);
+	catalog::linkSong(*items, playing);
 	auto next = example();
-	items.addSong(next);
-	items.setBroken(playing, true);
+	catalog::linkSong(*items, next);
+	catalog::markBroken(*items, playing, true);
 	EXPECT_TRUE(playing->broken);
 	EXPECT_FALSE(next->broken);
 	saved::Records records;
-	items.save(records);
+	records.songs = items->saved_songs();
 	ASSERT_EQ(records.songs.size(), 1u);
 	EXPECT_FALSE(records.songs.at(0).broken);
-	items.setBroken(next, true);
+	catalog::markBroken(*items, next, true);
 	saved::Records updated;
-	items.save(updated);
+	updated.songs = items->saved_songs();
 	EXPECT_TRUE(updated.songs.at(0).broken);
 }
 
@@ -346,22 +346,22 @@ TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChange
 }
 
 TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
-	SongItems items;
+	auto items = catalog::song_index();
 	saved::Records rows;
 	rows.songs.push_back({19, "The É__cho", "AB__C", false});
 	rows.songs.push_back({3, "É__CHO,THE", "ab__c", true});
 	rows.songs.push_back({3, "É__CHO,THE", "ab__d", false});
-	items.load(rows);
+	items->restore({rows.songs.data(), rows.songs.size()}, catalog::locale());
 	auto song = example();
 	song->info.artist = "The é__cho";
 	song->info.title = "AB__c";
 	song->collate(assets::bytes("é__cho,The"), assets::bytes("AB__c"), assets::bytes("test.txt"));
-	ASSERT_EQ(items.lookup(song), 3u);
-	items.addSong(song);
-	EXPECT_EQ(items.getSongId(song), 3u);
+	ASSERT_EQ(items->lookup(*song, catalog::locale()).id, 3u);
+	catalog::linkSong(*items, song);
+	EXPECT_EQ(items->identify(song), 3u);
 	EXPECT_TRUE(song->broken);
-	EXPECT_EQ(items.lookup(20u), "É__CHO,THE - ab__d");
-	EXPECT_EQ(items.size(), 3u);
+	EXPECT_EQ(items->label(20u), "É__CHO,THE - ab__d");
+	EXPECT_EQ(items->count(), 3u);
 }
 
 namespace {
