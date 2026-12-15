@@ -1,7 +1,7 @@
 //! SDL and its window belong to the display thread. Drop the OpenGL context
 //! before the native window, then release the subsystem references.
 mod events;
-use crate::display::ffi::WindowState;
+use crate::display::ffi::{Extent, Viewports, WindowState};
 use crate::logging::{
     ffi::{Level, System as Log},
     record,
@@ -19,6 +19,10 @@ mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
+        #[namespace = "display"]
+        type Extent = crate::display::ffi::Extent;
+        #[namespace = "display"]
+        type Viewports = crate::display::ffi::Viewports;
         include!("performous-core/src/cli.rs.h");
         #[namespace = "cli"]
         type TestEvent = crate::cli::ffi::TestEvent;
@@ -46,7 +50,8 @@ mod ffi {
         fn ready(self: &System) -> bool;
         fn show(self: &mut System);
         fn swap(self: &System);
-        fn native_size(self: &System, width: &mut i32, height: &mut i32);
+        fn viewports(self: &System, canvas: Extent, split: bool) -> Viewports;
+        fn screenshot(self: &System, surface: &Surface) -> Result<()>;
     }
 }
 
@@ -95,14 +100,34 @@ impl System {
             window.gl_swap_window();
         }
     }
-    pub fn native_size(&self, width: &mut i32, height: &mut i32) {
+    pub(crate) fn native_size(&self) -> (i32, i32) {
         let size = match self.window.as_ref() {
             Some(window) if self.logical_pixels => window.size(),
             Some(window) => window.drawable_size(),
             None => (0, 0),
         };
-        *width = size.0 as i32;
-        *height = size.1 as i32;
+        (size.0 as i32, size.1 as i32)
+    }
+
+    fn viewports(&self, canvas: Extent, split: bool) -> Viewports {
+        let (width, height) = self.native_size();
+        crate::display::viewports(width, height, canvas, split)
+    }
+
+    fn screenshot(&self, surface: &ffi::Surface) -> Result<(), Box<dyn std::error::Error>> {
+        let (width, height) = self.native_size();
+        let pixels = surface.read_rgb(width, height)?;
+        let paths = crate::assets::locations();
+        let size = crate::image::ffi::Size {
+            width: width as u32,
+            height: height as u32,
+        };
+        let path = crate::image::save_screenshot(&paths.home.bytes, size, &pixels)?;
+        let mut line = b"Screenshot taken, file=".to_vec();
+        line.extend(paths.label_bytes(&path)?);
+        line.extend(format!(" ({width}x{height}).").bytes());
+        record(Log::OPENGL, Level::Info, &line);
+        Ok(())
     }
 }
 

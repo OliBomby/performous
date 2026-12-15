@@ -56,6 +56,7 @@ pub mod ffi {
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
+        fn read_rgb(self: &Surface, width: i32, height: i32) -> Result<Vec<u8>>;
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
     }
 
@@ -206,7 +207,6 @@ pub mod ffi {
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
-        fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;
         fn render(
             target: Pin<&mut RenderTarget>,
             requested: bool,

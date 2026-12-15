@@ -41,7 +41,6 @@ pub mod ffi {
     extern "Rust" {
         fn identify(filename: &[u8]) -> Kind;
         fn screenshot_buffer(width: i32, height: i32) -> Result<Vec<u8>>;
-        fn save_screenshot(home: &[u8], size: Size, pixels: &[u8]) -> Result<Vec<u8>>;
         fn svg_size(width: f64, height: f64, factor: f32, round: bool) -> Result<Size>;
         fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool;
     }

@@ -250,8 +250,7 @@ impl crate::sdl::System {
                 .set_integer(height)?;
             (self.state.x, self.state.y) = window.position();
         }
-        let (mut nw, mut nh) = (0, 0);
-        self.native_size(&mut nw, &mut nh);
+        let (nw, nh) = self.native_size();
         let canvas = drawable(nw, nh);
         log(Level::Info, dimensions((width, height), (nw, nh), canvas));
         surface.set_canvas(canvas)?;

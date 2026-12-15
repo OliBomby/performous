@@ -72,6 +72,11 @@ struct Window::Backend final: display::Surface {
 		if (text) for (; *text; ++text) result.push_back(*text);
 		return result;
 	}
+	rust::Vec<std::uint8_t> read_rgb(std::int32_t width, std::int32_t height) const override {
+		auto pixels = images::screenshot_buffer(width, height);
+		glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+		return pixels;
+	}
 	void set_canvas(display::Extent canvas) const override {
 		s_width = canvas.width;
 		s_height = canvas.height;
@@ -256,9 +261,7 @@ void Window::view(unsigned num) {
 	glerror.check("setup");
 	bindShader(m_handles.color);
 	// Setup views (with black bars for cropping)
-	int nativeW, nativeH;
-	m_system->native_size(nativeW, nativeH);
-	auto views = display::viewports(nativeW, nativeH, {s_width, s_height}, num != 0);
+	auto views = m_system->viewports({s_width, s_height}, num != 0);
 	s_width = views.canvas.width;
 	s_height = views.canvas.height;
 	if (num == 0) {
@@ -292,12 +295,5 @@ void Window::resize() {
 }
 
 void Window::screenshot() {
-	int nativeW, nativeH;
-	m_system->native_size(nativeW, nativeH);
-	auto pixels = images::screenshot_buffer(nativeW, nativeH);
-	glReadPixels(0, 0, nativeW, nativeH, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-	auto path = images::save_screenshot(assets::bytes(PathCache::getHomeDir().u8string()),
-		{static_cast<unsigned>(nativeW), static_cast<unsigned>(nativeH)}, {pixels.data(), pixels.size()});
-	SpdLogger::info(LogSystem::OPENGL, "Screenshot taken, file={} ({}x{}).",
-		assets::path({path.data(), path.size()}), nativeW, nativeH);
+	m_system->screenshot(Backend(*this));
 }
