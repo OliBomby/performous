@@ -1,42 +1,49 @@
 #ifdef USE_PORTMIDI
 
 #include "controllers.hh"
-#include "fs.hh"
 #include "portmidi.hh"
 
 #include <fmt/format.h>
 
-#include <regex>
 #include <unordered_map>
 
 namespace input {
 
+	namespace {
+		std::string portName(int id, PmDeviceInfo const* info) {
+			if (!info || !info->name) return "Unknown MIDI device";
+			return fmt::format("{}: {}", id, info->name);
+		}
+
+		struct Ports final : MidiHost {
+			std::unordered_map<unsigned, std::unique_ptr<pm::Input>> streams;
+
+			std::int32_t count() const noexcept override { return Pm_CountDevices(); }
+			PortInfo info(std::int32_t id) const override {
+				auto device = Pm_GetDeviceInfo(id);
+				if (!device) return {};
+				PortInfo result{bool(device->input), bool(device->opened), {}};
+				auto name = portName(id, device);
+				result.name.reserve(name.size());
+				for (auto byte : name) result.name.push_back(static_cast<std::uint8_t>(byte));
+				return result;
+			}
+			void open(std::int32_t id) override {
+				streams.emplace(id, std::make_unique<pm::Input>(id));
+			}
+		};
+	}
+
 	class Midi: public Hardware {
 	public:
 		Midi() {
-			std::regex re(config["game/midi_input"].s());
-			std::unordered_map<unsigned, std::unique_ptr<pm::Input>> streams;
-			for (int dev = 0; dev < Pm_CountDevices(); ++dev) {
-				try {
-					PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
-					if (!info || !info->input) continue;  // Not an input device
-					if (info->opened) continue;  // Already opened
-					std::string name = getName(dev);
-					if (!regex_search(name, re)) continue;
-					// Now actually open the device
-					streams.emplace(dev, std::make_unique<pm::Input>(dev));
-					SpdLogger::info(LogSystem::CONTROLLERS, "MIDI device {} opened.", name);
-				} catch (std::runtime_error& e) {
-					SpdLogger::warn(LogSystem::CONTROLLERS, "MIDI device error: {}.", e.what());
-				}
-			}
+			Ports ports;
+			open_midi(ports, config["game/midi_input"].s());
 			// Preserve this platform's original PortMidi poll order.
-			for (auto& [id, stream] : streams) m_streams.emplace_back(id, std::move(stream));
+			for (auto& [id, stream] : ports.streams) m_streams.emplace_back(id, std::move(stream));
 		}
 		std::string getName(int dev) const override {
-			PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
-			if (!info || !info->name) return "Unknown MIDI device";
-			return fmt::format("{}: {}", dev, info->name);
+			return portName(dev, Pm_GetDeviceInfo(dev));
 		}
 		MidiRead read(std::size_t slot) noexcept override {
 			if (slot >= m_streams.size()) return {};

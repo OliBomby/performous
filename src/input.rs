@@ -6,6 +6,7 @@ mod devices;
 mod dispatch;
 pub use devices::{EventQueue, queue};
 mod hardware;
+use hardware::open_midi;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
 mod keyboard;
 pub use keyboard::{Key, Keyboard, keyboard};
@@ -187,6 +188,12 @@ pub mod ffi {
         count: usize,
         mapped: bool,
     }
+    #[derive(Default)]
+    struct PortInfo {
+        input: bool,
+        opened: bool,
+        name: Vec<u8>,
+    }
     struct MidiRead {
         present: bool,
         device: u32,
@@ -196,6 +203,10 @@ pub mod ffi {
     // The host returns owned values and never retains a Rust reference.
     unsafe extern "C++" {
         include!("controllerhost.hh");
+        type MidiHost;
+        fn count(self: &MidiHost) -> i32;
+        fn info(self: &MidiHost, id: i32) -> Result<PortInfo>;
+        fn open(self: Pin<&mut MidiHost>, id: i32) -> Result<()>;
         type ControllerHost;
         fn device_name(self: &ControllerHost, source: Source) -> Result<Vec<u8>>;
         type NativePattern;
@@ -207,6 +218,7 @@ pub mod ffi {
         fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
+        fn open_midi(host: Pin<&mut MidiHost>, expression: &str) -> Result<()>;
         fn parse_profiles(text: &str) -> Result<Profiles>;
         type Bindings;
         fn bindings() -> Box<Bindings>;

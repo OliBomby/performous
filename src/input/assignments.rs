@@ -24,7 +24,7 @@ pub fn bindings() -> Box<Bindings> {
     Box::default()
 }
 
-enum Filter {
+pub(super) enum Filter {
     Absent,
     Bytes(Regex),
     Custom(cxx::UniquePtr<NativePattern>),
@@ -35,15 +35,19 @@ impl Filter {
         if !profile.has_regex {
             return Ok(Self::Absent);
         }
-        if let Some(regex) = compile(&profile.pattern) {
+        Self::expression(&profile.pattern)
+    }
+
+    pub(super) fn expression(pattern: &str) -> Result<Self, String> {
+        if let Some(regex) = compile(pattern) {
             return Ok(Self::Bytes(regex));
         }
-        compile_pattern(&profile.pattern)
+        compile_pattern(pattern)
             .map(Self::Custom)
             .map_err(|e| e.to_string())
     }
 
-    fn matches(&self, name: &[u8]) -> Result<bool, String> {
+    pub(super) fn matches(&self, name: &[u8]) -> Result<bool, String> {
         match self {
             Self::Absent => Ok(false),
             Self::Bytes(regex) => Ok(regex.is_match(name)),

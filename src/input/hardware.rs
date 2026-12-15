@@ -1,7 +1,10 @@
 //! SDL joystick instances and PortMidi devices both feed the same router.
 //! Preserve the instance ID across hotplug and keep the original event time.
+use super::dispatch::report;
 use super::{AXIS, GENERIC_UNASSIGNED, HAT, button_debug, ffi::*, joystick_axis};
+use crate::logging::ffi::Level;
 use std::fmt::Write;
+use std::pin::Pin;
 
 impl Source {
     fn raw(self, hw: u32, value: f64, time: i64) -> InputEvent {
@@ -65,6 +68,51 @@ impl JoyEvent {
     }
 }
 
+trait PortList {
+    fn count(&self) -> i32;
+    fn info(&self, id: i32) -> Result<PortInfo, String>;
+    fn open(&mut self, id: i32) -> Result<(), String>;
+}
+
+impl PortList for Pin<&mut MidiHost> {
+    fn count(&self) -> i32 {
+        self.as_ref().get_ref().count()
+    }
+    fn info(&self, id: i32) -> Result<PortInfo, String> {
+        self.as_ref().get_ref().info(id).map_err(|e| e.to_string())
+    }
+    fn open(&mut self, id: i32) -> Result<(), String> {
+        self.as_mut().open(id).map_err(|e| e.to_string())
+    }
+}
+
+pub(super) fn open_midi(mut host: Pin<&mut MidiHost>, expression: &str) -> Result<(), String> {
+    connect_midi(&mut host, expression)
+}
+
+fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), String> {
+    let filter = super::assignments::Filter::expression(expression)?;
+    let mut id = 0;
+    while id < ports.count() {
+        let mut open = || -> Result<(), String> {
+            let info = ports.info(id)?;
+            if info.input && !info.opened && filter.matches(&info.name)? {
+                ports.open(id)?;
+                let mut message = Vec::from(b"MIDI device ");
+                message.extend_from_slice(&info.name);
+                message.extend_from_slice(b" opened.");
+                report(Level::Info, message);
+            }
+            Ok(())
+        };
+        if let Err(e) = open() {
+            report(Level::Warning, format!("MIDI device error: {e}."));
+        }
+        id += 1;
+    }
+    Ok(())
+}
+
 /// A note restarts the scan at the first port. Other messages and empty
 /// reads advance to the next port, leaving later messages for another pass.
 pub(super) fn next_midi(
@@ -76,8 +124,8 @@ pub(super) fn next_midi(
         let (device, message) = read(slot)?;
         let note = super::midi_note(message);
         if note.channel != 0 {
-            super::dispatch::report(
-                crate::logging::ffi::Level::Info,
+            report(
+                Level::Info,
                 format!(
                     "MIDI note ON/OFF event: ch={}, note={}, vel={}",
                     note.channel, note.note, note.velocity
@@ -184,5 +232,54 @@ mod midi_poll {
         assert_eq!(next_midi(2000, &mut read).unwrap().time, 2000);
         assert!(next_midi(2000, &mut read).is_none());
         assert_eq!(reads, [8, 4, 8, 8, 8, 4, 8, 8, 4]);
+    }
+}
+
+#[cfg(test)]
+mod midi_selection {
+    use super::*;
+
+    #[derive(Default)]
+    struct Ports(Vec<i32>);
+
+    impl PortList for Ports {
+        fn count(&self) -> i32 {
+            6
+        }
+        fn info(&self, id: i32) -> Result<PortInfo, String> {
+            Ok(PortInfo {
+                input: id != 0,
+                opened: id == 1,
+                name: if id == 4 {
+                    b"4: Other".to_vec()
+                } else {
+                    format!("{id}: Pad").into_bytes()
+                },
+            })
+        }
+        fn open(&mut self, id: i32) -> Result<(), String> {
+            self.0.push(id);
+            if id == 3 {
+                Err("unavailable".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn only_unopened_inputs_matching_the_midi_setting_are_tried() {
+        let mut ports = Ports::default();
+        connect_midi(&mut ports, "").unwrap();
+        assert_eq!(ports.0, [2, 3, 4, 5]);
+        ports.0.clear();
+        connect_midi(&mut ports, "Pad").unwrap();
+        assert_eq!(ports.0, [2, 3, 5]);
+        ports.0.clear();
+        connect_midi(&mut ports, "^[34]:").unwrap();
+        assert_eq!(ports.0, [3, 4]);
+        ports.0.clear();
+        assert!(connect_midi(&mut ports, "[").is_err());
+        assert!(ports.0.is_empty());
     }
 }

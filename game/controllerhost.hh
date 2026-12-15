@@ -8,6 +8,14 @@
 namespace input {
 	struct Source;
 	struct MidiRead;
+	struct PortInfo;
+
+	struct MidiHost {
+		virtual ~MidiHost() = default;
+		virtual std::int32_t count() const noexcept = 0;
+		virtual PortInfo info(std::int32_t id) const = 0;
+		virtual void open(std::int32_t id) = 0;
+	};
 
 	// Called synchronously on the SDL thread. Device lookup happens once
 	// per source, including for devices with no matching controller profile.
