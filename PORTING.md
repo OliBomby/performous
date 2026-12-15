@@ -3413,3 +3413,36 @@ in that run. Native Windows hardware still needs a playback check.
   Three Rust and seven desktop tests passed. A Windows-1252 player name
   survived database reload. A live Linux launch read controller and theme
   files and saved a Windows-1252 song directory containing Rémi € as UTF-8.
+
+### Loading, rendering and controller ownership
+
+* `85894643` dispatches finished texture uploads and applies profiler settings
+  from Rust. `45999180` removes the old C++ profiler. The Linux game
+  recorded 144 frames with FPS logging enabled and none with it disabled.
+* `ae4fb3c6` links scanned charts and updates their broken flags under the
+  Rust catalog lock. A detached song cannot change a newly scanned copy.
+  Linux cold, warm and repeated-root scans loaded 32, 32 and 64 songs.
+  Their six cache and XML files matched the original C++ output exactly.
+* `b49473ea` removes the C++ database wrapper. Rust opens the scorebook,
+  loads the stage chart and submits results using the song retained for
+  player selection. All 55 Linux player-entry frames matched, as did
+  saved records after removing wall-clock timestamps from the comparison.
+* `5e71d956` and `45263e1f` move scene and overlay order, wrapping and texture
+  color space into Rust. All 59 sampled Linux stereo frames matched the
+  original, including mode switches and shader resets. A desktop test
+  checks nested loading layers and framebuffer cleanup on failed draws.
+* `18bca5e5` selects the packet clock from FFmpeg stream metadata in Rust.
+  A video seek flushes the decoder. An audio seek resets the output position
+  and retains decoder buffers. Six reader cases passed, including rewind
+  of the generated reordered AVI, rejected packets and changing audio formats.
+* `beb3caf6` and `e548760e` move instrument feedback, report notifications
+  and recorder ownership to Rust. The 19 guitar and drum tests and 15 dance
+  tests now run in the Rust library. The five C++ recorder cases now run
+  alongside the two existing Rust tests in `tests/recording.rs`. All passed
+  before and after the C++ test adapters were removed. The test counts
+  recorded for older desktop binaries predate this move.
+* `2e658965` and `036e11b9` remove C++ button definitions and the Cargo
+  generator. The Rust table preserves all 49 IDs, XML names and actions.
+  Rust resolves the configured MIDI filter when PortMidi is enabled.
+  The Linux desktop probe opened and released the virtual devices twice
+  and checked modifiers, event order, button, axis and hat values.

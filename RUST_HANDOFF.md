@@ -501,6 +501,17 @@ The most recent completed changes are as follows.
   repeated restart on exit after a manual save, as observed in C++.
   `ca12c51a` shares the ICU adapter between XML and chart decoding.
 
+* Rust now owns chart linking, score submission, frame profiling and
+  texture upload settings. See `ae4fb3c6`, `b49473ea`, `45999180` and
+  `45263e1f`. Screen and loading layers share one stereo draw path.
+* `18bca5e5` keeps packet timing and seek choices with the Rust reader.
+  Use the generated `testing/replays/reordered.avi` for the AVI regression.
+* `beb3caf6` and `e548760e` move 39 desktop cases into Rust. Filter library
+  tests by `instrument::band::tests` and `dance::tests`. The report cases
+  use `--test recording`. The old C++ test filters no longer run them.
+* `2e658965` and `036e11b9` keep device bindings and MIDI preferences in
+  Rust. Button IDs now live in `src/input/buttons.rs`.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
