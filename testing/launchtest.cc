@@ -466,6 +466,40 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
 }
 
+TEST(Launch, OverlayDrawsLabelsInOrderAndUsesTheirWidthOnTheFollowingFrame) {
+	struct Panel final: menus::OverlayPainter {
+		float line_height() const override { return 0.1f; }
+		float width = 0.f;
+		std::vector<std::string> calls;
+		void backdrop(float w, float height) override {
+			width = w;
+			EXPECT_FLOAT_EQ(height, 0.255f);
+			calls.emplace_back("backdrop");
+		}
+		float label(Text text, bool selected, float x, float y) override {
+			EXPECT_FLOAT_EQ(x, 0.085f - width * 0.5f);
+			EXPECT_NEAR(y, calls.size() == 1 ? -0.0425f : 0.0425f, 0.000001f);
+			calls.push_back((selected ? "*" : "") + std::string(text.begin(), text.end()));
+			return selected ? 0.35f : 0.1f;
+		}
+		void icon(std::array<float, 4>, float, float, float) override { FAIL() << "Unexpected player icon"; }
+		void hint(Text text, float bottom) override {
+			EXPECT_FLOAT_EQ(bottom, -0.12f);
+			calls.emplace_back(text.begin(), text.end());
+		}
+	} panel;
+	menus::Caption rows[] = {{"One", "First"}, {"Deux", "Sélection"}};
+	auto width = menus::paint_captions(panel, 0.f, {rows, 2}, 1);
+	EXPECT_FLOAT_EQ(panel.width, 0.f);
+	EXPECT_FLOAT_EQ(width, 0.52f);
+	EXPECT_THAT(panel.calls, ElementsAre("backdrop", "One", "*Deux", "Sélection"));
+	panel.calls.clear();
+	rust::String titles[] = {"One", "Deux"};
+	menus::paint_titles(panel, width, {titles, 2}, 0);
+	EXPECT_FLOAT_EQ(panel.width, width);
+	EXPECT_THAT(panel.calls, ElementsAre("backdrop", "*One", "Deux"));
+}
+
 TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibrary) {
 	struct Viewer final : playlist::ScreenHost {
 		std::vector<std::string> log;

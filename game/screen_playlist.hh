@@ -33,7 +33,7 @@ public:
 	void reloadGL();
 private:
 	struct Host;
-	textures::Layout m_menuDimensions{};
+	float m_menuWidth = 0.f;
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Backgrounds& m_backgrounds;

@@ -5,6 +5,8 @@ mod folders;
 use folders::{FolderPicker, folder_picker};
 mod intro;
 mod paint;
+pub(crate) use paint::paint_overlay;
+use paint::{paint_captions, paint_titles};
 mod preferences;
 use preferences::paths_key;
 
@@ -28,6 +30,30 @@ pub mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Matrix = crate::display::ffi::Matrix;
+    }
+
+    // SAFETY: The desktop owns the theme for the entire draw. Each call
+    // consumes its borrowed text before returning and never re-enters the menu.
+    unsafe extern "C++" {
+        include!("introhost.hh");
+        type OverlayPainter;
+        fn line_height(self: &OverlayPainter) -> Result<f32>;
+        fn backdrop(self: Pin<&mut OverlayPainter>, width: f32, height: f32) -> Result<()>;
+        fn label(
+            self: Pin<&mut OverlayPainter>,
+            text: &[u8],
+            selected: bool,
+            x: f32,
+            y: f32,
+        ) -> Result<f32>;
+        fn icon(
+            self: Pin<&mut OverlayPainter>,
+            color: [f32; 4],
+            x: f32,
+            y: f32,
+            height: f32,
+        ) -> Result<()>;
+        fn hint(self: Pin<&mut OverlayPainter>, text: &[u8], bottom: f32) -> Result<()>;
     }
 
     // SAFETY: The intro and its bindings outlive the painter. The painter
@@ -205,8 +231,18 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn overlay(width: f32, text_height: f32, count: usize) -> Overlay;
-        fn measure(self: &mut Overlay, width: f32);
+        fn paint_titles(
+            painter: Pin<&mut OverlayPainter>,
+            width: f32,
+            titles: &[String],
+            selected: usize,
+        ) -> Result<f32>;
+        fn paint_captions(
+            painter: Pin<&mut OverlayPainter>,
+            width: f32,
+            captions: &[Caption],
+            selected: usize,
+        ) -> Result<f32>;
         type Intro;
         type FolderPicker;
         fn folder_picker() -> Box<FolderPicker>;

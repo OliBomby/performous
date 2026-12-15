@@ -173,6 +173,32 @@ impl Stage {
         self.menu.nav.open = false;
     }
 
+    pub fn paint_menu(
+        &self,
+        painter: std::pin::Pin<&mut OverlayPainter>,
+        width: f32,
+        inputs: &Inputs,
+    ) -> Result<f32, cxx::Exception> {
+        let Some(current) = self.rows().get(self.cursor()) else {
+            return Ok(width);
+        };
+        let rows = self.rows().iter().map(|row| {
+            let color = (row.player < inputs.count()).then(|| {
+                let tint = crate::playback::mic_color(inputs.name(row.player));
+                [tint.r, tint.g, tint.b, tint.a]
+            });
+            (row.caption.name.as_str(), color)
+        });
+        menu::paint_overlay(
+            painter,
+            width,
+            rows,
+            self.cursor(),
+            &current.caption.comment,
+            -0.08,
+        )
+    }
+
     pub fn rows(&self) -> &[StageRow] {
         &self.menu.rows
     }

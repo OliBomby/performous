@@ -45,7 +45,6 @@ class ScreenSing: public Screen {
 	struct Host;
 	void grade();
 	void createPauseMenu();
-	void drawMenu();
 	void prepareVoicesMenu();
 
 	devices::Session& m_audio;
@@ -61,7 +60,7 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
-	textures::Layout m_menuDimensions{};
+	float m_menuWidth = 0.f;
 	std::shared_ptr<ThemeSing> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };

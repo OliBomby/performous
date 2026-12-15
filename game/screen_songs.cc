@@ -212,8 +212,8 @@ struct ScreenSongs::Painter final: browser::Painter {
 	}
 	void high_scores(Text text) override { screen.theme->hiscores.drawBytes(window, text); }
 	void popup(rust::Slice<rust::String const> titles, std::size_t selected) override {
-		drawMenuOverlay(window, *screen.m_menuTheme, screen.m_menuDimensions, titles.size(),
-			selected, {}, [&](std::size_t i) { return std::string(titles[i]); });
+		MenuOverlay panel(window, *screen.m_menuTheme);
+		screen.m_menuWidth = menus::paint_titles(panel, screen.m_menuWidth, titles, selected);
 	}
 };
 

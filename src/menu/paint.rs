@@ -1,7 +1,7 @@
 //! Main menu, configuration pages and highlight sizing.
 use super::{
     Intro,
-    ffi::{IntroPainter, ItemKind},
+    ffi::{Caption, IntroPainter, ItemKind, OverlayPainter},
     rotation,
 };
 use std::pin::Pin;
@@ -53,4 +53,53 @@ impl Intro {
         self.width = width;
         Ok(())
     }
+}
+
+pub(super) fn paint_titles(
+    painter: Pin<&mut OverlayPainter>,
+    width: f32,
+    titles: &[String],
+    selected: usize,
+) -> Result<f32, cxx::Exception> {
+    let labels = titles.iter().map(|title| (title.as_str(), None));
+    paint_overlay(painter, width, labels, selected, "", -0.12)
+}
+
+pub(super) fn paint_captions(
+    painter: Pin<&mut OverlayPainter>,
+    width: f32,
+    captions: &[Caption],
+    selected: usize,
+) -> Result<f32, cxx::Exception> {
+    let Some(current) = captions.get(selected) else {
+        return Ok(width);
+    };
+    let labels = captions.iter().map(|row| (row.name.as_str(), None));
+    paint_overlay(painter, width, labels, selected, &current.comment, -0.12)
+}
+
+pub(crate) fn paint_overlay<'a>(
+    mut painter: Pin<&mut OverlayPainter>,
+    width: f32,
+    labels: impl ExactSizeIterator<Item = (&'a str, Option<[f32; 4]>)>,
+    selected: usize,
+    comment: &str,
+    bottom: f32,
+) -> Result<f32, cxx::Exception> {
+    let mut panel = super::overlay(width, painter.line_height()?, labels.len());
+    painter.as_mut().backdrop(width, panel.height)?;
+    for (index, (label, color)) in labels.enumerate() {
+        let measured =
+            painter
+                .as_mut()
+                .label(label.as_bytes(), index == selected, panel.x, panel.y)?;
+        if let Some(color) = color {
+            painter.as_mut().icon(color, panel.x, panel.y, 0.04)?;
+        }
+        panel.measure(measured);
+    }
+    if !comment.is_empty() {
+        painter.hint(comment.as_bytes(), bottom)?;
+    }
+    Ok(panel.next_width)
 }

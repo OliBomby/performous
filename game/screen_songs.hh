@@ -48,5 +48,5 @@ private:
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;
 	rust::Box<browser::Screen> m_picker = browser::screen();
-	textures::Layout m_menuDimensions{};
+	float m_menuWidth = 0.f;
 };

@@ -122,7 +122,10 @@ struct ScreenSing::Host final: sing::StageHost {
 	bool empty_results() const override { return !screen.m_score_window || screen.m_score_window->empty(); }
 	void draw_results() override { if (screen.m_score_window) screen.m_score_window->draw(); }
 	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
-	void draw_stage_menu() override { screen.drawMenu(); }
+	void draw_stage_menu() override {
+		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme, screen.m_player_icon.get());
+		screen.m_menuWidth = screen.m_stage->paint_menu(panel, screen.m_menuWidth, screen.m_audio.inputs());
+	}
 	void draw_title() override { screen.theme->songinfo.drawBytes(game.getWindow(), screen.m_stage->song_label()); }
 	void setup_vocals() override { screen.setupVocals(); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
@@ -260,23 +263,4 @@ void ScreenSing::draw() {
 	Host host(*this);
 	try { sing::render_stage(host); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-void ScreenSing::drawMenu() {
-	auto rows = m_stage->rows();
-	auto selected = m_stage->cursor();
-	if (selected >= rows.size()) return;
-	auto& window = getGame().getWindow();
-	auto const& inputs = m_audio.inputs();
-	drawMenuOverlay(window, *m_menuTheme, m_menuDimensions, rows.size(), selected,
-		std::string(rows[selected].caption.comment),
-		[&](std::size_t i) { return std::string(rows[i].caption.name); },
-		[&](std::size_t i, float x, float y) {
-			auto player = rows[i].player;
-			if (player >= inputs.count()) return;
-			auto tint = microphone::mic_color(inputs.name(player));
-			ColorTrans color(window, Color(tint.r, tint.g, tint.b, tint.a));
-			m_player_icon->dimensions.right_at(x).fixed_height(0.040f).center(y);
-			m_player_icon->draw(window);
-		});
 }

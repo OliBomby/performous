@@ -3,11 +3,9 @@
 #include "configuration.hh"
 #include "performous-core/src/menu.rs.h"
 #include <cstddef>
-#include <functional>
-#include <string>
 #include <vector>
 
-namespace textures { struct Layout; }
+class Texture;
 class Game;
 class ThemeInstrumentMenu;
 class Window;
@@ -33,7 +31,16 @@ private:
 	settings::Item& setting(std::size_t binding) const;
 };
 
-void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,
-	std::size_t count, std::size_t selected, std::string const& comment,
-	std::function<std::string(std::size_t)> const& title,
-	std::function<void(std::size_t, float, float)> const& icon = {});
+struct MenuOverlay final: menus::OverlayPainter {
+	MenuOverlay(Window& w, ThemeInstrumentMenu& t, Texture* player = nullptr): window(w), theme(t), playerIcon(player) {}
+	float line_height() const override;
+	void backdrop(float width, float height) override;
+	float label(Text, bool selected, float x, float y) override;
+	void icon(std::array<float, 4> color, float x, float y, float height) override;
+	void hint(Text, float bottom) override;
+
+private:
+	Window& window;
+	ThemeInstrumentMenu& theme;
+	Texture* playerIcon;
+};

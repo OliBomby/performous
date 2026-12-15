@@ -50,6 +50,10 @@ pub mod ffi {
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
         type MenuCaption = crate::menu::ffi::Caption;
+        #[namespace = "menus"]
+        type OverlayPainter = crate::menu::ffi::OverlayPainter;
+        #[namespace = "microphone"]
+        type Inputs = crate::playback::Inputs;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type SingerPosition = crate::graph::ffi::SingerPosition;
@@ -441,8 +445,12 @@ pub mod ffi {
             labels: VoiceLabels,
         ) -> bool;
         fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
-        fn rows(self: &Stage) -> &[StageRow];
-        fn cursor(self: &Stage) -> usize;
+        fn paint_menu(
+            self: &Stage,
+            painter: Pin<&mut OverlayPainter>,
+            width: f32,
+            inputs: &Inputs,
+        ) -> Result<f32>;
         fn menu_open(self: &Stage) -> bool;
         fn set_menu(self: &mut Stage, open: bool);
         fn reset(self: &mut Stage);

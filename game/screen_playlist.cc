@@ -76,8 +76,8 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 		}
 	}
 	void popup(rust::Slice<menus::Caption const> captions, std::uint32_t selected) override {
-		drawMenuOverlay(game.getWindow(), *screen.m_menuTheme, screen.m_menuDimensions, captions.size(), selected,
-			std::string(captions.at(selected).comment), [&](std::size_t i) { return std::string(captions.at(i).name); });
+		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme);
+		screen.m_menuWidth = menus::paint_captions(panel, screen.m_menuWidth, captions, selected);
 	}
 	bool edited() noexcept override { return queue.take_edit(); }
 	void cover(std::size_t index, display::Matrix const& matrix) override {

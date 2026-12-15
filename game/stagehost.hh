@@ -6,6 +6,7 @@ namespace input { struct Router; struct Claim; }
 namespace settings { struct Edit; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
+namespace microphone { struct Inputs; }
 
 namespace textures { struct Quad; }
 namespace sing {

@@ -1,6 +1,8 @@
 #include "menu.hh"
 
 #include "game.hh"
+#include "graphic/color_trans.hh"
+#include "graphic/text_renderer.hh"
 #include "audio.hh"
 #include "texture.hh"
 #include "theme.hh"
@@ -26,29 +28,29 @@ void MenuSettings::pause() { audio.toggle_pause(); }
 void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }
 void MenuSettings::finish() { game.finished(); }
 
-void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,
-	std::size_t count, std::size_t selected, std::string const& comment,
-	std::function<std::string(std::size_t)> const& title,
-	std::function<void(std::size_t, float, float)> const& icon) {
-	auto panel = menus::overlay(dimensions.width, theme.option_selected.h(), count);
-	theme.bg.dimensions.centered(0.0f, 0.0f).stretch(dimensions.width, panel.height);
+float MenuOverlay::line_height() const { return theme.option_selected.h(); }
+
+void MenuOverlay::backdrop(float width, float height) {
+	theme.bg.dimensions.centered(0.0f, 0.0f).stretch(width, height);
 	theme.bg.draw(window);
-	for (std::size_t i = 0; i < count; ++i) {
-		auto name = title(i);
-		float width;
-		if (i == selected) {
-			theme.option_selected.dimensions.centered(panel.x, panel.y);
-			theme.option_selected.draw(window, name);
-			width = theme.option_selected.w();
-		} else {
-			width = drawOption(window, *theme.options, name, textures::layout(0).centered(panel.x, panel.y));
-		}
-		if (icon) icon(i, panel.x, panel.y);
-		panel.measure(width);
-	}
-	if (!comment.empty()) {
-		theme.comment.dimensions.middle(0.0f).screen_bottom(icon ? -0.08f : -0.12f);
-		theme.comment.draw(window, comment);
-	}
-	dimensions.stretch(panel.next_width, panel.height);
+}
+
+float MenuOverlay::label(Text text, bool selected, float x, float y) {
+	if (!selected)
+		return theme.options->draw_option(TextRenderer{}, window, text, textures::layout(0).centered(x, y), virtH());
+	theme.option_selected.dimensions.centered(x, y);
+	theme.option_selected.drawBytes(window, text);
+	return theme.option_selected.w();
+}
+
+void MenuOverlay::icon(std::array<float, 4> color, float x, float y, float height) {
+	if (!playerIcon) throw std::logic_error("Missing menu player icon");
+	ColorTrans tint(window, Color(color[0], color[1], color[2], color[3]));
+	playerIcon->dimensions.right_at(x).fixed_height(height).center(y);
+	playerIcon->draw(window);
+}
+
+void MenuOverlay::hint(Text text, float bottom) {
+	theme.comment.dimensions.middle(0.0f).screen_bottom(bottom);
+	theme.comment.drawBytes(window, text);
 }
