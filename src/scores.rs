@@ -1,7 +1,9 @@
 //! Score history and end-of-song results. Stable ties matter both when
 //! choosing a winner and when writing old scores back to the XML database.
 mod board;
+mod book;
 pub use board::{Board, board};
+pub use book::{Book, book};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -13,6 +15,19 @@ pub mod ffi {
         #[namespace = "saved"]
         #[cxx_name = "Score"]
         type Entry = crate::database::ffi::Score;
+        #[namespace = "saved"]
+        #[cxx_name = "Song"]
+        type SavedSong = crate::database::ffi::Song;
+        include!("performous-core/src/catalog.rs.h");
+        #[namespace = "catalog"]
+        type Catalog = crate::catalog::Catalog;
+        #[namespace = "catalog"]
+        type Text = crate::catalog::ffi::Text;
+        include!("performous-core/src/profiles.rs.h");
+        #[namespace = "profiles"]
+        type Profiles = crate::profiles::Profiles;
+        #[namespace = "profiles"]
+        type Resources = crate::profiles::ffi::Resources;
         include!("performous-core/src/playback.rs.h");
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
@@ -73,38 +88,36 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn panel(self: &History, song: u32, level: u16) -> Vec<PanelRow>;
-        fn append(
-            self: &PanelRow,
-            text: &mut String,
-            entry: &Entry,
-            score: &str,
-            known: bool,
-            player: &str,
-            date: &str,
-        );
-        type History;
-        fn history() -> Box<History>;
-        fn entries(self: &History) -> &[Entry];
-        fn restore(self: &mut History, scores: Vec<Entry>, minimum: u32) -> Result<()>;
-        fn saved_scores(self: &History) -> Vec<Entry>;
-        fn eligible(
-            self: &Placement,
-            history: &History,
+        type Book;
+        fn book(filename: &[u8]) -> Box<Book>;
+        fn load(
+            self: &mut Book,
+            songs: &mut Catalog,
+            text: &Text,
+            resources: &Resources,
+        ) -> Result<bool>;
+        fn save(self: &Book, songs: Vec<SavedSong>) -> Result<bool>;
+        fn players(self: &mut Book) -> &mut Profiles;
+        fn player_count(self: &Book) -> usize;
+        fn total_scores(self: &Book) -> usize;
+        fn score_count(self: &Book, song: u32, level: u16) -> usize;
+        fn top(self: &Book, song: u32, level: u16) -> u32;
+        fn reached(self: &Book, board: &Board, song: u32, level: u16, minimum: u32)
+        -> Result<bool>;
+        fn credit(
+            self: &mut Book,
+            board: &Board,
             song: u32,
             level: u16,
             minimum: u32,
         ) -> Result<bool>;
-        fn record(
-            self: &Placement,
-            history: &mut History,
-            player: u32,
+        fn panel(
+            self: &Book,
             song: u32,
             level: u16,
-            minimum: u32,
-        ) -> Result<()>;
-        fn for_song(self: &History, song: u32, level: u16) -> &[usize];
-        fn top(self: &History, song: u32, level: u16) -> u32;
+            format: &str,
+            resources: &Resources,
+        ) -> Result<String>;
         fn active(score: u32, category: Category) -> bool;
         type Board;
         fn board() -> Box<Board>;

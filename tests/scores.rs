@@ -374,3 +374,29 @@ fn ranking_and_saving_use_the_same_difficulty_and_player() {
     assert!(entry.timestamp > 0);
     assert_eq!(history.for_song(12, 1).len(), 17);
 }
+
+#[test]
+fn scorebook_keeps_the_first_profile_and_rechecks_after_each_award() {
+    let mut book = scores::book(b"unused");
+    let mut board = scores::board();
+    assert!(!book.reached(&board, 0, 1, 2000).unwrap());
+    board.singer(5000, BLUE);
+    board.rank();
+    assert!(book.reached(&board, 0, 1, 2000).unwrap());
+    assert!(!book.credit(&board, 0, 1, 2000).unwrap());
+    let profiles = book.players();
+    profiles.add("Singer".into(), String::new(), true, 12);
+    profiles.add("Singer".into(), String::new(), true, 2);
+    profiles.show_all();
+    profiles.advance(1);
+    for _ in 0..16 {
+        assert!(book.credit(&board, 0, 1, 2000).unwrap());
+    }
+    assert_eq!(book.top(0, 1), 5000);
+    assert_eq!(book.score_count(0, 1), 16);
+    assert_eq!(book.score_count(0, 2), 0);
+    assert!(!book.reached(&board, 0, 1, 2000).unwrap());
+    assert!(book.reached(&board, 0, 2, 2000).unwrap());
+    let rows = book.snapshot(Vec::new());
+    assert!(rows.scores.iter().all(|row| row.player == 2));
+}

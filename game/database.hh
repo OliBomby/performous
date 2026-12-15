@@ -43,9 +43,6 @@ public: // methods for database management
 
 private:
 	fs::path m_filename;
-	bool m_loadFailed = false;
-
-	rust::Box<profiles::Profiles> m_players = profiles::new_profiles();
-	rust::Box<highscores::History> m_hiscores = highscores::history();
+	rust::Box<highscores::Book> m_book;
 	SongItems m_songs;
 };

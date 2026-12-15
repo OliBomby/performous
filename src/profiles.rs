@@ -7,6 +7,17 @@ use std::collections::BTreeMap;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "profiles")]
 pub mod ffi {
+    // SAFETY: the desktop resolves the picture synchronously and returns an
+    // owned path. No profile references are retained across these calls.
+    unsafe extern "C++" {
+        include!("scorehost.hh");
+        type Resources;
+        fn image(self: &Resources, name: &str, id: u32, picture: &str) -> Result<Vec<u8>>;
+        fn minimum_score(self: &Resources) -> Result<u32>;
+        fn transcode(self: &Resources, bytes: &[u8], encoding: &str) -> Result<String>;
+        fn number(self: &Resources, score: u32) -> Result<String>;
+        fn date(self: &Resources, timestamp: i64, format: &str) -> Result<String>;
+    }
     struct Lookup {
         found: bool,
         id: u32,
@@ -75,16 +86,14 @@ pub mod ffi {
         fn selected_id(self: &Profiles) -> Lookup;
         fn current_name(self: &Profiles) -> &str;
         fn show_all(self: &mut Profiles);
-        fn resolve_picture(self: &mut Profiles, id: u32, path: &[u8]);
         fn picture(self: &Profiles, position: isize) -> &[u8];
 
+        #[derive(ExternType)]
         type Profiles;
         fn new_profiles() -> Box<Profiles>;
-        fn restore(self: &mut Profiles, players: Vec<Player>) -> &[Profile];
-        fn saved_players(self: &Profiles) -> Vec<Player>;
+        fn load(self: &mut Profiles, players: Vec<Player>, resources: &Resources) -> Result<()>;
         fn entries(self: &Profiles) -> &[Profile];
         fn ordered(self: &Profiles) -> Vec<usize>;
-        fn find(self: &Profiles, id: u32) -> &[Profile];
         fn apply_filter(self: &mut Profiles, indices: &[usize]) -> usize;
         fn count(self: &Profiles) -> usize;
     }
@@ -104,6 +113,22 @@ pub fn new_profiles() -> Box<Profiles> {
 }
 
 impl Profiles {
+    pub fn load(
+        &mut self,
+        players: Vec<ffi::Player>,
+        resources: &ffi::Resources,
+    ) -> Result<(), cxx::Exception> {
+        let start = self.entries.len();
+        self.restore(players);
+        for player in &mut self.entries[start..] {
+            if !player.picture.is_empty() {
+                player.path = resources.image(&player.name, player.id, &player.picture)?;
+            }
+        }
+        self.show_all();
+        Ok(())
+    }
+
     /// Only newly admitted profiles need native picture resolution.
     pub fn restore(&mut self, players: Vec<ffi::Player>) -> &[Profile] {
         let start = self.entries.len();

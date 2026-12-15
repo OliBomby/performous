@@ -55,6 +55,7 @@ pub mod ffi {
         fn pattern(self: &Prefixes) -> &str;
         fn reorder(self: &Prefixes, value: &[u8]) -> Vec<u8>;
 
+        #[derive(ExternType)]
         type Catalog;
         fn new_catalog() -> Box<Catalog>;
         fn records(self: &Catalog) -> &[Record];

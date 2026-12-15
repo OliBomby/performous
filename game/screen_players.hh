@@ -32,7 +32,6 @@ class ScreenPlayers : public Screen {
 	Texture& cover(fs::path const& path);
   	Audio& m_audio;
 	Database& m_database;
-	profiles::Profiles& m_players;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::unique_ptr<ThemeSongs> theme;
 	rust::Box<profiles::ScoreEntry> m_entry = profiles::score_entry();

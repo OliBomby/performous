@@ -61,3 +61,33 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 	EXPECT_EQ(restored.scores[1].player, 4u);
 	EXPECT_EQ(restored.scores[2].player, 9u);
 }
+
+TEST_F(ScoreHistory, FailedRestoreProtectsTheOriginalDatabase) {
+	saved::Records records;
+	records.players.push_back({1, true, "Player", ""});
+	records.songs.push_back({2, "Artist", "Title", false});
+	records.scores.push_back({1, 2, "Vocals", 0, 0, 10001});
+	records.save(assets::bytes(path.u8string()));
+	auto original = readXmlText(path);
+	{
+		Database database(path);
+		database.save();
+	}
+	EXPECT_EQ(readXmlText(path), original);
+}
+
+TEST_F(ScoreHistory, NewDatabasePersistsLiveCatalogAndBrokenState) {
+	{
+		Database database(path);
+		auto song = std::make_shared<Song>();
+		song->chart.info.artist = "Band";
+		song->chart.info.title = "Title";
+		song->chart.collate(assets::bytes("Band"), assets::bytes("Title"), {});
+		database.addSong(song);
+		database.setBroken(song, true);
+	}
+	auto restored = saved::decode(readXmlText(path));
+	ASSERT_EQ(restored.songs.size(), 1u);
+	EXPECT_TRUE(restored.songs[0].broken);
+	EXPECT_EQ(restored.songs[0].id, 0u);
+}

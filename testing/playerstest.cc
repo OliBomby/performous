@@ -4,7 +4,7 @@
 
 TEST(Profiles, EmptyPictureIsOptional) {
 	auto players = profiles::new_profiles();
-	profiles::load(*players, saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)").players);
+	players->load(saved::decode(R"(<performous><players><player name="Singer" id="3"><picture/></player></players></performous>)").players, profiles::resources());
 	EXPECT_EQ(std::string(players->current_name()), "Singer");
 	EXPECT_TRUE(players->picture(0).empty());
 }
@@ -21,7 +21,7 @@ TEST(Profiles, FilterMatchesAccentsAndRestoresSelection) {
 	people.push_back({4, true, "Cat", ""});
 	people.push_back({5, true, "André", ""});
 	people.push_back({6, true, "Andrea", ""});
-	profiles::load(*players, std::move(people));
+	players->load(std::move(people), profiles::resources());
 	auto entry = profiles::score_entry();
 	entry->navigate(input::NavButton::RIGHT, *players, true);
 	profiles::filter(*players, "ANDRE");

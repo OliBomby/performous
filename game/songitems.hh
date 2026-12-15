@@ -15,9 +15,13 @@ struct SongItemsException: public std::runtime_error {
 
 using SongId = unsigned;
 
+namespace highscores { struct Book; }
+
 /// Link the persistent catalog to the live songs found by the library scanner.
 class SongItems {
 public:
+	bool load(highscores::Book& book);
+	rust::Vec<saved::Song> snapshot() const;
 	void load(saved::Records const& records);
 	void save(saved::Records& records) const;
 	SongId addSongItem(std::string const& artist, std::string const& title, bool broken = false, std::optional<SongId> id = std::nullopt);

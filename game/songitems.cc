@@ -1,5 +1,7 @@
 #include "songitems.hh"
 #include "unicode.hh"
+#include "players.hh"
+#include "performous-core/src/scores.rs.h"
 #include "rust/cxx.h"
 
 #include <mutex>
@@ -17,6 +19,11 @@ namespace {
 	};
 }
 
+bool SongItems::load(highscores::Book& book) {
+	std::unique_lock lock(m_mutex);
+	return book.load(*m_catalog, CatalogText{}, profiles::resources());
+}
+
 void SongItems::load(saved::Records const& records) {
 	std::unique_lock lock(m_mutex);
 	try {
@@ -26,9 +33,13 @@ void SongItems::load(saved::Records const& records) {
 	}
 }
 
-void SongItems::save(saved::Records& records) const {
+rust::Vec<saved::Song> SongItems::snapshot() const {
 	std::shared_lock lock(m_mutex);
-	records.songs = m_catalog->saved_songs();
+	return m_catalog->saved_songs();
+}
+
+void SongItems::save(saved::Records& records) const {
+	records.songs = snapshot();
 }
 
 void SongItems::setBroken(SongPtr const& song, bool broken) {

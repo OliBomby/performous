@@ -1,18 +1,16 @@
 #include "database.hh"
 
 #include "configuration.hh"
-#include "xmlreader.hh"
+#include "assets.hh"
 #include "fs.hh"
 #include "i18n.hh"
-
-#include "util.hh"
 
 namespace {
 	unsigned short level() { return config["game/difficulty"].ui(); }
 	unsigned short minimum() { return config["game/highscore_minimum"].ui(); }
 }
 
-Database::Database(fs::path const& filename): m_filename(filename) {
+Database::Database(fs::path const& filename): m_filename(filename), m_book(highscores::book(assets::bytes(filename.u8string()))) {
 	load();
 }
 
@@ -22,31 +20,20 @@ Database::~Database() {
 
 void Database::load() {
 	try {
-		if (!exists(m_filename)) return;
-		auto records = saved::decode(readXmlText(m_filename));
-		profiles::load(*m_players, std::move(records.players));
-		m_songs.load(records);
-		m_hiscores->restore(std::move(records.scores), minimum());
-		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_players->count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
+		if (!m_songs.load(*m_book)) return;
+		SpdLogger::info(LogSystem::DATABASE, "Loaded {} players, {} songs, and {} hiscores from {}.", m_book->player_count(), m_songs.size(), m_book->total_scores(), m_filename);
 	} catch (std::exception const& e) {
-		m_loadFailed = true;
 		SpdLogger::error(LogSystem::DATABASE, "Error loading file={}, error={}", m_filename, e.what());
 	}
 }
 
 void Database::save() {
-	if (m_loadFailed) {
-		SpdLogger::error(LogSystem::DATABASE, "Skipping save after failing to read {}.", m_filename);
-		return;
-	}
 	try {
-		saved::Records records;
-		records.players = m_players->saved_players();
-		m_songs.save(records);
-		records.scores = m_hiscores->saved_scores();
-		auto path = m_filename.u8string();
-		records.save({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()});
-		SpdLogger::info(LogSystem::DATABASE, "Saved {} players, {} songs, and {} hiscores to {}.", m_players->count(), m_songs.size(), m_hiscores->entries().size(), m_filename);
+		if (!m_book->save(m_songs.snapshot())) {
+			SpdLogger::error(LogSystem::DATABASE, "Skipping save after failing to read {}.", m_filename);
+			return;
+		}
+		SpdLogger::info(LogSystem::DATABASE, "Saved {} players, {} songs, and {} hiscores to {}.", m_book->player_count(), m_songs.size(), m_book->total_scores(), m_filename);
 	} catch (std::exception const& e) {
 		SpdLogger::error(LogSystem::DATABASE, "Error saving file={}, error={}.", m_filename, e.what());
 		return;
@@ -54,27 +41,25 @@ void Database::save() {
 }
 
 void Database::addSong(std::shared_ptr<Song> s) {
-	m_songs.addSong(s);
+	m_songs.addSong(std::move(s));
 }
 
 void Database::addHiscore(SongPtr const& s) {
 	auto rows = scores->rows();
 	if (!s || rows.empty()) return;
-	auto maybe_playerid = m_players->selected_id();
-	if (!maybe_playerid.found) {
-		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(m_players->current_name()));
-		return;
-	}
-	auto playerid = maybe_playerid.id;
 	auto const& result = rows.front();
+	auto missingPlayer = [&] {
+		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(m_book->players().current_name()));
+	};
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
+		if (!m_book->players().selected_id().found) return missingPlayer();
 		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
 		return;
 	}
 	auto difficulty = level();
 	try {
-		result.record(*m_hiscores, playerid, *songid, difficulty, minimum());
+		if (!m_book->credit(*scores, *songid, difficulty, minimum())) return missingPlayer();
 	} catch (rust::Error const& e) {
 		if (result.track.empty()) throw std::runtime_error(e.what());
 		throw std::logic_error(e.what());
@@ -83,16 +68,14 @@ void Database::addHiscore(SongPtr const& s) {
 }
 
 bool Database::reachedHiscore(SongPtr const& s) const {
-	auto rows = scores->rows();
-	if (!s || rows.empty()) return false;
-	auto const& result = rows.front();
+	if (!s || scores->rows().empty()) return false;
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
 		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
 		return false;
 	}
 	try {
-		return result.eligible(*m_hiscores, *songid, level(), minimum());
+		return m_book->reached(*scores, *songid, level(), minimum());
 	} catch (rust::Error const& e) {
 		throw std::logic_error(e.what());
 	}
@@ -101,22 +84,14 @@ bool Database::reachedHiscore(SongPtr const& s) const {
 std::string Database::scorePanel(SongPtr const& song, std::string const& dateFormat) const {
 	auto id = m_songs.lookup(song);
 	if (!id) return {};
-	auto entries = m_hiscores->entries();
-	rust::String text;
-	for (auto const& line: m_hiscores->panel(*id, level())) {
-		auto const& entry = entries.at(line.index);
-		auto player = m_players->find(entry.player);
-		auto date = entry.timestamp ? timeFormat(std::chrono::seconds(entry.timestamp), dateFormat) : std::string{};
-		line.append(text, entry, fmt::format("{:>10L}", entry.score), !player.empty(), player.empty() ? rust::Str{} : rust::Str(player.front().name), date);
-	}
-	return std::string(text);
+	return std::string(m_book->panel(*id, level(), dateFormat, profiles::resources()));
 }
 
 unsigned Database::getHiscore(SongPtr const& s) const {
 	if (!s) return 0;
 	try {
 		auto const songid = m_songs.getSongId(s);
-		return m_hiscores->top(songid, level());
+		return m_book->top(songid, level());
 	} catch (const std::exception& e) {
 		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->chart.info.artist, s->chart.info.title, e.what());
 		throw;
@@ -124,5 +99,5 @@ unsigned Database::getHiscore(SongPtr const& s) const {
 }
 
 std::size_t Database::scoreCount(SongPtr const& song) const {
-	return m_hiscores->for_song(m_songs.getSongId(song), level()).size();
+	return m_book->score_count(m_songs.getSongId(song), level());
 }

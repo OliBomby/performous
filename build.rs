@@ -29,6 +29,7 @@ fn main() {
     println!("cargo:rerun-if-changed=game/logplatform.hh");
     println!("cargo:rerun-if-changed=game/logplatform.cc");
     println!("cargo:rerun-if-changed=game/songloader.hh");
+    println!("cargo:rerun-if-changed=game/scorehost.hh");
     println!("cargo:rerun-if-changed=game/songview.hh");
     println!("cargo:rerun-if-changed=game/webhost.hh");
     println!("cargo:rerun-if-changed=game/screen.hh");
