@@ -31,7 +31,7 @@ pub(super) fn mic_names() -> Vec<String> {
     PALETTE.iter().map(|(name, _)| (*name).into()).collect()
 }
 
-pub(super) fn mic_color(name: &str) -> StarColor {
+pub(crate) fn mic_color(name: &str) -> StarColor {
     let [r, g, b] = PALETTE
         .iter()
         .find(|(key, _)| *key == name)

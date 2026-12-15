@@ -20,8 +20,7 @@ class ScreenAudioDevices: public Screen {
 	void draw();
 
   private:
-	bool load();
-	bool save(bool skip_ui_config = false);
+	struct Panel;
 
 	Audio& m_audio;
 	std::unique_ptr<ThemeAudioDevices> m_theme;

@@ -1,6 +1,7 @@
 //! PortAudio device assignment, verification and layout. The order of the
 //! microphone names is supplied by the platform's existing color registry.
 mod backends;
+mod panel;
 use backends::{backend_names, backend_report};
 mod startup;
 use crate::input::ffi::NavButton;
@@ -35,9 +36,55 @@ pub mod ffi {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Field = crate::settings::ffi::Field;
+        #[namespace = "settings"]
+        type Control = crate::settings::ffi::Control;
+        include!("performous-core/src/game.rs.h");
+        #[namespace = "desktop"]
+        type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
+        include!("performous-core/src/vocals.rs.h");
+        #[namespace = "vocals"]
+        type StarColor = crate::vocals::ffi::StarColor;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
+    }
+
+    #[repr(u8)]
+    enum Notice {
+        NoDevices,
+        Manual,
+        Failed,
+    }
+
+    struct Areas {
+        mic: Layout,
+        output: Layout,
+        background: Layout,
+        selector: Layout,
+    }
+
+    // SAFETY: Panel is confined to the device screen. The current routes
+    // and preferences are borrowed only until the next host operation.
+    unsafe extern "C++" {
+        type Panel;
+        fn notice(self: Pin<&mut Panel>, message: Notice) -> Result<()>;
+        fn intro(self: Pin<&mut Panel>) -> Result<()>;
+        fn pause(self: Pin<&mut Panel>) -> Result<()>;
+        fn defaults(self: &Panel) -> Result<bool>;
+        fn preferences(self: Pin<&mut Panel>) -> Result<&mut Control>;
+        fn reset(self: Pin<&mut Panel>, system: bool) -> Result<()>;
+        fn write(self: Pin<&mut Panel>) -> Result<()>;
+        fn restart(self: Pin<&mut Panel>) -> Result<()>;
+        fn music(self: Pin<&mut Panel>) -> Result<()>;
+        fn routes(self: &Panel) -> Result<&[Route]>;
+        fn background(self: Pin<&mut Panel>) -> Result<()>;
+        fn areas(self: &Panel) -> Result<Areas>;
+        fn size_icons(self: Pin<&mut Panel>, mic: &Layout, output: &Layout) -> Result<()>;
+        fn row(self: Pin<&mut Panel>, row: &Row, x: f32, area: &Layout) -> Result<()>;
+        fn icon(self: Pin<&mut Panel>, output: bool, color: StarColor, area: &Layout)
+        -> Result<()>;
+        fn selector(self: Pin<&mut Panel>, area: &Layout) -> Result<()>;
+        fn help(self: Pin<&mut Panel>) -> Result<()>;
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -130,19 +177,11 @@ pub mod ffi {
 
         type Assignment;
         fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment>;
-        fn incompatible(self: &Assignment, lines: &[String]) -> bool;
-        fn load(self: &mut Assignment, open: &[Route]) -> bool;
-        fn config(self: &Assignment) -> Vec<String>;
-        fn navigate(self: &mut Assignment, button: NavButton) -> Action;
-        fn size_icons(self: &Grid, mic: &mut Layout, output: &mut Layout);
-        fn size_rows(
-            self: &Grid,
-            mic: &Layout,
-            background: &mut Layout,
-            selector: &mut Layout,
-        ) -> bool;
-        fn place(self: &Channel, icon: &mut Layout, selector: &mut Layout, screen_height: f32);
-        fn grid(self: &Assignment) -> &Grid;
+        fn enter(self: &mut Assignment, panel: Pin<&mut Panel>) -> Result<()>;
+        fn dispatch(self: &mut Assignment, panel: Pin<&mut Panel>, button: NavButton)
+        -> Result<()>;
+        fn key(self: &mut Assignment, panel: Pin<&mut Panel>, event: &ScreenInput) -> Result<()>;
+        fn paint(self: &Assignment, panel: Pin<&mut Panel>, height: f32) -> Result<()>;
     }
 }
 
