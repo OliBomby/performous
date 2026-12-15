@@ -19,7 +19,7 @@ fn shortcut(
     event: &ScreenInput<'_>,
     style: Style,
     depth: u32,
-    binding: Option<usize>,
+    binding: Option<&str>,
 ) -> Result<(), cxx::Exception> {
     if !event.pressed {
         return Ok(());
@@ -47,7 +47,7 @@ pub(super) fn paths_key(
 
 fn change(
     mut host: Pin<&mut Preferences>,
-    binding: usize,
+    binding: &str,
     direction: i32,
 ) -> Result<(), cxx::Exception> {
     let item = host.as_mut().item(binding)?;
@@ -104,7 +104,8 @@ impl Intro {
             .items()
             .get(self.selected())
             .filter(|item| item.kind == ItemKind::Setting)
-            .map(|item| item.binding);
+            .and_then(|item| self.bindings.get(item.binding))
+            .map(|(key, _)| key.as_str());
         shortcut(host, event, Style::Intro, self.level(), binding)
     }
 
@@ -121,7 +122,11 @@ impl Intro {
                 Level::Debug,
                 format!("Selected menu option={}", cmd.name).as_bytes(),
             ),
-            IntroAction::Change => change(host, cmd.binding, cmd.direction)?,
+            IntroAction::Change => {
+                if let Some((key, _)) = self.bindings.get(cmd.binding) {
+                    change(host, key, cmd.direction)?;
+                }
+            }
             IntroAction::Activate | IntroAction::Quit => {
                 record(
                     System::LOGGER,

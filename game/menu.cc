@@ -7,14 +7,9 @@
 #include "texture.hh"
 #include "theme.hh"
 
-settings::Item& MenuSettings::setting(std::size_t binding) const {
-	if (!bindings) throw std::logic_error("No configuration page selected");
-	return *bindings->at(binding);
-}
-
-settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding); }
-rust::String MenuSettings::display(std::size_t binding) const { return displayValue(setting(binding)); }
-void MenuSettings::language(std::size_t binding) { TranslationEngine::setLanguage(displayValue(setting(binding)), true); }
+settings::Item& MenuSettings::item(rust::Str binding) { return config[binding]; }
+rust::String MenuSettings::display(rust::Str binding) const { return displayValue(config[binding]); }
+void MenuSettings::language(rust::Str binding) { TranslationEngine::setLanguage(displayValue(config[binding]), true); }
 void MenuSettings::reset_shaders() { game.getWindow().resetShaders(); }
 void MenuSettings::save(bool system) {
 	writeConfig(game, system);

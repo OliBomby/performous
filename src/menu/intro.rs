@@ -28,8 +28,28 @@ impl IntroItem {
 }
 
 impl Intro {
-    /// Resolve setting names once on entry. Only the native configuration
-    /// adapter keeps references to the live values.
+    /// Keep a handle for rendering and the schema key for edits. Never
+    /// hold a reference to the rendered value during a settings callback.
+    pub fn bind(
+        &mut self,
+        captions: [Caption; 4],
+        sections: &[Menu],
+        registry: &crate::settings::Registry,
+    ) {
+        self.bindings = self
+            .configure(captions, sections)
+            .into_iter()
+            .map(|name| {
+                let item = registry.setting(&name);
+                (name, item)
+            })
+            .collect();
+    }
+
+    pub fn unbind(&mut self) {
+        self.bindings.clear();
+    }
+
     pub fn configure(&mut self, captions: [Caption; 4], sections: &[Menu]) -> Vec<String> {
         let [perform, practice, configure, quit] = captions;
         self.nav = super::state();

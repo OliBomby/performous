@@ -191,6 +191,7 @@ pub mod ffi {
         fn normalize_songs() -> bool;
         fn svg_lod() -> f32;
 
+        #[derive(ExternType)]
         type Registry;
         fn registry() -> Box<Registry>;
         fn load(self: &mut Registry, decoder: &Decoder) -> Result<()>;

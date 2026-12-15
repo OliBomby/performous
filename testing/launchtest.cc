@@ -554,13 +554,20 @@ TEST(Launch, IntroUsesPreviousTitleWidthsAndDimsUnavailableSettings) {
 		unsigned pictures = 0, hints = 0, highlights = 0, values = 0;
 		void background(display::Matrix const&) override {}
 		void artwork(std::size_t) override { ++pictures; }
-		void comment(menus::IntroItem const&) override {}
+		void comment(rust::Str text) override {
+			if (pictures == 2 && hints == 1) EXPECT_EQ(std::string(text), "Audio output");
+		}
 		void help() override { ++hints; }
 		void size_highlight(float w, float h) override {
 			width = w;
 			EXPECT_FLOAT_EQ(h, 0.038f);
 		}
-		bool adjustable(std::size_t binding) const override { return binding != 0; }
+		rust::Vec<std::uint8_t> formatted(settings::Item const& item) const override {
+			EXPECT_EQ(std::string(item.name), "game/language");
+			rust::Vec<std::uint8_t> text;
+			text.push_back('A');
+			return text;
+		}
 		void begin_row(float) override {
 			EXPECT_FALSE(rowActive);
 			rowActive = true;
@@ -569,15 +576,16 @@ TEST(Launch, IntroUsesPreviousTitleWidthsAndDimsUnavailableSettings) {
 			EXPECT_TRUE(rowActive);
 			++highlights;
 		}
-		float option(menus::IntroItem const& item, menus::Row const& row, float, float opacity) override {
+		float option(rust::Slice<std::uint8_t const> title, menus::Row const& row, float, float opacity) override {
 			EXPECT_TRUE(rowActive);
-			bool disabled = item.kind == menus::ItemKind::Setting && item.binding == 0;
+			bool disabled = hints == 2 && row.index == 0;
+			if (hints == 2) EXPECT_EQ(std::string(title.begin(), title.end()), disabled ? "Backend" : "A");
 			EXPECT_FLOAT_EQ(opacity, disabled ? 0.5f : 1.0f);
 			return row.selected ? 0.1f : 0.3f;
 		}
-		void value(std::size_t binding, float x, float) override {
+		void value(settings::Item const& item, float x, float) override {
 			EXPECT_TRUE(rowActive);
-			EXPECT_EQ(binding, 0u);
+			EXPECT_EQ(std::string(item.name), "audio/backend");
 			EXPECT_FLOAT_EQ(x, -0.32f);
 			++values;
 		}
@@ -587,7 +595,14 @@ TEST(Launch, IntroUsesPreviousTitleWidthsAndDimsUnavailableSettings) {
 	settings::Menu section{};
 	section.items.push_back(rust::String("audio/backend"));
 	section.items.push_back(rust::String("game/language"));
-	intro->configure({}, {&section, 1});
+	auto registry = settings::registry();
+	auto backend = registry->setting("audio/backend");
+	*backend = settings::blank_item("option_list");
+	backend->name = "audio/backend";
+	backend->short_desc = "Backend";
+	backend->long_desc = "Audio output";
+	registry->setting("game/language")->name = "game/language";
+	intro->bind({}, {&section, 1}, *registry);
 	intro->paint(painter, 0);
 	EXPECT_FLOAT_EQ(painter.width, 0.0f);
 	intro->handle(input::NavButton::DOWN);
@@ -673,12 +688,12 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	struct Preferences final : menus::Preferences {
 		settings::Item live = settings::blank_item("bool");
 		std::string calls;
-		settings::Item& item(std::size_t binding) override {
-			EXPECT_EQ(binding, 0u);
+		settings::Item& item(rust::Str binding) override {
+			EXPECT_EQ(std::string(binding), "graphic/stereo3d");
 			return live;
 		}
-		rust::String display(std::size_t) const override { return "Disabled"; }
-		void language(std::size_t) override { calls += "language "; }
+		rust::String display(rust::Str) const override { return "Disabled"; }
+		void language(rust::Str) override { calls += "language "; }
 		void reset_shaders() override {
 			EXPECT_TRUE(live.value.current.flag);
 			calls += "shaders ";
@@ -694,7 +709,7 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	auto intro = menus::intro();
 	settings::Menu section{};
 	section.items.push_back(rust::String("graphic/stereo3d"));
-	intro->configure({}, {&section, 1});
+	intro->bind({}, {&section, 1}, *settings::registry());
 	using Button = input::NavButton;
 	for (auto button : {Button::DOWN, Button::DOWN, Button::START, Button::START}) {
 		intro->dispatch(host, button);

@@ -27,6 +27,8 @@ pub mod ffi {
         type Control = crate::settings::ffi::Control;
         #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Matrix = crate::display::ffi::Matrix;
@@ -63,20 +65,20 @@ pub mod ffi {
         type IntroPainter;
         fn background(self: Pin<&mut IntroPainter>, matrix: &Matrix) -> Result<()>;
         fn artwork(self: Pin<&mut IntroPainter>, index: usize) -> Result<()>;
-        fn comment(self: Pin<&mut IntroPainter>, item: &IntroItem) -> Result<()>;
+        fn comment(self: Pin<&mut IntroPainter>, text: &str) -> Result<()>;
         fn help(self: Pin<&mut IntroPainter>) -> Result<()>;
         fn size_highlight(self: Pin<&mut IntroPainter>, width: f32, height: f32) -> Result<()>;
-        fn adjustable(self: &IntroPainter, binding: usize) -> Result<bool>;
+        fn formatted(self: &IntroPainter, item: &Item) -> Result<Vec<u8>>;
         fn begin_row(self: Pin<&mut IntroPainter>, alpha: f32) -> Result<()>;
         fn highlight(self: Pin<&mut IntroPainter>, x: f32, y: f32) -> Result<()>;
         fn option(
             self: Pin<&mut IntroPainter>,
-            item: &IntroItem,
+            title: &[u8],
             row: &Row,
             x: f32,
             opacity: f32,
         ) -> Result<f32>;
-        fn value(self: Pin<&mut IntroPainter>, binding: usize, x: f32, y: f32) -> Result<()>;
+        fn value(self: Pin<&mut IntroPainter>, item: &Item, x: f32, y: f32) -> Result<()>;
         fn end_row(self: Pin<&mut IntroPainter>);
     }
 
@@ -84,9 +86,9 @@ pub mod ffi {
     // mutable borrow ends before any operation that can reload settings.
     unsafe extern "C++" {
         type Preferences;
-        fn item(self: Pin<&mut Preferences>, binding: usize) -> Result<&mut Item>;
-        fn display(self: &Preferences, binding: usize) -> Result<String>;
-        fn language(self: Pin<&mut Preferences>, binding: usize) -> Result<()>;
+        fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
+        fn display(self: &Preferences, binding: &str) -> Result<String>;
+        fn language(self: Pin<&mut Preferences>, binding: &str) -> Result<()>;
         fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
         fn save(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
         fn reset_paths(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
@@ -260,8 +262,8 @@ pub mod ffi {
         fn paint(self: &FolderPicker, host: Pin<&mut FolderHost>) -> Result<()>;
         fn intro() -> Box<Intro>;
         fn start(self: &mut Intro, playback: bool) -> bool;
-        fn configure(self: &mut Intro, captions: [Caption; 4], sections: &[Menu]) -> Vec<String>;
-        fn items(self: &Intro) -> &[IntroItem];
+        fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);
+        fn unbind(self: &mut Intro);
         fn selected(self: &Intro) -> usize;
         fn level(self: &Intro) -> u32;
         fn paint(self: &mut Intro, painter: Pin<&mut IntroPainter>, ticks: u32) -> Result<()>;
@@ -297,6 +299,7 @@ use ffi::{Action, Layout, Row, ScreenInput, SettingsKey, Shortcut, State, Style}
 pub struct Intro {
     nav: State,
     pages: Vec<Vec<ffi::IntroItem>>,
+    bindings: Vec<(String, cxx::SharedPtr<ffi::Item>)>,
     first: bool,
     selection: Animation,
     depth: Animation,
@@ -309,6 +312,7 @@ pub fn intro() -> Box<Intro> {
     Box::new(Intro {
         nav: state(),
         pages: Vec::new(),
+        bindings: Vec::new(),
         first: true,
         selection: Animation::new(0.0, 10.0),
         depth: Animation::new(0.0, 3.0),

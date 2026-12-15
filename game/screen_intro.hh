@@ -25,13 +25,10 @@ class ScreenIntro : public Screen {
 	struct Painter;
 	void draw_webserverNotice();
 	void populateMenu();
-	settings::Item* setting(menus::IntroItem const& item) const;
-	std::string title(menus::IntroItem const& item) const;
 
 	devices::Session& m_audio;
 	std::unique_ptr<ThemeIntro> theme;
 	std::array<std::unique_ptr<Texture>, 4> m_images;
-	std::vector<settings::Item*> m_values;
 	rust::Box<menus::Intro> m_intro = menus::intro();
 	unsigned webserversetting = 0;
 };

@@ -32,30 +32,18 @@ void ScreenIntro::reloadGL() {
 
 void ScreenIntro::exit() {
 	m_images = {};
-	m_values.clear();
+	m_intro->unbind();
 	theme.reset();
 }
 
-settings::Item* ScreenIntro::setting(menus::IntroItem const& item) const {
-	return item.kind == menus::ItemKind::Setting ? m_values.at(item.binding) : nullptr;
-}
-
-std::string ScreenIntro::title(menus::IntroItem const& item) const {
-	auto* value = setting(item);
-	if (!value) return std::string(item.caption.name);
-	auto desc = std::string(value->short_desc);
-	if (desc.empty()) return displayValue(*value);
-	return desc;
-}
-
 void ScreenIntro::manageEvent(input::Action const& event) {
-	MenuSettings settings(getGame(), m_audio, &m_values);
+	MenuSettings settings(getGame(), m_audio);
 	try { m_intro->dispatch(settings, event.button); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
-	MenuSettings settings(getGame(), m_audio, &m_values);
+	MenuSettings settings(getGame(), m_audio);
 	try { m_intro->key(settings, event); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
@@ -73,12 +61,11 @@ struct ScreenIntro::Painter final: menus::IntroPainter {
 		theme.bg.draw(window);
 	}
 	void artwork(std::size_t index) override { screen.m_images.at(index)->draw(window); }
-	void comment(menus::IntroItem const& item) override {
-		auto* value = screen.setting(item);
+	void comment(rust::Str text) override {
 		theme.comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
 		theme.comment_bg.draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
-		theme.comment.draw(window, _(value ? std::string(value->long_desc) : std::string(item.caption.comment)));
+		theme.comment.draw(window, _(std::string(text)));
 	}
 	void help() override {
 		theme.short_comment_bg.dimensions.stretch(theme.short_comment.w() + 0.065f, 0.025f);
@@ -92,24 +79,30 @@ struct ScreenIntro::Painter final: menus::IntroPainter {
 		area.fixed_height(height);
 		area.stretch(width, area.height);
 	}
-	bool adjustable(std::size_t binding) const override { return screen.m_values.at(binding)->adjustable(); }
+	rust::Vec<std::uint8_t> formatted(settings::Item const& item) const override {
+		auto value = displayValue(item);
+		rust::Vec<std::uint8_t> bytes;
+		bytes.reserve(value.size());
+		for (auto c: value) bytes.push_back(static_cast<std::uint8_t>(c));
+		return bytes;
+	}
 	void begin_row(float alpha) override { fade.emplace(window, Color::alpha(alpha)); }
 	void highlight(float x, float y) override {
 		theme.back_h.dimensions.left_at(x).center(y);
 		theme.back_h.draw(window);
 	}
-	float option(menus::IntroItem const& item, menus::Row const& row, float x, float opacity) override {
+	float option(rust::Slice<std::uint8_t const> title, menus::Row const& row, float x, float opacity) override {
 		ColorTrans tint(window, Color::alpha(opacity));
 		if (row.selected) {
 			theme.option_selected.dimensions.left_at(x).center(row.y);
-			theme.option_selected.draw(window, _(screen.title(item)));
+			theme.option_selected.draw(window, _(nativeText(title)));
 			return theme.option_selected.w();
 		}
-		return drawOption(window, *theme.options, _(screen.title(item)), textures::layout(0).left_at(x).center(row.y));
+		return drawOption(window, *theme.options, _(nativeText(title)), textures::layout(0).left_at(x).center(row.y));
 	}
-	void value(std::size_t binding, float x, float y) override {
+	void value(settings::Item const& item, float x, float y) override {
 		theme.option_selected.dimensions.left_at(x).center(y);
-		theme.option_selected.draw(window, "<  " + _(displayValue(*screen.m_values.at(binding))) + "  >");
+		theme.option_selected.draw(window, "<  " + _(displayValue(item)) + "  >");
 	}
 	void end_row() noexcept override { fade.reset(); }
 };
@@ -129,15 +122,12 @@ void ScreenIntro::populateMenu() {
 		std::make_unique<Texture>(findFile("intro_configure.svg")),
 		std::make_unique<Texture>(findFile("intro_quit.svg"))
 	};
-	auto keys = m_intro->configure({{
+	m_intro->bind({{
 		{translate_noop("Perform"), translate_noop("Start performing!")},
 		{translate_noop("Practice"), translate_noop("Check your skills or test the microphones.")},
 		{translate_noop("Configure"), translate_noop("Configure audio and game options.")},
 		{translate_noop("Quit"), translate_noop("Leave the game.")}
-	}}, config.live->menus());
-	m_values.clear();
-	m_values.reserve(keys.size());
-	for (auto const& key: keys) m_values.push_back(&config[std::string(key)]);
+	}}, config.live->menus(), *config.live);
 }
 
 #ifdef USE_WEBSERVER

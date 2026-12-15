@@ -17,10 +17,23 @@ impl Intro {
             .background(&crate::display::hue_rotation(rotation(ticks)))?;
         let items = self.items();
         let current = items.get(self.selected()).ok_or("Missing intro item")?;
-        if current.kind != ItemKind::Setting {
+        let setting = |row: &super::ffi::IntroItem| {
+            (row.kind == ItemKind::Setting)
+                .then(|| {
+                    self.bindings
+                        .get(row.binding)
+                        .and_then(|(_, value)| value.as_ref())
+                        .ok_or("Missing intro setting")
+                })
+                .transpose()
+        };
+        let comment = if let Some(value) = setting(current)? {
+            &value.long_desc
+        } else {
             painter.as_mut().artwork(current.image)?;
-        }
-        painter.as_mut().comment(current)?;
+            &current.caption.comment
+        };
+        painter.as_mut().comment(comment)?;
         if self.level() > 0 {
             painter.as_mut().help()?;
         }
@@ -32,8 +45,8 @@ impl Intro {
         let mut width = 0_f32;
         for row in &list.rows[..list.count] {
             let item = &items[row.index];
-            let setting = item.kind == ItemKind::Setting;
-            let active = item.enabled && (!setting || painter.adjustable(item.binding)?);
+            let value = setting(item)?;
+            let active = item.enabled && value.is_none_or(|v| v.adjustable());
             painter.as_mut().begin_row(list.alpha)?;
             if row.selected {
                 painter
@@ -41,12 +54,21 @@ impl Intro {
                     .highlight(list.x - list.margin, list.highlight)?;
             }
             let opacity = if active { 1. } else { 0.5 };
-            let measured = painter.as_mut().option(item, row, list.x, opacity)?;
+            let formatted;
+            let title = match value {
+                Some(v) if v.short_desc.is_empty() => {
+                    formatted = painter.formatted(v)?;
+                    formatted.as_slice()
+                }
+                Some(v) => v.short_desc.as_bytes(),
+                None => item.caption.name.as_bytes(),
+            };
+            let measured = painter.as_mut().option(title, row, list.x, opacity)?;
             width = width.max(measured + 2. * list.margin);
-            if row.selected && setting {
+            if let Some(value) = value.filter(|_| row.selected) {
                 painter
                     .as_mut()
-                    .value(item.binding, list.x + list.margin, list.value_y)?;
+                    .value(value, list.x + list.margin, list.value_y)?;
             }
             painter.as_mut().end_row();
         }

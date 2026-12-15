@@ -6,6 +6,7 @@
 #include <cstdint>
 
 namespace display { struct Matrix; }
+namespace settings { struct Item; }
 namespace menus {
 	struct OverlayPainter {
 		using Text = rust::Slice<std::uint8_t const>;
@@ -17,21 +18,20 @@ namespace menus {
 		virtual void hint(Text, float bottom) = 0;
 	};
 
-	struct IntroItem;
 	struct Row;
 	// Borrows the current theme and configuration bindings for one frame.
 	struct IntroPainter {
 		virtual ~IntroPainter() = default;
 		virtual void background(display::Matrix const&) = 0;
 		virtual void artwork(std::size_t) = 0;
-		virtual void comment(IntroItem const&) = 0;
+		virtual void comment(rust::Str) = 0;
 		virtual void help() = 0;
 		virtual void size_highlight(float width, float height) = 0;
-		virtual bool adjustable(std::size_t binding) const = 0;
+		virtual rust::Vec<std::uint8_t> formatted(settings::Item const&) const = 0;
 		virtual void begin_row(float alpha) = 0;
 		virtual void highlight(float x, float y) = 0;
-		virtual float option(IntroItem const&, Row const&, float x, float opacity) = 0;
-		virtual void value(std::size_t binding, float x, float y) = 0;
+		virtual float option(rust::Slice<std::uint8_t const>, Row const&, float x, float opacity) = 0;
+		virtual void value(settings::Item const&, float x, float y) = 0;
 		virtual void end_row() noexcept = 0;
 	};
 }
@@ -58,13 +58,12 @@ namespace menus {
 	};
 }
 
-namespace settings { struct Item; }
 namespace menus {
 	struct Preferences {
 		virtual ~Preferences() = default;
-		virtual settings::Item& item(std::size_t binding) = 0;
-		virtual rust::String display(std::size_t binding) const = 0;
-		virtual void language(std::size_t binding) = 0;
+		virtual settings::Item& item(rust::Str binding) = 0;
+		virtual rust::String display(rust::Str binding) const = 0;
+		virtual void language(rust::Str binding) = 0;
 		virtual void reset_shaders() = 0;
 		virtual void save(bool system) = 0;
 		virtual void reset_paths(bool system) = 0;
