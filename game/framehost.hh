@@ -8,6 +8,7 @@ class Screen;
 
 namespace input { struct Action; struct Router; struct Modes; }
 namespace playback { struct Output; }
+namespace library { struct Progress; }
 
 namespace desktop {
 	struct Desktop;
@@ -36,6 +37,8 @@ namespace desktop {
 		virtual void ready() noexcept = 0;
 		virtual void save() noexcept = 0;
 		virtual bool finished() const noexcept = 0;
+		virtual library::Progress const& library_progress() const noexcept = 0;
+		virtual void loaded(std::size_t count) noexcept = 0;
 		virtual bool begin_frame() noexcept = 0;
 		virtual bool perform(FrameOp op, std::int64_t value) noexcept = 0;
 		virtual Desktop& runtime() noexcept = 0;
@@ -48,7 +51,6 @@ namespace desktop {
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;
 		virtual void frame_error(rust::Str message) noexcept = 0;
-		virtual void end_frame() noexcept = 0;
 		virtual void log_profile(rust::Str report) const noexcept = 0;
 	};
 }

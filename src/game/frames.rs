@@ -1,6 +1,7 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
 use super::ffi::{FrameHost, FrameOp, LoadStep, ScreenKind};
+use crate::library::Progress;
 use crate::profiler::ffi::Profile;
 use std::pin::Pin;
 
@@ -32,8 +33,11 @@ fn update_screen(mut host: Pin<&mut FrameHost>) {
     host.runtime().entered(next);
 }
 
-fn begin_frame(mut host: Pin<&mut FrameHost>) -> bool {
+fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
     let benchmark = host.as_mut().begin_frame();
+    if progress.take_notice() {
+        host.as_mut().loaded(progress.songs().count());
+    }
     // A screenshot belongs to the previous frame, even when a navigation
     // request and the capture key arrived in the same event batch.
     if host.as_mut().runtime().take_screenshot() {
@@ -89,6 +93,11 @@ impl Timer {
             (FrameOp::Swap, "swap"),
             (FrameOp::Prepare, "textures"),
         ] {
+            // Upload without the browser lock, but charge both steps
+            // to the original textures checkpoint.
+            if op == FrameOp::Prepare && !perform(FrameOp::Upload, 0) {
+                return;
+            }
             if !perform(op, 0) {
                 return;
             }
@@ -150,21 +159,31 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
         Level::Info,
         b"Assets loaded, entering main loop.",
     );
-    run_frames(host.as_mut(), start);
+    // Take one independent handle so native callbacks can borrow the
+    // desktop mutably without aliasing the progress object inside it.
+    let progress = host.library_progress().clone();
+    run_frames(host.as_mut(), start, &progress);
+    let _saving = progress.lock_browser();
     host.save();
 }
 
-fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
+fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
     while !host.finished() {
         profile.previous = super::ffi::steady_ticks();
-        let benchmark = begin_frame(host.as_mut());
+        let mut drawing = Some(progress.lock_browser());
+        let benchmark = begin_frame(host.as_mut(), progress);
         timer.draw(
             benchmark,
             &mut profile,
             super::ffi::steady_ticks,
             |op, arg| {
+                if op == FrameOp::Swap {
+                    drawing.take();
+                }
+                let _access = matches!(op, FrameOp::Prepare | FrameOp::Events)
+                    .then(|| progress.lock_browser());
                 if !host.as_mut().perform(op, arg) {
                     return false;
                 }
@@ -179,7 +198,7 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
         );
         // Release the browser before writing profiler output, including
         // after a failed draw, texture update, wait or event.
-        host.as_mut().end_frame();
+        drop(drawing);
         if benchmark {
             host.log_profile(&profile.report("mainloop"));
         }
@@ -211,11 +230,13 @@ mod tests {
             [
                 (FrameOp::Draw, 0),
                 (FrameOp::Swap, 0),
+                (FrameOp::Upload, 0),
                 (FrameOp::Prepare, 0),
                 (FrameOp::WaitUntil, 10_000_015),
                 (FrameOp::Events, 0),
                 (FrameOp::Draw, 0),
                 (FrameOp::Swap, 0),
+                (FrameOp::Upload, 0),
                 (FrameOp::Prepare, 0),
                 (FrameOp::WaitUntil, 20_000_100),
                 (FrameOp::Events, 0),
@@ -256,6 +277,7 @@ mod tests {
                 (FrameOp::Sync, 0),
                 (FrameOp::Swap, 0),
                 (FrameOp::Sync, 0),
+                (FrameOp::Upload, 0),
                 (FrameOp::Prepare, 0),
                 (FrameOp::Sync, 0),
                 (FrameOp::ShowFps, 1),

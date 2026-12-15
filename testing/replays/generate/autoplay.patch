@@ -203,10 +203,10 @@ diff --git a/game/main.cc b/game/main.cc
  
  // Screens
  #include "screen_intro.hh"
-@@ -98,6 +99,20 @@
- 		// selection, while swapping buffers and waiting leave it unlocked.
- 		browserLock = songs.lockBrowser();
- 		bool benchmarking = config["graphic/fps"].b();
+@@ -115,6 +116,20 @@
+ 
+ 	library::Progress const& library_progress() const noexcept override { return songs.progress(); }
+ 	bool begin_frame() noexcept override {
 +		if (static bool autoStarted = false; !autoStarted && songs.doneLoading() && autoplaySpec()) {
 +			autoStarted = true;
 +			songs.typeChange(Songs::SortChange::RESET);
@@ -221,9 +221,9 @@ diff --git a/game/main.cc b/game/main.cc
 +			}
 +			if (!found) { SpdLogger::error(LogSystem::LOGGER, "AUTOPLAY: song not found"); std::_Exit(3); }
 +		}
- 		if (songs.takeLoadNotice()) {
- 			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
- 		}
+ 		return config["graphic/fps"].b();
+ 	}
+ 	void loaded(std::size_t count) noexcept override {
 diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 --- a/game/screen_sing.cc
 +++ b/game/screen_sing.cc

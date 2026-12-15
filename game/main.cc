@@ -55,7 +55,6 @@ class DesktopHost final: public desktop::FrameHost {
 	Songs songs;
 	Game gm;
 	std::optional<WebServer> server;
-	std::optional<rust::Box<library::BrowserGuard>> browserLock;
 	std::int64_t eventTime{};
 
 	static TranslationEngine startLocale() {
@@ -109,22 +108,16 @@ public:
 		gm.flashMessage(saved ? _("Screenshot taken!") : _("Screenshot failed!"));
 	}
 	void ready() noexcept override { server.emplace(gm, songs); }
-	void save() noexcept override {
-		auto lock = songs.lockBrowser();
-		writeConfig(gm);
-	}
+	void save() noexcept override { writeConfig(gm); }
 
 	bool finished() const noexcept override { return gm.isFinished(); }
 
+	library::Progress const& library_progress() const noexcept override { return songs.progress(); }
 	bool begin_frame() noexcept override {
-		// Web requests also navigate the browser. The draw sees a single
-		// selection, while swapping buffers and waiting leave it unlocked.
-		browserLock = songs.lockBrowser();
-		bool benchmarking = config["graphic/fps"].b();
-		if (songs.takeLoadNotice()) {
-			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
-		}
-		return benchmarking;
+		return config["graphic/fps"].b();
+	}
+	void loaded(std::size_t count) noexcept override {
+		gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), count));
 	}
 
 	bool perform(desktop::FrameOp op, std::int64_t value) noexcept override {
@@ -139,14 +132,13 @@ public:
 					glFinish();
 					break;
 				case FrameOp::Swap:
-					browserLock.reset();
 					window.swap();
 					break;
-				case FrameOp::Prepare:
+				case FrameOp::Upload:
 					updateTextures();
-					browserLock = songs.lockBrowser();
+					break;
+				case FrameOp::Prepare:
 					gm.prepareScreen();
-					browserLock.reset();
 					break;
 				case FrameOp::ShowFps:
 					gm.flashMessage(fmt::format("{} FPS", value));
@@ -155,8 +147,7 @@ public:
 					std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(value))));
 					break;
 				case FrameOp::Events: {
-					browserLock = songs.lockBrowser();
-					eventTime = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+					eventTime = desktop::steady_ticks();
 					gm.controllers->poll(eventTime);
 					break;
 				}
@@ -199,10 +190,6 @@ public:
 		gm.getCurrentScreen()->manageEvent(action);
 	}
 	void resize() override { window.resize(); }
-
-	void end_frame() noexcept override {
-		browserLock.reset();
-	}
 
 	void log_profile(rust::Str report) const noexcept override {
 		SpdLogger::debug(LogSystem::PROFILER, std::string(report));

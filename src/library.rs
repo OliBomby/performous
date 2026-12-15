@@ -264,11 +264,12 @@ pub mod ffi {
         fn loader(index: &SongIndex, directory: &[u8]) -> Box<Loader>;
         fn reload(self: &Loader, system: &[Field], user: &[Field]) -> Result<()>;
         fn progress(self: &Loader) -> &Progress;
+        #[derive(ExternType)]
         type Progress;
+        fn progress() -> Box<Progress>;
         type BrowserGuard<'a>;
         fn browser_guard(self: &Progress) -> Box<BrowserGuard<'_>>;
         fn done(self: &Progress) -> bool;
-        fn take_notice(self: &Progress) -> bool;
 
         #[derive(ExternType)]
         type Store;

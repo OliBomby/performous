@@ -108,6 +108,7 @@ pub mod ffi {
         Draw,
         Sync,
         Swap,
+        Upload,
         Prepare,
         ShowFps,
         WaitUntil,
@@ -121,7 +122,11 @@ pub mod ffi {
         include!("framehost.hh");
         #[namespace = "playback"]
         type Output = crate::playback::Output;
+        #[namespace = "library"]
+        type Progress = crate::library::Progress;
         type FrameHost;
+        fn library_progress(self: &FrameHost) -> &Progress;
+        fn loaded(self: Pin<&mut FrameHost>, count: usize);
         fn steady_ticks() -> i64;
         fn loading(self: Pin<&mut FrameHost>, step: LoadStep, progress: f32);
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
@@ -145,7 +150,6 @@ pub mod ffi {
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
         fn frame_error(self: Pin<&mut FrameHost>, message: &str);
-        fn end_frame(self: Pin<&mut FrameHost>);
         fn log_profile(self: &FrameHost, report: &str);
     }
 

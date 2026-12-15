@@ -21,6 +21,7 @@ namespace {
 		rust::Box<input::Router> controls = input::empty_router();
 		unsigned count = 0;
 		unsigned frames = 0;
+		rust::Box<library::Progress> progress = library::progress();
 	public:
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {}
 		~TestDesktop() override { calls.emplace_back("drop"); }
@@ -48,9 +49,13 @@ namespace {
 		void ready() noexcept override { calls.emplace_back("ready"); }
 		void save() noexcept override { calls.emplace_back("save"); }
 		bool finished() const noexcept override { return frames == 2; }
-		bool begin_frame() noexcept override { calls.emplace_back("begin"); return false; }
+		library::Progress const& library_progress() const noexcept override { return *progress; }
+		void loaded(std::size_t) noexcept override { ADD_FAILURE() << "Unexpected library notification"; }
+		bool begin_frame() noexcept override { ++frames; calls.emplace_back("begin"); return false; }
 		bool perform(desktop::FrameOp op, std::int64_t) noexcept override {
 			if (op == desktop::FrameOp::Draw) calls.emplace_back("draw");
+			if (op == desktop::FrameOp::Upload) calls.emplace_back("upload");
+			if (op == desktop::FrameOp::Prepare) calls.emplace_back("prepare");
 			return true;
 		}
 		desktop::Desktop& runtime() noexcept override { return *state; }
@@ -82,7 +87,6 @@ namespace {
 		}
 		void resize() override { calls.emplace_back("resize"); }
 		void frame_error(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
-		void end_frame() noexcept override { ++frames; calls.emplace_back("end"); }
 		void log_profile(rust::Str) const noexcept override {}
 	};
 
@@ -172,9 +176,9 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out",
 		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
 		"create 0", "create 1", "create 2", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"step 2 80", "enter 0", "step 3 100", "ready", "begin", "leave 0", "enter 1", "draw",
-		"fullscreen", "ok", "preview -1", "start", "resize", "end",
-		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "resize", "end", "save", "drop"));
+		"step 2 80", "enter 0", "step 3 100", "ready", "begin", "leave 0", "enter 1", "draw", "upload", "prepare",
+		"fullscreen", "ok", "preview -1", "start", "resize",
+		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "upload", "prepare", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));

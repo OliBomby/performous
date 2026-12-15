@@ -54,8 +54,7 @@ class Songs {
 	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
 	bool doneLoading() const { return m_loader->progress().done(); }
-	bool takeLoadNotice() { return m_loader->progress().take_notice(); }
-	size_t loadedSongs() const { return m_loader->progress().songs().count(); }
+	library::Progress const& progress() const { return m_loader->progress(); }
 	/// Keep a UI operation or a web query on a single view of the list.
 	auto lockBrowser() const { return m_loader->progress().browser_guard(); }
 
