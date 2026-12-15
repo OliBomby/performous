@@ -117,8 +117,20 @@ pub mod ffi {
         instrumental: String,
     }
 
-    // SAFETY: the desktop owns the stage, chart and output throughout
-    // entry. Borrowed views end before calls that can mutate the screen.
+    struct MixInputs<'a> {
+        stage: &'a mut Stage,
+        chart: &'a mut Chart,
+        output: &'a Output,
+    }
+
+    struct VocalScoring<'a> {
+        singers: &'a mut Singers,
+        vocals: &'a mut VocalParts,
+    }
+
+    // SAFETY: The desktop owns the stage, chart, output and singers. The
+    // disjoint borrows for mixing and scoring are tied to the exclusive
+    // host borrow and end before the next screen callback.
     unsafe extern "C++" {
         include!("stagehost.hh");
         #[namespace = "playback"]
@@ -128,7 +140,7 @@ pub mod ffi {
         fn state(self: &StageHost) -> &Stage;
         fn prepare_video(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn draw_backdrop(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn update_scores(self: Pin<&mut StageHost>) -> Result<()>;
+        fn scoring(self: Pin<&mut StageHost>) -> VocalScoring<'_>;
         fn microphones(self: &StageHost) -> Result<bool>;
         fn draw_singers(self: Pin<&mut StageHost>, frame: VocalFrame) -> Result<()>;
         fn draw_timer(self: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
@@ -145,9 +157,8 @@ pub mod ffi {
         fn label(self: &StageHost, name: &str) -> Result<String>;
         fn voices(self: Pin<&mut StageHost>) -> Result<()>;
         fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
-        fn results(self: &StageHost) -> bool;
         fn help(self: Pin<&mut StageHost>, alpha: f32) -> Result<()>;
-        fn mix(self: Pin<&mut StageHost>, mute: bool) -> Result<()>;
+        fn mix_inputs(self: Pin<&mut StageHost>) -> MixInputs<'_>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
         fn play_instruments(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
@@ -164,7 +175,6 @@ pub mod ffi {
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
         fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
-        fn pause_camera(self: Pin<&mut StageHost>, paused: bool) -> Result<()>;
         fn leave(self: Pin<&mut StageHost>) -> Result<()>;
         fn reload_chart(self: Pin<&mut StageHost>) -> Result<()>;
         fn reenter(self: Pin<&mut StageHost>) -> Result<()>;
@@ -440,7 +450,6 @@ pub mod ffi {
             board: &mut Board,
             banners: &mut Banners,
         ) -> Result<()>;
-        fn has_results(self: &Stage) -> bool;
         fn empty_results(self: &Stage, board: &Board) -> bool;
         fn draw_results(
             self: &mut Stage,

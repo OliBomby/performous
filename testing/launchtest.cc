@@ -267,7 +267,11 @@ namespace {
 		sing::Stage const& state() const noexcept override { return *stage; }
 		void prepare_video(double) override { events.emplace_back("prepare"); }
 		void draw_backdrop(double) override { events.emplace_back("backdrop"); }
-		void update_scores() override { events.emplace_back("scoring"); }
+		rust::Box<vocals::Singers> singers = vocals::singers();
+		sing::VocalScoring scoring() noexcept override {
+			events.emplace_back("scoring");
+			return {*singers, song.vocals};
+		}
 		bool microphones() const override { return true; }
 		void draw_singers(sing::VocalFrame frame) override {
 			EXPECT_EQ(frame.difficulty, 3u);
@@ -319,13 +323,13 @@ namespace {
 			events.emplace_back("voices");
 		}
 		void hide_logo() override { events.emplace_back("hide"); }
-		bool results() const noexcept override { return false; }
 		bool highscore = false;
 		void help(float) override { events.emplace_back("help"); }
 		bool resumeDuringMix = false;
-		void mix(bool mute) override {
+		sing::MixInputs mix_inputs() noexcept override {
 			if (resumeDuringMix) sound->pause(false);
-			events.emplace_back(mute ? "mute" : "mix");
+			events.emplace_back("mix");
+			return {*stage, song, *sound};
 		}
 		rust::Box<input::Router> devices = input::empty_router();
 		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
@@ -347,7 +351,6 @@ namespace {
 		void player_song() override { events.emplace_back("player song"); }
 		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
-		void pause_camera(bool) override { events.emplace_back("pause camera"); }
 		void leave() override { events.emplace_back("leave"); stage->reset(); }
 		void reload_chart() override { events.emplace_back("reload"); }
 		void reenter() override { events.emplace_back("reenter"); }
@@ -495,6 +498,9 @@ TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {
 	TestSongHost host;
 	sing::play_stage(host, -1.0);
+	// The vocal mixer looks up the instrumental stem even on a silent chart.
+	ASSERT_EQ(host.song.music.stems.size(), 1u);
+	EXPECT_EQ(std::string(host.song.music.stems[0].name), "Instrumental");
 	host.song.dance = charts::cached_dance();
 	sing::play_stage(host, -1.0);
 	sing::play_stage(host, -0.5);

@@ -29,7 +29,9 @@ pub fn play_stage(mut host: std::pin::Pin<&mut StageHost>, time: f64) -> super::
             host.as_mut().play_instruments(time)?;
         }
     }
-    Ok(host.mix(mute)?)
+    let mix = host.mix_inputs();
+    mix.output.mix_stage(mix.stage, mix.chart, mute);
+    Ok(())
 }
 
 impl Band {

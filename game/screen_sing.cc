@@ -52,7 +52,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void draw_backdrop(double time) override {
 		runtime().draw_backdrop(TextRenderer{}, game.getWindow(), screen.m_backgrounds, time);
 	}
-	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
+	sing::VocalScoring scoring() noexcept override { return {*screen.m_database.cur, screen.m_song->vocals}; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
 	void draw_singers(sing::VocalFrame frame) override {
 		runtime().draw_voices(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur, frame);
@@ -78,9 +78,8 @@ struct ScreenSing::Host final: sing::StageHost {
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	void voices() override { screen.setupVocals(true); }
 	void hide_logo() override { game.showLogo(false); }
-	bool results() const noexcept override { return state().has_results(); }
 	void help(float alpha) override { state().draw_help(TextRenderer{}, game.getWindow(), alpha); }
-	void mix(bool mute) override { output().mix_stage(runtime(), *screen.m_song, mute); }
+	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *screen.m_song, output()}; }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
 	void play_instruments(double time) override {
@@ -115,7 +114,6 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
 	void flash(rust::Str key) override { game.flashSetting(key); }
-	void pause_camera(bool paused) override { runtime().media().pause_camera(paused); }
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
 		loadSong(*screen.m_song, library::LoadPass::Reload);

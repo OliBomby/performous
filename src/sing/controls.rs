@@ -78,7 +78,7 @@ pub fn stage_input(
     let input = StageKey::from_event(
         event,
         !host.chart().dance.tracks.is_empty(),
-        host.results(),
+        host.state().has_results(),
         event.pressed && host.as_mut().runtime().instruments.playing(),
     );
     let Hotkey { shortcut, edit } = host.as_mut().runtime().key(input);
@@ -100,7 +100,7 @@ pub fn stage_input(
         host.as_mut().flash(&edit.name)?;
         if shortcut == Shortcut::Webcam {
             let paused = !host.option(&edit.name)?;
-            host.as_mut().pause_camera(paused)?;
+            host.as_mut().runtime().media.pause_camera(paused);
         }
     } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {
         let position = host.output().position();

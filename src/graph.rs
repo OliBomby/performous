@@ -484,7 +484,6 @@ pub mod ffi {
         fn open_movie(self: &mut Media, painter: &Painter, chart: &Chart) -> Result<()>;
         fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
-        fn pause_camera(self: &Media, paused: bool);
         fn shape(
             self: &TextTheme,
             layout: Pin<&mut TextLayout>,

@@ -48,7 +48,7 @@ fn playback(host: &StageHost, time: f64) -> super::StageResult<Playback> {
         time,
         paused: host.output().paused(),
         playing: host.output().playing(),
-        results: host.results(),
+        results: host.state().has_results(),
         menu: host.state().menu_open(),
         autoplay: host.option("game/autoplay")?,
     })
@@ -67,7 +67,9 @@ pub fn prepare_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception
     if !host.state().ready() {
         return Ok(());
     }
-    let enabled = host.state().controller_events(host.chart(), host.results());
+    let enabled = host
+        .state()
+        .controller_events(host.chart(), host.state().has_results());
     host.as_mut().router().enable_devices(enabled);
     // Preparation tracks the audio clock even with a nonzero video delay.
     let time = host.output().position();
@@ -120,8 +122,9 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
     // instrument pass, but the timer and end-of-song logic see it after.
     let paused = host.output().paused();
     super::play_stage(host.as_mut(), time)?;
-    if !host.results() {
-        host.as_mut().update_scores()?;
+    if !host.state().has_results() {
+        let scores = host.as_mut().scoring();
+        scores.singers.update_scoring(scores.vocals, false);
     }
     let settings = host.settings();
     let vocals = VocalScene {

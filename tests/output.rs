@@ -161,19 +161,20 @@ fn rendering_and_seeking_during_repeated_preloads_do_not_share_mutable_buffers()
 
 #[test]
 fn mixed_instrument_commands_reach_the_active_song() {
-    use performous_core::{library::ffi::Music, sing::stage};
+    use performous_core::{guitar::cached_band, library::empty_chart, sing::stage};
     let bus = output();
     let _song = queue(&bus, [32767, 0], 0.);
     assert!(bus.update(true));
-    let mut music = Music::default();
-    music.set_track("guitar", b"guitar.ogg");
-    music.set_track("background", b"song.ogg");
+    let mut chart = empty_chart(0);
+    chart.band = cached_band(false, false, true);
+    chart.music.set_track("guitar", b"guitar.ogg");
+    chart.music.set_track("background", b"song.ogg");
     let mut scene = stage();
     scene.instrument("Gitarre", 0.125, 0.5);
     scene.instrument("Gitarre", 0.375, -0.5);
     scene.translate_stem("guitar", "Gitarre".into());
     scene.translate_stem("background", "Begleitung".into());
-    bus.apply_mix(scene.band_mix(&mut music, false));
+    bus.mix_stage(&mut scene, &mut chart, false);
     // The queued command outlives the stage's cache.
     scene.reset();
     bus.update(false);

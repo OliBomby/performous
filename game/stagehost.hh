@@ -14,6 +14,8 @@ namespace highscores { struct Board; }
 namespace sing {
 	struct Hud;
 	struct VocalFrame;
+	struct VocalScoring;
+	struct MixInputs;
 	struct Stage;
 
 	// Each call gets a distinct stack adapter. Progress can dispatch input and
@@ -24,7 +26,7 @@ namespace sing {
 		virtual Stage const& state() const noexcept = 0;
 		virtual void prepare_video(double time) = 0;
 		virtual void draw_backdrop(double time) = 0;
-		virtual void update_scores() = 0;
+		virtual VocalScoring scoring() noexcept = 0;
 		virtual bool microphones() const = 0;
 		virtual void draw_singers(VocalFrame) = 0;
 		virtual void draw_timer(Hud const&) = 0;
@@ -41,9 +43,8 @@ namespace sing {
 		virtual rust::String label(rust::Str) const = 0;
 		virtual void voices() = 0;
 		virtual void hide_logo() = 0;
-		virtual bool results() const noexcept = 0;
 		virtual void help(float alpha) = 0;
-		virtual void mix(bool mute) = 0;
+		virtual MixInputs mix_inputs() noexcept = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
 		virtual void play_instruments(double) = 0;
@@ -60,7 +61,6 @@ namespace sing {
 		virtual void player_song() = 0;
 		virtual void apply(settings::Edit const&) = 0;
 		virtual void flash(rust::Str) = 0;
-		virtual void pause_camera(bool) = 0;
 		virtual void leave() = 0;
 		virtual void reload_chart() = 0;
 		virtual void reenter() = 0;

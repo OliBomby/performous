@@ -174,8 +174,6 @@ pub mod ffi {
         type Chart = crate::library::ffi::Chart;
         include!("performous-core/src/sing.rs.h");
         #[namespace = "sing"]
-        type Stage = crate::sing::Stage;
-        #[namespace = "sing"]
         type Shortcut = crate::sing::ffi::Shortcut;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
@@ -187,8 +185,6 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
-        #[namespace = "charts"]
-        type VocalParts = crate::charts::ffi::VocalParts;
     }
     #[namespace = "vocals"]
     extern "Rust" {
@@ -196,7 +192,6 @@ pub mod ffi {
         type Singers;
         fn singers() -> Box<Singers>;
         fn clear(self: &mut Singers);
-        fn update_scoring(self: &mut Singers, vocals: &mut VocalParts, finish: bool);
     }
     #[namespace = "microphone"]
     extern "Rust" {
@@ -269,7 +264,6 @@ pub mod ffi {
         fn seek_all(self: &Output, seconds: f64, relative: bool);
         fn toggle_center(self: &Output);
         fn track_level(self: &Output, track: String, level: f64);
-        fn mix_stage(self: &Output, stage: &mut Stage, chart: &mut Chart, mute: bool);
         fn trigger(self: &Output, name: String);
         fn load_sample(self: &Output, name: String, reader: Box<AudioReader>, order: Vec<String>);
         fn remove_sample(self: &Output, name: &str);
