@@ -74,7 +74,8 @@ impl Intro {
     }
 }
 
-use super::ffi::{IntroTheme, Labels, Painter, Window};
+use super::ffi::{Labels, Painter, Window};
+use crate::graph::IntroTheme;
 use crate::{
     display::{self, ffi::Layer},
     graph::ffi::Texture,
@@ -93,17 +94,12 @@ struct MenuView<'a> {
 }
 
 impl Intro {
-    pub fn open(
-        &mut self,
-        audio: &crate::devices::Session,
-        painter: &Painter,
-        captions: [super::ffi::Caption; 4],
-    ) -> Result<bool> {
+    pub fn open(&mut self, audio: &crate::devices::Session, painter: &Painter) -> Result<bool> {
         let settings = painter.settings();
         audio.menu_music(settings)?;
         let warn = self.start(audio.inputs().playback());
         self.load_pictures(painter)?;
-        self.bind(captions, settings.menus(), settings);
+        self.bind(super::intro::root_captions(), settings.menus(), settings);
         Ok(warn)
     }
 
@@ -117,7 +113,37 @@ impl Intro {
         Ok(())
     }
 
+    pub fn reload(&mut self, painter: &Painter) -> Result<()> {
+        self.theme = Some(Box::new(crate::graph::intro_theme(painter)?));
+        Ok(())
+    }
+
+    pub fn draw_notice(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        text: &cxx::CxxString,
+    ) -> Result<()> {
+        let theme = self.theme.as_mut().ok_or("Missing intro theme")?;
+        theme.notice.draw_bytes(painter, window, text.as_bytes())?;
+        Ok(())
+    }
+
     pub fn paint(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        labels: &Labels,
+        ticks: u32,
+    ) -> Result<()> {
+        // Keep the theme across failed draws as well as successful ones.
+        let mut theme = self.theme.take().ok_or("Missing intro theme")?;
+        let result = self.paint_page(painter, window, &mut theme, labels, ticks);
+        self.theme = Some(theme);
+        result
+    }
+
+    fn paint_page(
         &mut self,
         painter: &Painter,
         mut window: Pin<&mut Window>,

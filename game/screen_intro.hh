@@ -22,7 +22,6 @@ class ScreenIntro : public Screen {
 	void draw_webserverNotice();
 
 	devices::Session& m_audio;
-	std::unique_ptr<notegraph::IntroTheme> theme;
 	rust::Box<menus::Intro> m_intro = menus::intro();
 	unsigned webserversetting = 0;
 };

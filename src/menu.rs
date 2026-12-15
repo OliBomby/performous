@@ -35,8 +35,6 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        #[namespace = "notegraph"]
-        type IntroTheme = crate::graph::ffi::IntroTheme;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
     }
@@ -184,12 +182,14 @@ pub mod ffi {
         ) -> Result<()>;
         fn close(self: &mut FolderPicker);
         fn intro() -> Box<Intro>;
-        fn open(
+        fn open(self: &mut Intro, audio: &Session, painter: &Painter) -> Result<bool>;
+        fn reload(self: &mut Intro, painter: &Painter) -> Result<()>;
+        fn draw_notice(
             self: &mut Intro,
-            audio: &Session,
             painter: &Painter,
-            captions: [Caption; 4],
-        ) -> Result<bool>;
+            window: Pin<&mut Window>,
+            text: &CxxString,
+        ) -> Result<()>;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);
         fn unbind(self: &mut Intro);
         fn selected(self: &Intro) -> usize;
@@ -198,7 +198,6 @@ pub mod ffi {
             self: &mut Intro,
             painter: &Painter,
             window: Pin<&mut Window>,
-            theme: &mut IntroTheme,
             labels: &Labels,
             ticks: u32,
         ) -> Result<()>;
@@ -232,6 +231,7 @@ use crate::{animation::Animation, input::ffi::NavButton};
 use ffi::{Action, Layout, Row, ScreenInput, SettingsKey, Shortcut, State, Style};
 
 pub struct Intro {
+    theme: Option<Box<crate::graph::IntroTheme>>,
     images: Option<[cxx::SharedPtr<crate::graph::ffi::Texture>; 4]>,
     nav: State,
     pages: Vec<Vec<ffi::IntroItem>>,
@@ -246,6 +246,7 @@ pub struct Intro {
 
 pub fn intro() -> Box<Intro> {
     Box::new(Intro {
+        theme: None,
         images: None,
         nav: state(),
         pages: Vec::new(),

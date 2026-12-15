@@ -6,12 +6,11 @@ pub use media::Media;
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
 pub(crate) use skins::{
-    audio_devices_theme, counters, instrument_menu_theme, load_label, playlist_screen_theme,
-    popup_text, result_text, sing_theme, songs_theme,
+    IntroTheme, audio_devices_theme, counters, instrument_menu_theme, intro_theme, load_label,
+    playlist_screen_theme, popup_text, result_text, sing_theme, songs_theme,
 };
 pub(crate) type AssetResult<T> = Result<T, Box<dyn std::error::Error>>;
 mod skins;
-use skins::*;
 mod glyphs;
 mod lyrics;
 pub use glyphs::{MenuLabels, Text, menu_labels, text};
@@ -344,17 +343,6 @@ pub mod ffi {
         comment_bg: SharedPtr<Texture>,
         back_h: SharedPtr<Texture>,
     }
-    struct IntroTheme {
-        bg: SharedPtr<Texture>,
-        back_h: SharedPtr<Texture>,
-        options: Box<MenuLabels>,
-        option_selected: Label,
-        comment: Label,
-        short_comment: Label,
-        notice: Label,
-        comment_bg: SharedPtr<Texture>,
-        short_comment_bg: SharedPtr<Texture>,
-    }
     struct InstrumentMenuTheme {
         bg: SharedPtr<Texture>,
         back_h: SharedPtr<Texture>,
@@ -515,13 +503,6 @@ pub mod ffi {
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
         fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;
-        fn draw(
-            self: &mut Label,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            text: &CxxString,
-        ) -> Result<()>;
-        fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
         fn color(name: &str) -> Color;
         type Graph;
         fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;

@@ -118,15 +118,6 @@ pub(crate) fn result_text(painter: &Painter) -> AssetResult<Box<Text>> {
 }
 
 impl Label {
-    pub fn draw(
-        &mut self,
-        painter: &Painter,
-        window: Pin<&mut Window>,
-        text: &cxx::CxxString,
-    ) -> Result<(), String> {
-        self.draw_bytes(painter, window, text.as_bytes())
-    }
-
     pub fn draw_bytes(
         &mut self,
         painter: &Painter,
@@ -202,7 +193,19 @@ pub(crate) fn audio_devices_theme(painter: &Painter) -> AssetResult<AudioDevices
     })
 }
 
-pub(super) fn intro_theme(painter: &Painter) -> AssetResult<IntroTheme> {
+pub(crate) struct IntroTheme {
+    pub bg: cxx::SharedPtr<Texture>,
+    pub back_h: cxx::SharedPtr<Texture>,
+    pub options: Box<super::MenuLabels>,
+    pub option_selected: Label,
+    pub comment: Label,
+    pub short_comment: Label,
+    pub notice: Label,
+    pub comment_bg: cxx::SharedPtr<Texture>,
+    pub short_comment_bg: cxx::SharedPtr<Texture>,
+}
+
+pub(crate) fn intro_theme(painter: &Painter) -> AssetResult<IntroTheme> {
     Ok(IntroTheme {
         bg: painter.image("intro_bg.svg")?,
         back_h: painter.image("mainmenu_back_highlight.svg")?,

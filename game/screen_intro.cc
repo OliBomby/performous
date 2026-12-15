@@ -14,12 +14,7 @@ ScreenIntro::ScreenIntro(Game& game, devices::Session& audio): Screen(game), m_a
 void ScreenIntro::enter() {
 	getGame().showLogo();
 
-	bool warn = m_intro->open(m_audio, TextRenderer{}, {{
-		{translate_noop("Perform"), translate_noop("Start performing!")},
-		{translate_noop("Practice"), translate_noop("Check your skills or test the microphones.")},
-		{translate_noop("Configure"), translate_noop("Configure audio and game options.")},
-		{translate_noop("Quit"), translate_noop("Leave the game.")}
-	}});
+	bool warn = m_intro->open(m_audio, TextRenderer{});
 	if (warn) getGame().dialog(std::string(_("No playback devices could be used.\n")) + _("\nPlease configure some before playing."));
 	reloadGL();
 	webserversetting = config["game/webserver_access"].ui();
@@ -27,12 +22,11 @@ void ScreenIntro::enter() {
 }
 
 void ScreenIntro::reloadGL() {
-	theme = std::make_unique<notegraph::IntroTheme>(notegraph::intro_theme(TextRenderer{}));
+	m_intro->reload(TextRenderer{});
 }
 
 void ScreenIntro::exit() {
 	m_intro->unbind();
-	theme.reset();
 }
 
 void ScreenIntro::manageEvent(input::Action const& event) {
@@ -47,13 +41,17 @@ void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-#if 0 // Translation key used in the Rust configuration menu
+#if 0 // Translation keys used in the Rust configuration menu
+_("Perform") _("Start performing!")
+_("Practice") _("Check your skills or test the microphones.")
+_("Configure") _("Configure audio and game options.")
+_("Quit") _("Leave the game.")
 _("Ctrl + S to save, Ctrl + R to reset defaults")
 #endif
 
 void ScreenIntro::draw() {
 	glutil::GLErrorChecker glerror("ScreenIntro::draw()");
-	try { m_intro->paint(TextRenderer{}, getGame().getWindow(), *theme, configLabels(), SDL_GetTicks()); }
+	try { m_intro->paint(TextRenderer{}, getGame().getWindow(), configLabels(), SDL_GetTicks()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	draw_webserverNotice();
 }
@@ -66,7 +64,7 @@ void ScreenIntro::draw_webserverNotice() {
 		std::stringstream m_webserverStatusString;
 		std::string message = getGame().subscribeWebserverMessages();
 		m_webserverStatusString << _("Webserver active!\n connect to this computer\nusing: ") << message;
-		theme->notice.draw(TextRenderer{}, window, m_webserverStatusString.str());
+		m_intro->draw_notice(TextRenderer{}, window, m_webserverStatusString.str());
 	}
 }
 

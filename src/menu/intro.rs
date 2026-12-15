@@ -6,6 +6,19 @@ use super::{
 };
 use crate::{input::ffi::NavButton, settings::ffi::Menu};
 
+pub(super) fn root_captions() -> [Caption; 4] {
+    [
+        ("Perform", "Start performing!"),
+        ("Practice", "Check your skills or test the microphones."),
+        ("Configure", "Configure audio and game options."),
+        ("Quit", "Leave the game."),
+    ]
+    .map(|(name, comment)| Caption {
+        name: name.into(),
+        comment: comment.into(),
+    })
+}
+
 impl IntroItem {
     fn screen(caption: Caption, image: usize, target: &str) -> Self {
         Self {
@@ -49,6 +62,7 @@ impl Intro {
     pub fn unbind(&mut self) {
         self.images = None;
         self.bindings.clear();
+        self.theme = None;
     }
 
     pub fn configure(&mut self, captions: [Caption; 4], sections: &[Menu]) -> Vec<String> {
@@ -176,6 +190,30 @@ impl Intro {
 mod tests {
     use super::*;
     use NavButton as B;
+
+    #[test]
+    fn root_captions_are_untranslated_until_the_current_frame() {
+        let mut menu = super::super::intro();
+        menu.configure(root_captions(), &[]);
+        let entries = menu.items();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| e.caption.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Perform", "Practice", "Configure", "Quit"]
+        );
+        assert_eq!(entries[0].caption.comment, "Start performing!");
+        assert_eq!(
+            entries[1].caption.comment,
+            "Check your skills or test the microphones."
+        );
+        assert_eq!(
+            entries[2].caption.comment,
+            "Configure audio and game options."
+        );
+        assert_eq!(entries[3].caption.comment, "Leave the game.");
+    }
 
     #[test]
     fn settings_restore_both_parent_selections_and_open_device_screens() {
