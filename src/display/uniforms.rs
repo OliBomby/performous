@@ -1,8 +1,28 @@
 //! Uniform blocks use the shader's column-major order and std140 sizes.
 //! The driver may require additional alignment *between* blocks.
+use super::ffi::{Attribute, VertexLayout};
 use super::ffi::{DanceNote, Diagnostic, LyricColors, Matrices, StereoParams, Uniforms};
+use crate::textures::ffi::Vertex;
 use std::cell::RefCell;
 use std::mem::{offset_of, size_of};
+
+// Array indices are the explicit attribute locations in the vertex shaders.
+pub fn vertex_layout() -> VertexLayout {
+    let v = Vertex::default();
+    let field = |width: usize, offset| Attribute {
+        components: width as i32,
+        offset,
+    };
+    VertexLayout {
+        stride: size_of::<Vertex>() as i32,
+        attributes: [
+            field(v.position.len(), offset_of!(Vertex, position)),
+            field(v.uv.len(), offset_of!(Vertex, uv)),
+            field(v.normal.len(), offset_of!(Vertex, normal)),
+            field(v.color.len(), offset_of!(Vertex, color)),
+        ],
+    }
+}
 
 pub fn uniforms(alignment: u32) -> Uniforms {
     let alignment = alignment.max(1) as usize;
@@ -130,10 +150,33 @@ pub fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String {
     TRACE.with_borrow_mut(|trace| trace.check(action, label, error))
 }
 
+pub fn report_gl(action: Diagnostic, label: &str, error: u32) {
+    use crate::logging::{
+        ffi::{Level, System},
+        record,
+    };
+    let message = diagnostic(action, label, error);
+    if !message.is_empty() {
+        record(System::OPENGL, Level::Error, message.as_bytes());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Diagnostic as D;
+
+    #[test]
+    fn interleaved_vertices_match_the_four_shader_inputs() {
+        let layout = vertex_layout();
+        assert_eq!(layout.stride, 48);
+        assert_eq!(
+            layout
+                .attributes
+                .map(|field| (field.components, field.offset)),
+            [(3, 0), (2, 12), (3, 20), (4, 32)]
+        );
+    }
 
     #[test]
     fn lyrics_premultiply_each_color_and_clear_with_the_negative_sentinel() {

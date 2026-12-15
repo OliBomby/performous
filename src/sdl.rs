@@ -25,8 +25,6 @@ mod ffi {
         type Item = crate::settings::ffi::Item;
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
-        type Uniforms = crate::display::ffi::Uniforms;
-        #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
         #[namespace = "display"]
         type Extent = crate::display::ffi::Extent;
@@ -49,10 +47,15 @@ mod ffi {
             self: &mut System,
             surface: &Surface,
             stereo: &mut Item,
-            blocks: &Uniforms,
             handles: &mut Handles,
         ) -> Result<()>;
-        fn open(self: &mut System, surface: &Surface, title: &str) -> Result<()>;
+        fn start(
+            self: &mut System,
+            surface: Pin<&mut Surface>,
+            title: &str,
+            stereo: &mut Item,
+            handles: &mut Handles,
+        ) -> Result<()>;
         fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
         fn poll_input(
             self: &mut System,
@@ -64,7 +67,6 @@ mod ffi {
         fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
         fn ready(self: &System) -> bool;
-        fn show(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
         fn swap(self: &System);
         fn viewports(self: &System, canvas: Extent, split: bool) -> Viewports;
         fn screenshot(self: &System, surface: &Surface) -> Result<()>;
@@ -113,7 +115,6 @@ impl System {
         &mut self,
         surface: &ffi::Surface,
         stereo: &mut ffi::Item,
-        blocks: &ffi::Uniforms,
         handles: &mut ffi::Handles,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Draw calls keep a compact copy. Never leave deleted IDs there
@@ -123,16 +124,25 @@ impl System {
         let enabled = crate::display::shader_stereo(stereo, surface)?;
         let assets = crate::assets::installation()?;
         let theme = surface.settings().setting("game/theme");
-        *handles = self
-            .programs
-            .build(enabled, blocks, assets, theme.enum_name())?;
+        *handles =
+            self.programs
+                .build(enabled, surface.uniform_blocks(), assets, theme.enum_name())?;
+        // Compute the loading viewport here. The native GL calls must not
+        // borrow this System again while a shader reset is in progress.
+        let views = self.viewports(surface.canvas(), false);
+        surface.initialize_view(&views, handles.color)?;
         Ok(())
     }
 
-    pub fn show(
+    fn start(
         &mut self,
         surface: std::pin::Pin<&mut ffi::Surface>,
+        title: &str,
+        stereo: &mut ffi::Item,
+        handles: &mut ffi::Handles,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.open(&surface, title)?;
+        self.build_shaders(&surface, stereo, handles)?;
         self.apply_mode(surface)?;
         if let Some(window) = self.window.as_mut() {
             window.show();

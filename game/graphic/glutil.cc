@@ -1,5 +1,4 @@
 #include "glutil.hh"
-#include "../log.hh"
 #include "performous-core/src/display.rs.h"
 #include "window.hh"
 
@@ -28,14 +27,7 @@ namespace glutil {
 		glDrawArrays(mode, 0, count);
 	}
 
-	namespace {
-		void report(display::Diagnostic action, rust::Str label) {
-			auto message = display::diagnostic(action, label, glGetError());
-			if (!message.empty()) SpdLogger::error(LogSystem::OPENGL, std::string(message));
-		}
-	}
-
-	GLErrorChecker::GLErrorChecker(rust::Str info) { report(display::Diagnostic::Enter, info); }
-	GLErrorChecker::~GLErrorChecker() { report(display::Diagnostic::Leave, ""); }
-	void GLErrorChecker::check(rust::Str what) { report(display::Diagnostic::Checkpoint, what); }
+	GLErrorChecker::GLErrorChecker(rust::Str info) { display::report_gl(display::Diagnostic::Enter, info, glGetError()); }
+	GLErrorChecker::~GLErrorChecker() { display::report_gl(display::Diagnostic::Leave, "", glGetError()); }
+	void GLErrorChecker::check(rust::Str what) { display::report_gl(display::Diagnostic::Checkpoint, what, glGetError()); }
 }

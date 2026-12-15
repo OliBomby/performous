@@ -59,9 +59,30 @@ struct Window::Backend final: display::Surface {
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	bool viewport_array() const noexcept override { return epoxy_has_gl_extension("GL_ARB_viewport_array"); }
 	int gl_version() const noexcept override { return epoxy_gl_version(); }
-	void init_buffers() const override {
+	void init_buffers(display::VertexLayout const& layout) const override {
 		glutil::GLErrorChecker error("Initializing buffers");
-		owner.initBuffers();
+		glGenVertexArrays(1, &m_vao);
+		glBindVertexArray(m_vao);
+		glGenBuffers(1, &m_vbo);
+		glGenBuffers(1, &m_ubo);
+		// resetShaders writes defaults before the first draw.
+		glBindBuffer(GL_UNIFORM_BUFFER, m_ubo);
+		glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+		GLuint index = 0;
+		for (auto const& field : layout.attributes) {
+			glEnableVertexAttribArray(index);
+			glVertexAttribPointer(index, field.components, GL_FLOAT, GL_FALSE, layout.stride,
+			                      reinterpret_cast<void const*>(field.offset));
+			++index;
+		}
+	}
+	display::Uniforms const& uniform_blocks() const noexcept override { return glutil::uniforms(); }
+	display::Extent canvas() const noexcept override { return {s_width, s_height}; }
+	void initialize_view(display::Viewports const& views, std::uint32_t program) const override {
+		owner.updateTransforms();
+		owner.clearLyricHighlight();
+		owner.applyView(views, false, program);
 	}
 	rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const override {
 		rust::Vec<std::uint8_t> result;
@@ -83,9 +104,7 @@ struct Window::Backend final: display::Surface {
 void Window::start() {
 	try {
 		Backend backend(*this);
-		m_system->open(backend, PACKAGE " " VERSION);
-		resetShaders();
-		m_system->show(backend);
+		m_system->start(backend, PACKAGE " " VERSION, config["graphic/stereo3d"], m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
@@ -106,38 +125,10 @@ Window::~Window() {
 
 void Window::resetShaders() {
 	try {
-		m_system->build_shaders(Backend(*this), config["graphic/stereo3d"], glutil::uniforms(), m_handles);
+		m_system->build_shaders(Backend(*this), config["graphic/stereo3d"], m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
-
-	// Initialize even the identity matrices before skipping redundant uploads.
-	updateTransforms();
-	clearLyricHighlight();  // Recolor only highlighted syllables.
-	view(0);  // For loading screens
-}
-
-void Window::initBuffers() {
-	glGenVertexArrays(1, &Window::m_vao); // Create VAO.
-	glBindVertexArray(Window::m_vao);
-	glGenBuffers(1, &Window::m_vbo); // Create VBO.
-	glGenBuffers(1, &Window::m_ubo); // Create UBO.
-	// Allocate the UBO storage once, for all uniform blocks. Its initial contents are undefined;
-	// resetShaders() writes defaults into any block that is not otherwise written before use.
-	glBindBuffer(GL_UNIFORM_BUFFER, Window::m_ubo);
-	glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
-
-	GLsizei stride = sizeof(glutil::VertexInfo);
-	glBindBuffer(GL_ARRAY_BUFFER, Window::m_vbo);
-
-	glEnableVertexAttribArray(vertPos);
-	glVertexAttribPointer(vertPos, 3, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(glutil::VertexInfo, position));
-	glEnableVertexAttribArray(vertTexCoord);
-	glVertexAttribPointer(vertTexCoord, 2, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(glutil::VertexInfo, uv));
-	glEnableVertexAttribArray(vertNormal);
-	glVertexAttribPointer(vertNormal, 3, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(glutil::VertexInfo, normal));
-	glEnableVertexAttribArray(vertColor);
-	glVertexAttribPointer(vertColor, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(glutil::VertexInfo, color));
 }
 
 void Window::blank() {
@@ -212,7 +203,7 @@ struct Window::Painter final: display::RenderTarget {
 
 	void render_buffer(display::Extent eye) override {
 		window.blank();
-		window.view(0);
+		window.view(false);
 		glViewportIndexedf(1, 0, eye.height, eye.width, eye.height);
 		glViewportIndexedf(2, 0, 0, eye.width, eye.height);
 		game.drawScreen(layer);
@@ -224,7 +215,7 @@ struct Window::Painter final: display::RenderTarget {
 		glerror.check("Render to FBO");
 		auto& fbo = *window.m_fbo;
 		texture.emplace(game.getWindow(), fbo.getTexture());
-		window.view(0);
+		window.view(false);
 		glDisable(GL_BLEND);
 		window.updateStereo(0.0f);
 		glerror.check("FBO->FB setup");
@@ -250,7 +241,11 @@ void Window::render(Game& game, desktop::Layer layer) {
 	}
 }
 
-void Window::view(unsigned num) {
+void Window::view(bool split) {
+	applyView(m_system->viewports({s_width, s_height}, split), split, m_handles.color);
+}
+
+void Window::applyView(display::Viewports const& views, bool split, GLuint program) {
 	glutil::GLErrorChecker glerror("Window::view");
 	// Set flags
 	glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
@@ -260,12 +255,10 @@ void Window::view(unsigned num) {
 	glEnable(GL_BLEND);
 	if (GL_EXT_framebuffer_sRGB) glEnable(GL_FRAMEBUFFER_SRGB);
 	glerror.check("setup");
-	bindShader(m_handles.color);
-	// Setup views (with black bars for cropping)
-	auto views = m_system->viewports({s_width, s_height}, num != 0);
+	bindShader(program);
 	s_width = views.canvas.width;
 	s_height = views.canvas.height;
-	if (num == 0) {
+	if (!split) {
 		glViewport(static_cast<GLint>(views.x), static_cast<GLint>(views.y),
 			static_cast<GLint>(views.eye.width), static_cast<GLint>(views.eye.height));
 	} else {

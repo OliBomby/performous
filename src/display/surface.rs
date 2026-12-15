@@ -149,7 +149,9 @@ impl crate::sdl::System {
         if surface.gl_version() < setup.version {
             return Err("Performous needs at least OpenGL 3.3+ Core profile to run.".into());
         }
-        surface.init_buffers().map_err(|e| e.to_string())
+        surface
+            .init_buffers(&super::vertex_layout())
+            .map_err(|e| e.to_string())
     }
 
     pub fn open(&mut self, surface: &Surface, title: &str) -> Result<(), String> {

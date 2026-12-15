@@ -8,6 +8,9 @@ namespace settings { struct Item; struct Registry; }
 namespace display {
 	struct Rect;
 	struct Extent;
+	struct VertexLayout;
+	struct Uniforms;
+	struct Viewports;
 	struct Eye;
 	struct Transforms;
 
@@ -39,7 +42,10 @@ namespace display {
 		virtual settings::Item& setting(rust::Str key) = 0;
 		virtual bool viewport_array() const noexcept = 0;
 		virtual std::int32_t gl_version() const noexcept = 0;
-		virtual void init_buffers() const = 0;
+		virtual void init_buffers(VertexLayout const&) const = 0;
+		virtual Uniforms const& uniform_blocks() const noexcept = 0;
+		virtual Extent canvas() const noexcept = 0;
+		virtual void initialize_view(Viewports const&, std::uint32_t program) const = 0;
 		virtual rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const = 0;
 		virtual void read_rgb(images::Screenshot& frame) const noexcept = 0;
 		virtual void set_canvas(Extent extent) const = 0;

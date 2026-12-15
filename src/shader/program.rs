@@ -56,19 +56,11 @@ enum Object {
 struct Check<'a>(&'a Driver);
 impl<'a> Check<'a> {
     fn enter(driver: &'a Driver, label: &str) -> Self {
-        error(display::diagnostic(
-            Diagnostic::Enter,
-            label,
-            driver.error(),
-        ));
+        display::report_gl(Diagnostic::Enter, label, driver.error());
         Self(driver)
     }
     fn at(&self, label: &str) {
-        error(display::diagnostic(
-            Diagnostic::Checkpoint,
-            label,
-            self.0.error(),
-        ));
+        display::report_gl(Diagnostic::Checkpoint, label, self.0.error());
     }
     fn report(&self, name: &str, object: Object) -> Result<(), String> {
         let (id, stage) = match object {
@@ -91,7 +83,7 @@ impl<'a> Check<'a> {
 }
 impl Drop for Check<'_> {
     fn drop(&mut self) {
-        error(display::diagnostic(Diagnostic::Leave, "", self.0.error()));
+        display::report_gl(Diagnostic::Leave, "", self.0.error());
     }
 }
 

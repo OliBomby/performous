@@ -27,8 +27,6 @@ class Window {
 	void render(Game& game, desktop::Layer layer);
 	/// clears window
 	void blank();
-	/// Initialize VAO and VBO.
-	void initBuffers();
 	/// swaps buffers
 	void swap();
 	desktop::PlatformInput pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly);
@@ -55,18 +53,13 @@ class Window {
 
   private:
 	friend struct TextRenderer;
-	/// Setup everything for drawing a view.
-	/// @param num 0 = no stereo, 1 = left eye, 2 = right eye
-	void view(unsigned num);
+	void view(bool split);
+	void applyView(display::Viewports const& views, bool split, GLuint program);
 	void updateStereo(float separation);
 
 	struct Backend;
 	struct Painter;
 
-	const GLuint vertPos = 0;
-	const GLuint vertTexCoord = 1;
-	const GLuint vertNormal = 2;
-	const GLuint vertColor = 3;
 	static GLuint m_ubo;
 	static GLuint m_vao;
 	static GLuint m_vbo;

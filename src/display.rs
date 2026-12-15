@@ -16,7 +16,9 @@ pub use transforms::{
     transforms, translation,
 };
 mod uniforms;
-pub use uniforms::{dance_note, diagnostic, no_highlight, stereo_params, uniforms};
+pub use uniforms::{
+    dance_note, diagnostic, no_highlight, report_gl, stereo_params, uniforms, vertex_layout,
+};
 
 use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
 
@@ -65,7 +67,10 @@ pub mod ffi {
         fn setting(self: Pin<&mut Surface>, key: &str) -> Result<&mut Item>;
         fn viewport_array(self: &Surface) -> bool;
         fn gl_version(self: &Surface) -> i32;
-        fn init_buffers(self: &Surface) -> Result<()>;
+        fn init_buffers(self: &Surface, layout: &VertexLayout) -> Result<()>;
+        fn uniform_blocks(self: &Surface) -> &Uniforms;
+        fn canvas(self: &Surface) -> Extent;
+        fn initialize_view(self: &Surface, views: &Viewports, program: u32) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
         fn read_rgb(self: &Surface, frame: &mut Screenshot);
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
@@ -162,6 +167,14 @@ pub mod ffi {
         models: Vec<Matrix>,
         colors: Vec<Matrix>,
     }
+    struct Attribute {
+        components: i32,
+        offset: usize,
+    }
+    struct VertexLayout {
+        stride: i32,
+        attributes: [Attribute; 4],
+    }
     struct Uniforms {
         color: usize,
         stereo: usize,
@@ -215,7 +228,7 @@ pub mod ffi {
         fn stereo_params(separation: f32) -> StereoParams;
         fn stereo_buffer(self: &Extent) -> Extent;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
-        fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
+        fn report_gl(action: Diagnostic, label: &str, error: u32);
         fn render(
             target: Pin<&mut RenderTarget>,
             requested: bool,
