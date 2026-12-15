@@ -15,7 +15,6 @@
 class Audio;
 class Backgrounds;
 class Database;
-class LayoutSinger;
 class Song;
 class ThemeInstrumentMenu;
 class ThemeSing;
@@ -72,7 +71,7 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_pause_icon;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
-	std::vector<std::unique_ptr<LayoutSinger>> m_layout_singer;
+	rust::Box<sing::VocalViews> m_singers = sing::vocal_views();
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	textures::Layout m_menuDimensions{};
 	rust::Box<sing::Band> m_instruments = sing::band();

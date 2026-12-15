@@ -11,6 +11,7 @@ mod mix;
 use mix::Level;
 pub use mix::Stream;
 mod presentation;
+mod views;
 use crate::input::{
     self,
     ffi::{DevType, NavButton},
@@ -18,6 +19,7 @@ use crate::input::{
 use presentation::Timers;
 pub use presentation::{backdrop, setup_delay, singer_position, voice_menu, voices};
 use std::collections::HashMap;
+pub use views::{VocalViews, vocal_views};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "sing")]
@@ -39,6 +41,12 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type SingerPosition = crate::graph::ffi::SingerPosition;
+        #[namespace = "notegraph"]
+        type Line = crate::graph::ffi::Line;
+        #[namespace = "charts"]
+        type VocalLine = crate::charts::ffi::VocalLine;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
@@ -290,10 +298,35 @@ pub mod ffi {
         fill_aspect: f32,
     }
 
-    // SAFETY: Band owns every view exclusively on the main thread. The view
+    struct VocalScene {
+        time: f64,
+        paused: bool,
+        instruments: bool,
+        karaoke: u32,
+        progressive: bool,
+    }
+
+    // SAFETY: Each collection owns its views on the main thread. The
+    // selected parts outlive those views. Part borrows end before drawing.
+    // The window and line are borrowed for a single call only. The view
     // callbacks never store a reference to the band or the stage.
     unsafe extern "C++" {
         include!("instruments.hh");
+        type SingerView;
+        fn part(self: &SingerView) -> &VocalLine;
+        fn staff(
+            self: Pin<&mut SingerView>,
+            window: Pin<&mut Window>,
+            time: f64,
+            position: SingerPosition,
+        ) -> Result<()>;
+        fn lyric(self: Pin<&mut SingerView>, window: Pin<&mut Window>, line: &Line) -> Result<()>;
+        #[cxx_name = "drawScore"]
+        fn score(
+            self: Pin<&mut SingerView>,
+            window: Pin<&mut Window>,
+            position: SingerPosition,
+        ) -> Result<()>;
         type InstrumentView;
         fn dead(self: &InstrumentView) -> bool;
         fn joining(self: &InstrumentView, time: f64) -> bool;
@@ -323,7 +356,14 @@ pub mod ffi {
         fn abort_load(self: &mut Stage);
         fn ready(self: &Stage) -> bool;
         fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
-        fn singer_position(index: usize, count: usize, instruments: bool) -> SingerPosition;
+        type VocalViews;
+        fn vocal_views() -> Box<VocalViews>;
+        fn add(self: &mut VocalViews, view: UniquePtr<SingerView>);
+        fn empty(self: &VocalViews) -> bool;
+        fn clear(self: &mut VocalViews);
+        fn reset(self: &mut VocalViews);
+        fn skip(self: &VocalViews, time: f64) -> f64;
+        fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
         fn start(self: &mut Stage);
@@ -376,7 +416,6 @@ pub mod ffi {
         fn draw_menus(self: &mut Band) -> Result<()>;
         fn key(self: &mut Stage, input: StageKey) -> Hotkey;
         fn join_attempt(claim: &mut Claim) -> Join;
-        fn skip(time: f64, next_lyrics: &[f64]) -> f64;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
         fn translate_stem(self: &mut Stage, name: &str, label: String);
@@ -603,11 +642,14 @@ pub fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut {
 }
 
 pub fn skip(time: f64, next_lyrics: &[f64]) -> f64 {
+    skip_to(time, next_lyrics.iter().copied())
+}
+
+fn skip_to(time: f64, next_lyrics: impl Iterator<Item = f64>) -> f64 {
     if time < 0.0 {
         return 0.0;
     }
     let delta = next_lyrics
-        .iter()
         .map(|begin| begin - 3.0 - time)
         .fold(f64::INFINITY, f64::min);
     if delta.is_finite() && delta > 0.0 {

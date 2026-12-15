@@ -101,9 +101,9 @@ void ScreenSing::setupVocals() {
 	auto& vocals = m_song->chart.vocals;
 	auto voices = m_database.cur->select_parts(*m_stage, vocals);
 	if (!voices.visible.empty()) {
-		m_layout_singer.clear();
+		m_singers->clear();
 		for (auto index: voices.visible)
-			m_layout_singer.push_back(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
+			m_singers->add(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
 	}
 	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
@@ -146,7 +146,7 @@ void ScreenSing::exit() {
 	m_database.cur->clear();
 	m_score_window.reset();
 	m_instruments->clear();
-	m_layout_singer.clear();
+	m_singers->clear();
 	m_help.reset();
 	m_pause_icon.reset();
 	m_player_icon.reset();
@@ -236,7 +236,7 @@ void ScreenSing::manageEvent(input::Action const& event) {
 	if (control.try_join) tryJoin(event.source);
 
 	using Cmd = sing::Command;
-	switch (m_stage->after_join(control, state, !m_instruments->empty(), !m_layout_singer.empty())) {
+	switch (m_stage->after_join(control, state, !m_instruments->empty(), !m_singers->empty())) {
 		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
 		case Cmd::Advance: activateNextScreen(); return;
 		case Cmd::Last: return;
@@ -251,10 +251,7 @@ void ScreenSing::manageEvent(input::Action const& event) {
 		}
 		case Cmd::Grade: grade(); return;
 		case Cmd::Skip: {
-			std::vector<double> starts;
-			starts.reserve(m_layout_singer.size());
-			for (auto const& singer: m_layout_singer) starts.push_back(singer->lyrics_begin());
-			double delta = sing::skip(state.time, {starts.data(), starts.size()});
+			double delta = m_singers->skip(state.time);
 			if (std::isfinite(delta)) m_audio.seek(delta);
 			return;
 		}
@@ -310,7 +307,7 @@ void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 			m_audio.seekPos(time);
 		}
 	} else if (m_audio.output().playback_shortcut(m_song->chart, cmd, Audio::getSR())) {
-		for (auto& singer: m_layout_singer) singer->reset();
+		m_singers->reset();
 	}
 }
 
@@ -361,18 +358,15 @@ void ScreenSing::draw() {
 		theme->bg_top.draw(window);
 	}
 
-	for (unsigned i = 0; i < m_layout_singer.size(); ++i) m_layout_singer[i]->hideLyrics(m_audio.isPaused());
-
+	bool paused = m_audio.isPaused();
 	instrumentLayout(time);
 
 	if (!m_score_window) m_database.cur->update_scoring(m_song->chart.vocals, false);
-	for (std::size_t i = 0; i < m_layout_singer.size(); ++i) {
-		auto position = sing::singer_position(i, m_layout_singer.size(), !m_instruments->empty());
-		m_layout_singer[i]->draw(window, time, position);
-	}
+	m_singers->draw(window, {time, paused, !m_instruments->empty(),
+		config["game/karaoke_mode"].ui(), config["game/Textstyle"].ui() != 0});
 
 	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
-		!m_instruments->empty(), !m_layout_singer.empty(), m_audio.inputs().count() != 0});
+		!m_instruments->empty(), !m_singers->empty(), m_audio.inputs().count() != 0});
 
 	// Compute and draw the timer and the progressbar
 	{

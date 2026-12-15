@@ -73,7 +73,7 @@ void NoteGraph::drawWaves(Window& window, Database const& database, notegraph::S
 		auto const& wave = database.cur->wave(index);
 		if (wave.name != m_vocal.name) continue;
 		auto const& pitch = wave.pitch;
-		frame.view.wave(chart(), {pitch.data(), pitch.size()}, m_vocal.tuning, frame.wave_width, wave.color, m_mesh);
+		frame.view.wave({m_vocal.line.notes.data(), m_vocal.line.notes.size()}, {pitch.data(), pitch.size()}, m_vocal.tuning, frame.wave_width, wave.color, m_mesh);
 		for (auto const& strip: m_mesh.strips)
 			glutil::drawVertices(GL_TRIANGLE_STRIP, m_mesh.vertices.data() + strip.first, static_cast<GLsizei>(strip.count));
 	}

@@ -316,20 +316,6 @@ pub mod ffi {
         fn position(self: &Line) -> Layout;
         fn place_score(self: &ScoreLayout, icon: &mut Layout, score: &mut Layout);
         fn place_rank(self: &ScoreLayout, rank: &mut Layout);
-        type Lyrics;
-        fn lyrics() -> Box<Lyrics>;
-        fn reset(self: &mut Lyrics);
-        fn next_begin(self: &Lyrics, notes: &[SungNote]) -> f64;
-        fn advance(self: &mut Lyrics, notes: &[SungNote], time: f64);
-        fn prepare_lines(
-            self: &mut Lyrics,
-            notes: &[SungNote],
-            time: f64,
-            position: SingerPosition,
-            karaoke: u32,
-            progressive: bool,
-        );
-        fn visible(self: &Lyrics) -> &[Line];
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;

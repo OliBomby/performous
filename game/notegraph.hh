@@ -13,9 +13,6 @@ class NoteGraph {
   public:
 	/// constructor
 	explicit NoteGraph(VocalTrack& vocal);
-	rust::Slice<charts::SungNote const> chart() const {
-		return {m_vocal.line.notes.data(), m_vocal.line.notes.size()};
-	}
 	void draw(Window&, double time, Database const& database, notegraph::SingerPosition position);
 
   private:

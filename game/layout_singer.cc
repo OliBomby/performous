@@ -7,18 +7,12 @@
 #include "graphic/color_trans.hh"
 
 LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme):
-  m_vocal(vocal), m_noteGraph(vocal), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
+  m_vocal(vocal), m_noteGraph(vocal), m_database(database), m_theme(theme) {
 	for (auto& score: m_score_text)
 		score = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	for (auto& rank: m_line_rank_text)
 		rank = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
-}
-
-LayoutSinger::~LayoutSinger() {}
-
-void LayoutSinger::reset() {
-	m_lyrics->reset();
 }
 
 namespace {
@@ -61,28 +55,14 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 	}
 }
 
-void LayoutSinger::draw(Window& window, double time, PositionMode position) {
-	auto karaoke = config["game/karaoke_mode"].ui();
-	if (!karaoke) m_noteGraph.draw(window, time, m_database, position);
-
-	if (!m_hideLyrics) {
-		auto chart = m_noteGraph.chart();
-		if (m_theme) {
-			m_lyrics->prepare_lines(chart, time, position, karaoke, config["game/Textstyle"].ui() != 0);
-			for (auto const& line: m_lyrics->visible()) {
-				auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
-				ColorTrans c(window, Color::alpha(line.alpha));
-				text.dimensions = line.position();
-				text.draw(window, m_vocal.line, line);
-			}
-		} else {
-			m_lyrics->advance(chart, time);
-		}
-	}
-
-	if (!karaoke) drawScore(window, position);
+void LayoutSinger::staff(Window& window, double time, PositionMode position) {
+	m_noteGraph.draw(window, time, m_database, position);
 }
 
-double LayoutSinger::lyrics_begin() const {
-	return m_lyrics->next_begin(m_noteGraph.chart());
+void LayoutSinger::lyric(Window& window, notegraph::Line const& line) {
+	if (!m_theme) return;
+	auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
+	ColorTrans c(window, Color::alpha(line.alpha));
+	text.dimensions = line.position();
+	text.draw(window, m_vocal.line, line);
 }
