@@ -645,17 +645,31 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		}
 		display::StereoBuffer slot{};
 		unsigned allocations = 0;
+		std::vector<std::string> attachments;
+		bool failDepth = false;
 		display::StereoBuffer& buffer() noexcept override { return slot; }
 		display::StereoBuffer make_buffer(display::Extent) override {
 			struct Frame final: display::Framebuffer {
-				bool& bound;
-				explicit Frame(bool& state): bound(state) {}
-				void bind() const noexcept override { EXPECT_FALSE(bound); bound = true; }
-				void resize(display::Extent) override { FAIL() << "Unexpected resize"; }
+				Target& target;
+				explicit Frame(Target& owner): target(owner) {}
+				void bind() const noexcept override { EXPECT_FALSE(target.bound); target.bound = true; }
+				void unbind() const noexcept override { EXPECT_TRUE(target.bound); target.bound = false; }
+				void allocate(display::Attachment part, display::Extent size, std::uint32_t program) override {
+					EXPECT_FALSE(target.bound);
+					EXPECT_EQ(program, 47u);
+					EXPECT_EQ(size.height, 1200.f);
+					bool depth = part == display::Attachment::Depth;
+					target.attachments.push_back(depth ? "depth" : "color");
+					if (depth && target.failDepth) throw std::runtime_error("Depth failed");
+				}
+				void attach(display::Attachment part) const noexcept override {
+					EXPECT_TRUE(target.bound);
+					target.attachments.push_back(part == display::Attachment::Depth ? "bind depth" : "bind color");
+				}
 				OpenGLTexture& color() override { throw std::logic_error("Unexpected GPU access"); }
 			};
 			++allocations;
-			return {std::make_unique<Frame>(bound), {800, 1200}};
+			return {std::make_unique<Frame>(*this), {800, 1200}, 47};
 		}
 		void unbind_buffer() noexcept override {
 			EXPECT_TRUE(bound);
@@ -710,6 +724,7 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		"clear", "mono", "direct", "loading", "swap",
 		"clear", "stereo", "buffer", "loading", "composite", "left", "right", "swap"));
 	EXPECT_EQ(target.allocations, 1u);
+	EXPECT_THAT(target.attachments, ElementsAre("color", "depth", "bind color", "bind depth"));
 	auto released = target.released;
 	target.failBuffer = true;
 	EXPECT_THROW(render(desktop::Layer::Screen, true, true, 1, false), rust::Error);
@@ -728,6 +743,16 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	EXPECT_TRUE(target.stack.projections.empty());
 	render(desktop::Layer::Screen, false, false, 0, false);
 	EXPECT_EQ(target.steps.back(), "banners");
+	target.slot.resource.reset();
+	target.failDepth = true;
+	EXPECT_THROW(render(desktop::Layer::Loading, true, true, 1, false), rust::Error);
+	EXPECT_FALSE(target.bound);
+	EXPECT_FALSE(target.slot.resource);
+	EXPECT_TRUE(target.stack.projections.empty());
+	target.failDepth = target.fail = false;
+	render(desktop::Layer::Loading, true, true, 1, false);
+	EXPECT_EQ(target.allocations, 3u);
+	EXPECT_EQ(target.steps.back(), "swap");
 }
 
 TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {

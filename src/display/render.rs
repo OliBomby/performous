@@ -2,10 +2,31 @@
 //! a shared buffer before combining them on the drawable surface.
 use super::{
     composite_eye,
-    ffi::{Extent, Item, Layer, Matrix, Registry, RenderTarget, SceneLayer, Surface},
+    ffi::{
+        Attachment, Extent, Item, Layer, Matrix, Registry, RenderTarget, SceneLayer, StereoBuffer,
+        Surface,
+    },
     stereo,
 };
 use std::{cell::Cell, pin::Pin};
+
+impl StereoBuffer {
+    /// Allocate both images before binding the target. An allocation
+    /// failure leaves the drawable selected and needs no unbind.
+    pub(super) fn allocate(&mut self) -> Result<(), cxx::Exception> {
+        let mut frame = self.resource.pin_mut();
+        for part in [Attachment::Color, Attachment::Depth] {
+            frame
+                .as_mut()
+                .allocate(part, self.size, self.texture_program)?;
+        }
+        frame.bind();
+        frame.attach(Attachment::Color);
+        frame.attach(Attachment::Depth);
+        frame.unbind();
+        Ok(())
+    }
+}
 
 impl Extent {
     pub fn stereo_buffer(&self) -> Self {
@@ -128,7 +149,11 @@ fn render_scene(
     // Publish only a fully allocated pair of color and depth textures.
     // The slot belongs to the window and survives nested loading frames.
     if target.as_mut().buffer().resource.is_null() {
-        let buffer = target.as_mut().make_buffer(canvas().stereo_buffer())?;
+        let mut buffer = target.as_mut().make_buffer(canvas().stereo_buffer())?;
+        if buffer.resource.is_null() {
+            return Err("Missing stereo framebuffer".into());
+        }
+        buffer.allocate()?;
         *target.as_mut().buffer() = buffer;
     }
     let buffer = target.as_mut().buffer();

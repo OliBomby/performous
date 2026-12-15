@@ -18,10 +18,13 @@ namespace display {
 	struct Transforms;
 	struct StereoBuffer;
 	struct StereoParams;
+	enum class Attachment : std::uint8_t;
 	struct Framebuffer {
 		virtual ~Framebuffer() = default;
 		virtual void bind() const noexcept = 0;
-		virtual void resize(Extent size) = 0;
+		virtual void unbind() const noexcept = 0;
+		virtual void allocate(Attachment part, Extent size, std::uint32_t program) = 0;
+		virtual void attach(Attachment part) const noexcept = 0;
 		virtual OpenGLTexture& color() = 0;
 	};
 

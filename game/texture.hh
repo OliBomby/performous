@@ -36,14 +36,16 @@ class UseTexture {
 	const UseTexture& operator=(const UseTexture&) = delete;
 	/// constructor
 	UseTexture(Window& window, OpenGLTexture const& tex):
-	  m_shader(bind(window, tex)) {}
+	  UseTexture(window.programs().texture, tex) {}
+	UseTexture(GLuint program, OpenGLTexture const& tex):
+	  m_shader(bind(program, tex)) {}
 
   private:
-	static UseShader bind(Window& window, OpenGLTexture const& tex) {
+	static UseShader bind(GLuint program, OpenGLTexture const& tex) {
 		glutil::GLErrorChecker glerror("UseTexture");
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(tex.type(), tex.id());
-		return UseShader(window.programs().texture);
+		return UseShader(program);
 	}
 	UseShader m_shader;
 };

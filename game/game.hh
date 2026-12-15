@@ -8,7 +8,7 @@
 #include "opengl_text.hh"
 #include "graphic/window.hh"
 #include "performous-core/src/playlist.rs.h"
-#include "fbo.hh"
+#include "texture.hh"
 #include "audio.hh"
 #include "i18n.hh"
 #include "performous-core/src/game/session.rs.h"

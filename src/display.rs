@@ -50,7 +50,14 @@ pub mod ffi {
         type SceneLayer = crate::game::ffi::Layer;
         type Framebuffer;
         fn bind(self: &Framebuffer);
-        fn resize(self: Pin<&mut Framebuffer>, size: Extent) -> Result<()>;
+        fn unbind(self: &Framebuffer);
+        fn allocate(
+            self: Pin<&mut Framebuffer>,
+            part: Attachment,
+            size: Extent,
+            program: u32,
+        ) -> Result<()>;
+        fn attach(self: &Framebuffer, part: Attachment);
         type RenderTarget;
         fn begin_draw(self: Pin<&mut RenderTarget>) -> Result<bool>;
         fn present(self: Pin<&mut RenderTarget>) -> Result<()>;
@@ -145,9 +152,16 @@ pub mod ffi {
         origin_x: i32,
         origin_y: i32,
     }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Attachment {
+        Color,
+        Depth,
+    }
+
     struct StereoBuffer {
         resource: UniquePtr<Framebuffer>,
         size: Extent,
+        texture_program: u32,
     }
 
     #[derive(Debug, Default, PartialEq, Clone, Copy)]

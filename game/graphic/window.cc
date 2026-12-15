@@ -7,6 +7,7 @@
 #include "configuration.hh"
 #include "controllers.hh"
 #include "game.hh"
+#include "fbo.hh"
 #include "log.hh"
 
 #include <optional>
@@ -158,7 +159,7 @@ struct Window::Painter final: display::RenderTarget {
 
 	display::StereoBuffer& buffer() noexcept override { return window.m_system->buffer(); }
 	display::StereoBuffer make_buffer(display::Extent size) override {
-		return {std::make_unique<FBO>(window, size), size};
+		return {std::make_unique<FBO>(), size, window.programs().texture};
 	}
 
 	void render_buffer(display::Extent eye) override {
@@ -168,7 +169,7 @@ struct Window::Painter final: display::RenderTarget {
 		glViewportIndexedf(2, 0, 0, eye.width, eye.height);
 	}
 
-	void unbind_buffer() noexcept override { FBO::unbind(); }
+	void unbind_buffer() noexcept override { buffer().resource->unbind(); }
 
 	void composite(display::StereoParams const& params) override {
 		glerror->check("Render to FBO");

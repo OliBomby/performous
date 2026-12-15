@@ -1,58 +1,37 @@
 #pragma once
 
 #include "texture.hh"
-#include "graphic/window.hh"
 
-/// Frame Buffer Object class
+/// GL names for one stereo target. Rust supplies the current texture
+/// shader on every allocation, including after a shader reload.
 class FBO final: public display::Framebuffer {
   public:
+	FBO() { glGenFramebuffers(1, &m_fbo); }
 	FBO(const FBO&) = delete;
-	const FBO& operator=(const FBO&) = delete;
-	/// Generate the FBO and attach a fresh texture to it
-	FBO(Window& owner, display::Extent size): window(owner) {
-		// Create FBO
-		if (glIsFramebuffer(m_fbo) != GL_TRUE) glGenFramebuffers(1, &m_fbo);
-		resize(size);
-	}
-	/// Handle clean-up
+	FBO& operator=(const FBO&) = delete;
 	~FBO() override {
-		if (glIsFramebuffer(m_fbo))
-			glDeleteFramebuffers(1, &m_fbo);
+		if (glIsFramebuffer(m_fbo)) glDeleteFramebuffers(1, &m_fbo);
 	}
-	/// Returns a reference to the attached texture
-	OpenGLTexture& color() override {
-		return m_texture;
+	OpenGLTexture& color() override { return m_texture; }
+	void bind() const noexcept override { glBindFramebuffer(GL_FRAMEBUFFER, m_fbo); }
+	void unbind() const noexcept override { glBindFramebuffer(GL_FRAMEBUFFER, 0); }
+	void allocate(display::Attachment part, display::Extent size, std::uint32_t program) override {
+		bool depth = part == display::Attachment::Depth;
+		GLenum format = depth ? GL_DEPTH_COMPONENT : GL_RGBA;
+		UseTexture tex(program, depth ? m_depth : m_texture);
+		glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format),
+		             static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height),
+		             0, format, depth ? GL_UNSIGNED_INT : GL_FLOAT, nullptr);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 	}
-	/// Bind the FBO into use
-	void bind() const noexcept override {
-		glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
+	void attach(display::Attachment part) const noexcept override {
+		bool depth = part == display::Attachment::Depth;
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0,
+		                       GL_TEXTURE_2D, depth ? m_depth.id() : m_texture.id(), 0);
 	}
-	/// Unbind any FBO
-	static void unbind() {
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	}
-	void resize(display::Extent size) override {
-		auto width = static_cast<GLsizei>(size.width);
-		auto height = static_cast<GLsizei>(size.height);
-		{
-			UseTexture tex(window, m_texture);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-		}
-		{
-			UseTexture tex(window, m_depth);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-		}
-		// Bind texture as COLOR_ATTACHMENT0
-		bind();
-		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_texture.id(), 0);
-		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_depth.id(), 0);
-		unbind();
-	}
+
   private:
-	Window& window;
-	GLuint m_fbo {0};
+	GLuint m_fbo{0};
 	OpenGLTexture m_texture;
 	OpenGLTexture m_depth;
 };
