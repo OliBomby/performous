@@ -1,7 +1,7 @@
 //! Automatic browsing and the shared browser/playlist cover policy.
 use super::{
-    Screen,
-    ffi::{Background, Carousel, CoverArt, Preview},
+    Browser, Screen,
+    ffi::{Background, Carousel, CoverArt, Preview, PreviewChange, SongAccess},
 };
 use crate::{
     animation::Animation,
@@ -31,6 +31,54 @@ impl Default for Timers {
 
 pub fn poll_library(idle: f64) -> bool {
     idle >= 0.3
+}
+
+impl PreviewChange {
+    fn unchanged() -> Self {
+        Self {
+            replace: false,
+            notes: false,
+            song: cxx::SharedPtr::null(),
+        }
+    }
+}
+
+impl Browser {
+    /// Wait for navigation to settle before refreshing the list. An exhausted
+    /// decoder must restart even when wrapping to the same song. A timeout
+    /// can keep the current decoder if the next entry shares all its stems.
+    pub fn preview(
+        &mut self,
+        picker: &mut Screen,
+        mut access: std::pin::Pin<&mut SongAccess>,
+        output: &crate::playback::Output,
+    ) -> Result<PreviewChange, String> {
+        if !picker.ready() {
+            return Ok(PreviewChange::unchanged());
+        }
+        self.update(access.as_mut())?;
+        let action = if picker.preview_due(output.paused()) {
+            picker.step_preview(output.ended())
+        } else {
+            Preview::Keep
+        };
+        if action != Preview::Keep {
+            self.navigate(1, true);
+        }
+        let selected = self.selection();
+        let chart = selected
+            .and_then(|song| song.as_ref())
+            .map(|song| access.metadata(song));
+        let silence = Music::default();
+        if !picker.select_preview(action, chart.map_or(&silence, |chart| &chart.music)) {
+            return Ok(PreviewChange::unchanged());
+        }
+        Ok(PreviewChange {
+            replace: true,
+            notes: chart.is_some_and(Chart::has_controllers),
+            song: selected.cloned().unwrap_or_else(cxx::SharedPtr::null),
+        })
+    }
 }
 
 impl Screen {

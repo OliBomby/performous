@@ -25,11 +25,27 @@ impl Browser {
         &self.rows
     }
 
-    pub fn selected(&self) -> cxx::SharedPtr<Song> {
+    pub(super) fn selection(&self) -> Option<&cxx::SharedPtr<Song>> {
         self.visible
             .get(self.target)
             .and_then(|&row| self.rows.get(row))
-            .map_or_else(cxx::SharedPtr::null, |live| live.song.clone())
+            .map(|live| &live.song)
+    }
+
+    pub fn selected(&self) -> cxx::SharedPtr<Song> {
+        self.selection()
+            .cloned()
+            .unwrap_or_else(cxx::SharedPtr::null)
+    }
+
+    pub fn update(&mut self, access: Pin<&mut SongAccess>) -> Result<(), String> {
+        if self.refresh_due(access.changed().map_err(|e| e.to_string())?) {
+            self.refresh(access)?;
+        }
+        if self.first_update() {
+            self.navigate(0, false);
+        }
+        Ok(())
     }
 
     pub fn refresh(&mut self, mut access: Pin<&mut SongAccess>) -> Result<(), String> {

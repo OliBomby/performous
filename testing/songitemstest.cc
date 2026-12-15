@@ -186,10 +186,11 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 	EXPECT_TRUE(updated.songs.at(0).broken);
 }
 
-TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacement) {
-	struct Access final : browser::SongAccess {
+namespace {
+	struct BrowserAccess final : browser::SongAccess {
 		rust::Box<library::Store> store = library::store();
 		bool failSort = false;
+		bool changed() const override { return store->changed(); }
 		rust::Vec<library::Live> snapshot(bool consume) override {
 			return consume ? store->read_changes() : store->snapshot();
 		}
@@ -204,7 +205,20 @@ TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacemen
 #ifdef _WIN32
 		std::int32_t compare_paths(library::Live const&, library::Live const&) const noexcept override { return 0; }
 #endif
-	} source;
+	};
+
+	Time previewTime;
+	struct PreviewClock {
+		PreviewClock() {
+			previewTime = Time{};
+			animclock::now = [] { return previewTime; };
+		}
+		~PreviewClock() { animclock::now = &animclock::realNow; }
+	};
+}
+
+TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacement) {
+	BrowserAccess source;
 	auto view = browser::new_browser(1);
 	EXPECT_FALSE(view->selected());
 	EXPECT_TRUE(view->rows().empty());
@@ -241,4 +255,47 @@ TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacemen
 	view->refresh(source);
 	EXPECT_TRUE(old.expired());
 	EXPECT_FALSE(view->selected());
+}
+
+TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
+	PreviewClock clock;
+	BrowserAccess source;
+	auto view = browser::new_browser(1);
+	auto picker = browser::screen();
+	auto output = playback::output();
+	auto first = example();
+	auto second = example();
+	for (auto const& song : {first, second}) {
+		song->chart.music.set_track("MAIN", assets::bytes("shared.ogg"));
+		source.store->publish(song);
+	}
+	view->refresh(source);
+	auto preview = [&] { return view->preview(*picker, source, *output); };
+	previewTime += 299ms;
+	EXPECT_FALSE(preview().replace);
+	previewTime += 1ms;
+	auto start = preview();
+	ASSERT_TRUE(start.replace);
+	EXPECT_EQ(start.song, first);
+	EXPECT_FALSE(start.notes);
+	view->navigate(1, false);
+	EXPECT_FALSE(preview().replace);
+	output->pause(true);
+	previewTime += 800ms;
+	EXPECT_FALSE(preview().replace);
+	EXPECT_EQ(view->selected(), second);
+	output->pause(false);
+	auto restart = preview();
+	EXPECT_TRUE(restart.replace);
+	EXPECT_EQ(restart.song, first);
+	source.store->clear();
+	previewTime += 200ms;
+	EXPECT_FALSE(preview().replace);
+	EXPECT_TRUE(source.store->changed());
+	previewTime += 300ms;
+	auto silence = preview();
+	EXPECT_TRUE(silence.replace);
+	EXPECT_FALSE(silence.song);
+	EXPECT_FALSE(source.store->changed());
+	EXPECT_FALSE(preview().replace);
 }

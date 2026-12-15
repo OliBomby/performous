@@ -28,6 +28,7 @@ class Songs {
 	~Songs();
 	/// updates filtered songlist
 	void update();
+	browser::PreviewChange preview(browser::Screen& picker, playback::Output const& output);
 	/// reloads songlist
 	void reload();
 	/// array access

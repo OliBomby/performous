@@ -109,16 +109,6 @@ void Songs::reload_internal(std::vector<std::string> const& system, std::vector<
 	m_progress->reload(assets::bytes(cache), {paths.data(), paths.size()}, visitor);
 }
 
-void Songs::update() {
-	bool changed;
-	{
-		std::shared_lock lock(m_mutex);
-		changed = m_store->changed();
-	}
-	if (m_browser->refresh_due(changed)) filter_internal();
-	if (m_browser->first_update()) setToTarget(0);
-}
-
 void Songs::setFilter(rust::Str query) {
 	if (m_browser->set_filter(query)) filter_internal();
 }
@@ -128,6 +118,11 @@ struct Songs::SongAccess final : browser::SongAccess {
 	Songs& songs;
 	icu::UnicodeString term;
 	icu::ErrorCode error;
+
+	bool changed() const override {
+		std::shared_lock lock(songs.m_mutex);
+		return songs.m_store->changed();
+	}
 
 	rust::Vec<library::Live> snapshot(bool consume) override {
 		if (consume) {
@@ -184,6 +179,16 @@ struct Songs::SongAccess final : browser::SongAccess {
 	}
 #endif
 };
+
+void Songs::update() {
+	SongAccess access(*this);
+	m_browser->update(access);
+}
+
+browser::PreviewChange Songs::preview(browser::Screen& picker, playback::Output const& output) {
+	SongAccess access(*this);
+	return m_browser->preview(picker, access, output);
+}
 
 void Songs::filter_internal() {
 	SongAccess access(*this);

@@ -120,20 +120,15 @@ void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
 void ScreenSongs::update() {
 	getGame().showLogo(!m_picker->jukebox());
 	if (m_previewSong) m_picker->collect_beats(m_previewSong->chart);
-	if (!m_picker->ready()) return;
-	m_songs.update();
-	auto action = m_picker->preview_due(m_audio.isPaused())
-		? m_picker->step_preview(m_audio.output().ended()) : browser::Preview::Keep;
-	if (action != browser::Preview::Keep) m_songs.advance(1);
-	auto song = m_songs.currentPtr();
-	static const library::Music silence{};
-	if (!m_picker->select_preview(action, song ? song->chart.music : silence)) return;
-	if (song && song->hasControllers()) song->loadNotes();
+	auto change = m_songs.preview(*m_picker, m_audio.output());
+	if (!change.replace) return;
+	auto const& song = change.song;
+	if (change.notes) song->loadNotes();
 	m_songbg.reset();
 	m_video.reset();
 	m_previewSong = song;
 	if (!song) {
-		m_audio.playMusic(getGame(), silence, true, 1.);
+		m_audio.playMusic(getGame(), library::Music{}, true, 1.);
 		return;
 	}
 	m_audio.playPreview(*m_picker, song->chart);

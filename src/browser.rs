@@ -122,6 +122,7 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songview.hh");
         type SongAccess;
+        fn changed(self: &SongAccess) -> Result<bool>;
         fn snapshot(self: Pin<&mut SongAccess>, consume: bool) -> Result<Vec<Live>>;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn metadata<'a>(self: &SongAccess, song: &'a Song) -> &'a Chart;
@@ -148,6 +149,11 @@ pub mod ffi {
         Keep,
         Advance,
         Restart,
+    }
+    struct PreviewChange {
+        replace: bool,
+        notes: bool,
+        song: SharedPtr<Song>,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum CoverArt {
@@ -228,9 +234,6 @@ pub mod ffi {
             suppress: bool,
         ) -> Result<()>;
         fn follow_beats(self: &Screen, chart: &Chart, layout: &mut Carousel) -> bool;
-        fn ready(self: &Screen) -> bool;
-        fn preview_due(self: &Screen, paused: bool) -> bool;
-        fn step_preview(self: &Screen, ended: bool) -> Preview;
         fn backdrop(self: &Screen, width: f32, aspect: f32) -> Background;
         fn cover_art(chart: &Chart) -> CoverArt;
         fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
@@ -248,8 +251,6 @@ pub mod ffi {
 
         type Browser;
         fn new_browser(order: u16) -> Box<Browser>;
-        fn refresh_due(self: &Browser, changed: bool) -> bool;
-        fn first_update(self: &mut Browser) -> bool;
         fn set_filter(self: &mut Browser, filter: &str) -> bool;
         fn order(self: &Browser) -> Order;
         fn set_order(self: &mut Browser, order: u16);
@@ -257,6 +258,13 @@ pub mod ffi {
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
         fn cycle(self: &mut Browser, category: u16);
+        fn update(self: &mut Browser, access: Pin<&mut SongAccess>) -> Result<()>;
+        fn preview(
+            self: &mut Browser,
+            picker: &mut Screen,
+            access: Pin<&mut SongAccess>,
+            output: &Output,
+        ) -> Result<PreviewChange>;
         fn refresh(self: &mut Browser, access: Pin<&mut SongAccess>) -> Result<()>;
         fn sort_view(self: &mut Browser, access: &SongAccess, descending: bool) -> Result<()>;
         fn rows(self: &Browser) -> &[Live];
