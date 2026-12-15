@@ -47,6 +47,7 @@ impl Intro {
     }
 
     pub fn unbind(&mut self) {
+        self.images = None;
         self.bindings.clear();
     }
 

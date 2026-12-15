@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include "menu.hh"
 #include "screen.hh"
 #include "opengl_text.hh"
@@ -20,13 +19,12 @@ class ScreenIntro : public Screen {
 	void draw();
 
   private:
-	struct Painter;
+	struct Labels;
 	void draw_webserverNotice();
 	void populateMenu();
 
 	devices::Session& m_audio;
 	std::unique_ptr<notegraph::IntroTheme> theme;
-	std::array<std::unique_ptr<Texture>, 4> m_images;
 	rust::Box<menus::Intro> m_intro = menus::intro();
 	unsigned webserversetting = 0;
 };

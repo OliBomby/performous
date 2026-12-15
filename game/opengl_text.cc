@@ -120,7 +120,3 @@ notegraph::TextTheme TextRenderer::style(rust::Str name) const {
 
 float TextRenderer::text_lod() const { return config["graphic/text_lod"].f(); }
 float TextRenderer::screen_height() const noexcept { return virtH(); }
-
-float drawOption(Window& window, notegraph::MenuLabels& labels, std::string const& name, textures::Layout const& area) {
-	return labels.draw_option(TextRenderer{}, window, assets::bytes(name), area, virtH());
-}

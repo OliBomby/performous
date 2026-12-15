@@ -5,24 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace display { struct Matrix; }
 namespace settings { struct Item; }
 namespace menus {
 	struct Row;
-	// Borrows the current theme and configuration bindings for one frame.
-	struct IntroPainter {
-		virtual ~IntroPainter() = default;
-		virtual void background(display::Matrix const&) = 0;
-		virtual void artwork(std::size_t) = 0;
-		virtual void comment(rust::Str) = 0;
-		virtual void help() = 0;
-		virtual void size_highlight(float width, float height) = 0;
+	struct IntroLabels {
+		virtual ~IntroLabels() = default;
 		virtual rust::Vec<std::uint8_t> formatted(settings::Item const&) const = 0;
-		virtual void begin_row(float alpha) = 0;
-		virtual void highlight(float x, float y) = 0;
-		virtual float option(rust::Slice<std::uint8_t const>, Row const&, float x, float opacity) = 0;
-		virtual void value(settings::Item const&, float x, float y) = 0;
-		virtual void end_row() noexcept = 0;
 	};
 }
 

@@ -29,38 +29,21 @@ pub mod ffi {
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
-        include!("performous-core/src/display.rs.h");
-        #[namespace = "display"]
-        type Matrix = crate::display::ffi::Matrix;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
+        #[namespace = "notegraph"]
+        type IntroTheme = crate::graph::ffi::IntroTheme;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
     }
 
-    // SAFETY: The intro and its bindings outlive the painter. The painter
-    // neither calls back into Intro nor retains the rows it receives.
+    // SAFETY: The formatter only borrows a setting for the duration
+    // of the call and returns owned bytes, including native filenames.
     unsafe extern "C++" {
         include!("introhost.hh");
-        type IntroPainter;
-        fn background(self: Pin<&mut IntroPainter>, matrix: &Matrix) -> Result<()>;
-        fn artwork(self: Pin<&mut IntroPainter>, index: usize) -> Result<()>;
-        fn comment(self: Pin<&mut IntroPainter>, text: &str) -> Result<()>;
-        fn help(self: Pin<&mut IntroPainter>) -> Result<()>;
-        fn size_highlight(self: Pin<&mut IntroPainter>, width: f32, height: f32) -> Result<()>;
-        fn formatted(self: &IntroPainter, item: &Item) -> Result<Vec<u8>>;
-        fn begin_row(self: Pin<&mut IntroPainter>, alpha: f32) -> Result<()>;
-        fn highlight(self: Pin<&mut IntroPainter>, x: f32, y: f32) -> Result<()>;
-        fn option(
-            self: Pin<&mut IntroPainter>,
-            title: &[u8],
-            row: &Row,
-            x: f32,
-            opacity: f32,
-        ) -> Result<f32>;
-        fn value(self: Pin<&mut IntroPainter>, item: &Item, x: f32, y: f32) -> Result<()>;
-        fn end_row(self: Pin<&mut IntroPainter>);
+        type IntroLabels;
+        fn formatted(self: &IntroLabels, item: &Item) -> Result<Vec<u8>>;
     }
 
     // SAFETY: A binding addresses one live configuration item. Its
@@ -254,7 +237,15 @@ pub mod ffi {
         fn unbind(self: &mut Intro);
         fn selected(self: &Intro) -> usize;
         fn level(self: &Intro) -> u32;
-        fn paint(self: &mut Intro, painter: Pin<&mut IntroPainter>, ticks: u32) -> Result<()>;
+        fn load_pictures(self: &mut Intro, painter: &Painter) -> Result<()>;
+        fn paint(
+            self: &mut Intro,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            theme: &mut IntroTheme,
+            labels: &IntroLabels,
+            ticks: u32,
+        ) -> Result<()>;
         fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
         fn notice(self: &mut Intro, access: u32) -> bool;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
@@ -285,6 +276,7 @@ use crate::{animation::Animation, input::ffi::NavButton};
 use ffi::{Action, Layout, Row, ScreenInput, SettingsKey, Shortcut, State, Style};
 
 pub struct Intro {
+    images: Option<[cxx::SharedPtr<crate::graph::ffi::Texture>; 4]>,
     nav: State,
     pages: Vec<Vec<ffi::IntroItem>>,
     bindings: Vec<(String, cxx::SharedPtr<ffi::Item>)>,
@@ -298,6 +290,7 @@ pub struct Intro {
 
 pub fn intro() -> Box<Intro> {
     Box::new(Intro {
+        images: None,
         nav: state(),
         pages: Vec::new(),
         bindings: Vec::new(),

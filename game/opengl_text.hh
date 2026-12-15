@@ -9,4 +9,3 @@
 
 /// Load custom fonts from current theme and data folders
 void loadFonts();
-float drawOption(Window&, notegraph::MenuLabels&, std::string const&, textures::Layout const& area);
