@@ -2413,3 +2413,43 @@ A separate timed Windows build at the same revision delivered 75 of 75
 frames in preview seconds 31–34 and 150 of 150 in gameplay seconds 1–7
 on each clip. Both resumed after seeks. The idle run logged no audio
 underruns or FFmpeg errors.
+
+### Catalog, scores and singing startup
+
+`a4bf1152` links the live chart to the persistent song ID in Rust. Matching
+keeps the original byte lengths, ICU case comparison and lowest-ID tie
+break. ASCII comparisons and exact matches stay in Rust. The regression
+case with a repeated ID, accented names and double underscores passed
+before and after the change. The 512-song browser matched all 13,365
+ordering and selection records and all 10,240 time records. Each of the
+11 median sort times was lower than the original in that run.
+
+`95d027d9` gives the Rust scorebook ownership of the player profiles,
+high scores, database file and failed-load flag. Saving takes a snapshot
+of the catalog, releasing its lock before writing the XML. The desktop
+still resolves picture paths and supplies ICU decoding, the current score
+threshold and localized numbers and dates. The reference and port both
+kept the original database intact after rejecting an invalid score during
+restore. Player entry matched all 55 frames and saved records. Linux
+passed 215 desktop tests and 214 with C++ ASan/UBSan. The run with a
+resolution change, seeks and a reload exited normally. Both individual
+macOS Rust archives matched their slices in the universal archive.
+
+`333f4781` moves the load sequence, readiness and controller gating into
+the Rust singing stage. It selects the countdown after reading all chart
+tracks. Removing a temporary test chart after browsing it caused the
+original desktop build to abort on entry after a file-open error. The
+port returned to the browser. Restoring the file allowed the same song to
+start and exit normally. Keep this recovery behavior for stability.
+The instrument recorder patch applied and its desktop binary linked.
+
+In `4a71a8bf` Rust assigns the display tracks, builds the ordered list of
+singer names, checks whether microphone scoring can start and finishes
+the scoring worker before the results slide in. With no microphone or
+no visible vocal track, the existing results survive until the next
+scoring session. The comparison matched 66 staff, 52 duet, 28 simulated
+pitch, 28 silent, 48 forced results, 28 multiple-microphone and 132
+karaoke frames. The audio device screen matched 59 frames. Linux passed
+215 desktop tests and the local Rust suites passed 428 tests each on
+stable, 1.88 and release. Clippy passed with warnings denied. The Windows
+Rust suite passed 423 tests under Wine.

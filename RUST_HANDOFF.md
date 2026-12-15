@@ -263,6 +263,14 @@ The most recent completed changes are as follows.
   navigation into Rust. `45d2cf10` updates the replay recorder.
   `e020f2bb` checks all players on every recorded frame in Rust,
   including frames where the audio clock has yet to start.
+* `a4bf1152` links charts to persistent IDs in Rust. `95d027d9`
+  gives the Rust scorebook the profiles, high scores and database
+  lifecycle. Keep the failed-load flag set after a partial import.
+* `333f4781` puts readiness on the singing stage. The recorder and
+  any temporary desktop probes should use `m_stage->ready()`.
+  `4a71a8bf` connects the vocal parts, live scoring and score board.
+  The deterministic pitch probe can add its temporary method before
+  `select_parts` in the playback bridge.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
