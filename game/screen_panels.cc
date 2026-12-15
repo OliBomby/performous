@@ -7,6 +7,7 @@
 #include "opengl_text.hh"
 #include "songs.hh"
 #include "screen_sing.hh"
+#include "performous-core/src/browser.rs.h"
 #include "webcam.hh"
 #include "performous-core/src/playlist.rs.h"
 #include <cstdlib>
@@ -47,14 +48,30 @@ _("View more options")
 _("Initializing webcam...") _("Loading song timestamps...")
 #endif
 
+#if 0 // Translation keys selected by the Rust song browser.
+_("Sorry, no songs match the search!") _("Sorry, no songs match the filter!")
+_("No songs found!") _("Visit performous.org for free songs")
+_("<type in to search>") _("songs") _("options") _("sort order: ") _("type filter: ")
+_("hiscores") _("jukebox mode") _("start a playlist with this song!") _("open the playlist menu")
+_("show all songs") _("has dance") _("has vocals") _("has duet") _("has guitar")
+_("drums or keytar") _("full band")
+_("random order") _("sorted by song") _("sorted by artist") _("sorted by edition")
+_("sorted by genre") _("sorted by path") _("sorted by language") _("sorted by score")
+_("sort by most sung") _("sort by file time") _("sorted by creator")
+_("Play") _("Shuffle") _("View playlist") _("Clear playlist") _("Back")
+#endif
+
 class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel,
-                          private profiles::EntryHost, private playlist::ScreenHost {
+                          private profiles::EntryHost, private playlist::ScreenHost,
+                          private browser::PickerHost, private browser::Controls {
 	Game& game;
 	Songs& songs;
 	Database& database;
 	assets::Backgrounds& backgrounds;
 	SongPtr song;
 	MenuSettings menu;
+	TextRenderer renderer;
+	std::unique_ptr<browser::SongAccess> access;
 	rust::Box<menus::PanelScreen> view;
 
 	menus::Preferences& options() noexcept override { return menu; }
@@ -75,6 +92,27 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 		for (auto ch : text) bytes.push_back(ch);
 #endif
 		return bytes;
+	}
+
+	browser::PickerHost& picker_host() noexcept override { return *this; }
+	browser::PickerFrame browse() override {
+		if (!access) access = songs.makeAccess();
+		return {songs.editable(), *access, *this, game.getAudio(), catalog::locale(), profiles::resources()};
+	}
+	notegraph::Painter const& painter() const override { return renderer; }
+	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
+	bool assign_next() override {
+		auto& stage = dynamic_cast<ScreenSing&>(*game.getScreen("Sing"));
+		auto next = queue().take(0);
+		if (!next) return false;
+		stage.setSong(std::move(next));
+		return true;
+	}
+	void save_order() override { writeConfig(game, false); }
+	void logo(bool show) override { game.showLogo(show); }
+	void load_notes(SongPtr const& song) override {
+		if (!song) throw std::logic_error("No song to load");
+		loadSong(*song, library::LoadPass::Notes);
 	}
 
 	playlist::ScreenHost& playlist_host() noexcept override { return *this; }
@@ -129,7 +167,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	rust::Slice<devices::Route const> routes() const override { return game.getAudio().inputs().routes(); }
 
 	void open(bool reload) {
-		try { view->enter(*this, TextRenderer{}, portaudio::apis(), configLabels(), reload); }
+		try { view->enter(*this, renderer, portaudio::apis(), configLabels(), reload); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 
@@ -150,10 +188,14 @@ public:
 		try { view->navigate(*this, event); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
+	void prepare() override {
+		try { view->prepare(game.getAudio(), renderer); }
+		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
+	}
 	void draw() override {
 		std::optional<glutil::GLErrorChecker> check;
 		if (view->is_intro()) check.emplace("ScreenIntro::draw()");
-		try { view->draw(*this, TextRenderer{}, game.getWindow(), backgrounds); }
+		try { view->draw(*this, renderer, game.getWindow(), backgrounds); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 };

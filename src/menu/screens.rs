@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     audio::{PracticePanel, practice_panel},
+    browser::Picker,
     devices::{DeviceScreen, device_screen},
     graph::AssetResult,
     playlist,
@@ -20,6 +21,7 @@ pub enum PanelScreen {
     Audio(Box<DeviceScreen>),
     Folders(Box<FolderPicker>),
     Players(PlayerScreen),
+    Songs(Picker),
     Playlist {
         list: Box<playlist::List>,
         art: Box<playlist::Art>,
@@ -32,6 +34,7 @@ pub fn panel_screen(kind: ScreenKind, painter: &Painter) -> AssetResult<Box<Pane
             list: playlist::list(),
             art: playlist::art(),
         },
+        ScreenKind::Songs => PanelScreen::Songs(Picker::new()),
         ScreenKind::Intro => PanelScreen::Intro(super::intro()),
         ScreenKind::Practice => PanelScreen::Practice(practice_panel()),
         ScreenKind::AudioDevices => PanelScreen::Audio(device_screen(painter)?),
@@ -55,6 +58,9 @@ impl PanelScreen {
         reload: bool,
     ) -> AssetResult<()> {
         if reload {
+            if let Self::Songs(picker) = self {
+                return picker.art.reload(painter);
+            }
             if let Self::Playlist { art, .. } = self {
                 return art.reload(painter);
             }
@@ -87,6 +93,7 @@ impl PanelScreen {
                 panel.start(access.audio, painter, access.router)
             }
             Self::Playlist { list, art } => list.start(host.playlist_host(), art),
+            Self::Songs(picker) => picker.enter(host.picker_host(), painter),
             Self::Players(players) => players.enter(host.entry_host(), painter),
             Self::Audio(screen) => screen.open(painter, host.devices_panel(), discovery, labels),
             Self::Folders(picker) => picker.open(painter, host.options()),
@@ -98,6 +105,7 @@ impl PanelScreen {
             Self::Intro(intro) => intro.unbind(),
             Self::Practice(panel) => panel.leave(host.practice_access().router),
             Self::Playlist { list, art } => list.leave(host.playlist_host(), art)?,
+            Self::Songs(picker) => picker.close(),
             Self::Players(players) => players.leave(host.entry_host())?,
             Self::Audio(screen) => screen.clear(),
             Self::Folders(picker) => {
@@ -111,6 +119,7 @@ impl PanelScreen {
     pub fn key(&mut self, host: Pin<&mut PanelHost>, event: &ScreenInput<'_>) -> AssetResult<()> {
         match self {
             Self::Intro(intro) => intro.key(host.options(), event)?,
+            Self::Songs(picker) => picker.key(host.picker_host(), event)?,
             Self::Players(players) => players.key(host.entry_host(), event)?,
             Self::Practice(_) | Self::Playlist { .. } => {}
             Self::Audio(screen) => screen.active().key(host.devices_panel(), event)?,
@@ -134,8 +143,20 @@ impl PanelScreen {
             Self::Playlist { list, .. } => {
                 list.dispatch(host.playlist_host(), event.button, event.menu)?
             }
+            Self::Songs(picker) => picker.navigate(host.picker_host(), event)?,
             Self::Players(players) => players.navigate(host.entry_host(), event.button)?,
             Self::Folders(picker) => picker.control(host.options(), event.button)?,
+        }
+        Ok(())
+    }
+
+    pub fn prepare(
+        &mut self,
+        audio: &crate::devices::Session,
+        painter: &Painter,
+    ) -> AssetResult<()> {
+        if let Self::Songs(picker) = self {
+            picker.art.prepare_media(audio.output(), painter)?;
         }
         Ok(())
     }
@@ -166,6 +187,7 @@ impl PanelScreen {
             Self::Playlist { list, art } => {
                 list.draw(host.playlist_host(), art, painter, window, backgrounds)
             }
+            Self::Songs(picker) => picker.draw(host.picker_host(), painter, window),
             Self::Players(players) => players.draw(host.entry_host(), painter, window),
             Self::Audio(screen) => screen.paint(painter, window),
             Self::Folders(picker) => picker.paint(painter, window),

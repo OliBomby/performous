@@ -23,7 +23,8 @@ class Songs {
 	Songs(Database& database, std::string const& songlist = std::string());
 	/// updates filtered songlist
 	void update();
-	void preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output, browser::BrowserArt& art);
+	browser::Browser& editable() noexcept { return *m_collection.view; }
+	std::unique_ptr<browser::SongAccess> makeAccess();
 	/// reloads songlist
 	void reload();
 	/// array access
@@ -32,8 +33,6 @@ class Songs {
 	size_t size() const { return view().visible().size(); }
 	/// true if empty
 	bool empty() const { return view().visible().empty(); }
-	void control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output);
-	bool keyInput(browser::Screen& picker, desktop::ScreenInput const& event);
 	browser::Browser const& view() const { return *m_collection.view; }
 	/// Match the query with the active ICU collator.
 	void setFilter(rust::Str query);

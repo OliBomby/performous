@@ -74,7 +74,10 @@ pub mod ffi {
         #[namespace = "playlist"]
         #[cxx_name = "ScreenHost"]
         type PlaylistHost = crate::playlist::ffi::ScreenHost;
+        #[namespace = "browser"]
+        type PickerHost = crate::browser::ffi::PickerHost;
         type PanelHost;
+        fn picker_host(self: Pin<&mut PanelHost>) -> Pin<&mut PickerHost>;
         fn playlist_host(self: Pin<&mut PanelHost>) -> Pin<&mut PlaylistHost>;
         fn entry_host(self: Pin<&mut PanelHost>) -> Pin<&mut EntryHost>;
         fn options(self: Pin<&mut PanelHost>) -> Pin<&mut Preferences>;
@@ -215,6 +218,7 @@ pub mod ffi {
             host: Pin<&mut PanelHost>,
             event: &Navigation,
         ) -> Result<()>;
+        fn prepare(self: &mut PanelScreen, audio: &Session, painter: &Painter) -> Result<()>;
         fn is_intro(self: &PanelScreen) -> bool;
         fn draw(
             self: &mut PanelScreen,

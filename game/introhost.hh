@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace browser { struct PickerHost; }
 namespace assets { struct Backgrounds; }
 namespace playlist { struct ScreenHost; }
 namespace devices { struct Panel; struct Session; }
@@ -18,6 +19,7 @@ namespace menus {
 
 	struct PanelHost {
 		virtual ~PanelHost() = default;
+		virtual browser::PickerHost& picker_host() noexcept = 0;
 		virtual playlist::ScreenHost& playlist_host() noexcept = 0;
 		virtual Preferences& options() noexcept = 0;
 		virtual devices::Panel& devices_panel() noexcept = 0;

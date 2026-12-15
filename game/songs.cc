@@ -36,6 +36,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 	library::Store const& library_store() const noexcept override { return songs.progress().songs(); }
 
 	void prepare_filter(rust::Str query) override {
+		error.reset();
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
 	}
 
@@ -82,9 +83,8 @@ void Songs::update() {
 	m_collection.view->update(access);
 }
 
-void Songs::preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output, browser::BrowserArt& art) {
-	SongAccess access(*this);
-	m_collection.view->update_player(picker, access, host, output, art);
+std::unique_ptr<browser::SongAccess> Songs::makeAccess() {
+	return std::make_unique<SongAccess>(*this);
 }
 
 void Songs::setFilter(rust::Str query) {
@@ -95,16 +95,6 @@ void Songs::setFilter(rust::Str query) {
 void Songs::typeChange(SortChange diff) {
 	SongAccess access(*this);
 	m_collection.view->filter_kind(access, to_underlying(diff));
-}
-
-void Songs::control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output) {
-	SongAccess access(*this);
-	m_collection.view->dispatch(picker, access, host, output, event.button, event.menu);
-}
-
-bool Songs::keyInput(browser::Screen& picker, desktop::ScreenInput const& event) {
-	SongAccess access(*this);
-	return m_collection.view->key_input(picker, access, event);
 }
 
 void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {

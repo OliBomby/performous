@@ -7,6 +7,8 @@ mod cycle;
 mod input;
 mod layout;
 mod paint;
+mod picker;
+pub(crate) use picker::Picker;
 mod preview;
 mod prompts;
 mod view;
@@ -250,6 +252,14 @@ pub mod ffi {
         action: Action,
         amount: i32,
     }
+    struct PickerFrame<'a> {
+        songs: &'a mut Browser,
+        access: Pin<&'a mut SongAccess>,
+        controls: Pin<&'a mut Controls>,
+        audio: &'a Session,
+        locale: &'a Text,
+        resources: &'a Resources,
+    }
     // The browser lock pins these sources for the entire draw. Holding
     // references avoids making a native call for each cover or beat.
     struct Frame<'a> {
@@ -264,6 +274,10 @@ pub mod ffi {
     // update_player borrows the pinned chart mutably, with no row references
     // live. Controls never re-enters the borrowed browser or picker.
     unsafe extern "C++" {
+        // The view, ICU search state and game controls are disjoint.
+        // No callback takes the browser lock again while the frame is live.
+        type PickerHost;
+        fn browse(self: Pin<&mut PickerHost>) -> Result<PickerFrame<'_>>;
         type Controls;
         fn queue(self: &Controls) -> &Queue;
         fn load_error(self: Pin<&mut Controls>) -> Result<()>;
@@ -283,27 +297,11 @@ pub mod ffi {
     extern "Rust" {
         type BrowserArt;
         fn browser_art() -> Box<BrowserArt>;
-        fn reload(self: &mut BrowserArt, painter: &Painter) -> Result<()>;
         fn replace_preview(self: &mut BrowserArt, song: SharedPtr<Chart>);
         fn close(self: &mut BrowserArt, picker: &mut Screen);
         type Screen;
         fn screen() -> Box<Screen>;
-        fn open(
-            self: &mut Screen,
-            audio: &Session,
-            painter: &Painter,
-            art: &mut BrowserArt,
-        ) -> Result<()>;
         fn enter(self: &mut Screen, labels: Labels);
-        fn search(self: &Screen) -> &str;
-        fn prepare_media(self: &mut BrowserArt, output: &Output, painter: &Painter) -> Result<()>;
-        fn paint(
-            self: &mut Screen,
-            frame: &Frame,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            art: &mut BrowserArt,
-        ) -> Result<()>;
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
