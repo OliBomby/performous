@@ -120,3 +120,66 @@ fn matrices_match_original_glm_across_ten_thousand_projections() {
     }
     assert_eq!(hash, 0x8a11a4265942ecdc);
 }
+
+#[test]
+fn desktop_gl_context_keeps_attribute_order_and_undefined_axes() {
+    use performous_core::display::{context, window_placement};
+    let setup = context(false);
+    assert_eq!(setup.flags, 0x2a);
+    assert_eq!(context(true).flags, 0x202a);
+    assert_eq!(
+        (setup.min_width, setup.min_height, setup.version),
+        (640, 360, 33)
+    );
+    assert_eq!(
+        setup
+            .attributes
+            .iter()
+            .map(|a| (a.id, a.value))
+            .collect::<Vec<_>>(),
+        [
+            (15, 1),
+            (17, 3),
+            (18, 3),
+            (21, 1),
+            (24, 1),
+            (0, 8),
+            (1, 8),
+            (2, 8),
+            (3, 8),
+            (4, 32),
+            (6, 24),
+            (5, 1)
+        ]
+    );
+    assert_eq!(setup.attributes[4].label, "SDL_GL_CONTEXT_RELEASE_BEHAVIOR");
+    let display = [rect(0, 0, 1920, 1080)];
+    let placed = window_placement(&display, rect(0, 10, 640, 360)).unwrap();
+    assert_eq!(placed.window, rect(0x1fff0000, 10, 640, 360));
+    let placed = window_placement(&display, rect(12, 0, 640, 360)).unwrap();
+    assert_eq!(placed.window, rect(12, 0x1fff0000, 640, 360));
+}
+
+#[test]
+fn anaglyph_eyes_sample_the_full_flipped_buffer_with_quarter_height_offsets() {
+    use performous_core::display::composite_eye;
+    for (mode, right) in [(0, false), (0, true), (1, false), (1, true)] {
+        let eye = composite_eye(
+            mode,
+            right,
+            Extent {
+                width: 1279.,
+                height: 1438.,
+            },
+        );
+        let h = 1.0_f32 / (1279.0_f32 / 1438.0_f32);
+        let y = if right { -0.25 * h } else { 0.25 * h } - 0.5 * h;
+        assert_eq!(eye.additive, right);
+        assert_eq!(eye.matrix.values, channels(mode, right).values);
+        let v = eye.quad.vertices;
+        assert_eq!(v[0].position, [-0.5, y, 0.]);
+        assert_eq!(v[3].position, [0.5, y + h, 0.]);
+        assert_eq!(v.map(|p| p.uv), [[0., 1.], [1., 1.], [0., 0.], [1., 0.]]);
+        assert!(!eye.quad.repeating);
+    }
+}

@@ -26,54 +26,39 @@ namespace {
 	float s_width;
 	float s_height;
 
-	std::string GetSDLGLattrName(SDL_GLattr attr) {
-		switch (attr) {
-			case SDL_GL_RED_SIZE: return "SDL_GL_RED_SIZE";
-			case SDL_GL_GREEN_SIZE: return "SDL_GL_GREEN_SIZE";
-			case SDL_GL_BLUE_SIZE: return "SDL_GL_BLUE_SIZE";
-			case SDL_GL_ALPHA_SIZE: return "SDL_GL_ALPHA_SIZE";
-			case SDL_GL_BUFFER_SIZE: return "SDL_GL_BUFFER_SIZE";
-			case SDL_GL_DOUBLEBUFFER: return "SDL_GL_DOUBLEBUFFER";
-			case SDL_GL_DEPTH_SIZE: return "SDL_GL_DEPTH_SIZE";
-			case SDL_GL_STENCIL_SIZE: return "SDL_GL_STENCIL_SIZE";
-			case SDL_GL_ACCUM_RED_SIZE: return "SDL_GL_ACCUM_RED_SIZE";
-			case SDL_GL_ACCUM_GREEN_SIZE: return "SDL_GL_ACCUM_GREEN_SIZE";
-			case SDL_GL_ACCUM_BLUE_SIZE: return "SDL_GL_ACCUM_BLUE_SIZE";
-			case SDL_GL_ACCUM_ALPHA_SIZE: return "SDL_GL_ACCUM_ALPHA_SIZE";
-			case SDL_GL_STEREO: return "SDL_GL_STEREO";
-			case SDL_GL_MULTISAMPLEBUFFERS: return "SDL_GL_MULTISAMPLEBUFFERS";
-			case SDL_GL_MULTISAMPLESAMPLES: return "SDL_GL_MULTISAMPLESAMPLES";
-			case SDL_GL_ACCELERATED_VISUAL: return "SDL_GL_ACCELERATED_VISUAL";
-			case SDL_GL_CONTEXT_MAJOR_VERSION: return "SDL_GL_CONTEXT_MAJOR_VERSION";
-			case SDL_GL_CONTEXT_MINOR_VERSION: return "SDL_GL_CONTEXT_MINOR_VERSION";
-			case SDL_GL_CONTEXT_EGL: return "SDL_GL_CONTEXT_EGL";
-			case SDL_GL_CONTEXT_FLAGS: return "SDL_GL_CONTEXT_FLAGS";
-			case SDL_GL_CONTEXT_PROFILE_MASK: return "SDL_GL_CONTEXT_PROFILE_MASK";
-			case SDL_GL_SHARE_WITH_CURRENT_CONTEXT: return "SDL_GL_SHARE_WITH_CURRENT_CONTEXT";
-			case SDL_GL_FRAMEBUFFER_SRGB_CAPABLE: return "SDL_GL_FRAMEBUFFER_SRGB_CAPABLE";
-			case SDL_GL_CONTEXT_RELEASE_BEHAVIOR: return "SDL_GL_CONTEXT_RELEASE_BEHAVIOR";
-			case SDL_GL_CONTEXT_RESET_NOTIFICATION: return "SDL_GL_CONTEXT_RESET_NOTIFICATION";
-			case SDL_GL_CONTEXT_NO_ERROR: return "SDL_GL_CONTEXT_NO_ERROR";
-			default: return "Unknown SDL_GLattr";
-		}
-	}
+	// Check the SDL2 constants used in display::context and window_placement.
+	static_assert(SDL_GL_ACCELERATED_VISUAL == 15 && SDL_GL_CONTEXT_MAJOR_VERSION == 17 && SDL_GL_CONTEXT_MINOR_VERSION == 18);
+	static_assert(SDL_GL_CONTEXT_PROFILE_MASK == 21 && SDL_GL_CONTEXT_PROFILE_CORE == 1);
+	static_assert(SDL_GL_CONTEXT_RELEASE_BEHAVIOR == 24 && SDL_GL_CONTEXT_RELEASE_BEHAVIOR_FLUSH == 1);
+	static_assert(SDL_GL_RED_SIZE == 0 && SDL_GL_GREEN_SIZE == 1 && SDL_GL_BLUE_SIZE == 2 && SDL_GL_ALPHA_SIZE == 3);
+	static_assert(SDL_GL_BUFFER_SIZE == 4 && SDL_GL_DOUBLEBUFFER == 5 && SDL_GL_DEPTH_SIZE == 6);
+	static_assert(SDL_WINDOW_OPENGL == 2 && SDL_WINDOW_HIDDEN == 8 && SDL_WINDOW_RESIZABLE == 32);
+	static_assert(SDL_WINDOW_ALLOW_HIGHDPI == 0x2000 && SDL_WINDOWPOS_UNDEFINED == 0x1fff0000);
 
-	/// Attempt to set attribute and report errors.
-	/// Tests for success when destoryed.
-	struct GLattrSetter {
-		GLattrSetter(SDL_GLattr attr, int value): m_attr(attr), m_value(value) {
-			if (SDL_GL_SetAttribute(attr, value)) SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}", GetSDLGLattrName(m_attr));
+	struct GLAttributes {
+		display::Context const& setup;
+		explicit GLAttributes(display::Context const& request): setup(request) {
+			for (auto const& attr: setup.attributes)
+				if (SDL_GL_SetAttribute(static_cast<SDL_GLattr>(attr.id), attr.value))
+					SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}", std::string(attr.label));
 		}
-		~GLattrSetter() {
-			int value;
-			SDL_GL_GetAttribute(m_attr, &value);
-			if (value != m_value) {
-				SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}. Value requested={}, Value received={}", GetSDLGLattrName(m_attr), m_value, value);
+		~GLAttributes() {
+			// Check after context creation, in reverse order as before.
+			for (auto it = setup.attributes.rbegin(); it != setup.attributes.rend(); ++it) {
+				int value = 0;
+				if (SDL_GL_GetAttribute(static_cast<SDL_GLattr>(it->id), &value) || value != it->value)
+					SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}. Value requested={}, Value received={}", std::string(it->label), it->value, value);
 			}
 		}
-		SDL_GLattr m_attr;
-		int m_value;
 	};
+
+	std::pair<int, int> nativeSize(SDL_Window* window) {
+		int width, height;
+		if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE))
+			SDL_GetWindowSize(window, &width, &height);
+		else SDL_GL_GetDrawableSize(window, &width, &height);
+		return {width, height};
+	}
 }
 
 float screenW() { return s_width; }
@@ -86,27 +71,12 @@ Window::Window()
 
 void Window::start() {
 	SDL_JoystickEventState(SDL_ENABLE);
-	{ // Setup GL attributes for context creation
+	bool highDpi = config["graphic/highdpi"].b();
+	auto setup = display::context(highDpi);
+	{
 		SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", "0", SDL_HINT_DEFAULT);
-		GLattrSetter attr_hw(SDL_GL_ACCELERATED_VISUAL, 1);
-		GLattrSetter attr_glmaj(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-		GLattrSetter attr_glmin(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-		GLattrSetter attr_glprof(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-		GLattrSetter attr_flush(SDL_GL_CONTEXT_RELEASE_BEHAVIOR, SDL_GL_CONTEXT_RELEASE_BEHAVIOR_FLUSH);
-		GLattrSetter attr_r(SDL_GL_RED_SIZE, 8);
-		GLattrSetter attr_g(SDL_GL_GREEN_SIZE, 8);
-		GLattrSetter attr_b(SDL_GL_BLUE_SIZE, 8);
-		GLattrSetter attr_a(SDL_GL_ALPHA_SIZE, 8);
-		GLattrSetter attr_buf(SDL_GL_BUFFER_SIZE, 32);
-		GLattrSetter attr_d(SDL_GL_DEPTH_SIZE, 24);
-		GLattrSetter attr_db(SDL_GL_DOUBLEBUFFER, 1);
-		Uint32 flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL;
-		if (config["graphic/highdpi"].b()) {
-			flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-		}
-		else {
-			SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", "1", SDL_HINT_OVERRIDE);
-		}
+		GLAttributes attributes(setup);
+		if (!highDpi) SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", "1", SDL_HINT_OVERRIDE);
 		int width = config["graphic/window_width"].i();
 		int height = config["graphic/window_height"].i();
 		int windowPosX = config["graphic/window_pos_x"].i();
@@ -122,29 +92,27 @@ void Window::start() {
 				throw std::runtime_error(std::string("video/error: SDL_GetDisplayBounds failed: ") + SDL_GetError());
 			displays.push_back({bounds.x, bounds.y, bounds.w, bounds.h});
 		}
-		auto placement = display::place({displays.data(), displays.size()}, {windowPosX, windowPosY, width, height});
+		auto placement = display::window_placement({displays.data(), displays.size()}, {windowPosX, windowPosY, width, height});
 		auto win = placement.window;
 		if (placement.moved)
 			SpdLogger::info(LogSystem::OPENGL, "Previous window position outside of current display set-up; resetting origin to: {},{}", placement.origin_x, placement.origin_y);
 		if (placement.resized)
 			SpdLogger::info(LogSystem::OPENGL, "Previous window size larger than current display set-up; resetting to: {}x{}", win.width, win.height);
-		if (!win.x) win.x = SDL_WINDOWPOS_UNDEFINED;
-		if (!win.y) win.y = SDL_WINDOWPOS_UNDEFINED;
 		SpdLogger::notice(LogSystem::OPENGL, "Creating window, dimensions={}x{} on screen coordinates={},{}", win.width, win.height, win.x, win.y);
-		screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, win.x, win.y, win.width, win.height, flags));
+		screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, win.x, win.y, win.width, win.height, setup.flags));
 		if (!screen) {
 			throw std::runtime_error(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
 		}
 		m_shaderManager = std::make_unique<ShaderManager>();
 		glContext.reset(SDL_GL_CreateContext(screen.get()));
 		if (glContext == nullptr) throw std::runtime_error(std::string("SDL_GL_CreateContext failed with error: ") + SDL_GetError());
-		if (epoxy_gl_version() < 33) throw std::runtime_error("Performous needs at least OpenGL 3.3+ Core profile to run.");
+		if (epoxy_gl_version() < setup.version) throw std::runtime_error("Performous needs at least OpenGL 3.3+ Core profile to run.");
 		glutil::GLErrorChecker error("Initializing buffers");
 		{
 			initBuffers();
 		}
 	}
-	SDL_SetWindowMinimumSize(screen.get(), 640, 360);
+	SDL_SetWindowMinimumSize(screen.get(), setup.min_width, setup.min_height);
 	SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
 	// Dump some OpenGL info
 	std::string glVendor{reinterpret_cast<const char*>(glGetString(GL_VENDOR))};
@@ -298,16 +266,14 @@ void Window::render(Game &game, std::function<void (void)> drawFunc) {
 	updateStereo(0.0f);  // Disable stereo mode while we composite
 	glerror.check("FBO->FB setup");
 	for (int num = 0; num < 2; ++num) {
-		auto matrix = display::channels(type, num == 1);
-		ColorTrans c(window, matrix);
-		Dimensions dim = Dimensions(getFBO().width() / getFBO().height()).fixedWidth(1.0f);
-		dim.center((num == 0 ? 0.25f : -0.25f) * dim.h());
-		if (num == 1) {
+		auto eye = display::composite_eye(type, num == 1, {getFBO().width(), getFBO().height()});
+		ColorTrans c(window, eye.matrix);
+		if (eye.additive) {
 			// Right eye blends over the left eye
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
 		}
-		getFBO().getTexture().draw(window, dim, TexCoords(0.0f, 1.0f, 1.0f, 0));
+		getFBO().getTexture().drawQuad(window, eye.quad);
 	}
 }
 
@@ -323,12 +289,7 @@ void Window::view(unsigned num) {
 	glerror.check("setup");
 	shader("color").bind();
 	// Setup views (with black bars for cropping)
-	int nativeW;
-	int nativeH;
-	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
-		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
-	}
-	else { SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH); }
+	auto [nativeW, nativeH] = nativeSize(screen.get());
 	auto views = display::viewports(nativeW, nativeH, {s_width, s_height}, num != 0);
 	s_width = views.canvas.width;
 	s_height = views.canvas.height;
@@ -397,14 +358,7 @@ void Window::resize() {
 		SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
 	}
 	// Get actual resolution
-	int nativeW, nativeH;
-
-	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
-		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
-	}
-	else {
-		SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH);
-	}
+	auto [nativeW, nativeH] = nativeSize(screen.get());
 	auto canvas = display::drawable(nativeW, nativeH);
 	s_width = canvas.width;
 	s_height = canvas.height;
@@ -420,14 +374,7 @@ void Window::resize() {
 }
 
 void Window::screenshot() {
-	int nativeW;
-	int nativeH;
-	if (SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE)) {
-		SDL_GetWindowSize(screen.get(), &nativeW, &nativeH);
-	}
-	else {
-		SDL_GL_GetDrawableSize(screen.get(), &nativeW, &nativeH);
-	}
+	auto [nativeW, nativeH] = nativeSize(screen.get());
 	auto pixels = images::screenshot_buffer(nativeW, nativeH);
 	glReadPixels(0, 0, nativeW, nativeH, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 	auto path = images::save_screenshot(assets::bytes(PathCache::getHomeDir().u8string()),

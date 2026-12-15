@@ -1,5 +1,7 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
+mod context;
+pub use context::{composite_eye, context, window_placement};
 mod window;
 pub use window::window_state;
 mod transforms;
@@ -15,6 +17,33 @@ use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "display")]
 pub mod ffi {
+    extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Quad = crate::textures::ffi::Quad;
+    }
+
+    #[derive(Debug, Copy, Clone)]
+    struct GlAttribute {
+        id: u32,
+        value: i32,
+        label: &'static str,
+    }
+
+    struct Context {
+        attributes: [GlAttribute; 12],
+        flags: u32,
+        min_width: i32,
+        min_height: i32,
+        version: i32,
+    }
+
+    struct Eye {
+        matrix: Matrix,
+        quad: Quad,
+        additive: bool,
+    }
+
     #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
     struct Rect {
         x: i32,
@@ -146,7 +175,8 @@ pub mod ffi {
         fn window_state() -> WindowState;
         fn event(self: &mut WindowState, id: u8, mac: bool) -> WindowAction;
         fn resize(self: &mut WindowState, fullscreen: bool) -> Resize;
-        fn place(monitors: &[Rect], requested: Rect) -> Result<Placement>;
+        fn context(high_dpi: bool) -> Context;
+        fn window_placement(monitors: &[Rect], requested: Rect) -> Result<Placement>;
         fn drawable(width: i32, height: i32) -> Extent;
         fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;
         fn stereo(
@@ -156,7 +186,7 @@ pub mod ffi {
             fullscreen: bool,
             warned: &mut bool,
         ) -> Stereo;
-        fn channels(mode: u32, right: bool) -> Matrix;
+        fn composite_eye(mode: u32, right: bool, buffer: Extent) -> Eye;
         fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix;
         fn separation(enabled: bool, percent: f32) -> f32;
         fn background(separation: f32) -> Matrix;

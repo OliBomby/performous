@@ -89,8 +89,8 @@ template <GLenum Type> class OpenGLTexture {
 	void draw(Window&, Dimensions const& dim, TexCoords const& tex, std::array<float, 9> const& matrix) const;
 	/// draw a subsection of the orig dimensions, cropping by tex
 	void drawCropped(Window&, Dimensions const& orig, TexCoords const& tex) const;
-  private:
 	void drawQuad(Window& window, textures::Quad const& quad) const;
+  private:
 	GLuint m_id;
 	mutable GLint m_wrap = 0;
 };
