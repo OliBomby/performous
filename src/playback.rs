@@ -14,11 +14,12 @@ mod stems;
 mod tempo;
 use queue::{Music, Queue, music, queue};
 pub use singers::{Singers, singers};
+use singers::{mic_color, mic_names};
 use stems::open_audio;
 pub(crate) use stems::read_music;
 mod video;
-use crate::audio::{Microphone, Worker, worker};
-use crate::vocals::{Session, new_session, note_to_frequency};
+use crate::audio::Microphone;
+use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
 use decoder::track_gain;
 pub use decoder::{Gain, GainSource, Timeline, gain, seek_timestamp, timeline, timestamp_mode};
@@ -177,8 +178,6 @@ pub mod ffi {
         #[namespace = "devices"]
         type Route = crate::devices::ffi::Route;
         include!("performous-core/src/vocals.rs.h");
-        #[namespace = "vocals"]
-        type Reading = crate::vocals::ffi::Reading;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
@@ -207,26 +206,22 @@ pub mod ffi {
     }
     #[namespace = "vocals"]
     extern "Rust" {
-        type Session;
-        fn new_session() -> Box<Session>;
         #[derive(ExternType)]
         type Singers;
         fn singers() -> Box<Singers>;
         fn clear(self: &mut Singers);
-        fn join(
+        fn start_scoring(
             self: &mut Singers,
-            session: &mut Session,
+            inputs: &Inputs,
             vocals: &mut VocalParts,
-            part: u16,
-            color: StarColor,
-        ) -> f64;
-        fn present(self: &mut Singers, session: &Session, vocals: &mut VocalParts);
+            selected: &[u16],
+            output: &Output,
+        ) -> Result<()>;
+        fn update_scoring(self: &mut Singers, vocals: &mut VocalParts, finish: bool);
         fn wave_order(self: &Singers) -> &[usize];
         fn wave(self: &Singers, player: usize) -> &Wave;
         fn prepare_scores(self: &mut Singers, name: &str, position: SingerPosition);
         fn score_rows(self: &Singers) -> &[ScoreRow];
-        fn record(self: &Session, readings: &[Reading], difficulty: u32);
-        fn delay(self: &Session, position: f64) -> f64;
     }
     #[namespace = "microphone"]
     extern "Rust" {
@@ -252,11 +247,8 @@ pub mod ffi {
         type Microphone;
         fn practice(self: &Microphone, index: usize, frame: &mut Practice);
 
-        type Worker;
-        fn worker() -> Box<Worker>;
-        fn listen(self: &mut Worker, mic: &Microphone, tuning: f64);
-        fn start(self: &mut Worker, session: &Session, output: &Output) -> Result<()>;
-        fn stop(self: &mut Worker) -> bool;
+        fn mic_names() -> Vec<String>;
+        fn mic_color(name: &str) -> StarColor;
     }
     // SAFETY: noexcept, accepts and returns only a scalar. The legacy game
     // shares its C random number sequence across audio and visual effects.

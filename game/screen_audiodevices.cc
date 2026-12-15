@@ -4,7 +4,6 @@
 #include "configuration.hh"
 #include "controllers.hh"
 #include "log.hh"
-#include "microphones.hh"
 #include "platform.hh"
 #include "theme.hh"
 #include "i18n.hh"
@@ -12,6 +11,7 @@
 #include "graphic/color_trans.hh"
 
 #include "performous-core/src/menu.rs.h"
+#include <unordered_set>
 
 int getBackend() {
 	static std::string selectedBackend = Audio::backendConfig().getValue();
@@ -32,8 +32,11 @@ void ScreenAudioDevices::enter() {
 	m_theme = std::make_unique<ThemeAudioDevices>();
 	PaHostApiTypeId backend = PaHostApiTypeId(bend);
 	portaudio::AudioDevices ads(backend);
+	// The native hash iteration order determines the columns on this platform.
+	std::unordered_set<std::string> order;
+	for (auto const& name: microphone::mic_names()) order.emplace(std::string(name));
 	rust::Vec<rust::String> colors;
-	for (auto const& color: getMicrophoneConfig()) colors.emplace_back(color.first);
+	for (auto const& name: order) colors.emplace_back(name);
 	m_assignment = devices::assignment(std::move(ads.devices), std::move(colors));
 	if (m_assignment->grid().rows.empty()) {
 		getGame().dialog(_("No audio devices found!"));
@@ -95,7 +98,8 @@ void ScreenAudioDevices::draw() {
 	}
 	for (auto const& channel: grid.channels) {
 		auto& icon = channel.output ? *m_pdev_icon : *m_mic_icon;
-		ColorTrans c(window, getMicrophoneColor(std::string(channel.name)));
+		auto tint = microphone::mic_color(channel.name);
+		ColorTrans c(window, Color(tint.r, tint.g, tint.b, tint.a));
 		icon.dimensions.middle(channel.x).center(channel.y);
 		icon.draw(window);
 		if (channel.selected)

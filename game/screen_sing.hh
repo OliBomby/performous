@@ -17,7 +17,6 @@
 class Audio;
 class Backgrounds;
 class Database;
-class Engine;
 class InstrumentGraph;
 class LayoutSinger;
 class Song;
@@ -76,7 +75,6 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_pause_icon;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
-	std::unique_ptr<Engine> m_engine;
 	std::vector<std::unique_ptr<LayoutSinger>> m_layout_singer;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	Dimensions m_menuDimensions;

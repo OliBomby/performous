@@ -13,6 +13,59 @@ use crate::vocals::{
     ffi::{Feedback, StarColor, Updates},
 };
 
+const PALETTE: [(&str, [f32; 3]); 11] = [
+    ("blue", [0., 43.75 / 255., 1.]),
+    ("red", [1., 0., 0.]),
+    ("green", [0., 1., 0.]),
+    ("yellow", [1., 1., 0.]),
+    ("fuchsia", [1., 0.06, 127. / 255.]),
+    ("orange", [1., 52. / 255., 0.]),
+    ("purple", [63. / 255., 0., 1.]),
+    ("aqua", [0., 1., 1.]),
+    ("white", [1.; 3]),
+    ("gray", [24. / 255.; 3]),
+    ("black", [3. / 255.; 3]),
+];
+
+pub(super) fn mic_names() -> Vec<String> {
+    PALETTE.iter().map(|(name, _)| (*name).into()).collect()
+}
+
+pub(super) fn mic_color(name: &str) -> StarColor {
+    let [r, g, b] = PALETTE
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map_or([0.5; 3], |(_, color)| *color);
+    StarColor { r, g, b, a: 1. }
+}
+
+struct Live {
+    session: Box<Session>,
+    worker: crate::audio::Worker,
+}
+
+impl Live {
+    fn stop(&mut self) {
+        if !self.worker.stop() {
+            use crate::logging::{
+                ffi::{Level, System},
+                record,
+            };
+            record(
+                System::SINGING,
+                Level::Error,
+                b"Singing engine stopped unexpectedly",
+            );
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 struct Player {
     part: usize,
     wave: Wave,
@@ -28,6 +81,7 @@ impl Player {
 
 #[derive(Default)]
 pub struct Singers {
+    live: Option<Live>,
     players: Vec<Player>,
     order: Vec<usize>,
     rows: Vec<ScoreRow>,
@@ -39,7 +93,51 @@ pub fn singers() -> Box<Singers> {
 }
 
 impl Singers {
+    pub fn start_scoring(
+        &mut self,
+        inputs: &super::Inputs,
+        vocals: &mut VocalParts,
+        selected: &[u16],
+        output: &super::Output,
+    ) -> std::io::Result<()> {
+        if inputs.count() != selected.len() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Engine requires the same number of vocal tracks as there are analyzers.",
+            ));
+        }
+        self.clear();
+        let mut live = Live {
+            session: crate::vocals::new_session(),
+            worker: crate::audio::Worker::default(),
+        };
+        for (i, &part) in selected.iter().enumerate() {
+            let tuning = self.join(&mut live.session, vocals, part, mic_color(inputs.name(i)));
+            live.worker.listen(inputs.mic(i), tuning);
+        }
+        live.worker.start(&live.session, output)?;
+        self.live = Some(live);
+        Ok(())
+    }
+
+    /// The render thread owns every pitch history, highlight and wave.
+    /// On the last frame join the worker before draining the final ticks.
+    pub fn update_scoring(&mut self, vocals: &mut VocalParts, finish: bool) {
+        let Some(live) = &mut self.live else {
+            return;
+        };
+        if finish {
+            live.stop();
+        }
+        live.session.receive(&mut self.updates);
+        if finish {
+            self.live = None;
+        }
+        self.apply_updates(vocals);
+    }
+
     pub fn clear(&mut self) {
+        self.live = None;
         self.players.clear();
         self.order.clear();
         self.rows.clear();
@@ -78,6 +176,10 @@ impl Singers {
 
     pub fn present(&mut self, session: &Session, vocals: &mut VocalParts) {
         session.receive(&mut self.updates);
+        self.apply_updates(vocals);
+    }
+
+    fn apply_updates(&mut self, vocals: &mut VocalParts) {
         let mut begin = 0;
         for frame in &self.updates.frames {
             let player = &mut self.players[frame.player];
@@ -247,5 +349,83 @@ mod tests {
         assert_eq!(players.wave_order(), [0, 1]);
         players.clear();
         assert!(players.wave_order().is_empty());
+    }
+
+    #[test]
+    fn assignment_must_match_mics_and_restart_replaces_the_session() {
+        use crate::devices::ffi::{Mic, Routing};
+        use crate::playback::{capture, inputs, output};
+        let mut inputs = inputs();
+        inputs
+            .connect(
+                &mut capture(2),
+                0,
+                48000.,
+                &Routing {
+                    playback: false,
+                    mics: ["blue", "custom"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(channel, name)| Mic {
+                            channel,
+                            name: name.into(),
+                        })
+                        .collect(),
+                },
+            )
+            .unwrap();
+        let mut parts = vocal_parts(0);
+        parts.insert(vocal_part("A", "Lead"));
+        parts.insert(vocal_part("B", "Second"));
+        let output = output();
+        let mut singers = singers();
+        assert!(
+            singers
+                .start_scoring(&inputs, &mut parts, &[0], &output)
+                .is_err()
+        );
+        assert!(singers.wave_order().is_empty());
+        for selected in [[1, 0], [0, 0]] {
+            singers
+                .start_scoring(&inputs, &mut parts, &selected, &output)
+                .unwrap();
+            assert_eq!(singers.wave_order(), [0, 1]);
+            assert_eq!(singers.wave(0).color, mic_color("blue"));
+            assert_eq!(singers.wave(1).color, mic_color("custom"));
+            assert_eq!(
+                singers.wave(0).name,
+                if selected[0] == 1 { "Second" } else { "Lead" }
+            );
+            singers.update_scoring(&mut parts, false);
+            singers.update_scoring(&mut parts, true);
+            assert!(singers.live.is_none());
+            singers.update_scoring(&mut parts, true);
+        }
+        singers
+            .start_scoring(&inputs, &mut parts, &[1, 0], &output)
+            .unwrap();
+        singers.clear();
+        assert!(singers.live.is_none());
+        assert!(singers.wave_order().is_empty());
+    }
+
+    #[test]
+    fn microphone_palette_has_all_native_names_and_default_color() {
+        assert_eq!(
+            mic_names(),
+            [
+                "blue", "red", "green", "yellow", "fuchsia", "orange", "purple", "aqua", "white",
+                "gray", "black"
+            ]
+        );
+        for (name, [r, g, b]) in [
+            ("blue", [0., 43.75 / 255., 1.]),
+            ("red", [1., 0., 0.]),
+            ("white", [1.; 3]),
+            ("black", [3. / 255.; 3]),
+            ("unknown", [0.5; 3]),
+        ] {
+            assert_eq!(mic_color(name), StarColor { r, g, b, a: 1. });
+        }
     }
 }

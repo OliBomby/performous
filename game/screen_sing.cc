@@ -4,14 +4,12 @@
 #include "dancegraph.hh"
 #include "assets.hh"
 #include "database.hh"
-#include "engine.hh"
 #include "fs.hh"
 #include "graphic/glutil.hh"
 #include "guitargraph.hh"
 #include "i18n.hh"
 #include "layout_singer.hh"
 #include "menu.hh"
-#include "microphones.hh"
 #include "platform.hh"
 #include "screen_players.hh"
 #include "util.hh"
@@ -95,7 +93,6 @@ void ScreenSing::prepareVoicesMenu() {
 }
 
 void ScreenSing::setupVocals() {
-	m_engine.reset();
 	m_database.cur->clear();
 	auto voices = m_stage->start_parts(m_song->chart.vocals);
 	if (!voices.visible.empty()) {
@@ -110,7 +107,8 @@ void ScreenSing::setupVocals() {
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
 		if (m_audio.inputs().count() != 0) {
 			auto selected = rust::Slice<std::uint16_t const>(voices.selected.data(), voices.selected.size());
-			m_engine = std::make_unique<Engine>(m_audio, m_song->chart.vocals, selected, m_database);
+			m_database.scores->clear();
+			m_database.cur->start_scoring(m_audio.inputs(), m_song->chart.vocals, selected, m_audio.output());
 		}
 	}
 	createPauseMenu();
@@ -149,9 +147,8 @@ void ScreenSing::reloadGL() {
 
 void ScreenSing::exit() {
 	getGame().controllers.enableEvents(false);
-	m_engine.reset();
-	m_score_window.reset();
 	m_database.cur->clear();
+	m_score_window.reset();
 	m_instruments.clear();
 	m_layout_singer.clear();
 	m_help.reset();
@@ -225,7 +222,7 @@ sing::Playback ScreenSing::playback(double time) const {
 }
 
 void ScreenSing::grade() {
-	if (m_engine) { m_engine->kill(); m_engine->present(); }
+	m_database.cur->update_scoring(m_song->chart.vocals, true);
 	m_database.scores->slide_in();
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
 }
@@ -394,7 +391,7 @@ void ScreenSing::draw() {
 
 	instrumentLayout(time);
 
-	if (m_engine && !m_score_window) m_engine->present();
+	if (!m_score_window) m_database.cur->update_scoring(m_song->chart.vocals, false);
 	for (std::size_t i = 0; i < m_layout_singer.size(); ++i) {
 		auto position = sing::singer_position(i, m_layout_singer.size(), !m_instruments.empty());
 		m_layout_singer[i]->draw(window, time, position);
@@ -457,7 +454,8 @@ void ScreenSing::drawMenu() {
 		[&](std::size_t i, float x, float y) {
 			auto player = rows[i].player;
 			if (player >= inputs.count()) return;
-			ColorTrans color(window, getMicrophoneColor(std::string(inputs.name(player))));
+			auto tint = microphone::mic_color(inputs.name(player));
+			ColorTrans color(window, Color(tint.r, tint.g, tint.b, tint.a));
 			m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
 			m_player_icon->draw(window);
 		});

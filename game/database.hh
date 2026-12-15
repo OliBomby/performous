@@ -25,7 +25,6 @@ public:
 	friend class ScoreWindow;
 	friend class LayoutSinger;
 	friend class NoteGraph;
-	friend class Engine;
 private: // will be bypassed by above friend declaration
 	// The singing and player selection screens share the final results.
 	rust::Box<vocals::Singers> cur = vocals::singers();
