@@ -11,7 +11,7 @@ use std::{
 };
 
 /// Both the playlist and singing screen can continue without video input.
-pub(crate) fn camera_available(result: Result<bool, cxx::Exception>) -> bool {
+pub(crate) fn camera_available(result: Result<bool, impl std::fmt::Display>) -> bool {
     result.unwrap_or_else(|error| {
         logging::record(
             System::WEBCAM,

@@ -6,6 +6,7 @@
 #include <memory>
 #include <random>
 
+namespace settings { struct Registry; }
 namespace playlist {
 	// Keep the platform's shuffle algorithm and random engine. Rust lends
 	// the queue exclusively while the permutation is applied.
@@ -22,13 +23,12 @@ namespace playlist {
 		virtual ~ScreenHost() = default;
 		virtual void progress(rust::Str, float) = 0;
 		virtual bool camera() = 0;
-		virtual bool autoplay() const = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual Queue const& queue() const noexcept = 0;
 		virtual void graphics() = 0;
 		virtual void release_theme() noexcept = 0;
 		virtual void release_sources() noexcept = 0;
 		virtual double duration(std::shared_ptr<Song> const&) const = 0;
-		virtual std::uint32_t timeout() const = 0;
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual void toggle_pause() = 0;
 		virtual bool has_stage() const = 0;

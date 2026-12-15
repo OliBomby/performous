@@ -18,6 +18,9 @@ pub mod ffi {
         type NavButton = crate::input::ffi::NavButton;
         #[namespace = "input"]
         type NavMenu = crate::input::ffi::NavMenu;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         type Layout = crate::menu::ffi::Layout;
@@ -117,13 +120,12 @@ pub mod ffi {
         type ScreenHost;
         fn progress(self: Pin<&mut ScreenHost>, message: &str, value: f32) -> Result<()>;
         fn camera(self: Pin<&mut ScreenHost>) -> Result<bool>;
-        fn autoplay(self: &ScreenHost) -> Result<bool>;
+        fn settings(self: &ScreenHost) -> &Registry;
         fn queue(self: &ScreenHost) -> &Queue;
         fn graphics(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn release_theme(self: Pin<&mut ScreenHost>);
         fn release_sources(self: Pin<&mut ScreenHost>);
         fn duration(self: &ScreenHost, song: &SharedPtr<Chart>) -> Result<f64>;
-        fn timeout(self: &ScreenHost) -> Result<u32>;
         fn translate(self: &ScreenHost, key: &str) -> Result<String>;
         fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn has_stage(self: &ScreenHost) -> Result<bool>;

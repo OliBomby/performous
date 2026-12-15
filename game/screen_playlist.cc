@@ -32,16 +32,15 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
 	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
 	bool camera() override {
-		if (!config["graphic/webcam"].b() || !Webcam::enabled()) return false;
+		if (!Webcam::enabled()) return false;
 		screen.m_art->media().open_camera(TextRenderer{});
 		return true;
 	}
-	bool autoplay() const override { return config["game/autoplay"].b(); }
+	settings::Registry const& settings() const noexcept override { return *config.live; }
 	void graphics() override { screen.reloadGL(); }
 	void release_theme() noexcept override { screen.m_art->clear(); }
 	void release_sources() noexcept override { screen.m_art->media().clear(); }
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
-	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
 	void toggle_pause() override { screen.m_audio.toggle_pause(); }
 	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }

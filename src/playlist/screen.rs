@@ -4,7 +4,22 @@ use super::{
     List, covers,
     ffi::{Caption, Choice, NavButton, NavMenu, Schedule, ScreenHost, Update},
 };
+use crate::settings::ffi::Item;
 use std::pin::Pin;
+
+type ScreenResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+impl ScreenHost {
+    fn timeout(&self) -> Result<u32, String> {
+        self.settings()
+            .read("game/playlist_screen_timeout", Item::count)
+            .map(u32::from)
+    }
+
+    fn open_camera(self: Pin<&mut Self>) -> ScreenResult<bool> {
+        Ok(self.settings().read("graphic/webcam", Item::flag)? && self.camera()?)
+    }
+}
 
 fn labels(choice: Choice) -> (&'static str, &'static str) {
     match choice {
@@ -44,20 +59,25 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
 }
 
 impl List {
-    pub fn start(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+    pub fn start(&mut self, mut host: Pin<&mut ScreenHost>) -> ScreenResult {
         host.as_mut().progress("Initializing webcam...", 0.1)?;
-        crate::textures::camera_available(host.as_mut().camera());
+        crate::textures::camera_available(host.as_mut().open_camera());
         host.as_mut().toggle_pause()?;
-        if self.enter(host.timeout()?, host.autoplay()?, host.queue().empty()) {
+        if self.enter(
+            host.timeout()?,
+            host.settings().read("game/autoplay", Item::flag)?,
+            host.queue().empty(),
+        ) {
             // Activation is deferred until the next screen transition.
             host.as_mut().activate("Songs")?;
         }
         host.as_mut().progress("Loading song timestamps...", 0.2)?;
         self.refresh(&host)?;
-        host.graphics()
+        host.graphics()?;
+        Ok(())
     }
 
-    pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+    pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>) -> ScreenResult {
         self.clear();
         host.as_mut().release_theme();
         host.as_mut().toggle_pause()?;
@@ -65,7 +85,7 @@ impl List {
         Ok(())
     }
 
-    fn refresh(&mut self, host: &ScreenHost) -> Result<(), cxx::Exception> {
+    fn refresh(&mut self, host: &ScreenHost) -> ScreenResult {
         self.rebuild(screen_titles(host)?);
         Ok(())
     }
@@ -75,7 +95,7 @@ impl List {
         mut host: Pin<&mut ScreenHost>,
         button: NavButton,
         axis: NavMenu,
-    ) -> Result<(), cxx::Exception> {
+    ) -> ScreenResult {
         let selection = host.queue().dispatch(self, button, axis);
         match selection.update {
             Update::Pause => host.toggle_pause()?,
@@ -115,7 +135,7 @@ impl List {
         painter: &super::ffi::Painter,
         window: Pin<&mut super::ffi::Window>,
         choices: &mut crate::assets::Backgrounds,
-    ) -> PaintResult {
+    ) -> ScreenResult {
         self.present(&mut Canvas {
             host,
             art,
@@ -125,7 +145,7 @@ impl List {
         })
     }
 
-    fn present(&mut self, scene: &mut impl Presentation) -> PaintResult {
+    fn present(&mut self, scene: &mut impl Presentation) -> ScreenResult {
         scene.paint(Layer::Background)?;
         // A successful advance draws the last frame of the outgoing screen.
         if self.expired() && !scene.advance()? {
@@ -155,7 +175,7 @@ fn titles(
     timeout: u32,
     duration: impl Fn(&cxx::SharedPtr<super::ffi::Chart>) -> Result<f64, cxx::Exception>,
     translate: impl Fn(&str) -> Result<String, cxx::Exception>,
-) -> Result<Vec<String>, cxx::Exception> {
+) -> ScreenResult<Vec<String>> {
     let songs = queue.snapshot();
     let mut schedule = Schedule::default();
     let mut titles = Vec::with_capacity(songs.items.len() + 1);
@@ -169,7 +189,7 @@ fn titles(
     Ok(titles)
 }
 
-fn screen_titles(host: &ScreenHost) -> Result<Vec<String>, cxx::Exception> {
+fn screen_titles(host: &ScreenHost) -> ScreenResult<Vec<String>> {
     titles(
         host.queue(),
         host.timeout()?,
@@ -177,8 +197,6 @@ fn screen_titles(host: &ScreenHost) -> Result<Vec<String>, cxx::Exception> {
         |s| host.translate(s),
     )
 }
-
-type PaintResult = Result<(), Box<dyn std::error::Error>>;
 
 enum Layer<'a> {
     Background,
@@ -190,8 +208,8 @@ enum Layer<'a> {
 trait Presentation {
     fn queue(&self) -> &super::Queue;
     fn advance(&mut self) -> Result<bool, cxx::Exception>;
-    fn titles(&self) -> Result<Vec<String>, cxx::Exception>;
-    fn paint(&mut self, layer: Layer<'_>) -> PaintResult;
+    fn titles(&self) -> ScreenResult<Vec<String>>;
+    fn paint(&mut self, layer: Layer<'_>) -> ScreenResult;
 }
 
 struct Canvas<'a> {
@@ -209,11 +227,11 @@ impl Presentation for Canvas<'_> {
     fn advance(&mut self) -> Result<bool, cxx::Exception> {
         play_next(self.host.as_mut())
     }
-    fn titles(&self) -> Result<Vec<String>, cxx::Exception> {
+    fn titles(&self) -> ScreenResult<Vec<String>> {
         screen_titles(&self.host)
     }
 
-    fn paint(&mut self, layer: Layer<'_>) -> PaintResult {
+    fn paint(&mut self, layer: Layer<'_>) -> ScreenResult {
         let window = self.window.as_mut();
         let painter = self.painter;
         match layer {
@@ -264,10 +282,10 @@ fn edits_change_covers_one_frame_before_the_titles() {
             self.log.push("advance".into());
             Ok(false)
         }
-        fn titles(&self) -> Result<Vec<String>, cxx::Exception> {
+        fn titles(&self) -> ScreenResult<Vec<String>> {
             titles(self.queue(), 5, |_| Ok(3.75), |label| Ok(label.to_owned()))
         }
-        fn paint(&mut self, layer: Layer<'_>) -> PaintResult {
+        fn paint(&mut self, layer: Layer<'_>) -> ScreenResult {
             match layer {
                 Layer::Background => self.log.push("background".into()),
                 Layer::Camera => self.log.push("camera".into()),

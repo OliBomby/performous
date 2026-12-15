@@ -583,18 +583,24 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 			song->info.title = title;
 			songs->push(std::move(song));
 		}
-		bool automatic = false;
+		rust::Box<settings::Registry> config = settings::registry();
+		Viewer() {
+			for (auto key: {"graphic/webcam", "game/autoplay"})
+				*config->setting(key) = settings::blank_item("bool");
+			*config->setting("game/playlist_screen_timeout") = settings::blank_item("uint");
+			config->setting("game/playlist_screen_timeout")->value.current.count = 5;
+			config->setting("graphic/webcam")->value.current.flag = true;
+		}
+		settings::Registry const& settings() const noexcept override { return *config; }
 		void progress(rust::Str message, float value) override {
 			log.emplace_back(std::string(message));
 			EXPECT_FLOAT_EQ(value, log.back() == "Initializing webcam..." ? 0.1f : 0.2f);
 		}
 		bool camera() override { log.emplace_back("open"); throw std::runtime_error("camera unavailable"); }
-		bool autoplay() const override { return automatic; }
 		void graphics() override { log.emplace_back("load"); }
 		void release_theme() noexcept override { log.emplace_back("theme"); }
 		void release_sources() noexcept override { log.emplace_back("sources"); }
 		double duration(std::shared_ptr<Song> const&) const override { return 3.75; }
-		std::uint32_t timeout() const override { return automatic ? 0 : 5; }
 		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
 		void toggle_pause() override { log.emplace_back("pause"); }
 		bool has_stage() const override { return true; }
@@ -620,9 +626,11 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		"Loading song timestamps...", "load"));
 	viewer->leave(host);
 	host.log.clear();
-	host.automatic = true;
+	host.config->setting("game/autoplay")->value.current.flag = true;
+	host.config->setting("game/playlist_screen_timeout")->value.current.count = 0;
+	host.config->setting("graphic/webcam")->value.current.flag = false;
 	viewer->start(host);
-	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
+	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "pause",
 		"Loading song timestamps...", "load"));
 	host.log.clear();
 	viewer->dispatch(host, input::NavButton::START, {});
