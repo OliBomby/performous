@@ -2,7 +2,6 @@
 #include "assets.hh"
 #include "unicode.hh"
 #include "game.hh"
-#include "chrono.hh"
 #include "config.hh"
 #include "controllers.hh"
 #include "players.hh"

@@ -120,18 +120,6 @@ diff --git a/game/instrument_render.cc b/game/instrument_render.cc
  		}
  		Game& game;
  	};
-diff --git a/src/animation.rs b/src/animation.rs
---- a/src/animation.rs
-+++ b/src/animation.rs
-@@ -79,7 +79,7 @@
-     pub(crate) static WALL: Cell<i64> = const { Cell::new(0) };
- }
- 
--fn ticks() -> i64 {
-+pub(crate) fn ticks() -> i64 {
-     #[cfg(test)]
-     {
-         WALL.get()
 diff --git a/src/instrument/player.rs b/src/instrument/player.rs
 --- a/src/instrument/player.rs
 +++ b/src/instrument/player.rs

@@ -4,14 +4,18 @@ use std::cell::Cell;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "animation")]
 mod ffi {
-    // SAFETY: the desktop clock is a noexcept scalar read. The replay driver
-    // installs its clock before constructing the engine and runs single-threaded.
-    unsafe extern "C++" {
-        include!("chrono.hh");
-        #[namespace = "animclock"]
-        #[allow(dead_code)]
-        fn ticks() -> i64;
+    extern "Rust" {
+        fn replay_time(nanoseconds: i64);
+        fn resume_time();
     }
+}
+
+/// One monotonic origin for every frame deadline, input timestamp and
+/// animation on the desktop. Only elapsed nanoseconds enter game logic.
+pub(crate) fn steady_ticks() -> i64 {
+    use std::{sync::LazyLock, time::Instant};
+    static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+    ORIGIN.elapsed().as_nanos().min(i64::MAX as u128) as i64
 }
 
 pub fn advance(value: f64, target: f64, rate: f64, duration: f64) -> f64 {
@@ -79,15 +83,25 @@ thread_local! {
     pub(crate) static WALL: Cell<i64> = const { Cell::new(0) };
 }
 
-fn ticks() -> i64 {
+thread_local! {
+    static REPLAY: Cell<Option<i64>> = const { Cell::new(None) };
+}
+
+/// Only animation reads on the replay thread observe scripted time.
+/// Frame pacing and input polling always use the running clock.
+fn replay_time(nanoseconds: i64) {
+    REPLAY.set(Some(nanoseconds));
+}
+
+fn resume_time() {
+    REPLAY.set(None);
+}
+
+pub(crate) fn ticks() -> i64 {
     #[cfg(test)]
-    {
-        WALL.get()
-    }
+    return REPLAY.get().unwrap_or_else(|| WALL.get());
     #[cfg(not(test))]
-    {
-        ffi::ticks()
-    }
+    REPLAY.get().unwrap_or_else(steady_ticks)
 }
 
 #[derive(Clone)]
@@ -131,4 +145,20 @@ impl Animation {
         self.value.set(next);
         next
     }
+}
+
+#[test]
+fn replay_time_is_local_to_its_thread_and_independent_of_frame_deadlines() {
+    let before = steady_ticks();
+    WALL.set(17);
+    replay_time(5_000_000_000);
+    let elapsed = Animation::timer();
+    replay_time(5_299_000_000);
+    assert_eq!(elapsed.get(), 0.299);
+    assert_eq!(std::thread::spawn(ticks).join().unwrap(), 0);
+    replay_time(-1);
+    assert_eq!(elapsed.get(), 0.299);
+    resume_time();
+    assert_eq!(ticks(), 17);
+    assert!(steady_ticks() >= before);
 }

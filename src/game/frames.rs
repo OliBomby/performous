@@ -1,6 +1,7 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
 use super::ffi::{FrameHost, ScreenKind};
+use crate::animation::steady_ticks;
 use crate::library::Progress;
 use crate::profiler::Profile;
 use std::pin::Pin;
@@ -94,10 +95,8 @@ impl FrameOp {
             Self::Upload => crate::textures::upload_frame()?,
             Self::Prepare => host.prepare()?,
             Self::ShowFps(fps) => host.flash(&format!("{fps} FPS"))?,
-            Self::WaitUntil(deadline) => {
-                wait_until(deadline, super::ffi::steady_ticks(), std::thread::sleep)
-            }
-            Self::Events => super::events::pump(host, super::ffi::steady_ticks())?,
+            Self::WaitUntil(deadline) => wait_until(deadline, steady_ticks(), std::thread::sleep),
+            Self::Events => super::events::pump(host, steady_ticks())?,
         }
         Ok(())
     }
@@ -197,7 +196,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) -> crate::graph::AssetRe
     update_screen(host.as_mut());
     host.as_mut().loading("Loading complete!", 1.);
     host.as_mut().ready();
-    let start = super::ffi::steady_ticks();
+    let start = steady_ticks();
     logging::record(
         System::LOGGER,
         Level::Info,
@@ -216,10 +215,10 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
     while !host.as_mut().runtime().finished() {
-        profile.begin_frame(super::ffi::steady_ticks());
+        profile.begin_frame(steady_ticks());
         let mut drawing = Some(progress.lock_browser());
         let benchmark = begin_frame(host.as_mut(), progress);
-        timer.draw(benchmark, &mut profile, super::ffi::steady_ticks, |op| {
+        timer.draw(benchmark, &mut profile, steady_ticks, |op| {
             if op == FrameOp::Swap {
                 drawing.take();
             }

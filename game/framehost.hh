@@ -1,6 +1,6 @@
 #pragma once
 
-#include "chrono.hh"
+#include <cstdint>
 #include "rust/cxx.h"
 #include <memory>
 
@@ -17,10 +17,6 @@ namespace desktop {
 	struct PlatformInput;
 	struct ScreenInput;
 	enum class ScreenKind: std::uint8_t;
-
-	inline std::int64_t steady_ticks() noexcept {
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
-	}
 
 	// All calls stay on the SDL thread. A recoverable failure skips the
 	// remaining operations for this frame, including input processing.

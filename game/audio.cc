@@ -2,7 +2,6 @@
 #include "audio.hh"
 #include "rust/cxx.h"
 
-#include "chrono.hh"
 #include "configuration.hh"
 #include "libda/portaudio.hpp"
 #include "log.hh"

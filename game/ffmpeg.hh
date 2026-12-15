@@ -1,6 +1,5 @@
 #pragma once
 
-#include "chrono.hh"
 #include "performous-core/src/playback.rs.h"
 #include "texture.hh"
 #include "util.hh"

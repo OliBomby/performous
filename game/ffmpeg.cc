@@ -1,6 +1,5 @@
 #include "ffmpeg.hh"
 
-#include "chrono.hh"
 #include "log.hh"
 #include "util.hh"
 

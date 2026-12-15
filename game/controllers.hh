@@ -1,6 +1,5 @@
 #pragma once
 
-#include "chrono.hh"
 #include "configuration.hh"
 #include "log.hh"
 #include "util.hh"

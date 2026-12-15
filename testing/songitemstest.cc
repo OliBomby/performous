@@ -2,6 +2,8 @@
 #include "game/configuration.hh"
 #include "game/song.hh"
 #include "performous-core/src/catalog.rs.h"
+#include "performous-core/src/animation.rs.h"
+#include <chrono>
 #include "game/unicode.hh"
 #include "performous-core/src/game.rs.h"
 #include "performous-core/src/browser.rs.h"
@@ -9,6 +11,8 @@
 #include <algorithm>
 #include <locale>
 #include <gtest/gtest.h>
+
+using namespace std::chrono_literals;
 
 namespace {
 	class SongCatalog: public testing::Test {
@@ -255,13 +259,14 @@ namespace {
 #endif
 	};
 
-	Time previewTime;
 	struct PreviewClock {
-		PreviewClock() {
-			previewTime = Time{};
-			animclock::now = [] { return previewTime; };
+		std::chrono::nanoseconds elapsed{};
+		PreviewClock() { animation::replay_time(0); }
+		void advance(std::chrono::nanoseconds duration) {
+			elapsed += duration;
+			animation::replay_time(elapsed.count());
 		}
-		~PreviewClock() { animclock::now = &animclock::realNow; }
+		~PreviewClock() { animation::resume_time(); }
 	};
 }
 
@@ -342,9 +347,9 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	}
 	view->refresh(source);
 	auto preview = [&] { return view->preview(*picker, source, *output); };
-	previewTime += 299ms;
+	clock.advance(299ms);
 	EXPECT_FALSE(preview().replace);
-	previewTime += 1ms;
+	clock.advance(1ms);
 	auto start = preview();
 	ASSERT_TRUE(start.replace);
 	EXPECT_EQ(start.song, first);
@@ -352,7 +357,7 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	view->navigate(1, false);
 	EXPECT_FALSE(preview().replace);
 	output->pause(true);
-	previewTime += 800ms;
+	clock.advance(800ms);
 	EXPECT_FALSE(preview().replace);
 	EXPECT_EQ(view->selected(), second);
 	output->pause(false);
@@ -360,10 +365,10 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	EXPECT_TRUE(restart.replace);
 	EXPECT_EQ(restart.song, first);
 	source.store->clear();
-	previewTime += 200ms;
+	clock.advance(200ms);
 	EXPECT_FALSE(preview().replace);
 	EXPECT_TRUE(source.store->changed());
-	previewTime += 300ms;
+	clock.advance(300ms);
 	auto silence = preview();
 	EXPECT_TRUE(silence.replace);
 	EXPECT_FALSE(silence.song);
@@ -569,12 +574,12 @@ TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
 	auto art = browser::browser_art();
 	art->replace_preview(std::move(previous));
 	auto update = [&] { view->update_player(*picker, source, host, *output, *art); };
-	previewTime += 299ms;
+	clock.advance(299ms);
 	update();
 	EXPECT_TRUE(host.showLogo);
 	EXPECT_FALSE(preview.expired());
 	EXPECT_EQ(host.settingsReads, 0u);
-	previewTime += 1ms;
+	clock.advance(1ms);
 	update();
 	EXPECT_TRUE(preview.expired());
 	EXPECT_EQ(host.settingsReads, 1u);

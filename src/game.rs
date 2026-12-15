@@ -114,7 +114,6 @@ pub mod ffi {
         type FrameHost;
         fn library_progress(self: &FrameHost) -> &Progress;
         fn loaded(self: Pin<&mut FrameHost>, count: usize);
-        fn steady_ticks() -> i64;
         fn loading(self: Pin<&mut FrameHost>, key: &str, progress: f32);
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
         fn make_stage(self: Pin<&mut FrameHost>) -> UniquePtr<StageHost>;
