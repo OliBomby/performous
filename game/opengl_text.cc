@@ -73,18 +73,3 @@ float TextRenderer::screen_height() const noexcept { return virtH(); }
 float drawOption(Window& window, notegraph::MenuLabels& labels, std::string const& name, textures::Layout const& area) {
 	return labels.draw_option(TextRenderer{}, window, assets::bytes(name), area, virtH());
 }
-
-SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor):
-  m_text(notegraph::text(parseTheme(themeFile), factor)) {}
-
-void SvgTxtThemeSimple::render(std::string const& text) {
-	renderBytes(assets::bytes(text));
-}
-
-void SvgTxtThemeSimple::renderBytes(rust::Slice<std::uint8_t const> bytes) {
-	m_text->prepare(TextRenderer{}, bytes);
-}
-
-void SvgTxtThemeSimple::draw(Window& window) {
-	m_text->draw_simple(window);
-}

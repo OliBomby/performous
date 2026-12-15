@@ -52,9 +52,7 @@ GuitarGraph::GuitarGraph(Game &game, devices::Session& audio, Song const& song, 
 	// Load 3D fret objects
 	m_fretObj.load(findFile("fret.obj"));
 	m_tappableObj.load(findFile("fret_tap.obj"));
-	// Score calculator (TODO a better one)
-	m_scoreText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_streakText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
+	m_counters.emplace(notegraph::counters(TextRenderer{}));
 	finalizeTrackChange();
 }
 
@@ -233,14 +231,14 @@ void GuitarGraph::drawInfo(double time) {
 	if (!menuOpen()) {
 		Transform trans(window, display::translation(0.0f, 0.0f, -0.5f));
 		auto counters = m_session->counters(m_overlay->neck_width());
-		auto draw = [&](SvgTxtThemeSimple& target, instrument::Counter const& row) {
+		auto draw = [&](notegraph::Text& target, instrument::Counter const& row) {
 			ColorTrans c(window, toColor(row.color));
-			target.renderBytes({row.text.data(), row.text.size()});
-			target.dimensions().middle(row.x).fixed_height(row.height).screen_bottom(row.bottom);
-			target.draw(window);
+			target.prepare(TextRenderer{}, {row.text.data(), row.text.size()});
+			target.area().middle(row.x).fixed_height(row.height).screen_bottom(row.bottom);
+			target.draw_simple(window);
 		};
-		draw(*m_scoreText, counters.at(0));
-		draw(*m_streakText, counters.at(1));
+		draw(*m_counters->score, counters.at(0));
+		draw(*m_counters->streak, counters.at(1));
 	}
 	{
 		auto hint = m_session->hint(time);

@@ -21,7 +21,7 @@ class ScoreWindow {
 	Database& m_database;
 	Texture m_bg;
 	ProgressBar m_scoreBar;
-	SvgTxtThemeSimple m_score_text;
+	rust::Box<notegraph::Text> m_score_text;
 	notegraph::Label m_score_rank;
 	std::string m_rank;
 };

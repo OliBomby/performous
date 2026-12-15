@@ -1,6 +1,6 @@
 //! Construct each display theme in native resource order. The empty image
 //! allocates a texture ID without queuing a file, as on the singing screen.
-use super::ffi::*;
+use super::{Text, ffi::*};
 use std::pin::Pin;
 
 pub(super) fn load_label(
@@ -20,6 +20,54 @@ impl Painter {
     fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
         load_label(self, file, self.text_lod()?)
     }
+}
+
+impl Text {
+    pub fn prepare_string(
+        &mut self,
+        painter: &Painter,
+        text: &cxx::CxxString,
+    ) -> Result<(), String> {
+        self.prepare(painter, text.as_bytes())
+    }
+}
+
+fn score_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+    let factor = painter.text_lod()?;
+    Ok(super::text(painter.style("sing_score_text.svg")?, factor))
+}
+
+pub(super) fn singer_labels(painter: &Painter) -> Result<SingerLabels, cxx::Exception> {
+    // All four score textures precede all four rank textures. Players
+    // reuse slots in microphone order when more than four are active.
+    let group = || -> Result<_, cxx::Exception> {
+        Ok([
+            score_text(painter)?,
+            score_text(painter)?,
+            score_text(painter)?,
+            score_text(painter)?,
+        ])
+    };
+    Ok(SingerLabels {
+        scores: group()?,
+        ranks: group()?,
+    })
+}
+
+pub(super) fn counters(painter: &Painter) -> Result<Counters, cxx::Exception> {
+    Ok(Counters {
+        score: score_text(painter)?,
+        streak: score_text(painter)?,
+    })
+}
+
+pub(super) fn popup_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+    let factor = painter.text_lod()?;
+    Ok(super::text(painter.style("sing_popup_text.svg")?, factor))
+}
+
+pub(super) fn result_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+    Ok(super::text(painter.style("score_txt.svg")?, 1.))
 }
 
 impl Label {

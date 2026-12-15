@@ -116,9 +116,10 @@ struct DanceGraph::Painter final: dance::TrackPainter {
 		ColorTrans color(window, Color::alpha(feedback.alpha));
 		auto text = std::string(feedback.label);
 		if (translate) text = _(text);
-		graph.m_popupText->render(_(text));
-		graph.m_popupText->dimensions().centered(x, y).stretch(feedback.width, feedback.height);
-		graph.m_popupText->draw(window);
+		auto& popup = **graph.m_popupText;
+		popup.prepare_string(TextRenderer{}, _(text));
+		popup.area().centered(x, y).stretch(feedback.width, feedback.height);
+		popup.draw_simple(window);
 	}
 };
 

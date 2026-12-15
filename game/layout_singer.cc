@@ -7,11 +7,7 @@
 #include "graphic/color_trans.hh"
 
 LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<notegraph::SingTheme> theme):
-  m_vocal(vocal), m_noteGraph(vocal), m_database(database), m_theme(theme) {
-	for (auto& score: m_score_text)
-		score = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	for (auto& rank: m_line_rank_text)
-		rank = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
+  m_vocal(vocal), m_noteGraph(vocal), m_labels(notegraph::singer_labels(TextRenderer{})), m_database(database), m_theme(std::move(theme)) {
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
 }
 
@@ -35,22 +31,22 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 	for (auto const& row: m_database.cur->score_rows()) {
 		auto slot = row.slot;
 		Color color(row.color.r, row.color.g, row.color.b, row.color.a);
-		auto& score = *m_score_text[slot];
-		score.render(std::string(row.text));
+		auto& score = *m_labels.scores.at(slot);
+		score.prepare_string(TextRenderer{}, std::string(row.text));
 		auto const& layout = row.layout;
-		layout.place_score(m_player_icon->dimensions, score.dimensions());
+		layout.place_score(m_player_icon->dimensions, score.area());
 		{
 			ColorTrans c(window, color);
 			m_player_icon->draw(window);
-			score.draw(window);
+			score.draw_simple(window);
 		}
 		if (layout.rank != notegraph::Rank::Hidden) {
-			auto& rank = *m_line_rank_text[slot];
-			rank.render(rankText(layout.rank));
-			layout.place_rank(rank.dimensions());
+			auto& rank = *m_labels.ranks.at(slot);
+			rank.prepare_string(TextRenderer{}, rankText(layout.rank));
+			layout.place_rank(rank.area());
 			color.a = layout.rank_alpha;
 			ColorTrans c(window, color);
-			rank.draw(window);
+			rank.draw_simple(window);
 		}
 	}
 }

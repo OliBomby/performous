@@ -24,7 +24,7 @@ InstrumentGraph::InstrumentGraph(Game &game, devices::Session& audio, Song const
   m_text(notegraph::load_label(TextRenderer{}, "sing_timetxt.svg", config["graphic/text_lod"].f())),
   m_player(instrument::participate(m_audio.output().position()))
 {
-	m_popupText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_popup_text.svg"), config["graphic/text_lod"].f());
+	m_popupText.emplace(notegraph::popup_text(TextRenderer{}));
 	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
 }
 
@@ -164,24 +164,24 @@ void InstrumentGraph::drawMenu() {
 void InstrumentGraph::drawPopups() {
 	struct Painter final: instrument::PopupPainter {
 		Window& window;
-		SvgTxtThemeSimple& popup;
+		notegraph::Text& popup;
 		notegraph::Label& detail;
-		Painter(Window& w, SvgTxtThemeSimple& p, notegraph::Label& d): window(w), popup(p), detail(d) {}
+		Painter(Window& w, notegraph::Text& p, notegraph::Label& d): window(w), popup(p), detail(d) {}
 		void show_popup(instrument::Popup const& frame, instrument::Tint tint, Text message, Text info) override {
 			auto const& c = tint.channels;
 			ColorTrans color(window, Color(c[0], c[1], c[2], c[3]));
-			popup.renderBytes(message);
+			popup.prepare(TextRenderer{}, message);
 			{
 				Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
-				popup.dimensions().centered(0.0f, frame.y).stretch(0.2f, 0.2f);
-				popup.draw(window);
+				popup.area().centered(0.0f, frame.y).stretch(0.2f, 0.2f);
+				popup.draw_simple(window);
 			}
 			if (!info.empty()) {
 				detail.dimensions.screen_bottom(-0.02f).middle(-0.12f);
 				detail.draw_bytes(TextRenderer{}, window, info);
 			}
 		}
-	} painter(m_game.getWindow(), *m_popupText, m_text);
+	} painter(m_game.getWindow(), **m_popupText, m_text);
 	m_overlay->paint_popups(painter);
 }
 

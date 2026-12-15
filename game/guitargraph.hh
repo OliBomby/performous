@@ -39,8 +39,7 @@ class GuitarGraph: public InstrumentGraph {
 	Object3d m_tappableObj; /// 3d object for the HOPO note cap
 	std::unique_ptr<Texture> m_neck;
 	std::optional<rust::Box<textures::Prefetch>> m_alternateNeck;
-	std::unique_ptr<SvgTxtThemeSimple> m_scoreText;
-	std::unique_ptr<SvgTxtThemeSimple> m_streakText;
+	std::optional<notegraph::Counters> m_counters;
 
 	// Flags
 	bool m_drums; /// are we using drums?

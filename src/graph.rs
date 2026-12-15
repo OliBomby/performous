@@ -197,6 +197,16 @@ pub mod ffi {
         ) -> Result<()>;
     }
 
+    struct SingerLabels {
+        scores: [Box<Text>; 4],
+        ranks: [Box<Text>; 4],
+    }
+
+    struct Counters {
+        score: Box<Text>,
+        streak: Box<Text>,
+    }
+
     struct Label {
         dimensions: Layout,
         text: Box<Text>,
@@ -390,7 +400,6 @@ pub mod ffi {
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
         type MenuLabels;
-        fn menu_labels(instrument: bool) -> Box<MenuLabels>;
         fn draw_option(
             self: &mut MenuLabels,
             painter: &Painter,
@@ -402,7 +411,11 @@ pub mod ffi {
         ) -> Result<f32>;
 
         type Text;
-        fn text(style: TextTheme, factor: f32) -> Box<Text>;
+        fn singer_labels(painter: &Painter) -> Result<SingerLabels>;
+        fn counters(painter: &Painter) -> Result<Counters>;
+        fn popup_text(painter: &Painter) -> Result<Box<Text>>;
+        fn result_text(painter: &Painter) -> Result<Box<Text>>;
+        fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
         fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;

@@ -31,7 +31,7 @@ ScoreWindow::ScoreWindow(Game& game, sing::Band& instruments, Database& database
   m_database(database),
   m_bg(findFile("score_window.svg")),
   m_scoreBar(findFile("score_bar_bg.svg"), findFile("score_bar_fg.svg"), ProgressBar::Mode::VERTICAL, 0.0f, 0.0f, false),
-  m_score_text(findFile("score_txt.svg")),
+  m_score_text(notegraph::result_text(TextRenderer{})),
   m_score_rank(notegraph::load_label(TextRenderer{}, "score_rank.svg", 1.f))
 {
 	game.showLogo();
@@ -57,12 +57,12 @@ void ScoreWindow::draw() {
 		auto const& bar = row.bar;
 		bar.place_bar(m_scoreBar.dimensions);
 		m_scoreBar.draw(window, bar.fraction);
-		m_score_text.render(std::string(row.text));
-		bar.place_score(m_score_text.dimensions());
-		m_score_text.draw(window);
-		m_score_text.render(std::string(row.label));
-		bar.place_label(m_score_text.dimensions());
-		m_score_text.draw(window);
+		m_score_text->prepare_string(TextRenderer{}, std::string(row.text));
+		bar.place_score(m_score_text->area());
+		m_score_text->draw_simple(window);
+		m_score_text->prepare_string(TextRenderer{}, std::string(row.label));
+		bar.place_label(m_score_text->area());
+		m_score_text->draw_simple(window);
 	}
 	m_score_rank.draw(TextRenderer{}, window, m_rank);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "game.hh"
@@ -99,7 +100,7 @@ public:
 	// Same order as the four arrow values of instrument::MarkKind.
 	std::array<Texture, 4> m_arrows;
 	notegraph::Label m_text;
-	std::unique_ptr<SvgTxtThemeSimple> m_popupText;
+	std::optional<rust::Box<notegraph::Text>> m_popupText;
 	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
 
 	// Misc counters etc.
