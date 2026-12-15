@@ -60,8 +60,6 @@ pub mod ffi {
         fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
         fn together(self: &ChartText) -> Result<String>;
         fn turkic(self: &ChartText) -> Result<bool>;
-        fn chart_label(self: &ChartText, filename: &[u8]) -> Result<Vec<u8>>;
-        fn asset_label(self: &ChartText, path: &[u8], basename: bool) -> Result<Vec<u8>>;
         fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
         #[namespace = "catalog"]
@@ -71,7 +69,6 @@ pub mod ffi {
         fn song_random_index() -> i32;
         #[cfg(windows)]
         fn native_folder(self: &Visitor, folder: &[u8]) -> Result<Vec<u8>>;
-        fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
         fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
         fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;

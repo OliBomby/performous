@@ -72,9 +72,10 @@ impl PendingSave {
 
     // Only a successful system save promotes the live items. The desktop
     // must finish that pass before the old user file is removed.
-    pub fn commit(&self, decoder: &Decoder) -> Result<bool, String> {
-        self.persist(locations(), |file| {
-            decoder.display_path(file).map_err(|e| e.to_string())
+    pub fn commit(&self) -> Result<bool, String> {
+        let paths = locations();
+        self.persist(paths, |file| {
+            paths.label_bytes(file).map_err(|e| e.to_string())
         })
     }
 

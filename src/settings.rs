@@ -221,12 +221,7 @@ pub mod ffi {
         fn load(self: &mut Registry, decoder: &Decoder) -> Result<()>;
         fn menus(self: &Registry) -> &[Menu];
         fn setting(self: &Registry, name: &str) -> SharedPtr<Item>;
-        fn store(
-            self: &Registry,
-            system: bool,
-            host: Pin<&mut SaveHost>,
-            decoder: &Decoder,
-        ) -> Result<()>;
+        fn store(self: &Registry, system: bool, host: Pin<&mut SaveHost>) -> Result<()>;
         fn blank_item(kind: &str) -> Item;
         fn change(self: &mut Item, direction: i32);
         #[cxx_name = "i"]

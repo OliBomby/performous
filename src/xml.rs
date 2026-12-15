@@ -16,7 +16,6 @@ pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("xmlcodec.hh");
         type Decoder;
-        fn display_path(self: &Decoder, filename: &[u8]) -> Result<Vec<u8>>;
         fn transcode(self: &Decoder, bytes: &[u8], encoding: &str) -> Result<String>;
     }
 
@@ -84,7 +83,11 @@ impl ffi::Decoder {
         layer(
             filename,
             system,
-            |file| self.display_path(file).map_err(|e| e.to_string()),
+            |file| {
+                crate::assets::locations()
+                    .label_bytes(file)
+                    .map_err(|e| e.to_string())
+            },
             |raw| parse(&self.decode(raw)?),
         )
     }

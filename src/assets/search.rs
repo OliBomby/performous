@@ -43,7 +43,11 @@ const BRANCH: &[u8] = "\n             └---".as_bytes();
 
 impl SystemPaths {
     pub(crate) fn label(&self, name: &Name) -> io::Result<Vec<u8>> {
-        super::narrow(super::display_path(&name.bytes, &self.base.bytes)?)
+        self.label_bytes(&name.bytes)
+    }
+
+    pub(crate) fn label_bytes(&self, path: &[u8]) -> io::Result<Vec<u8>> {
+        super::narrow(super::display_path(path, &self.base.bytes)?)
     }
 
     fn report(&self) -> io::Result<Vec<u8>> {

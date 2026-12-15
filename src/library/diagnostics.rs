@@ -1,6 +1,7 @@
 //! Parser messages use the same path spelling and numeric precision as
 //! the desktop. Keep paths as bytes, including names outside UTF-8.
 use super::ffi::{Chart, ChartText, Discovery, ParseReport};
+use crate::assets;
 use crate::charts::ffi::Summary;
 use crate::logging::{
     self,
@@ -31,15 +32,43 @@ pub(super) struct Diagnostics {
     pub(super) changes: Vec<Adjustment>,
 }
 
+// Path::file_name normalizes a terminal "." or separator. The parser
+// reports the final lexical component, including an empty filename.
+fn basename_bytes(path: &[u8]) -> &[u8] {
+    #[cfg(windows)]
+    let path = match super::native_path(path)
+        .ok()
+        .and_then(|p| p.components().next())
+    {
+        Some(std::path::Component::Prefix(prefix)) => &path[prefix.as_os_str().len()..],
+        _ => path,
+    };
+    path.rsplit(|&b| std::path::is_separator(char::from(b)))
+        .next()
+        .unwrap_or_default()
+}
+
+fn asset_label(paths: &assets::ffi::SystemPaths, path: &[u8], basename: bool) -> Vec<u8> {
+    let label = if basename {
+        paths.label_bytes(basename_bytes(path))
+    } else {
+        assets::narrow(assets::ffi::Name {
+            bytes: path.to_vec(),
+        })
+    };
+    label.unwrap_or_else(|_| path.to_vec())
+}
+
 impl Diagnostics {
     pub(super) fn log(&self, chart: &Chart, host: &ChartText) {
         self.emit(
             chart,
-            || host.chart_label(&chart.filename).unwrap_or_default(),
-            |path, basename| {
-                host.asset_label(path, basename)
-                    .unwrap_or_else(|_| path.to_vec())
+            || {
+                assets::locations()
+                    .label_bytes(&chart.filename)
+                    .unwrap_or_else(|_| chart.filename.clone())
             },
+            |path, basename| asset_label(assets::locations(), path, basename),
             |number, single| {
                 host.decimal(number, single)
                     .unwrap_or_else(|_| number.to_string())
@@ -174,6 +203,27 @@ mod tests {
         charts::ffi::Correction,
         library::{empty_chart, ffi::Asset},
     };
+
+    #[test]
+    fn asset_labels_preserve_lexical_filenames_and_empty_components() {
+        let paths = assets::ffi::SystemPaths {
+            base: std::env::current_dir().unwrap().into(),
+            ..Default::default()
+        };
+        let asset_label = |path: &[u8], basename| asset_label(&paths, path, basename);
+        assert_eq!(asset_label(b"album/cover.jpg", true), b"cover.jpg");
+        assert_eq!(asset_label(b"album/.", true), b".");
+        assert_eq!(asset_label(b"album/..", true), b"..");
+        assert_eq!(asset_label(b"album/", true), b"<blank>");
+        assert_eq!(
+            asset_label(b"album/../song.ogg", false),
+            b"album/../song.ogg"
+        );
+        #[cfg(unix)]
+        assert_eq!(asset_label(b"album/\xff.jpg", true), b"\xff.jpg");
+        #[cfg(windows)]
+        assert_eq!(asset_label(br"C:cover.jpg", true), b"cover.jpg");
+    }
 
     #[test]
     fn successful_scan_does_not_format_paths() {

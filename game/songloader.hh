@@ -23,7 +23,6 @@ namespace library {
 #ifdef _WIN32
 		virtual rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const>) const = 0;
 #endif
-		virtual rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const>) const = 0;
 		virtual bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const = 0;
 		virtual ChartText const& chart_text() const noexcept = 0;
 		virtual void link_song(catalog::SongIndex const&, std::shared_ptr<Chart> const&) const = 0;
@@ -48,8 +47,6 @@ namespace library {
 		virtual rust::String section_title(rust::Slice<std::uint8_t const> bytes) const = 0;
 		virtual rust::String together() const = 0;
 		virtual bool turkic() const = 0;
-		virtual rust::Vec<std::uint8_t> chart_label(rust::Slice<std::uint8_t const> filename) const = 0;
-		virtual rust::Vec<std::uint8_t> asset_label(rust::Slice<std::uint8_t const> path, bool basename) const = 0;
 		virtual rust::String decimal(double value, bool single) const = 0;
 	};
 }

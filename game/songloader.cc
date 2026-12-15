@@ -20,14 +20,6 @@ namespace {
 		}
 #endif
 
-		rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const> path) const override {
-			auto name = formatPath(assets::path(path));
-			rust::Vec<std::uint8_t> bytes;
-			bytes.reserve(name.size());
-			for (auto c: name) bytes.push_back(static_cast<std::uint8_t>(c));
-			return bytes;
-		}
-
 		bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const override {
 			// Preserve the platform-specific file clock used in existing caches.
 			return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;

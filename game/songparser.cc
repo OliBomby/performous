@@ -28,26 +28,6 @@ namespace {
 #endif
 		}
 
-		static rust::Vec<std::uint8_t> bytes(std::string const& value) {
-			rust::Vec<std::uint8_t> result;
-			result.reserve(value.size());
-			for (auto b: value) result.push_back(static_cast<std::uint8_t>(b));
-			return result;
-		}
-
-		rust::Vec<std::uint8_t> chart_label(Bytes filename) const override {
-			try {
-				return bytes(formatPath(assets::path(filename)));
-			} catch (rust::Error const&) {
-				return bytes(std::string(text(filename)));
-			} catch (fs::filesystem_error const&) {
-				return bytes(std::string(text(filename)));
-			}
-		}
-		rust::Vec<std::uint8_t> asset_label(Bytes path, bool basename) const override {
-			auto file = assets::path(path);
-			return bytes(basename ? formatPath(file.filename()) : file.string());
-		}
 		rust::String decimal(double value, bool single) const override {
 			return single ? fmt::format("{}", static_cast<float>(value)) : fmt::format("{}", value);
 		}

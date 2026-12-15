@@ -61,7 +61,7 @@ void writeConfig(Game& game, bool system) {
 			playTheme(audio, findFile("menu.ogg"), true);
 		}
 	} host(game);
-	try { config.live->store(system, host, IcuXmlDecoder{}); }
+	try { config.live->store(system, host); }
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 

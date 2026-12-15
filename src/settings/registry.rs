@@ -127,7 +127,6 @@ impl Registry {
         &self,
         system: bool,
         mut host: Pin<&mut SaveHost>,
-        decoder: &Decoder,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut pending = pending_save(system);
         for name in self.names() {
@@ -153,7 +152,7 @@ impl Registry {
                 _ => {}
             }
         }
-        if pending.commit(decoder)? {
+        if pending.commit()? {
             for name in self.names() {
                 host.as_mut().setting(&name)?.value.make_system();
             }

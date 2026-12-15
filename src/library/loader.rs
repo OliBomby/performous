@@ -27,9 +27,9 @@ impl Chart {
     // repeated root calls this again under the browser lock with the live
     // chart, so preview edits are included. Invalid JSON text must never
     // prevent the song itself from becoming playable.
-    pub fn cache_for_scan(&self, headers: &mut Vec<Header>, locale: &super::ffi::ChartText) {
+    pub fn cache_for_scan(&self, headers: &mut Vec<Header>) {
         self.capture_header(headers, |filename, message| {
-            let path = locale.chart_label(filename);
+            let path = crate::assets::locations().label_bytes(filename);
             report(
                 System::SONGCACHE,
                 Level::Warning,
@@ -100,7 +100,7 @@ impl DesktopScan<'_> {
 
 impl Host for DesktopScan<'_> {
     fn display_path(&self, path: &[u8]) -> io::Result<Vec<u8>> {
-        self.native.display_path(path).map_err(io::Error::other)
+        crate::assets::locations().label_bytes(path)
     }
 
     fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool> {
@@ -119,7 +119,7 @@ impl Host for DesktopScan<'_> {
                 // A second visit must reuse the live object, whose preview
                 // position or note state may already have changed in the UI.
                 let _guard = self.progress.lock_browser();
-                row.live.cache_for_scan(headers, locale);
+                row.live.cache_for_scan(headers);
                 self.publish(&row.live)?;
                 return Ok(true);
             }
@@ -143,7 +143,7 @@ impl Host for DesktopScan<'_> {
             }
             chart
         };
-        chart.cache_for_scan(headers, locale);
+        chart.cache_for_scan(headers);
         let live = cxx::SharedPtr::new(chart);
         self.publish(&live)?;
         if let Some(row) = cached {

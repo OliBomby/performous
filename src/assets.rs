@@ -73,7 +73,7 @@ pub mod ffi {
     }
 }
 
-fn narrow(name: Name) -> io::Result<Vec<u8>> {
+pub(crate) fn narrow(name: Name) -> io::Result<Vec<u8>> {
     #[cfg(windows)]
     return crate::logging::ffi::narrow_path(&name.bytes)
         .map_err(|error| io::Error::other(error.to_string()));
