@@ -13,18 +13,12 @@
 
 const unsigned AUDIO_MAX_ANALYZERS = 11;
 
-int PaHostApiNameToHostApiTypeId (const std::string& name);
-
-extern int getBackend();
-
 /** @short High level audio playback API **/
 class Audio {
-	friend int getBackend();
 	std::optional<rust::Box<devices::Session>> m_session;
 	friend class ScreenSongs;
   public:
 	using Files = library::Music;
-	static settings::Item& backendConfig();
 	Audio();
 	~Audio();
 	void restart();

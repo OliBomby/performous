@@ -78,3 +78,48 @@ TEST(DeviceSetup, skipsInvalidMissingAndUnderpoweredDevices) {
 	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "enumerate 1337", "enumerate 1337",
 		"open 17 48000", "output", "start", "OUT 17", "stop 1", "close 1"));
 }
+
+TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
+	struct Probe final: devices::Discovery {
+		int count = 3;
+		mutable std::vector<std::int32_t> requested;
+		std::int32_t api_count() const noexcept override { return count; }
+		devices::Lookup lookup(std::int32_t type) const noexcept override {
+			requested.push_back(type);
+			if (type == 77) return {-1, true};
+			if (type == 78) return {-2, false};
+			return {2, false};
+		}
+		devices::Api describe(std::int32_t index, bool with_name) const override {
+			if (index != 2) return {};
+			return {8, rust::String(with_name ? "ALSA" : ""), 3};
+		}
+		devices::Device device(std::int32_t index, std::int32_t local) const override {
+			EXPECT_EQ(index, 2);
+			if (local == 0) return {};
+			return {local, 10 + local, rust::String(local == 1 ? "dmix" : "Studio"), {}, 2, 4};
+		}
+	} host;
+	auto names = devices::discover_names(host);
+	ASSERT_EQ(names.size(), 1u);
+	EXPECT_EQ(std::string(names[0]), "ALSA");
+	EXPECT_TRUE(host.requested.empty());
+	auto rows = devices::detect(host, 77);
+	ASSERT_EQ(rows.size(), 1u);
+	EXPECT_EQ(rows[0].id, 2);
+	EXPECT_EQ(rows[0].index, 12);
+	ASSERT_EQ(host.requested.size(), 2u);
+	auto preferred = host.requested.back();
+	EXPECT_NE(preferred, 77);
+	host.requested.clear();
+	devices::detect(host, 1337);
+	EXPECT_THAT(host.requested, ElementsAre(preferred));
+	host.requested.clear();
+	EXPECT_TRUE(devices::detect(host, 78).empty());
+	EXPECT_THAT(host.requested, ElementsAre(78));
+	auto report = std::string(devices::discover_report(host));
+	EXPECT_NE(report.find("#2: ALSA (3 devices)"), std::string::npos);
+	EXPECT_NE(report.find("#2: Studio"), std::string::npos);
+	host.count = 0;
+	EXPECT_THROW(devices::discover_names(host), rust::Error);
+}

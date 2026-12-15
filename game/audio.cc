@@ -13,11 +13,6 @@
 #include <algorithm>
 #include <optional>
 
-int PaHostApiNameToHostApiTypeId (const std::string& name) {
-	try { return devices::backend(name); }
-	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
-}
-
 namespace {
 	struct Device final: ::devices::NativeStream {
 		Device(Device const&) = delete;
@@ -67,7 +62,7 @@ namespace {
 
 	struct StreamFactory final: ::devices::StreamHost {
 		rust::Vec<::devices::Device> available(std::int32_t backend) override {
-			return portaudio::AudioDevices(PaHostApiTypeId(backend)).devices;
+			return ::devices::detect(portaudio::apis(), backend);
 		}
 		std::unique_ptr<::devices::NativeStream> open_stream(::devices::Request const& request, std::int32_t index) override {
 			return std::make_unique<Device>(request, index);
@@ -75,8 +70,8 @@ namespace {
 	};
 
 	auto openDevices() {
-		auto selected = displayValue(Audio::backendConfig());
-		SpdLogger::info(LogSystem::AUDIO, portaudio::backendReport());
+		auto selected = displayValue(config["audio/backend"]);
+		SpdLogger::info(LogSystem::AUDIO, std::string(devices::discover_report(portaudio::apis())));
 		auto const& rules = stringList(config["audio/devices"]).text;
 		StreamFactory factory;
 		return ::devices::start_streams(factory, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
@@ -84,16 +79,11 @@ namespace {
 }
 
 Audio::Audio() {
-	populateBackends(portaudio::backendNames());
+	populateBackends(devices::discover_names(portaudio::apis()));
 	m_session.emplace(openDevices());
 }
 
 Audio::~Audio() = default;
-
-settings::Item& Audio::backendConfig() {
-	static settings::Item& backend = config["audio/backend"];
-	return backend;
-}
 
 void Audio::restart() {
 	close();

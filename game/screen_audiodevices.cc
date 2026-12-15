@@ -11,11 +11,6 @@
 
 #include <unordered_set>
 
-int getBackend() {
-	static std::string selectedBackend = displayValue(Audio::backendConfig());
-	return PaHostApiNameToHostApiTypeId(selectedBackend);
-}
-
 ScreenAudioDevices::ScreenAudioDevices(Game& game, Audio& audio):
   Screen(game), m_audio(audio) {
 	m_selector = std::make_unique<Texture>(findFile("device_selector.svg"));
@@ -90,17 +85,20 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 };
 
 void ScreenAudioDevices::enter() {
-	int bend = getBackend();
+	// This panel keeps the backend selected on its first visit.
+	static auto const selected = displayValue(config["audio/backend"]);
+	int bend;
+	try { bend = devices::backend(selected); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	SpdLogger::debug(LogSystem::AUDIO, "Entering Audio Devices... detected backend={}", bend);
 	m_theme = std::make_unique<ThemeAudioDevices>();
-	PaHostApiTypeId backend = PaHostApiTypeId(bend);
-	portaudio::AudioDevices ads(backend);
+	auto detected = devices::detect(portaudio::apis(), bend);
 	// The native hash iteration order determines the columns on this platform.
 	std::unordered_set<std::string> order;
 	for (auto const& name: microphone::mic_names()) order.emplace(std::string(name));
 	rust::Vec<rust::String> colors;
 	for (auto const& name: order) colors.emplace_back(name);
-	m_assignment = devices::assignment(std::move(ads.devices), std::move(colors));
+	m_assignment = devices::assignment(std::move(detected), std::move(colors));
 	Panel panel(*this);
 	try { m_assignment->enter(panel); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }

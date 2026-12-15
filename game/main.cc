@@ -391,7 +391,7 @@ public:
 
 	void audio_help(rust::Str usage) noexcept override {
 		Audio audio;
-		std::cout << portaudio::backendReport() << std::string(usage) << std::flush;
+		std::cout << std::string(devices::discover_report(portaudio::apis())) << std::string(usage) << std::flush;
 	}
 
 	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {

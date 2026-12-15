@@ -16,7 +16,7 @@ namespace {
 	rust::String backendLabel(settings::Item const& item) {
 		static settings::BackendChoice choice{};
 		auto id = choice.resolve(item);
-		int index = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(id));
+		int index = portaudio::apis().lookup(id).index;
 		auto info = index >= 0 ? Pa_GetHostApiInfo(index) : nullptr;
 		return choice.backend_label(index, info != nullptr, info ? info->name : "");
 	}

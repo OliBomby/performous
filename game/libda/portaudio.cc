@@ -1,45 +1,46 @@
 #include "portaudio.hpp"
 
 namespace portaudio {
+namespace {
+	struct HostApis final : devices::Discovery {
+		std::int32_t api_count() const noexcept override { return Pa_GetHostApiCount(); }
 
-AudioDevices::AudioDevices(PaHostApiTypeId backend) {
-	auto preferred = static_cast<PaHostApiTypeId>(Platform::defaults().backend);
-	auto backendIndex = Pa_HostApiTypeIdToHostApiIndex(backend == AutoBackendType ? preferred : backend);
-	if (backendIndex == paHostApiNotFound) backendIndex = Pa_HostApiTypeIdToHostApiIndex(preferred);
-	auto const* host = Pa_GetHostApiInfo(backendIndex);
-	if (!host) return;
-	rust::Vec<::devices::Device> detected;
-	for (int i = 0; i < host->deviceCount; ++i) {
-		auto index = Pa_HostApiDeviceIndexToDeviceIndex(backendIndex, i);
-		auto info = Pa_GetDeviceInfo(index);
-		if (!info || !info->name) continue;
-		auto name = UnicodeUtil::convertToUTF8(info->name);
-		detected.push_back({i, index, rust::String(name), {}, info->maxInputChannels, info->maxOutputChannels});
-	}
-	devices = ::devices::enumerate(std::move(detected));
+		devices::Lookup lookup(std::int32_t type) const noexcept override {
+			// Auto isn't an enum value. Newer PortAudio releases add host
+			// types (including PulseAudio) beyond the legacy enum range.
+			if (type == 1337 || type < 0) return {paHostApiNotFound, true};
+			if (type > paAudioScienceHPI) {
+				auto count = Pa_GetHostApiCount();
+				for (int i = 0; i < count; ++i) {
+					auto info = Pa_GetHostApiInfo(i);
+					if (info && info->type == type) return {i, false};
+				}
+				return {paHostApiNotFound, true};
+			}
+			auto index = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(type));
+			return {index, index == paHostApiNotFound};
+		}
+
+		devices::Api describe(std::int32_t index, bool with_name) const override {
+			auto info = Pa_GetHostApiInfo(index);
+			if (!info) return {};
+			devices::Api api{info->type, {}, info->deviceCount};
+			if (with_name && info->deviceCount > 0) api.name = UnicodeUtil::convertToUTF8(info->name);
+			return api;
+		}
+
+		devices::Device device(std::int32_t api, std::int32_t local) const override {
+			auto index = Pa_HostApiDeviceIndexToDeviceIndex(api, local);
+			auto info = Pa_GetDeviceInfo(index);
+			if (!info || !info->name) return {};
+			return {local, index, rust::String(UnicodeUtil::convertToUTF8(info->name)), {},
+				info->maxInputChannels, info->maxOutputChannels};
+		}
+	};
 }
 
-static rust::Vec<devices::Backend> backends(bool includeDevices) {
-	auto count = Pa_GetHostApiCount();
-	if (count <= 0) throw std::runtime_error("No suitable audio backends found.");
-	rust::Vec<devices::Backend> result;
-	for (int i = 0; i < count; ++i) {
-		auto const* info = Pa_GetHostApiInfo(i);
-		if (!info || info->deviceCount < 1) continue;
-		devices::Backend row{i, rust::String(UnicodeUtil::convertToUTF8(info->name)), info->deviceCount, {}};
-		if (includeDevices) row.devices = AudioDevices(info->type).devices;
-		result.push_back(std::move(row));
-	}
-	return result;
+devices::Discovery const& apis() noexcept {
+	static HostApis catalog;
+	return catalog;
 }
-
-rust::Vec<rust::String> backendNames() {
-	return devices::backend_names(backends(false));
-}
-
-std::string backendReport() {
-	auto rows = backends(true);
-	return std::string(devices::backend_report({rows.data(), rows.size()}));
-}
-
 }

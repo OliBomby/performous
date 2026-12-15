@@ -2,7 +2,7 @@
 //! microphone names is supplied by the platform's existing color registry.
 mod backends;
 mod panel;
-use backends::{backend_names, backend_report};
+use backends::{detect, discover_names, discover_report};
 mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
@@ -17,6 +17,11 @@ pub mod ffi {
     // only shared access to its callback until the stream is closed.
     unsafe extern "C++" {
         include!("streamhost.hh");
+        type Discovery;
+        fn api_count(self: &Discovery) -> i32;
+        fn lookup(self: &Discovery, api: i32) -> Lookup;
+        fn describe(self: &Discovery, index: i32, with_name: bool) -> Result<Api>;
+        fn device(self: &Discovery, api: i32, local: i32) -> Result<Device>;
         type StreamHost;
         fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
         fn open_stream(
@@ -104,11 +109,14 @@ pub mod ffi {
         outputs: i32,
     }
     #[derive(Default, Debug)]
-    struct Backend {
-        index: i32,
+    struct Api {
+        kind: i32,
         name: String,
         count: i32,
-        devices: Vec<Device>,
+    }
+    struct Lookup {
+        index: i32,
+        missing: bool,
     }
     #[derive(Debug)]
     struct Route {
@@ -157,9 +165,9 @@ pub mod ffi {
     }
     extern "Rust" {
         fn backend(name: &str) -> Result<i32>;
-        fn enumerate(devices: Vec<Device>) -> Vec<Device>;
-        fn backend_names(backends: Vec<Backend>) -> Vec<String>;
-        fn backend_report(backends: &[Backend]) -> String;
+        fn detect(host: &Discovery, backend: i32) -> Result<Vec<Device>>;
+        fn discover_names(host: &Discovery) -> Result<Vec<String>>;
+        fn discover_report(host: &Discovery) -> Result<String>;
         #[derive(ExternType)]
         type Session;
         fn start_streams(

@@ -26,18 +26,6 @@
 
 namespace portaudio {
 
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-	inline const PaHostApiTypeId AutoBackendType = PaHostApiTypeId(1337);
-#pragma GCC diagnostic pop
-#else
-#pragma warning(push)
-#pragma warning(disable: 4244)  // C4244  "possible loss of data"
-	inline const PaHostApiTypeId AutoBackendType = PaHostApiTypeId(1337);
-#pragma warning(pop)
-#endif
-
 	class Error: public std::runtime_error {
 	public:
 		Error(PaError code_, char const* func_):
@@ -56,13 +44,7 @@ namespace portaudio {
 		void inline check(PaError code, char const* func) { if (code != paNoError) throw Error(code, func); }
 	}
 
-	struct AudioDevices {
-		explicit AudioDevices(PaHostApiTypeId backend = portaudio::AutoBackendType);
-		rust::Vec<::devices::Device> devices;
-	};
-
-	rust::Vec<rust::String> backendNames();
-	std::string backendReport();
+	devices::Discovery const& apis() noexcept;
 
 	struct Init {
 		Init() { PORTAUDIO_CHECKED(Pa_Initialize, ()); }
