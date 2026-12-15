@@ -63,6 +63,14 @@ std::shared_ptr<Texture> TextRenderer::image(rust::Str name) const {
 	return std::make_shared<Texture>(findFile(std::string(name)));
 }
 
+textures::Layout TextRenderer::area(Texture const& image) const noexcept { return image.dimensions; }
+void TextRenderer::image_at(Window& window, Texture const& image, textures::Layout const& area) const {
+	image.drawAt(window, area);
+}
+void TextRenderer::paint_quad(Window& window, Texture const& image, textures::Quad const& quad) const {
+	image.drawQuad(window, quad);
+}
+
 notegraph::TextTheme TextRenderer::style(rust::Str name) const {
 	return parseTheme(findFile(std::string(name)));
 }

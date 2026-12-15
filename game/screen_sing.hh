@@ -1,10 +1,11 @@
 #pragma once
 
+#include <optional>
+
 #include "audio.hh" // for AUDIO_MAX_ANALYZERS
 #include "configuration.hh"
 #include "menu.hh"
 #include "opengl_text.hh"
-#include "progressbar.hh"
 #include "scorewindow.hh"
 #include "screen.hh"
 #include "texture.hh"
@@ -49,7 +50,7 @@ class ScreenSing: public Screen {
 	Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::unique_ptr<ScoreWindow> m_score_window;
-	std::unique_ptr<ProgressBar> m_progress;
+	std::optional<notegraph::ProgressBar> m_progress;
 	std::unique_ptr<Texture> m_background;
 	std::unique_ptr<Video> m_video;
 	std::unique_ptr<Webcam> m_cam;

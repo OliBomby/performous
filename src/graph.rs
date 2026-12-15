@@ -1,5 +1,7 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod meter;
+use meter::{score_progress, song_progress};
 mod skins;
 use skins::*;
 mod glyphs;
@@ -156,6 +158,10 @@ pub mod ffi {
         type Vertex = crate::textures::ffi::Vertex;
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
+        #[namespace = "textures"]
+        type Gauge = crate::textures::ffi::Gauge;
+        #[namespace = "textures"]
+        type Quad = crate::textures::ffi::Quad;
     }
     // SAFETY: the painter reads the text and style during the call only.
     // The returned image owns its texture on the display thread. Painting
@@ -172,6 +178,19 @@ pub mod ffi {
         #[namespace = ""]
         type Texture;
         fn image(self: &Painter, name: &str) -> Result<SharedPtr<Texture>>;
+        fn area(self: &Painter, image: &Texture) -> Layout;
+        fn image_at(
+            self: &Painter,
+            window: Pin<&mut Window>,
+            image: &Texture,
+            area: &Layout,
+        ) -> Result<()>;
+        fn paint_quad(
+            self: &Painter,
+            window: Pin<&mut Window>,
+            image: &Texture,
+            quad: &Quad,
+        ) -> Result<()>;
         fn style(self: &Painter, name: &str) -> Result<TextTheme>;
         fn text_lod(self: &Painter) -> Result<f32>;
         fn screen_height(self: &Painter) -> f32;
@@ -219,11 +238,11 @@ pub mod ffi {
         has_hiscore: Label,
         hiscores: Label,
     }
-    struct PracticeTheme {
+    struct ProgressBar {
+        dimensions: Layout,
+        gauge: Gauge,
+        bar: SharedPtr<Texture>,
         bg: SharedPtr<Texture>,
-        note: SharedPtr<Texture>,
-        sharp: SharedPtr<Texture>,
-        note_txt: Label,
     }
     struct SingTheme {
         bg: SharedPtr<Texture>,
@@ -440,7 +459,15 @@ pub mod ffi {
             line: &Line,
         ) -> Result<()>;
         fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
-        fn practice_theme(painter: &Painter) -> Result<PracticeTheme>;
+        fn song_progress(painter: &Painter) -> Result<ProgressBar>;
+        fn score_progress(painter: &Painter) -> Result<ProgressBar>;
+        fn paint(
+            self: &mut ProgressBar,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            value: f32,
+            ready: bool,
+        ) -> Result<()>;
         fn sing_theme(painter: &Painter) -> Result<SingTheme>;
         fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;

@@ -111,7 +111,8 @@ public:
 	~Texture();
 	bool empty() const { return m_storage.width == 0 || m_storage.height == 0; } ///< Test if the loading has failed
 	/// draws texture
-	void draw(Window&) const;
+	void draw(Window& window) const { drawAt(window, dimensions); }
+	void drawAt(Window&, textures::Layout const& area) const;
 	void draw(Window&, std::array<float, 9> const&) const;
 	using OpenGLTexture<GL_TEXTURE_2D>::draw;
 	/// loads texture into buffer

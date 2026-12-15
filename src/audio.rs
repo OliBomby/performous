@@ -8,45 +8,35 @@ pub use worker::{Microphone, Worker, microphone, worker};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "microphone")]
 pub mod ffi {
-    // SAFETY: all drawing uses the active window on its owning thread.
-    // Layouts belong to the borrowed texture or meter. Release those
-    // references before drawing. The painter consumes text synchronously.
-    unsafe extern "C++" {
+    extern "C++" {
         include!("performous-core/src/playback.rs.h");
         type Inputs = crate::playback::Inputs;
-        include!("instruments.hh");
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type Router = crate::input::Router;
+        include!("performous-core/src/graph.rs.h");
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
-        type LevelMeter;
-        type PracticePainter;
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Layout = crate::textures::ffi::Layout;
-        fn meter_area(self: Pin<&mut LevelMeter>) -> &mut Layout;
-        fn level(self: Pin<&mut LevelMeter>, window: Pin<&mut Window>, value: f32) -> Result<()>;
-        fn glyph_area(self: Pin<&mut PracticePainter>, sharp: bool) -> &mut Layout;
-        fn glyph(
-            self: Pin<&mut PracticePainter>,
-            window: Pin<&mut Window>,
-            sharp: bool,
-        ) -> Result<()>;
-        fn caption(
-            self: Pin<&mut PracticePainter>,
-            window: Pin<&mut Window>,
-            text: &[u8],
-        ) -> Result<()>;
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
     }
 
     extern "Rust" {
         type PracticePanel;
         fn practice_panel() -> Box<PracticePanel>;
-        fn add_meter(self: &mut PracticePanel, meter: UniquePtr<LevelMeter>);
-        fn clear(self: &mut PracticePanel);
+        fn start(
+            self: &mut PracticePanel,
+            inputs: &Inputs,
+            painter: &Painter,
+            router: &mut Router,
+        ) -> Result<()>;
+        fn reload(self: &mut PracticePanel, painter: &Painter) -> Result<()>;
+        fn leave(self: &mut PracticePanel, router: &mut Router);
         fn draw(
             self: &mut PracticePanel,
             inputs: &Inputs,
             window: Pin<&mut Window>,
-            painter: Pin<&mut PracticePainter>,
+            painter: &Painter,
         ) -> Result<()>;
     }
 }

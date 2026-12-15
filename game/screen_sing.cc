@@ -76,7 +76,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		auto& theme = *screen.theme;
 		auto& progress = *screen.m_progress;
 		sing::place_hud(progress.dimensions, theme.timer.dimensions, theme.songinfo.dimensions);
-		progress.draw(game.getWindow(), hud.timer.progress, hud.timer.ready);
+		progress.paint(TextRenderer{}, game.getWindow(), hud.timer.progress, hud.timer.ready);
 		runtime().prepare_labels(chart(), hud);
 		theme.timer.draw_bytes(TextRenderer{}, game.getWindow(), runtime().timer_label());
 	}
@@ -211,7 +211,7 @@ void ScreenSing::reloadGL() {
 	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg")); // For duet menu
 	m_help = std::make_unique<Texture>(findFile("instrumenthelp.svg"));
-	m_progress = std::make_unique<ProgressBar>(findFile("sing_progressbg.svg"), findFile("sing_progressfg.svg"), ProgressBar::Mode::HORIZONTAL, 0.01f, 0.01f, true);
+	m_progress = notegraph::song_progress(TextRenderer{});
 	// Load background
 	if (!m_song->background.bytes.empty()) m_background = std::make_unique<Texture>(assets::path(m_song->background));
 }

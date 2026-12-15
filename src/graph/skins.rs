@@ -17,7 +17,7 @@ pub(super) fn load_label(
 }
 
 impl Painter {
-    fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
+    pub(crate) fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
         load_label(self, file, self.text_lod()?)
     }
 }
@@ -125,15 +125,6 @@ pub(super) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exceptio
     };
     theme.order.dimensions.screen_bottom(-0.03);
     Ok(theme)
-}
-
-pub(super) fn practice_theme(painter: &Painter) -> Result<PracticeTheme, cxx::Exception> {
-    Ok(PracticeTheme {
-        bg: painter.image("practice_bg.svg")?,
-        note: painter.image("practice_note.svg")?,
-        sharp: painter.image("practice_sharp.svg")?,
-        note_txt: painter.themed("practice_txt.svg")?,
-    })
 }
 
 pub(super) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception> {

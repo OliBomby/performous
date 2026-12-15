@@ -43,20 +43,6 @@ namespace sing {
 
 namespace textures { struct Layout; struct Vertex; }
 
-namespace microphone {
-	struct LevelMeter {
-		virtual ~LevelMeter() = default;
-		virtual textures::Layout& meter_area() noexcept = 0;
-		virtual void level(Window&, float value) = 0;
-	};
-	struct PracticePainter {
-		virtual ~PracticePainter() = default;
-		virtual textures::Layout& glyph_area(bool sharp) noexcept = 0;
-		virtual void glyph(Window&, bool sharp) = 0;
-		virtual void caption(Window&, rust::Slice<std::uint8_t const>) = 0;
-	};
-}
-
 namespace instrument {
 	struct Change;
 	struct MenuActions {

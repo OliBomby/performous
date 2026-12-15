@@ -100,12 +100,12 @@ void Texture::ensureLevels(std::uint8_t levels) {
 	glGenerateMipmap(type());
 }
 
-void Texture::draw(Window& window) const {
+void Texture::drawAt(Window& window, textures::Layout const& area) const {
 	if (empty()) return;
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)
 	glBlendFunc(m_storage.premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	draw(window, dimensions, tex);
+	draw(window, area, tex);
 }
 
 void Texture::draw(Window& window, std::array<float, 9> const& matrix) const {

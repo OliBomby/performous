@@ -30,7 +30,7 @@ ScoreWindow::ScoreWindow(Game& game, sing::Band& instruments, Database& database
   m_game(game),
   m_database(database),
   m_bg(findFile("score_window.svg")),
-  m_scoreBar(findFile("score_bar_bg.svg"), findFile("score_bar_fg.svg"), ProgressBar::Mode::VERTICAL, 0.0f, 0.0f, false),
+  m_scoreBar(notegraph::score_progress(TextRenderer{})),
   m_score_text(notegraph::result_text(TextRenderer{})),
   m_score_rank(notegraph::load_label(TextRenderer{}, "score_rank.svg", 1.f))
 {
@@ -56,7 +56,7 @@ void ScoreWindow::draw() {
 		ColorTrans c(window, Color(color.r, color.g, color.b));
 		auto const& bar = row.bar;
 		bar.place_bar(m_scoreBar.dimensions);
-		m_scoreBar.draw(window, bar.fraction);
+		m_scoreBar.paint(TextRenderer{}, window, bar.fraction, true);
 		m_score_text->prepare_string(TextRenderer{}, std::string(row.text));
 		bar.place_score(m_score_text->area());
 		m_score_text->draw_simple(window);

@@ -1,16 +1,25 @@
 //! Practice meters follow input order. Reuse the same analysis buffer for
 //! each microphone and draw the strongest pitch after the last meter.
-use super::{
-    Practice,
-    ffi::{LevelMeter, PracticePainter, Window},
+use super::Practice;
+use crate::{
+    graph::ffi::{Label, Painter, ProgressBar, Texture, Window},
+    input::Router,
+    playback::Inputs,
 };
-use crate::playback::Inputs;
-use cxx::UniquePtr;
+use cxx::SharedPtr;
 use std::pin::Pin;
+
+struct Theme {
+    bg: SharedPtr<Texture>,
+    note: SharedPtr<Texture>,
+    sharp: SharedPtr<Texture>,
+    caption: Label,
+}
 
 #[derive(Default)]
 pub struct PracticePanel {
-    meters: Vec<UniquePtr<LevelMeter>>,
+    theme: Option<Theme>,
+    meters: Vec<ProgressBar>,
     frame: Practice,
 }
 
@@ -19,42 +28,74 @@ pub fn practice_panel() -> Box<PracticePanel> {
 }
 
 impl PracticePanel {
-    pub fn add_meter(&mut self, meter: UniquePtr<LevelMeter>) {
-        if !meter.is_null() {
-            self.meters.push(meter);
+    pub fn start(
+        &mut self,
+        inputs: &Inputs,
+        painter: &Painter,
+        router: &mut Router,
+    ) -> Result<(), cxx::Exception> {
+        for _ in 0..inputs.count() {
+            self.meters.push(ProgressBar::microphone(painter)?);
         }
+        self.reload(painter)?;
+        router.enable_devices(true);
+        Ok(())
     }
 
-    pub fn clear(&mut self) {
+    pub fn reload(&mut self, painter: &Painter) -> Result<(), cxx::Exception> {
+        self.theme = Some(Theme {
+            bg: painter.image("practice_bg.svg")?,
+            note: painter.image("practice_note.svg")?,
+            sharp: painter.image("practice_sharp.svg")?,
+            caption: painter.themed("practice_txt.svg")?,
+        });
+        Ok(())
+    }
+
+    pub fn leave(&mut self, router: &mut Router) {
+        router.enable_devices(false);
         self.meters.clear();
+        self.theme = None;
     }
 
     pub fn draw(
         &mut self,
         inputs: &Inputs,
         mut window: Pin<&mut Window>,
-        mut painter: Pin<&mut PracticePainter>,
-    ) -> Result<(), cxx::Exception> {
-        painter.as_mut().glyph_area(false).fixed_height(0.03);
-        painter.as_mut().glyph_area(true).fixed_height(0.09);
+        painter: &Painter,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(theme) = &mut self.theme else {
+            return Ok(());
+        };
+        painter.image_at(window.as_mut(), &theme.bg, &painter.area(&theme.bg))?;
+        let mut note = painter.area(&theme.note);
+        let mut sharp = painter.area(&theme.sharp);
+        note.fixed_height(0.03);
+        sharp.fixed_height(0.09);
         let count = inputs.count().min(self.meters.len());
         let frame = &mut self.frame;
         for (index, meter) in self.meters[..count].iter_mut().enumerate() {
             inputs.mic(index).practice(index, frame);
             meter
-                .pin_mut()
-                .meter_area()
+                .dimensions
                 .screen_bottom(0.)
                 .left_at(frame.meter_left)
                 .fixed_width(0.04);
-            meter.pin_mut().level(window.as_mut(), frame.level)?;
-            for (sharp, x, y) in frame.glyphs() {
-                position(painter.as_mut().glyph_area(sharp), sharp, x, y);
-                painter.as_mut().glyph(window.as_mut(), sharp)?;
+            meter.paint(painter, window.as_mut(), frame.level, true)?;
+            for (accidental, x, y) in frame.glyphs() {
+                let (area, image) = if accidental {
+                    (&mut sharp, &theme.sharp)
+                } else {
+                    (&mut note, &theme.note)
+                };
+                position(area, accidental, x, y);
+                painter.image_at(window.as_mut(), image, area)?;
             }
         }
         if count != 0 && frame.frequency > 0. {
-            painter.caption(window, frame.caption().as_bytes())?;
+            theme
+                .caption
+                .draw_bytes(painter, window, frame.caption().as_bytes())?;
         }
         Ok(())
     }

@@ -4,6 +4,9 @@
 
 struct TextRenderer final: notegraph::Painter {
 	std::shared_ptr<Texture> image(rust::Str name) const override;
+	textures::Layout area(Texture const&) const noexcept override;
+	void image_at(Window&, Texture const&, textures::Layout const&) const override;
+	void paint_quad(Window&, Texture const&, textures::Quad const&) const override;
 	notegraph::TextTheme style(rust::Str name) const override;
 	float text_lod() const override;
 	float screen_height() const noexcept override;

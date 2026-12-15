@@ -3,7 +3,6 @@
 class Database;
 
 #include "performous-core/src/sing.rs.h"
-#include "progressbar.hh"
 #include "texture.hh"
 #include "opengl_text.hh"
 
@@ -20,7 +19,7 @@ class ScoreWindow {
 	Game& m_game;
 	Database& m_database;
 	Texture m_bg;
-	ProgressBar m_scoreBar;
+	notegraph::ProgressBar m_scoreBar;
 	rust::Box<notegraph::Text> m_score_text;
 	notegraph::Label m_score_rank;
 	std::string m_rank;
