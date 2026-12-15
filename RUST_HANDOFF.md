@@ -531,6 +531,12 @@ The most recent completed changes are as follows.
   `src/game/views.rs`. Screen callbacks may queue transitions through a
   shared desktop reference. Keep window, audio and chart borrows local
   to each operation. Loading draws only banners while entering a screen.
+* Rust now owns the singing stage, startup language selection, monotonic
+  frame clock, loading swaps and GL buffers. See `src/game/session.rs` for
+  game startup and `src/browser.rs` for library startup. The desktop closes
+  the active view while all resources are live. The library then joins the
+  scanner before saving the database and releases artwork last. Keep the
+  field drop order when changing the CXX session and library types.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important

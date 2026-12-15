@@ -3496,3 +3496,27 @@ in that run. Native Windows hardware still needs a playback check.
   The replay generator now attaches instruments during the first prepare
   pass. Seventeen Rust and ten desktop cases passed. The 52 Linux duet
   frames and matching menu and input states remained identical to C++.
+* `263720a1` and `35894d4a` move stage restart, exit and ownership into
+  the Rust view. Stage callbacks borrow the current stage for one operation.
+  Seven desktop and sixteen Rust tests passed. Linux matched the original
+  on all 52 duet frames, including menu state and microphone count.
+* `3df511a0` configures the language during startup, editing and saving in
+  Rust. The native catalog supplies ICU translations. Four desktop and
+  five Rust cases passed. The Dutch desktop run produced the same seven
+  language records and saved the same language ID (12).
+* `ffe618d2` uses one monotonic Rust clock for input, animation and frame
+  deadlines. Seven Rust and four desktop checks passed. Across 100 menu
+  frames after warmup, the Linux median interval changed from 10.087 to
+  10.088 ms. The 95th percentile stayed at 10.094 ms.
+* `ab9615e5` and `730a18a6` put the loading swap, stereo render targets and
+  shader buffers in the Rust window. Screen swaps still follow browser
+  unlock. Four desktop tests covered render failure and program lifetimes.
+  Four normal and four stereo loading images matched the Linux reference,
+  including two shader resets before teardown.
+* `be5daa8f` owns the scanner, browser, scores, backgrounds and texture
+  worker in Rust. Joining the scanner comes before saving scores. A Rust
+  shutdown test and four desktop cases passed. Cold and warm starts with
+  32 songs produced the original cache and song list and saved identical
+  databases. `c0fb55fe` opens audio and controllers and holds them through
+  view teardown. Three focused desktop checks and all 52 Linux duet frames
+  matched, with unchanged menu and microphone state.
