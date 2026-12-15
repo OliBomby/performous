@@ -54,6 +54,23 @@ namespace {
 		return std::string(bitmap.pixels.begin(), bitmap.pixels.end());
 	}
 
+	struct Image final: textures::ImageTarget {
+		std::string label;
+		std::vector<std::string>& applied;
+		unsigned calls = 0;
+		Image(std::string name, std::vector<std::string>& log): label(std::move(name)), applied(log) {}
+		void upload(textures::Raster const& frame) override {
+			if (calls++ == 0) {
+				EXPECT_EQ(frame.width, 1u);
+				EXPECT_EQ(frame.height, 1u);
+				EXPECT_EQ(frame.pixels.size(), 4u);
+				return;
+			}
+			if (label == "fail") throw std::runtime_error("upload failed");
+			applied.push_back(label + ": " + fileOf(frame));
+		}
+	};
+
 	/// Destroy a queue on another thread, and report whether that finished in time.
 	/// On a timeout the queue and its thread are leaked, so that a hang fails this test instead of blocking the whole test run.
 	bool destroysInTime(std::unique_ptr<TextureJobQueue> queue) {
@@ -121,7 +138,7 @@ protected:
 
 	/// An apply function that records the file of the bitmap it is given, under the given label
 	TextureJobQueue::ApplyFunc record(std::string const& label) {
-		return [this, label](textures::Raster& bitmap) { applied.push_back(label + ": " + fileOf(bitmap)); };
+		return [this, label](textures::Raster const& bitmap) { applied.push_back(label + ": " + fileOf(bitmap)); };
 	}
 
 	/// Call apply() until the condition holds, as the main loop would every frame. Returns false on a timeout.
@@ -163,16 +180,15 @@ private:
 // Loading and applying
 
 TEST_F(TextureJobQueueTest, displayTicketsCancelOnlyTheirOriginalTexture) {
-	auto request = [&](std::string const& file, std::string const& label) {
-		return textures::request(assets::bytes(file), std::make_unique<textures::Upload>(record(label)));
-	};
+	auto old = std::make_shared<Image>("old", applied);
+	auto next = std::make_shared<Image>("new", applied);
 	auto display = textures::display_loader();
 	EXPECT_THROW(textures::display_loader(), rust::Error);
 	{
-		auto stale = request("slow.png", "old");
+		auto stale = textures::request(assets::bytes("slow.png"), old);
 		EXPECT_TRUE(gate.waitForArrivals(1));
 	}
-	auto live = request("cover.png", "new");
+	auto live = textures::request(assets::bytes("cover.png"), next);
 	gate.open();
 	auto deadline = std::chrono::steady_clock::now() + timeout;
 	while (applied.empty() && std::chrono::steady_clock::now() < deadline) {
@@ -182,12 +198,32 @@ TEST_F(TextureJobQueueTest, displayTicketsCancelOnlyTheirOriginalTexture) {
 	EXPECT_THAT(applied, ElementsAre("new: cover.png"));
 }
 
+TEST_F(TextureJobQueueTest, displayDoesNotKeepReleasedImageAlive) {
+	auto display = textures::display_loader();
+	auto old = std::make_shared<Image>("old", applied);
+	std::weak_ptr<Image> observer = old;
+	auto pending = textures::request(assets::bytes("cover.png"), old);
+	EXPECT_EQ(old->calls, 1u);
+	old.reset();
+	EXPECT_TRUE(observer.expired());
+	auto fresh = std::make_shared<Image>("new", applied);
+	auto live = textures::request(assets::bytes("cover.png"), fresh);
+	auto slow = textures::request(assets::bytes("slow.png"), std::make_shared<Image>("slow", applied));
+	bool ready = gate.waitForArrivals(1);
+	gate.open();
+	ASSERT_TRUE(ready);
+	textures::upload_frame();
+	EXPECT_THAT(applied, ElementsAre("new: cover.png"));
+}
+
 TEST_F(TextureJobQueueTest, displayDrainsUploadsBeforeReportingAFailedTexture) {
 	auto display = textures::display_loader();
-	auto first = textures::request(assets::bytes("a.png"), std::make_unique<textures::Upload>(
-		[](textures::Raster&) { throw std::runtime_error("upload failed"); }));
-	auto second = textures::request(assets::bytes("b.png"), std::make_unique<textures::Upload>(record("next")));
-	auto last = textures::request(assets::bytes("slow.png"), std::make_unique<textures::Upload>(record("slow")));
+	auto fail = std::make_shared<Image>("fail", applied);
+	auto next = std::make_shared<Image>("next", applied);
+	auto slow = std::make_shared<Image>("slow", applied);
+	auto first = textures::request(assets::bytes("a.png"), fail);
+	auto second = textures::request(assets::bytes("b.png"), next);
+	auto last = textures::request(assets::bytes("slow.png"), slow);
 	bool ready = gate.waitForArrivals(1);
 	gate.open();
 	ASSERT_TRUE(ready);
@@ -212,7 +248,7 @@ TEST_F(TextureJobQueueTest, aJobIsLoadedAndAppliedWithItsOwnFile) {
 TEST_F(TextureJobQueueTest, theWholeBitmapReachesTheApplyFunction) {
 	unsigned width = 0;
 	unsigned height = 0;
-	queue->push("cover.png", [&](textures::Raster& bitmap) { width = bitmap.width; height = bitmap.height; });
+	queue->push("cover.png", [&](textures::Raster const& bitmap) { width = bitmap.width; height = bitmap.height; });
 	ASSERT_TRUE(applyUntil([&] { return width != 0; }));
 	EXPECT_EQ(std::string("cover.png").size(), width);
 	EXPECT_EQ(1u, height);
@@ -220,7 +256,7 @@ TEST_F(TextureJobQueueTest, theWholeBitmapReachesTheApplyFunction) {
 
 TEST_F(TextureJobQueueTest, loadsRunOnTheWorkerThreadAndApplyRunsOnTheCallingThread) {
 	std::thread::id applyThread;
-	queue->push("cover.png", [&](textures::Raster&) { applyThread = std::this_thread::get_id(); });
+	queue->push("cover.png", [&](textures::Raster const&) { applyThread = std::this_thread::get_id(); });
 	ASSERT_TRUE(applyUntil([&] { return applyThread != std::thread::id(); }));
 	EXPECT_EQ(std::this_thread::get_id(), applyThread);
 	EXPECT_THAT(loaderThreads(), ElementsAre(::testing::Ne(std::this_thread::get_id())));
@@ -247,7 +283,7 @@ TEST_F(TextureJobQueueTest, aJobIsAppliedOnlyOnce) {
 TEST_F(TextureJobQueueTest, aFailedLoadIsStillAppliedWithAnEmptyBitmap) {
 	// The job must not stay pending forever: the Texture keeps its placeholder, and the job is forgotten
 	bool empty = false;
-	queue->push("missing.png", [&](textures::Raster& bitmap) { empty = bitmap.pixels.empty() && bitmap.width == 0 && bitmap.height == 0; applied.push_back("missing"); });
+	queue->push("missing.png", [&](textures::Raster const& bitmap) { empty = bitmap.pixels.empty() && bitmap.width == 0 && bitmap.height == 0; applied.push_back("missing"); });
 	ASSERT_TRUE(applyUntilCount(1));
 	EXPECT_TRUE(empty);
 }
@@ -260,7 +296,7 @@ TEST_F(TextureJobQueueTest, aDecoderExceptionDoesNotStopTheWorker) {
 }
 
 TEST_F(TextureJobQueueTest, anUploadExceptionDoesNotLoseOtherCompletedTextures) {
-	queue->push("a.png", [](textures::Raster&) { throw std::runtime_error("upload failed"); });
+	queue->push("a.png", [](textures::Raster const&) { throw std::runtime_error("upload failed"); });
 	queue->push("b.png", record("next"));
 	queue->push("slow.png", record("slow"));
 	ASSERT_TRUE(gate.waitForArrivals(1));
@@ -270,8 +306,8 @@ TEST_F(TextureJobQueueTest, anUploadExceptionDoesNotLoseOtherCompletedTextures) 
 
 TEST_F(TextureJobQueueTest, onlyTheFirstUploadFailureEscapesAfterTheBatch) {
 	int attempts = 0;
-	queue->push("a.png", [&](textures::Raster&) { ++attempts; throw 42; });
-	queue->push("b.png", [&](textures::Raster&) { ++attempts; throw std::runtime_error("second"); });
+	queue->push("a.png", [&](textures::Raster const&) { ++attempts; throw 42; });
+	queue->push("b.png", [&](textures::Raster const&) { ++attempts; throw std::runtime_error("second"); });
 	queue->push("c.png", record("last"));
 	queue->push("slow.png", record("slow"));
 	ASSERT_TRUE(gate.waitForArrivals(1));
@@ -329,7 +365,7 @@ TEST_F(TextureJobQueueTest, jobsAreLoadedAndAppliedOldestFirst) {
 TEST_F(TextureJobQueueTest, ticketsAreNonZeroAndIncreasing) {
 	TextureJobQueue::Ticket previous = 0;
 	for (int i = 0; i < 10; ++i) {
-		auto const ticket = queue->push("cover.png", [](textures::Raster&) {});
+		auto const ticket = queue->push("cover.png", [](textures::Raster const&) {});
 		EXPECT_NE(0u, ticket);
 		EXPECT_GT(ticket, previous);
 		previous = ticket;
@@ -337,11 +373,11 @@ TEST_F(TextureJobQueueTest, ticketsAreNonZeroAndIncreasing) {
 }
 
 TEST_F(TextureJobQueueTest, ticketsAreNotReusedAfterRemoveOrApply) {
-	auto const removed = queue->push("removed.png", [](textures::Raster&) {});
+	auto const removed = queue->push("removed.png", [](textures::Raster const&) {});
 	queue->remove(removed);
 	auto const appliedTicket = queue->push("cover.png", record("cover"));
 	ASSERT_TRUE(applyUntilCount(1));
-	auto const next = queue->push("next.png", [](textures::Raster&) {});
+	auto const next = queue->push("next.png", [](textures::Raster const&) {});
 	EXPECT_NE(removed, appliedTicket);
 	EXPECT_NE(removed, next);
 	EXPECT_NE(appliedTicket, next);
@@ -423,7 +459,7 @@ TEST_F(TextureJobQueueTest, aQueueIsDestroyedPromptlyRightAfterConstruction) {
 
 TEST_F(TextureJobQueueTest, aQueueWithPendingJobsIsDestroyedPromptlyWithoutApplyingThem) {
 	bool appliedAny = false;
-	for (int i = 0; i < 100; ++i) queue->push("cover" + std::to_string(i) + ".png", [&](textures::Raster&) { appliedAny = true; });
+	for (int i = 0; i < 100; ++i) queue->push("cover" + std::to_string(i) + ".png", [&](textures::Raster const&) { appliedAny = true; });
 	EXPECT_TRUE(destroysInTime(std::move(queue)));
 	EXPECT_FALSE(appliedAny);
 }

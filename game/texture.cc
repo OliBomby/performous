@@ -1,6 +1,5 @@
 #include "texture.hh"
 
-#include "assets.hh"
 #include "performous-core/src/display.rs.h"
 #include "texturedecode.hh"
 
@@ -10,10 +9,10 @@
 // synthetic decoder here so their jobs never depend on an installed theme.
 bool textures::decode_other(Bytes, Raster&) { return false; }
 
-Texture::Texture(fs::path const& filename) {
-	load(textures::placeholder());
-	m_load = textures::request(assets::bytes(filename.u8string()),
-		std::make_unique<textures::Upload>([this](textures::Raster& frame) { load(frame); }));
+std::shared_ptr<Texture> Texture::open(rust::Slice<std::uint8_t const> file) {
+	auto image = std::make_shared<Texture>();
+	image->m_load = textures::request(file, image);
+	return image;
 }
 
 static_assert(GL_EXT_framebuffer_sRGB && GL_SRGB_ALPHA == 0x8c42 && GL_RGBA == 0x1908);

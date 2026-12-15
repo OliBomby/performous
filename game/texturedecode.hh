@@ -3,10 +3,8 @@
 #include "rust/cxx.h"
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <memory>
 #include <stdexcept>
-#include <utility>
 
 namespace textures {
 	struct Raster;
@@ -16,33 +14,15 @@ namespace textures {
 		virtual bool view_box(double& width, double& height) const noexcept = 0;
 		virtual void rasterize(SvgBounds const&, float factor, Raster&) const = 0;
 	};
-	// Keep the original exception (including non-standard exceptions) on
-	// the native side until Rust has finished dispatching the batch.
-	struct Upload {
-		using Apply = std::function<void(Raster&)>;
-		explicit Upload(Apply f): callback(std::move(f)) {}
-		bool invoke(Raster& frame) noexcept {
-			try {
-				callback(frame);
-				return true;
-			} catch (...) {
-				failure = std::current_exception();
-				return false;
-			}
-		}
-		void rethrow() const { std::rethrow_exception(failure); }
-		// The game recovers only from runtime errors. Keep other exceptions
-		// out of CXX's general std::exception translation.
-		void check_frame() const {
-			if (!failure) return;
-			try { rethrow(); }
-			catch (std::runtime_error const&) { throw; }
-			catch (...) { std::terminate(); }
-		}
-	private:
-		Apply callback;
-		std::exception_ptr failure;
+	struct ImageTarget {
+		virtual ~ImageTarget() = default;
+		virtual void upload(Raster const&) = 0;
 	};
+	inline void submit(std::shared_ptr<ImageTarget> const& image, Raster const& frame) {
+		try { image->upload(frame); }
+		catch (std::runtime_error const&) { throw; }
+		catch (...) { std::terminate(); }
+	}
 	using Bytes = rust::Slice<std::uint8_t const>;
 #ifdef PERFORMOUS_CORE_ONLY
 	inline bool decode_other(Bytes, Raster&) { return false; }

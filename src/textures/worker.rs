@@ -1,7 +1,10 @@
 //! The decoder owns one native raster at a time. Delivery and OpenGL
 //! callbacks remain on the desktop thread.
-use super::{Jobs, Prefetch, artwork, ffi::Upload};
-use cxx::UniquePtr;
+use super::{
+    Jobs, Prefetch, artwork,
+    ffi::{ImageTarget, submit},
+};
+use cxx::{SharedPtr, WeakPtr};
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -55,22 +58,26 @@ impl Worker {
     }
 }
 
-type Targets = BTreeMap<u64, UniquePtr<Upload>>;
-
 /// The decoder only sees Jobs. Join it before dropping the desktop targets.
 pub struct Loader {
     worker: Box<Worker>,
     targets: Mutex<Targets>,
 }
 
+type Targets = BTreeMap<u64, WeakPtr<ImageTarget>>;
+
 pub fn loader() -> io::Result<Box<Loader>> {
-    Ok(Box::new(Loader {
-        worker: worker()?,
-        targets: Mutex::default(),
-    }))
+    Ok(Box::new(Loader::new()?))
 }
 
 impl Loader {
+    pub(super) fn new() -> io::Result<Self> {
+        Ok(Self {
+            worker: worker()?,
+            targets: Mutex::default(),
+        })
+    }
+
     fn targets(&self) -> MutexGuard<'_, Targets> {
         self.targets.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -79,13 +86,13 @@ impl Loader {
         self.worker.prefetch(path)
     }
 
-    pub fn push(&self, path: &[u8], upload: UniquePtr<Upload>) -> Result<u64, &'static str> {
-        if upload.is_null() {
+    pub fn push(&self, path: &[u8], image: &SharedPtr<ImageTarget>) -> Result<u64, &'static str> {
+        if image.is_null() {
             return Err("Missing texture upload");
         }
         let mut targets = self.targets();
         let ticket = self.worker.jobs.enqueue(path)?;
-        targets.insert(ticket, upload);
+        targets.insert(ticket, image.downgrade());
         Ok(ticket)
     }
 
@@ -94,20 +101,19 @@ impl Loader {
         self.worker.jobs.cancel(ticket);
         targets.remove(&ticket);
     }
-
-    pub fn apply(&self) -> UniquePtr<Upload> {
-        // Keep removal excluded across dispatch. take_ready releases the
-        // decoder lock before the first OpenGL call, so I/O can continue.
-        let mut targets = self.targets();
-        let mut failure = UniquePtr::<Upload>::null();
-        for mut frame in self.worker.jobs.take_ready() {
-            let Some(mut upload) = targets.remove(&frame.ticket) else {
-                continue;
-            };
-            if !upload.pin_mut().invoke(&mut frame) && failure.is_null() {
-                failure = upload;
+    // Drain the whole batch, returning only the first recoverable GL error.
+    // The decoder and target locks are both released before entering the driver.
+    // A cancelled ticket can disappear even after take_ready drained its frame.
+    pub fn apply(&self) -> Result<(), cxx::Exception> {
+        let mut result = Ok(());
+        for frame in self.worker.jobs.take_ready() {
+            let target = self.targets().remove(&frame.ticket);
+            let Some(target) = target else { continue };
+            let image = target.upgrade();
+            if !image.is_null() {
+                result = result.and(submit(&image, &frame));
             }
         }
-        failure
+        result
     }
 }

@@ -1,6 +1,10 @@
 //! The desktop owns the decoder and all OpenGL callbacks. A pending
 //! texture must never cancel a request from a later desktop session.
-use super::{Loader, Prefetch, ffi::Upload, loader};
+use super::{
+    Loader, Prefetch,
+    ffi::{ImageTarget, submit},
+    placeholder,
+};
 use crate::{
     assets,
     logging::{
@@ -9,7 +13,7 @@ use crate::{
     },
     settings::Registry,
 };
-use cxx::UniquePtr;
+use cxx::SharedPtr;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
@@ -29,7 +33,7 @@ pub fn display_loader() -> Result<Box<DisplayLoader>, String> {
     let owner = OWNER
         .try_lock()
         .map_err(|_| "Texture Loader initialized twice. There can be only one.")?;
-    let loader = Rc::from(loader().map_err(|error| error.to_string())?);
+    let loader = Rc::new(Loader::new().map_err(|error| error.to_string())?);
     CURRENT.set(Rc::downgrade(&loader));
     Ok(Box::new(DisplayLoader {
         _loader: loader,
@@ -56,21 +60,24 @@ impl Drop for Ticket {
     }
 }
 
-pub fn request(path: &[u8], upload: UniquePtr<Upload>) -> Result<Box<Ticket>, &'static str> {
+pub fn request(
+    path: &[u8],
+    image: &SharedPtr<ImageTarget>,
+) -> Result<Box<Ticket>, Box<dyn std::error::Error>> {
+    if image.is_null() {
+        return Err("Missing texture upload".into());
+    }
+    submit(image, &placeholder())?;
     let loader = current()?;
     Ok(Box::new(Ticket {
         target: Rc::downgrade(&loader),
-        id: loader.push(path, upload)?,
+        id: loader.push(path, image)?,
     }))
 }
 
-// Keep native upload exceptions intact until the whole batch has run.
 pub fn upload_frame() -> Result<(), cxx::Exception> {
     if let Ok(loader) = current() {
-        let failure = loader.apply();
-        if let Some(upload) = failure.as_ref() {
-            upload.check_frame()?;
-        }
+        loader.apply()?;
     }
     Ok(())
 }

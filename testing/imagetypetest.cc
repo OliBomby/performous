@@ -153,8 +153,8 @@ TEST(Bitmap, QueuedArtworkUsesOriginalPixelsAndRowPadding) {
         auto filename = tmpTestFile(*image);
         textures::Raster raster{};
         bool ready = false;
-        queue.push(filename, [&](textures::Raster& result) {
-            raster = std::move(result);
+        queue.push(filename, [&](textures::Raster const& result) {
+            raster = result;
             ready = true;
         });
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);

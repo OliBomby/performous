@@ -173,13 +173,12 @@ pub mod ffi {
 
     // SAFETY: the decoder is synchronous and retains neither the path
     // nor the raster. The worker exclusively owns the raster during I/O.
-    // Uploads stay on the desktop thread. The texture unregisters before
-    // destruction, and invoke borrows the frame only for the synchronous call.
+    // The desktop holds the target alive during submit. Its GL driver
+    // consumes the raster synchronously on the display thread.
     unsafe extern "C++" {
         include!("texturedecode.hh");
-        type Upload;
-        fn check_frame(self: &Upload) -> Result<()>;
-        fn invoke(self: Pin<&mut Upload>, frame: &mut Raster) -> bool;
+        type ImageTarget;
+        fn submit(image: &SharedPtr<ImageTarget>, frame: &Raster) -> Result<()>;
         type Svg;
         fn open_svg(path: &[u8], bounds: &mut SvgBounds) -> Result<UniquePtr<Svg>>;
         fn view_box(self: &Svg, width: &mut f64, height: &mut f64) -> bool;
@@ -190,6 +189,8 @@ pub mod ffi {
         fn webp_info(data: &[u8], width: &mut i32, height: &mut i32) -> bool;
         fn webp_rgba(data: &[u8], pixels: &mut [u8], stride: i32) -> bool;
     }
+
+    impl WeakPtr<ImageTarget> {}
 
     extern "Rust" {
         fn transfer(
@@ -239,13 +240,12 @@ pub mod ffi {
         type DisplayLoader;
         type Ticket;
         fn display_loader() -> Result<Box<DisplayLoader>>;
-        fn request(path: &[u8], upload: UniquePtr<Upload>) -> Result<Box<Ticket>>;
+        fn request(path: &[u8], image: &SharedPtr<ImageTarget>) -> Result<Box<Ticket>>;
         fn upload_frame() -> Result<()>;
         fn loader() -> Result<Box<Loader>>;
-        fn push(self: &Loader, path: &[u8], upload: UniquePtr<Upload>) -> Result<u64>;
+        fn push(self: &Loader, path: &[u8], image: &SharedPtr<ImageTarget>) -> Result<u64>;
         fn remove(self: &Loader, ticket: u64);
-        fn apply(self: &Loader) -> UniquePtr<Upload>;
-        fn placeholder() -> Raster;
+        fn apply(self: &Loader) -> Result<()>;
         fn resize(self: &mut Raster, width: u32, height: u32) -> Result<()>;
         fn jpeg_rows(self: &mut Raster, width: u32, height: u32) -> Result<usize>;
     }

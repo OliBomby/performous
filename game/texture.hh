@@ -66,13 +66,12 @@ inline void OpenGLTexture::drawQuad(Window& window, textures::Quad const& quad) 
 /**
 * @short High level texture/image wrapper on top of OpenGLTexture
 **/
-class Texture: public OpenGLTexture {
+class Texture: public OpenGLTexture, public textures::ImageTarget {
 public:
 	/// dimensions
 	textures::Layout dimensions{};
 	Texture() = default;
-	/// creates texture from file
-	Texture(fs::path const& filename);
+	static std::shared_ptr<Texture> open(rust::Slice<std::uint8_t const> file);
 	bool empty() const { return m_storage.width == 0 || m_storage.height == 0; } ///< Test if the loading has failed
 	bool premultiplied() const { return m_storage.premultiplied; }
 	/// loads texture into buffer
@@ -80,6 +79,7 @@ public:
 	void ensureLevels(std::uint8_t levels);
 	float width() const { return static_cast<float>(m_storage.width); }
 private:
+	void upload(textures::Raster const& frame) override { load(frame); }
 	textures::Storage m_storage{};
 	std::optional<rust::Box<textures::Ticket>> m_load;
 };

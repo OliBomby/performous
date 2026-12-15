@@ -3,8 +3,6 @@
 #include "configuration.hh"
 #include "i18n.hh"
 #include "unicode.hh"
-#include "fs.hh"
-#include "assets.hh"
 #include "graphic/text_renderer.hh"
 #include "fontconfig/fontconfig.h"
 #include "performous-core/src/graph.rs.h"
@@ -29,7 +27,7 @@ std::shared_ptr<Texture> TextRenderer::blank_texture() const { return std::make_
 
 textures::Layout TextRenderer::area(Texture const& image) const noexcept { return image.dimensions; }
 std::shared_ptr<Texture> TextRenderer::open_image(rust::Slice<std::uint8_t const> file) const {
-	return std::make_shared<Texture>(assets::path(file));
+	return Texture::open(file);
 }
 void TextRenderer::upload_image(std::shared_ptr<Texture> const& image, textures::Raster const& frame, std::uint8_t levels) const {
 	image->load(frame, false, levels);
