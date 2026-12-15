@@ -63,11 +63,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		return screen.m_video->dimensions().aspect;
 	}
 	void finish_background(float offset) override {
-		auto& theme = *screen.theme;
-		theme.bg_bottom->dimensions.fixed_width(1.0f).bottom_at(offset);
-		theme.bg_bottom->draw(game.getWindow());
-		theme.bg_top->dimensions.fixed_width(1.0f).top_at(-offset);
-		theme.bg_top->draw(game.getWindow());
+		state().borders(TextRenderer{}, game.getWindow(), offset);
 		backdropTransform.reset();
 	}
 	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
@@ -75,17 +71,11 @@ struct ScreenSing::Host final: sing::StageHost {
 	bool progressive() const override { return config["game/Textstyle"].ui() != 0; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
 	void draw_singers(sing::VocalScene scene) override {
-		if (!screen.m_vocalTheme) return;
-		runtime().singers().draw(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur,
-			*screen.m_vocalTheme, {scene, config["game/difficulty"].ui(), config["game/pitch"].b()});
+		runtime().draw_voices(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur,
+			{scene, config["game/difficulty"].ui(), config["game/pitch"].b()});
 	}
 	void draw_timer(sing::Hud const& hud) override {
-		auto& theme = *screen.theme;
-		auto& progress = *screen.m_progress;
-		sing::place_hud(progress.dimensions, theme.timer.dimensions, theme.songinfo.dimensions);
-		progress.paint(TextRenderer{}, game.getWindow(), hud.timer.progress, hud.timer.ready);
-		runtime().prepare_labels(chart(), hud);
-		theme.timer.draw_bytes(TextRenderer{}, game.getWindow(), runtime().timer_label());
+		runtime().draw_clock(TextRenderer{}, game.getWindow(), chart(), hud);
 	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
@@ -107,11 +97,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void voices() override { screen.prepareVoicesMenu(); }
 	void hide_logo() override { game.showLogo(false); }
 	bool results() const noexcept override { return bool(screen.m_score_window); }
-	void help(float alpha) override {
-		auto& window = game.getWindow();
-		ColorTrans c(window, Color::alpha(alpha));
-		screen.m_help->draw(window);
-	}
+	void help(float alpha) override { state().draw_help(TextRenderer{}, game.getWindow(), alpha); }
 	void mix(bool mute) override { output().mix_stage(runtime(), *screen.m_song, mute); }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
@@ -133,9 +119,9 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
 	void draw_stage_menu() override {
-		runtime().paint_menu(*screen.m_popup, TextRenderer{}, game.getWindow(), *screen.m_player_icon, screen.m_audio.inputs());
+		runtime().paint_menu(TextRenderer{}, game.getWindow(), screen.m_audio.inputs());
 	}
-	void draw_title() override { screen.theme->songinfo.draw_bytes(TextRenderer{}, game.getWindow(), screen.m_stage->song_label()); }
+	void draw_title() override { runtime().draw_title(TextRenderer{}, game.getWindow()); }
 	void setup_vocals() override { screen.setupVocals(); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
 	bool post_scores() override {
@@ -160,7 +146,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_database.setBroken(screen.m_song, chart().broken);
 	}
 	void reenter() override { screen.enter(); }
-	void reset_lyrics() override { runtime().singers().reset(); }
+	void reset_lyrics() override { runtime().reset_lyrics(); }
 };
 
 void ScreenSing::enter() {
@@ -182,14 +168,8 @@ void ScreenSing::prepareVoicesMenu() {
 }
 
 void ScreenSing::setupVocals() {
-	auto& vocals = m_song->vocals;
-	auto voices = m_database.cur->select_parts(*m_stage, vocals);
-	if (!voices.visible.empty()) {
-		m_vocalTheme = theme;
-		m_stage->singers().load(TextRenderer{}, vocals, voices, config["game/notegraphscalingmode"].ui());
-		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
-	}
-	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
+	m_stage->setup_vocals(TextRenderer{}, m_song->vocals, *m_database.cur, *m_database.scores, m_audio,
+		config["game/notegraphscalingmode"].ui());
 	createPauseMenu();
 	m_audio.output().pause(false);
 }
@@ -206,20 +186,13 @@ void ScreenSing::createPauseMenu() {
 }
 
 void ScreenSing::reloadGL() {
-	// Load UI graphics
-	theme = std::make_shared<notegraph::SingTheme>(notegraph::sing_theme(TextRenderer{}));
-	m_stage->set_prompts({
+	m_stage->reload(TextRenderer{}, {
 		_("   ENTER to skip instrumental break"), _("   Autoplay enabled"),
 		_("   Remember to wait for grading!"), _("   Prepare for the next song!"), _("   Choose your next song!"),
 		{_("Press UP to join dance!"), _("Step UP to join!")},
 		{_("Press 1 to join guitar!"), _("Press GREEN to join!")},
 		{_("Press SPACE to join drums!"), _("KICK to join!")}
 	});
-	m_popup->reload(TextRenderer{});
-	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
-	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg")); // For duet menu
-	m_help = std::make_unique<Texture>(findFile("instrumenthelp.svg"));
-	m_progress = notegraph::song_progress(TextRenderer{});
 	// Load background
 	if (!m_song->background.bytes.empty()) m_background = std::make_unique<Texture>(assets::path(m_song->background));
 }
@@ -229,16 +202,10 @@ void ScreenSing::exit() {
 	m_database.cur->clear();
 	m_score_window.reset();
 	m_stage->clear_views();
-	m_vocalTheme.reset();
-	m_help.reset();
-	m_pause_icon.reset();
-	m_player_icon.reset();
 	m_cam.reset();
 	m_video.reset();
 	m_background.reset();
 	m_song->drop_notes();
-	m_popup->clear();
-	theme.reset();
 	m_stage->reset();
 	fadeMusic(m_audio, 0);
 	if (m_audio.output().paused()) m_audio.toggle_pause();

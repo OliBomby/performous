@@ -16,6 +16,7 @@ use mix::Level;
 pub use mix::Stream;
 mod presentation;
 mod views;
+mod visuals;
 use crate::input::{
     self,
     ffi::{DevType, NavButton},
@@ -40,8 +41,6 @@ pub mod ffi {
         type VocalParts = crate::charts::ffi::VocalParts;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
-        type Layout = crate::textures::ffi::Layout;
-        #[namespace = "textures"]
         type Quad = crate::textures::ffi::Quad;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
@@ -50,21 +49,19 @@ pub mod ffi {
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
         type MenuCaption = crate::menu::ffi::Caption;
-        #[namespace = "menus"]
-        type Popup = crate::menu::Popup;
+        #[namespace = "highscores"]
+        type Board = crate::scores::Board;
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         #[namespace = "microphone"]
         type Inputs = crate::playback::Inputs;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        #[namespace = "notegraph"]
-        type SingTheme = crate::graph::ffi::SingTheme;
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
-        #[namespace = ""]
-        type Texture = crate::graph::ffi::Texture;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
@@ -412,25 +409,45 @@ pub mod ffi {
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
-        type VocalViews;
-        fn singers(self: &mut Stage) -> &mut VocalViews;
-        fn load(
-            self: &mut VocalViews,
+        fn reload(self: &mut Stage, painter: &Painter, prompts: Prompts) -> Result<()>;
+        fn setup_vocals(
+            self: &mut Stage,
             painter: &Painter,
             parts: &mut VocalParts,
-            voices: &Voices,
+            singers: &mut Singers,
+            board: &mut Board,
+            audio: &Session,
             mode: u32,
         ) -> Result<()>;
-        fn reset(self: &mut VocalViews);
-        fn draw(
-            self: &mut VocalViews,
+        fn reset_lyrics(self: &mut Stage);
+        fn borders(
+            self: &Stage,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            offset: f32,
+        ) -> Result<()>;
+        fn draw_voices(
+            self: &mut Stage,
             painter: &Painter,
             window: Pin<&mut Window>,
             parts: &VocalParts,
             singers: &mut Singers,
-            theme: &mut SingTheme,
             frame: VocalFrame,
         ) -> Result<()>;
+        fn draw_help(
+            self: &Stage,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            alpha: f32,
+        ) -> Result<()>;
+        fn draw_clock(
+            self: &mut Stage,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            chart: &Chart,
+            hud: &Hud,
+        ) -> Result<()>;
+        fn draw_title(self: &mut Stage, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         type PlayerScore;
         fn player_score(
             painter: &Painter,
@@ -445,11 +462,6 @@ pub mod ffi {
             parts: &VocalParts,
         ) -> Result<()>;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
-        fn set_prompts(self: &mut Stage, prompts: Prompts);
-        fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout);
-        fn prepare_labels(self: &mut Stage, chart: &Chart, hud: &Hud);
-        fn timer_label(self: &Stage) -> &[u8];
-        fn song_label(self: &Stage) -> &[u8];
         fn finish_stage(host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         #[derive(ExternType)]
         type Stage;
@@ -462,11 +474,9 @@ pub mod ffi {
         ) -> bool;
         fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
         fn paint_menu(
-            self: &Stage,
-            popup: &mut Popup,
+            self: &mut Stage,
             painter: &Painter,
             window: Pin<&mut Window>,
-            icon: &Texture,
             inputs: &Inputs,
         ) -> Result<()>;
         fn menu_open(self: &Stage) -> bool;
@@ -513,6 +523,7 @@ pub struct Stage {
     streams: Vec<Stream>,
     instruments: Band,
     singers: VocalViews,
+    visuals: visuals::Visuals,
 }
 
 pub fn stage() -> Box<Stage> {
@@ -533,10 +544,12 @@ impl Stage {
     pub fn clear_views(&mut self) {
         self.instruments.clear();
         self.singers.clear();
+        self.visuals.clear_views();
     }
 
     pub fn reset(&mut self) {
         self.clear_views();
+        self.visuals.release_theme();
         self.loading = None;
         self.menu = menu::StageMenu::default();
         self.fading = false;

@@ -38,12 +38,6 @@ pub mod ffi {
         include!("performous-core/src/playback.rs.h");
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
-        #[namespace = "microphone"]
-        type Inputs = crate::playback::Inputs;
-        #[namespace = "playback"]
-        type Output = crate::playback::Output;
-        #[namespace = "sing"]
-        type Voices = crate::sing::ffi::Voices;
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
         include!("performous-core/src/graph.rs.h");
@@ -169,14 +163,6 @@ pub mod ffi {
         #[derive(ExternType)]
         type Board;
         fn board() -> Box<Board>;
-        fn start_vocals(
-            self: &mut Board,
-            singers: &mut Singers,
-            inputs: &Inputs,
-            vocals: &mut VocalParts,
-            voices: &Voices,
-            output: &Output,
-        ) -> Result<()>;
         fn finish_vocals(self: &mut Board, singers: &mut Singers, vocals: &mut VocalParts);
         fn rows(self: &Board) -> &[Placement];
         fn advance(self: &mut Board);

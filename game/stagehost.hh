@@ -8,6 +8,8 @@ namespace library { struct Chart; }
 namespace playback { struct Output; }
 namespace microphone { struct Inputs; }
 namespace vocals { struct Singers; }
+namespace devices { struct Session; }
+namespace highscores { struct Board; }
 
 namespace textures { struct Quad; }
 namespace sing {

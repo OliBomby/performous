@@ -1,10 +1,11 @@
 //! Final results are shared by the score window and the player entry screen.
 //! Keep the difficulty in the stored track and show its short label on the bar.
-use super::ffi::{Award, Category, Entry, Inputs, Output, Placement, VocalParts, Voices};
+use super::ffi::{Award, Category, Entry, Placement, VocalParts};
 use super::{History, active, award, bar};
 use crate::animation::Animation;
 use crate::input::ffi::DevType;
-use crate::playback::Singers;
+use crate::playback::{Inputs, Output, Singers};
+use crate::sing::ffi::Voices;
 use crate::textures::ffi::Layout;
 use crate::vocals::ffi::StarColor;
 use std::cmp::Reverse;

@@ -50,17 +50,9 @@ class ScreenSing: public Screen {
 	Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::optional<rust::Box<highscores::ScorePanel>> m_score_window;
-	std::optional<notegraph::ProgressBar> m_progress;
 	std::unique_ptr<Texture> m_background;
 	std::unique_ptr<Video> m_video;
 	std::unique_ptr<Webcam> m_cam;
-	std::unique_ptr<Texture> m_pause_icon;
-	std::unique_ptr<Texture> m_player_icon;
-	std::unique_ptr<Texture> m_help;
-	rust::Box<menus::Popup> m_popup = menus::popup();
-	std::shared_ptr<notegraph::SingTheme> theme;
-	// Existing singers keep their lyric labels through a graphics reload.
-	std::shared_ptr<notegraph::SingTheme> m_vocalTheme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

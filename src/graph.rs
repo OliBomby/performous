@@ -3,7 +3,7 @@
 mod layers;
 mod meter;
 pub(crate) use meter::score_progress;
-use meter::song_progress;
+pub(crate) use meter::song_progress;
 pub(crate) use skins::{instrument_menu_theme, load_label, result_text, sing_theme};
 mod skins;
 use skins::*;
@@ -462,15 +462,6 @@ pub mod ffi {
             bytes: &[u8],
         ) -> Result<()>;
         fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
-        fn song_progress(painter: &Painter) -> Result<ProgressBar>;
-        fn paint(
-            self: &mut ProgressBar,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            value: f32,
-            ready: bool,
-        ) -> Result<()>;
-        fn sing_theme(painter: &Painter) -> Result<SingTheme>;
         fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
         fn instrument_menu_theme(painter: &Painter) -> Result<InstrumentMenuTheme>;

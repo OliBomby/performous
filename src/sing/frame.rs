@@ -1,6 +1,7 @@
 //! Keep the audio and song state from the end of the instrument pass until
 //! the timer has been drawn. The results countdown advances during drawing.
 use super::{Stage, advance, ffi::*, select_menu, timer};
+use crate::textures::ffi::Layout;
 use std::pin::Pin;
 
 impl Backdrop {

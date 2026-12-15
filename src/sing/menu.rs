@@ -174,27 +174,26 @@ impl Stage {
     }
 
     pub fn paint_menu(
-        &self,
-        popup: &mut Popup,
+        &mut self,
         painter: &Painter,
         window: std::pin::Pin<&mut Window>,
-        icon: &Texture,
         inputs: &Inputs,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(current) = self.rows().get(self.cursor()) else {
+        let cursor = self.cursor();
+        let Some(current) = self.menu.rows.get(cursor) else {
             return Ok(());
         };
-        let rows = self.rows().iter().map(|row| {
+        let rows = self.menu.rows.iter().map(|row| {
             let color = (row.player < inputs.count())
                 .then(|| crate::playback::mic_color(inputs.name(row.player)));
             (row.caption.name.as_str(), color)
         });
-        popup.draw(
+        self.visuals.popup.draw(
             painter,
             window,
-            Some(icon),
+            self.visuals.player.as_ref(),
             rows,
-            self.cursor(),
+            cursor,
             (&current.caption.comment, -0.08),
         )
     }

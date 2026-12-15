@@ -176,8 +176,6 @@ pub mod ffi {
         #[namespace = "sing"]
         type Stage = crate::sing::Stage;
         #[namespace = "sing"]
-        type Voices = crate::sing::ffi::Voices;
-        #[namespace = "sing"]
         type Shortcut = crate::sing::ffi::Shortcut;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
@@ -198,7 +196,6 @@ pub mod ffi {
         type Singers;
         fn singers() -> Box<Singers>;
         fn clear(self: &mut Singers);
-        fn select_parts(self: &mut Singers, stage: &mut Stage, vocals: &VocalParts) -> Voices;
         fn update_scoring(self: &mut Singers, vocals: &mut VocalParts, finish: bool);
     }
     #[namespace = "microphone"]

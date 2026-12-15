@@ -37,7 +37,7 @@ fn foreground(
     Ok(Some(area.quad(height, fill.uv, true, &[])))
 }
 
-pub(super) fn song_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
+pub(crate) fn song_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
     ProgressBar::load(painter, "sing_progressbg.svg", "sing_progressfg.svg", TIMER)
 }
 
