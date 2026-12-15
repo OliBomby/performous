@@ -110,6 +110,9 @@ pub mod ffi {
         playlist: [String; 5],
     }
     extern "C++" {
+        include!("performous-core/src/devices.rs.h");
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
@@ -285,6 +288,12 @@ pub mod ffi {
         fn close(self: &mut BrowserArt, picker: &mut Screen);
         type Screen;
         fn screen() -> Box<Screen>;
+        fn open(
+            self: &mut Screen,
+            audio: &Session,
+            painter: &Painter,
+            art: &mut BrowserArt,
+        ) -> Result<()>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
         fn prepare_media(self: &mut BrowserArt, output: &Output, painter: &Painter) -> Result<()>;

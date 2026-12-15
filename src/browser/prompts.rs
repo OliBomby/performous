@@ -28,6 +28,61 @@ pub fn screen() -> Box<Screen> {
 }
 
 impl Screen {
+    pub fn open(
+        &mut self,
+        audio: &crate::devices::Session,
+        painter: &super::ffi::Painter,
+        art: &mut super::BrowserArt,
+    ) -> super::art::Result<()> {
+        audio.fade_music(painter.settings())?;
+        let tr = |key| painter.translate(key);
+        self.enter(Labels {
+            no_search: tr("Sorry, no songs match the search!")?,
+            no_filter: tr("Sorry, no songs match the filter!")?,
+            no_songs: tr("No songs found!")?,
+            website: tr("Visit performous.org for free songs")?,
+            search: tr("<type in to search>")?,
+            songs: tr("songs")?,
+            options: tr("options")?,
+            sort: tr("sort order: ")?,
+            filter: tr("type filter: ")?,
+            scores: tr("hiscores")?,
+            jukebox: tr("jukebox mode")?,
+            start: tr("start a playlist with this song!")?,
+            open: tr("open the playlist menu")?,
+            kinds: [
+                tr("show all songs")?,
+                tr("has dance")?,
+                tr("has vocals")?,
+                tr("has duet")?,
+                tr("has guitar")?,
+                tr("drums or keytar")?,
+                tr("full band")?,
+            ],
+            orders: [
+                tr("random order")?,
+                tr("sorted by song")?,
+                tr("sorted by artist")?,
+                tr("sorted by edition")?,
+                tr("sorted by genre")?,
+                tr("sorted by path")?,
+                tr("sorted by language")?,
+                tr("sorted by score")?,
+                tr("sort by most sung")?,
+                tr("sort by file time")?,
+                tr("sorted by creator")?,
+            ],
+            playlist: [
+                tr("Play")?,
+                tr("Shuffle")?,
+                tr("View playlist")?,
+                tr("Clear playlist")?,
+                tr("Back")?,
+            ],
+        });
+        art.reload(painter)
+    }
+
     pub fn enter(&mut self, mut labels: Labels) {
         self.close_menu();
         self.info = 0;

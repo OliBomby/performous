@@ -17,22 +17,22 @@
 ScreenSongs::ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Database& database):
   Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
 
+#if 0 // Translation keys selected by the Rust song browser.
+_("Sorry, no songs match the search!") _("Sorry, no songs match the filter!")
+_("No songs found!") _("Visit performous.org for free songs")
+_("<type in to search>") _("songs") _("options") _("sort order: ") _("type filter: ")
+_("hiscores") _("jukebox mode") _("start a playlist with this song!") _("open the playlist menu")
+_("show all songs") _("has dance") _("has vocals") _("has duet") _("has guitar")
+_("drums or keytar") _("full band")
+_("random order") _("sorted by song") _("sorted by artist") _("sorted by edition")
+_("sorted by genre") _("sorted by path") _("sorted by language") _("sorted by score")
+_("sort by most sung") _("sort by file time") _("sorted by creator")
+_("Play") _("Shuffle") _("View playlist") _("Clear playlist") _("Back")
+#endif
+
 void ScreenSongs::enter() {
 	m_songs.setFilter(m_picker->search());
-	m_audio.fade_music(*config.live);
-	m_picker->enter({
-		_("Sorry, no songs match the search!"), _("Sorry, no songs match the filter!"),
-		_("No songs found!"), _("Visit performous.org for free songs"),
-		_("<type in to search>"), _("songs"), _("options"), _("sort order: "), _("type filter: "),
-		_("hiscores"), _("jukebox mode"), _("start a playlist with this song!"), _("open the playlist menu"),
-		{_("show all songs"), _("has dance"), _("has vocals"), _("has duet"), _("has guitar"),
-		 _("drums or keytar"), _("full band")},
-		{_("random order"), _("sorted by song"), _("sorted by artist"), _("sorted by edition"),
-		 _("sorted by genre"), _("sorted by path"), _("sorted by language"), _("sorted by score"),
-		 _("sort by most sung"), _("sort by file time"), _("sorted by creator")},
-		{_("Play"), _("Shuffle"), _("View playlist"), _("Clear playlist"), _("Back")}
-	});
-	reloadGL();
+	m_picker->open(m_audio, TextRenderer{}, *m_art);
 }
 
 void ScreenSongs::reloadGL() {
