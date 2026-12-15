@@ -12,8 +12,8 @@ namespace library {
 	struct Store;
 }
 
+namespace highscores { struct Book; }
 namespace browser {
-	enum class Order: std::uint16_t;
 	struct Key;
 
 	// One browser operation on the calling thread, under the browser lock.
@@ -26,9 +26,13 @@ namespace browser {
 		virtual void prepare_filter(rust::Str query) = 0;
 		virtual bool matches(Song const&) = 0;
 		virtual void set_strength() const = 0;
-		virtual std::int64_t number(library::Live const&, Order) const = 0;
-		virtual void log_times(rust::Slice<library::Live const>, rust::Slice<Key const>) const = 0;
+		virtual highscores::Book const& score_book() const noexcept = 0;
+		virtual std::uint16_t difficulty() const = 0;
+		virtual std::int64_t file_time(Song const&) const = 0;
 #ifdef _WIN32
+		virtual rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const>) const = 0;
+#endif
+#if defined(_WIN32) && !defined(__MINGW32__)
 		virtual void sort_paths(rust::Slice<library::Live const>, rust::Slice<Key>) const = 0;
 #endif
 	};

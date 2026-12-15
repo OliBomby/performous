@@ -47,11 +47,11 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		EXPECT_EQ(database.scorePanel(song, "%%  Date"),
 			"Bass:\n      2500\tRiver\n\nVocals:\n      5000\tRiver \t%\t\tDate\n"
 			"      5000\tUnknown player ID: 9\n\n");
-		EXPECT_EQ(database.getHiscore(song), 5000u);
-		EXPECT_EQ(database.scoreCount(song), 3u);
+		EXPECT_EQ(database.book().live_top(song, 0), 5000u);
+		EXPECT_EQ(database.book().live_count(song, 0), 3u);
 		EXPECT_FALSE(database.reachedHiscore(song));
 		EXPECT_FALSE(database.submit(song, *profiles::score_entry()));
-		EXPECT_EQ(database.scoreCount(song), 3u);
+		EXPECT_EQ(database.book().live_count(song, 0), 3u);
 		auto other = std::make_shared<Song>(library::empty_chart(std::rand()));
 		EXPECT_TRUE(database.scorePanel(other, "").empty());
 	}

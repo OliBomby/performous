@@ -107,6 +107,7 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        #[derive(ExternType)]
         type Book;
         fn book(filename: &[u8]) -> Box<Book>;
         fn load(

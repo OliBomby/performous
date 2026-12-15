@@ -10,8 +10,6 @@
 #include "platform.hh"
 #include "song.hh"
 
-#include <algorithm>
-#include <fmt/format.h>
 #include <unicode/stsearch.h>
 
 #include <algorithm>
@@ -61,29 +59,26 @@ struct Songs::SongAccess final : browser::SongAccess {
 		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
 
-	std::int64_t number(library::Live const& row, browser::Order mode) const override {
-		auto const& song = row.song;
-		if (!song) return 0;
-		if (mode == browser::Order::Score) return songs.m_database.getHiscore(song);
-		if (mode == browser::Order::MostSung) return static_cast<std::int64_t>(songs.m_database.scoreCount(song));
+	highscores::Book const& score_book() const noexcept override { return songs.m_database.book(); }
+	std::uint16_t difficulty() const override { return config["game/difficulty"].ui(); }
+	std::int64_t file_time(Song const& song) const override {
 		std::error_code ec;
-		auto time = fs::last_write_time(songFolder(*song), ec);
-		if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", songFolder(*song), ec.message());
+		auto path = songFolder(song);
+		auto time = fs::last_write_time(path, ec);
+		if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", path, ec.message());
 		return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
 	}
 
-	void log_times(rust::Slice<library::Live const> rows, rust::Slice<browser::Key const> keys) const override {
-		auto names = assets::log_paths(assets::bytes(PathCache::getBaseDir().u8string()));
-		for (auto const& key: keys) {
-			auto const& song = rows.at(key.index).song;
-			if (!song) continue;
-			auto label = names->folder({song->folder.data(), song->folder.size()});
-			auto name = label.bytes.empty() ? formatPath(songFolder(*song)) : assets::path(label).string();
-			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
-		}
-	}
-
 #ifdef _WIN32
+	rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const> name) const override {
+		auto path = assets::path(name).string();
+		rust::Vec<std::uint8_t> text;
+		text.reserve(path.size());
+		for (auto c: path) text.push_back(static_cast<std::uint8_t>(c));
+		return text;
+	}
+#endif
+#if defined(_WIN32) && !defined(__MINGW32__)
 	void sort_paths(rust::Slice<library::Live const> rows, rust::Slice<browser::Key> keys) const override {
 		// Native drive and separator comparisons, with a single UTF-16
 		// conversion per row and no cross-language calls during sorting.

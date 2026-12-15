@@ -50,9 +50,6 @@ pub mod ffi {
         fn locations() -> &'static SystemPaths;
         type Installation;
         fn installation() -> Result<&'static Installation>;
-        type LogPaths;
-        fn log_paths(base: &[u8]) -> Result<Box<LogPaths>>;
-        fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
         fn refresh(self: &Installation, extra: Vec<Name>) -> Result<Vec<Name>>;
         fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
         fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;

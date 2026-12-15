@@ -1,5 +1,5 @@
 //! Song list navigation, filtering and ordering. The browser owns a snapshot of
-//! the live songs. The host supplies ICU matching, file times and database scores.
+//! the live songs. The host supplies ICU matching and native file times.
 mod art;
 pub use art::{BrowserArt, CoverCache, browser_art};
 mod controls;
@@ -10,6 +10,8 @@ mod paint;
 mod preview;
 mod prompts;
 mod view;
+#[cfg(any(test, all(windows, target_env = "gnu")))]
+mod wide_path;
 use crate::animation::Animation;
 use cycle::Cycle;
 use ffi::{Chart, Key, Order};
@@ -131,6 +133,9 @@ pub mod ffi {
         type Live = crate::library::ffi::Live;
         #[namespace = "library"]
         type Store = crate::library::Store;
+        include!("performous-core/src/scores.rs.h");
+        #[namespace = "highscores"]
+        type Book = crate::scores::Book;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -152,9 +157,12 @@ pub mod ffi {
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn matches(self: Pin<&mut SongAccess>, song: &Chart) -> Result<bool>;
         fn set_strength(self: &SongAccess) -> Result<()>;
-        fn number(self: &SongAccess, row: &Live, mode: Order) -> Result<i64>;
-        fn log_times(self: &SongAccess, rows: &[Live], keys: &[Key]) -> Result<()>;
+        fn score_book(self: &SongAccess) -> &Book;
+        fn difficulty(self: &SongAccess) -> Result<u16>;
+        fn file_time(self: &SongAccess, song: &Chart) -> Result<i64>;
         #[cfg(windows)]
+        fn native_label(self: &SongAccess, name: &[u8]) -> Result<Vec<u8>>;
+        #[cfg(all(windows, not(target_env = "gnu")))]
         fn sort_paths(self: &SongAccess, rows: &[Live], keys: &mut [Key<'_>]) -> Result<()>;
     }
     #[derive(Debug, PartialEq, Eq)]
@@ -527,7 +535,7 @@ impl Browser {
                 self.store(ranks.iter().map(|&(_, i)| &keys[i]), descending);
                 return;
             }
-            // Windows retains its native root-name and wide string comparator.
+            // Windows keys have already been ordered by their wide components.
             #[cfg(not(unix))]
             Order::Path => (),
             Order::Random => keys.sort_by_key(|key| key.number),

@@ -170,29 +170,87 @@ impl Browser {
             }
             key
         });
-        if matches!(mode, Order::FileTime | Order::MostSung | Order::Score) {
-            for key in &mut keys {
-                let value = access.number(&rows[key.index], mode);
-                key.number = if mode == Order::FileTime {
-                    value.map_err(|e| e.to_string())?
-                } else {
-                    value.unwrap_or_default()
-                };
+        match mode {
+            Order::Score | Order::MostSung if !keys.is_empty() => {
+                let book = access.score_book();
+                let level = access.difficulty().ok();
+                for key in &mut keys {
+                    let song = &rows[key.index].song;
+                    if let Some(level) = level {
+                        key.number = if mode == Order::Score {
+                            i64::from(book.live_top(song, level).unwrap_or_default())
+                        } else {
+                            book.live_count(song, level).unwrap_or_default() as i64
+                        };
+                    }
+                }
             }
-            if mode == Order::FileTime {
+            Order::FileTime => {
+                for key in &mut keys {
+                    if let Some(song) = rows[key.index].song.as_ref() {
+                        key.number = access.file_time(song).map_err(|e| e.to_string())?;
+                    }
+                }
                 // Capture all timestamps before waking the asynchronous logger.
-                access.log_times(rows, &keys).map_err(|e| e.to_string())?;
+                log_times(access, rows, &keys).map_err(|e| e.to_string())?;
             }
-        }
-        #[cfg(windows)]
-        if mode == Order::Path {
-            access
+            #[cfg(all(windows, target_env = "gnu"))]
+            Order::Path => {
+                let ranks = super::wide_path::order(keys.iter().map(|key| {
+                    rows[key.index]
+                        .song
+                        .as_ref()
+                        .map(|song| song.folder.as_slice())
+                }))?;
+                self.store(ranks.into_iter().map(|i| &keys[i]), descending);
+                return Ok(());
+            }
+            #[cfg(all(windows, not(target_env = "gnu")))]
+            Order::Path => access
                 .sort_paths(rows, &mut keys)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?,
+            _ => {}
         }
         self.arrange(&mut keys, descending);
         Ok(())
     }
+}
+
+fn log_times(
+    _access: &SongAccess,
+    rows: &[Live],
+    keys: &[Key<'_>],
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{
+        assets,
+        logging::{
+            ffi::{Level, System},
+            record,
+        },
+    };
+    use std::io::Write;
+    let base = &assets::locations().base.bytes;
+    let mut names = assets::log_paths(base)?;
+    let mut message = Vec::new();
+    for key in keys {
+        let Some(song) = rows[key.index].song.as_ref() else {
+            continue;
+        };
+        let mut label = names.folder(&song.folder);
+        if label.bytes.is_empty() {
+            label = assets::display_path(&song.folder, base)?;
+        }
+        #[cfg(windows)]
+        let name = _access.native_label(&label.bytes)?;
+        #[cfg(not(windows))]
+        let name = label.bytes;
+        message.clear();
+        message.extend_from_slice(b"Song file=");
+        message.extend_from_slice(&name);
+        write!(message, ", time since last write={}", key.number)?;
+        record(System::SONGS, Level::Debug, &message);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

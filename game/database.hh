@@ -35,8 +35,7 @@ public: // methods for database management
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);
 	bool reachedHiscore(SongPtr const& song) const;
 	rust::String scorePanel(SongPtr const& song, std::string const& dateFormat) const;
-	unsigned getHiscore(SongPtr const& song) const;
-	std::size_t scoreCount(SongPtr const& song) const;
+	highscores::Book const& book() const { return *m_book; }
 
 private:
 	fs::path m_filename;

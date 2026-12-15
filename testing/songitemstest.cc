@@ -207,9 +207,15 @@ namespace {
 		void set_strength() const override {
 			if (failSort) throw std::runtime_error("sort failed");
 		}
-		std::int64_t number(library::Live const&, browser::Order) const override { return 0; }
-		void log_times(rust::Slice<library::Live const>, rust::Slice<browser::Key const>) const override {}
+		rust::Box<highscores::Book> book = highscores::book({});
+		highscores::Book const& score_book() const noexcept override { return *book; }
+		mutable unsigned levelReads = 0;
+		std::uint16_t difficulty() const override { ++levelReads; return 0; }
+		std::int64_t file_time(Song const& song) const override { return song.mtime; }
 #ifdef _WIN32
+		rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const>) const override { return {}; }
+#endif
+#if defined(_WIN32) && !defined(__MINGW32__)
 		void sort_paths(rust::Slice<library::Live const>, rust::Slice<browser::Key>) const override {}
 #endif
 	};
@@ -305,6 +311,33 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	EXPECT_FALSE(silence.song);
 	EXPECT_FALSE(source.store->changed());
 	EXPECT_FALSE(preview().replace);
+}
+
+TEST_F(SongCatalog, RankingKeepsTimestampTiesAndUnknownSongsInSourceOrder) {
+	BrowserAccess source;
+	auto first = example();
+	auto second = example();
+	auto third = example();
+	first->mtime = 17;
+	second->mtime = third->mtime = 21;
+	for (auto song: {first, second, third}) source.store->publish(song);
+	auto view = browser::new_browser(static_cast<std::uint16_t>(browser::Order::FileTime));
+	view->refresh(source);
+	EXPECT_EQ(view->selected(), second);
+	view->sort_view(source, true);
+	EXPECT_EQ(view->selected(), second);
+	EXPECT_EQ(view->target(), 2u);
+	EXPECT_EQ(view->visible()[0], 0u);
+	EXPECT_EQ(view->visible()[1], 2u);
+	EXPECT_EQ(source.levelReads, 0u);
+	for (auto order: {browser::Order::MostSung, browser::Order::Score}) {
+		auto ranks = browser::new_browser(static_cast<std::uint16_t>(order));
+		ranks->refresh(source);
+		ASSERT_EQ(ranks->visible().size(), 3u);
+		EXPECT_EQ(ranks->selected(), first);
+		EXPECT_EQ(ranks->visible()[1], 1u);
+	}
+	EXPECT_EQ(source.levelReads, 2u);
 }
 
 TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChanges) {
