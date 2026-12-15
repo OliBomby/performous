@@ -1,13 +1,14 @@
 //! Own the decoder until it finishes. Queue shutdown must wake blocked
 //! producers before joining them, including readers waiting at EOF.
 use super::{
-    Stream, Timeline, Video,
-    ffi::{Action, AudioFrame, Codec, Conversion, Packet, Request, Status, TimestampMode},
+    Stream, Timeline, TimestampMode, Video,
+    ffi::{Action, AudioFrame, Codec, Conversion, Packet, Request, Status},
     seek_timestamp, stream, timeline,
     video::Picture,
     video_queue,
 };
 use crate::library::ffi::Chart;
+use crate::logging::ffi::Level;
 use crate::textures::ffi::Raster;
 use std::io;
 use std::pin::Pin;
@@ -85,16 +86,20 @@ impl Sink for Stream {
                 Conversion::Ready => {
                     // This slice borrows the codec until the stereo ring has
                     // copied it. No native object can mutate it in the meantime.
-                    match self.publish_pcm(time, &frame, block.samples)? {
-                        Some(AudioIssue::Negative(at)) => codec.audio_log(
-                            true,
-                            &format!("Negative audio sample_position={at} seconds, frame ignored."),
-                        )?,
-                        Some(AudioIssue::Gap { expected, received }) => codec.audio_log(
-                            false,
-                            &format!("Audio gap: expected={expected}, received={received}."),
-                        )?,
-                        None => {}
+                    if let Some(issue) = self.publish_pcm(time, &frame, block.samples)? {
+                        let (level, message) = match issue {
+                            AudioIssue::Negative(at) => (
+                                Level::Warning,
+                                format!(
+                                    "Negative audio sample_position={at} seconds, frame ignored."
+                                ),
+                            ),
+                            AudioIssue::Gap { expected, received } => (
+                                Level::Debug,
+                                format!("Audio gap: expected={expected}, received={received}."),
+                            ),
+                        };
+                        codec.diagnostic(level, message.as_bytes())?;
                     }
                     break;
                 }
@@ -225,7 +230,7 @@ impl<Q: Sink> Reader<Q> {
             match open() {
                 Ok((mut codec, queue)) => {
                     if ready.send(Ok(Arc::clone(&queue))).is_ok() {
-                        run(codec.pin_mut(), &*queue, &stop);
+                        run(codec.pin_mut(), &*queue, &stop, &filename);
                     }
                 }
                 Err(error) => {
@@ -308,12 +313,29 @@ impl VideoReader {
     }
 }
 
-fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
+fn error_message(message: &str, video: Option<&[u8]>) -> io::Result<Vec<u8>> {
+    let mut bytes = format!("Error={message}").into_bytes();
+    if let Some(filename) = video {
+        bytes.extend_from_slice(b", reading file=");
+        bytes.extend(crate::assets::locations().label_bytes(filename)?);
+    }
+    bytes.push(b'.');
+    Ok(bytes)
+}
+
+fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool, filename: &[u8]) {
+    // Resolve display paths only on errors. Keep platform path bytes intact
+    // even when a native filename is not valid UTF-8.
+    let report = |codec: &Codec, message: &str| {
+        if let Ok(bytes) = error_message(message, Q::VIDEO.then_some(filename)) {
+            let _ = codec.diagnostic(Level::Error, &bytes);
+        }
+    };
     let mode = if Q::VIDEO {
         match codec.as_mut().open_video() {
             Ok(mode) => mode,
             Err(error) => {
-                let _ = codec.report(error.what());
+                report(&codec, error.what());
                 return;
             }
         }
@@ -329,7 +351,7 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
             Action::Seek => {
                 let result = seek_timestamp(request.seconds)
                     .map_err(str::to_owned)
-                    .and_then(|ts| codec.as_mut().seek(ts).map_err(|e| e.to_string()));
+                    .and_then(|ts| codec.as_mut().seek(ts, Q::VIDEO).map_err(|e| e.to_string()));
                 match result {
                     Ok(()) => {
                         time.after_seek(mode);
@@ -338,7 +360,7 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                         }
                     }
                     Err(error) => {
-                        let _ = codec.report(&error);
+                        report(&codec, &error);
                         if Q::VIDEO {
                             return;
                         }
@@ -350,10 +372,10 @@ fn run<Q: Sink>(mut codec: Pin<&mut Codec>, out: &Q, quit: &AtomicBool) {
                 Ok(Status::End) => eof = true,
                 Ok(_) => time.errors = 0,
                 Err(error) => {
-                    let _ = codec.report(&error.to_string());
+                    report(&codec, &error.to_string());
                     eof = time.failed(false);
                     if eof && Q::VIDEO {
-                        let _ = codec.report("Terminating due to multiple errors.");
+                        report(&codec, "Terminating due to multiple errors.");
                         return;
                     }
                 }
@@ -427,6 +449,22 @@ fn decode<Q: Sink>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoder_messages_include_the_movie_name_only_for_video() {
+        assert_eq!(
+            error_message("bad packet", None).unwrap(),
+            b"Error=bad packet."
+        );
+        assert_eq!(
+            error_message("bad packet", Some(b"demo.avi")).unwrap(),
+            b"Error=bad packet, reading file=demo.avi."
+        );
+        assert_eq!(
+            error_message("bad packet", Some(b"")).unwrap(),
+            b"Error=bad packet, reading file=<blank>."
+        );
+    }
 
     #[test]
     fn only_converted_stereo_pairs_reach_the_ring_and_advance_the_output_clock() {

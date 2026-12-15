@@ -47,7 +47,7 @@ std::string FFmpeg::Error::msgFmt(const FFmpeg &self, int errorValue, const char
 		return fmt::format("Error processing file={}, error={}({}), in function={}.", self.m_filename, errorValue, message, func);
 }
 
-playback::TimestampMode FFmpeg::open(AVMediaType mediaType) {
+playback::StreamInfo FFmpeg::open(AVMediaType mediaType) {
 	if (m_formatContext) throw std::logic_error("Decoder already open");
 	m_openFunction = __PRETTY_FUNCTION__;
 
@@ -70,7 +70,7 @@ playback::TimestampMode FFmpeg::open(AVMediaType mediaType) {
 	if (!m_codecContext) throw std::bad_alloc();
 	check(avcodec_parameters_to_context(m_codecContext.get(), m_formatContext->streams[m_streamId]->codecpar),
 		"avcodec_parameters_to_context");
-	return playback::timestamp_mode(m_formatContext->iformat->name, mediaType == AVMEDIA_TYPE_VIDEO, codec->id == AV_CODEC_ID_H264);
+	return {m_formatContext->iformat->name, codec->id == AV_CODEC_ID_H264};
 }
 
 void FFmpeg::activate(bool generate_pts) {
@@ -149,9 +149,8 @@ void FFmpeg::avcodec_free_context(AVCodecContext *avctx) {
 	::avcodec_free_context(&avctx);
 }
 
-void FFmpeg::report(rust::Str message) const {
-	if (m_rate) SpdLogger::error(LogSystem::FFMPEG, "Error={}.", std::string(message));
-	else SpdLogger::error(LogSystem::FFMPEG, "Error={}, reading file={}.", std::string(message), m_filename);
+void FFmpeg::diagnostic(logging::Level level, rust::Slice<std::uint8_t const> message) const {
+	logging::record(logging::System::FFMPEG, level, message);
 }
 
 playback::EncodedPacket FFmpeg::read_packet() {
@@ -175,10 +174,10 @@ playback::Status FFmpeg::send_packet(bool retry, bool drain) {
 	return playback::Status::Ready;
 }
 
-void FFmpeg::seek(std::int64_t timestamp) {
+void FFmpeg::seek(std::int64_t timestamp, bool flush) {
 	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	check(av_seek_frame(m_formatContext.get(), -1, timestamp, AVSEEK_FLAG_BACKWARD), "av_seek_frame");
-	if (m_codecContext->codec_type == AVMEDIA_TYPE_VIDEO) avcodec_flush_buffers(m_codecContext.get());
+	if (flush) avcodec_flush_buffers(m_codecContext.get());
 }
 
 playback::Status FFmpeg::receive(AVMediaType type) {
@@ -220,11 +219,6 @@ void FFmpeg::convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t strid
 		frame->height, planes.data(), strides.data());
 	check(rows, "sws_scale");
 	if (rows != frame->height) throw std::runtime_error("Incomplete video frame");
-}
-
-void FFmpeg::audio_log(bool warning, rust::Str message) const {
-	if (warning) SpdLogger::warn(LogSystem::FFMPEG, "{}", std::string(message));
-	else SpdLogger::debug(LogSystem::FFMPEG, "{}", std::string(message));
 }
 
 playback::AudioFrame FFmpeg::receive_audio() {

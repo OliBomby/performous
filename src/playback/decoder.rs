@@ -1,5 +1,4 @@
 //! FFmpeg time bases, seek decisions and per-stream loudness normalization.
-use super::ffi::TimestampMode;
 use std::collections::VecDeque;
 
 #[derive(Debug)]
@@ -52,6 +51,13 @@ pub(super) fn track_gain(r128: f64, replay: &[u8]) -> f32 {
 
 // Only the video stream needs a container-specific packet clock. Audio
 // continues counting resampled stereo frames even in the same container.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum TimestampMode {
+    Normal,
+    AviH264,
+    Transport,
+}
+
 pub fn timestamp_mode(format: &str, video: bool, h264: bool) -> TimestampMode {
     match (format, video, h264) {
         ("avi", true, true) => TimestampMode::AviH264,

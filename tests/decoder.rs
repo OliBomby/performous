@@ -1,5 +1,5 @@
 use performous_core::playback::{
-    GainSource, ffi::TimestampMode, gain, seek_timestamp, timeline, timestamp_mode,
+    GainSource, TimestampMode, gain, seek_timestamp, timeline, timestamp_mode,
 };
 
 #[test]

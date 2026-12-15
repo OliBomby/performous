@@ -49,24 +49,23 @@ class FFmpeg final: public playback::Codec {
 		FFmpeg(fs::u8path(std::string(reinterpret_cast<char const*>(filename.data()), filename.size()))) {}
 
   private:
-	playback::TimestampMode probe(bool video) override {
+	playback::StreamInfo probe(bool video) override {
 		return open(video ? AVMEDIA_TYPE_VIDEO : AVMEDIA_TYPE_AUDIO);
 	}
-	playback::TimestampMode open(AVMediaType mediaType);
+	playback::StreamInfo open(AVMediaType mediaType);
 	playback::GainTags gain_tags() const override;
 	void activate(bool generate_pts) override;
 	void openAudio(int rate) override;
 	double duration() const noexcept override;
-	void seek(std::int64_t timestamp) override;
+	void seek(std::int64_t timestamp, bool flush) override;
 	playback::EncodedPacket read_packet() override;
 	playback::Status send_packet(bool retry, bool drain) override;
 	playback::Status receive(AVMediaType type);
 	playback::AudioFrame receive_audio() override;
 	playback::AudioBlock convert_audio(bool retry) override;
-	void audio_log(bool warning, rust::Str message) const override;
 	playback::VideoFrame receive_video() override;
 	void convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) override;
-	void report(rust::Str message) const override;
+	void diagnostic(logging::Level level, rust::Slice<std::uint8_t const> message) const override;
 
 	static void avformat_close_input(AVFormatContext *fctx);
 	static void avcodec_free_context(AVCodecContext *avctx);

@@ -1,4 +1,5 @@
 #include "common.hh"
+#include "performous-core/src/logging.rs.h"
 #include "game/ffmpeg.hh"
 #include "game/assets.hh"
 
@@ -57,18 +58,19 @@ namespace {
 	  public:
 		TestCodec(std::shared_ptr<Trace> trace, Scenario scenario): m_trace(std::move(trace)), m_scenario(scenario) { m_trace->created = std::this_thread::get_id(); }
 		~TestCodec() override { m_trace->destroyed = std::this_thread::get_id(); }
-		playback::TimestampMode probe(bool video) override {
+		playback::StreamInfo probe(bool video) override {
 			m_trace->opened = std::this_thread::get_id();
 			if (m_scenario == Scenario::OpenError) throw std::runtime_error("audio open failed");
-			if (!video) return playback::TimestampMode::Normal;
+			if (!video) return {"mpegts", false};
 			m_trace->calls += 'o';
-			return m_scenario == Scenario::Reject ? playback::TimestampMode::AviH264 : playback::TimestampMode::Transport;
+			return {m_scenario == Scenario::Reject ? "avi" : "mpegts", true};
 		}
 		playback::GainTags gain_tags() const override { return {0., {}}; }
 		void activate(bool generatePts) override { m_trace->generatePts = generatePts; }
 		void openAudio(int rate) override { m_trace->rate = rate; }
 		double duration() const noexcept override { return 2.; }
-		void seek(std::int64_t timestamp) override {
+		void seek(std::int64_t timestamp, bool flush) override {
+			EXPECT_EQ(flush, m_trace->rate == 0);
 			m_trace->calls += 's';
 			m_trace->timestamp = timestamp;
 		}
@@ -128,7 +130,6 @@ namespace {
 			m_pair[0] = retry ? 32767 : -32767;
 			return {playback::Conversion::Ready, {m_pair, 2}};
 		}
-		void audio_log(bool, rust::Str message) const override { m_trace->errors.emplace_back(message); }
 		playback::VideoFrame receive_video() override {
 			m_trace->calls += 'v';
 			if (m_scenario == Scenario::Reject && m_packets > 2) {
@@ -141,8 +142,9 @@ namespace {
 			return {Status::Ready, 1, 1, 0, 0, 1.};
 		}
 		void convert_video(rust::Slice<std::uint8_t>, std::uint32_t) override {}
-		void report(rust::Str message) const override {
-			m_trace->errors.emplace_back(message);
+		void diagnostic(logging::Level level, rust::Slice<std::uint8_t const> message) const override {
+			EXPECT_EQ(level, logging::Level::Error);
+			m_trace->errors.emplace_back(message.begin(), message.end());
 			if (m_trace->errors.size() == 4) m_trace->done.set_value();
 		}
 	  private:
@@ -226,7 +228,9 @@ TEST(DecoderReader, terminatesAfterThreeConsecutiveNativeExceptions) {
 		auto reader = playback::video_reader({}, 0.);
 		ASSERT_EQ(trace->done.get_future().wait_for(5s), std::future_status::ready);
 	}
-	EXPECT_THAT(trace->errors, ElementsAre("bad packet", "bad packet", "bad packet", "Terminating due to multiple errors."));
+	EXPECT_THAT(trace->errors, ElementsAre(
+		"Error=bad packet, reading file=<blank>.", "Error=bad packet, reading file=<blank>.",
+		"Error=bad packet, reading file=<blank>.", "Error=Terminating due to multiple errors., reading file=<blank>."));
 }
 
 TEST(DecoderReader, cancelsBlockedWriterAndUnrelatedStreams) {
@@ -372,7 +376,7 @@ TEST(DecoderReader, rejectedAviPacketDoesNotShiftDelayedPictures) {
 	}
 	EXPECT_FALSE(trace->generatePts);
 	EXPECT_EQ(trace->rate, 0);
-	EXPECT_THAT(trace->errors, ElementsAre("invalid packet"));
+	EXPECT_THAT(trace->errors, ElementsAre("Error=invalid packet, reading file=<blank>."));
 }
 
 TEST(DecoderReader, backgroundPreviewPublishesTheOriginalAubioBeatsOnce) {

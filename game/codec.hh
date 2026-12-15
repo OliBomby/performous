@@ -5,10 +5,11 @@
 #include <memory>
 #include <stdexcept>
 
+namespace logging { enum class Level: std::uint8_t; }
 namespace playback {
 	enum class Packet: std::uint8_t;
 	enum class Status: std::uint8_t;
-	enum class TimestampMode: std::uint8_t;
+	struct StreamInfo;
 	struct EncodedPacket;
 	struct VideoFrame;
 	struct AudioFrame;
@@ -20,21 +21,20 @@ namespace playback {
 	// retains references to the queues or to the filename slice.
 	struct Codec {
 		virtual ~Codec() = default;
-		virtual TimestampMode probe(bool video) = 0;
+		virtual StreamInfo probe(bool video) = 0;
 		virtual GainTags gain_tags() const = 0;
 		virtual void activate(bool generate_pts) = 0;
 		virtual double duration() const noexcept = 0;
 		virtual void openAudio(int rate) = 0;
-		virtual void seek(std::int64_t timestamp) = 0;
+		virtual void seek(std::int64_t timestamp, bool flush) = 0;
 		virtual EncodedPacket read_packet() = 0;
 		virtual Status send_packet(bool retry, bool drain) = 0;
 		virtual AudioFrame receive_audio() = 0;
 		// The output slice borrows the codec until its next mutable call.
 		virtual AudioBlock convert_audio(bool retry) = 0;
-		virtual void audio_log(bool warning, rust::Str message) const = 0;
 		virtual VideoFrame receive_video() = 0;
 		virtual void convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) = 0;
-		virtual void report(rust::Str message) const = 0;
+		virtual void diagnostic(logging::Level level, rust::Slice<std::uint8_t const> message) const = 0;
 	};
 #ifdef PERFORMOUS_CORE_ONLY
 	// Standalone Cargo tests link the queue and timeline without FFmpeg.

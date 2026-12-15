@@ -1,7 +1,9 @@
 //! Decoder startup and the one-time FFmpeg library report.
 use super::{
+    TimestampMode,
     decoder::track_gain,
-    ffi::{self, Codec, TimestampMode},
+    ffi::{self, Codec},
+    timestamp_mode,
 };
 use crate::logging::{
     ffi::{Level, System},
@@ -31,7 +33,8 @@ impl Codec {
         mut self: Pin<&mut Self>,
         video: bool,
     ) -> Result<(TimestampMode, f32), cxx::Exception> {
-        let mode = self.as_mut().probe(video)?;
+        let stream = self.as_mut().probe(video)?;
+        let mode = timestamp_mode(stream.format, video, stream.h264);
         let gain = if crate::settings::normalize_songs() {
             let tags = self.gain_tags()?;
             track_gain(tags.r128, tags.replay)
