@@ -39,15 +39,6 @@ settings::Labels const& configLabels() {
 	return host;
 }
 
-std::string displayValue(settings::Item const& item) {
-	try {
-		auto bytes = item.label(configLabels());
-		return {bytes.begin(), bytes.end()};
-	} catch (rust::Error const& e) {
-		throw std::logic_error(e.what());
-	}
-}
-
 void writeConfig(Game& game, bool system) {
 	struct Host final: settings::SaveHost {
 		Game& game;

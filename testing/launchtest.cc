@@ -637,14 +637,22 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 }
 
 TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
-	struct Preferences final : menus::Preferences {
-		settings::Item live = settings::blank_item("bool");
+	struct Preferences final : menus::Preferences, settings::Labels {
+		rust::Box<settings::Registry> config = settings::registry();
+		settings::Item& live = *config->setting("graphic/stereo3d");
 		std::string calls;
 		settings::Item& item(rust::Str binding) override {
-			EXPECT_EQ(std::string(binding), "graphic/stereo3d");
-			return live;
+			if (std::string(binding) != "graphic/stereo3d") calls += std::string(binding) + " ";
+			return *config->setting(binding);
 		}
-		rust::String display(rust::Str) const override { return "Disabled"; }
+		settings::Labels const& labels() const noexcept override { return *this; }
+		rust::Vec<std::uint8_t> translate(rust::Slice<std::uint8_t const> key) const override {
+			rust::Vec<std::uint8_t> text;
+			for (auto c: key) text.push_back(c);
+			return text;
+		}
+		rust::String item_count(std::size_t) const override { return {}; }
+		settings::BackendName backend(std::int32_t) const override { return {}; }
 		void language(rust::Str) override { calls += "language "; }
 		void reset_shaders() override {
 			EXPECT_TRUE(live.value.current.flag);
@@ -652,16 +660,22 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 			throw std::runtime_error("shader failed");
 		}
 		void save(bool system) override { calls += system ? "save-system " : "save "; }
-		void reset_paths(bool system) override { calls += system ? "reset-system " : "reset "; }
 		void pause() override { calls += "pause "; }
 		void activate(rust::Str name) override { calls += std::string(name) + " "; }
 		void finish() override { calls += "finish "; }
 	} host;
+	host.live = settings::blank_item("bool");
 	host.live.name = "graphic/stereo3d";
+	for (auto name : {"paths/songs", "paths/system"}) {
+		auto& path = *host.config->setting(name);
+		path = settings::blank_item("string_list");
+		path.value.factory_text.push_back({});
+		path.value.factory_text[0].bytes.push_back('F');
+	}
 	auto intro = menus::intro();
 	settings::Menu section{};
 	section.items.push_back(rust::String("graphic/stereo3d"));
-	intro->bind({}, {&section, 1}, *settings::registry());
+	intro->bind({}, {&section, 1}, *host.config);
 	using Button = input::NavButton;
 	for (auto button : {Button::DOWN, Button::DOWN, Button::START, Button::START}) {
 		intro->dispatch(host, button);
@@ -679,7 +693,13 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	intro->key(host, key);
 	key.alt = false;
 	menus::paths_key(host, key);
-	EXPECT_EQ(host.calls, "shaders reset-system save-system save ");
+	EXPECT_EQ(host.calls, "shaders paths/songs paths/system save-system save ");
+	for (auto name : {"paths/songs", "paths/system"}) {
+		auto const& values = host.config->setting(name)->value.text;
+		ASSERT_EQ(values.size(), 1u);
+		ASSERT_EQ(values[0].bytes.size(), 1u);
+		EXPECT_EQ(values[0].bytes[0], 'F');
+	}
 }
 
 TEST(Launch, LocaleCatalogFallsBackWithoutReplacingTheSelectedCollation) {

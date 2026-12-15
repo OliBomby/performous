@@ -26,7 +26,11 @@ fn shortcut(
     }
     let edit = settings_key(style, depth, event);
     match edit.action {
-        Shortcut::Reset if style == Style::Paths => host.reset_paths(edit.system)?,
+        Shortcut::Reset if style == Style::Paths => {
+            for binding in ["paths/songs", "paths/system"] {
+                host.as_mut().item(binding)?.restore(edit.system);
+            }
+        }
         Shortcut::Reset => {
             if let Some(binding) = binding {
                 host.as_mut().item(binding)?.restore(edit.system);
@@ -48,11 +52,15 @@ pub(super) fn paths_key(
 fn change(
     mut host: Pin<&mut Preferences>,
     binding: &str,
+    item: &cxx::SharedPtr<super::ffi::Item>,
     direction: i32,
-) -> Result<(), cxx::Exception> {
-    let item = host.as_mut().item(binding)?;
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Read through the bound handle only outside the mutable edit.
+    let display = |host: &Preferences| -> Result<String, Box<dyn std::error::Error>> {
+        Ok(String::from_utf8(item.label(host.labels())?)?)
+    };
     let title = if item.short_desc.is_empty() {
-        host.display(binding)?
+        display(&host)?
     } else {
         item.short_desc.clone()
     };
@@ -61,8 +69,8 @@ fn change(
         Level::Debug,
         format!("Trying to change value for menu option={title}").as_bytes(),
     );
-    let previous = if host.as_mut().item(binding)?.remembers() {
-        host.display(binding)?
+    let previous = if item.remembers() {
+        display(&host)?
     } else {
         String::new()
     };
@@ -71,7 +79,10 @@ fn change(
         .item(binding)?
         .menu_change(direction, &previous)
     {
-        Effect::Language => host.language(binding)?,
+        Effect::Language => {
+            let name = display(&host)?;
+            host.language(&name)?;
+        }
         Effect::Shaders => {
             record(
                 System::OPENGL,
@@ -86,7 +97,7 @@ fn change(
                         .as_bytes(),
                 );
                 host.item(binding)?.value.current.flag = false;
-                return Err(error);
+                return Err(error.into());
             }
         }
         _ => (),
@@ -113,7 +124,7 @@ impl Intro {
         &mut self,
         host: Pin<&mut Preferences>,
         button: NavButton,
-    ) -> Result<(), cxx::Exception> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let cmd = self.handle(button);
         match cmd.action {
             IntroAction::Pause => host.pause()?,
@@ -123,8 +134,8 @@ impl Intro {
                 format!("Selected menu option={}", cmd.name).as_bytes(),
             ),
             IntroAction::Change => {
-                if let Some((key, _)) = self.bindings.get(cmd.binding) {
-                    change(host, key, cmd.direction)?;
+                if let Some((key, item)) = self.bindings.get(cmd.binding) {
+                    change(host, key, item, cmd.direction)?;
                 }
             }
             IntroAction::Activate | IntroAction::Quit => {

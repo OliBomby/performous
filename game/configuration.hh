@@ -23,7 +23,6 @@ inline std::string nativeText(rust::Slice<std::uint8_t const> bytes) {
 }
 
 settings::Labels const& configLabels();
-std::string displayValue(settings::Item const& item);
 
 /** Read config schema and configuration from XML files **/
 void readConfig();

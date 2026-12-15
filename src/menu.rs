@@ -45,11 +45,10 @@ pub mod ffi {
         include!("introhost.hh");
         type Preferences;
         fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
-        fn display(self: &Preferences, binding: &str) -> Result<String>;
-        fn language(self: Pin<&mut Preferences>, binding: &str) -> Result<()>;
+        fn labels(self: &Preferences) -> &Labels;
+        fn language(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
         fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
         fn save(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
-        fn reset_paths(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
         fn pause(self: Pin<&mut Preferences>) -> Result<()>;
         fn activate(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
         fn finish(self: Pin<&mut Preferences>) -> Result<()>;
