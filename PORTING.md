@@ -3262,3 +3262,40 @@ in that run. Native Windows hardware still needs a playback check.
 * `3196cab4` formats menu changes through the bound settings and resets
   both song and resource paths. The shader rollback and shortcut test
   passed and the 59 frames and four settings files still matched.
+
+### Desktop devices, browser lifetime and song frames
+
+* `9cdfe90e` owns the MIDI streams in Rust. Keep the device-open recheck
+  and the platform's polling order. Four focused tests passed. Two input
+  runs closed all virtual MIDI handles and checked keyboard and joystick
+  events. `a231f57f` passes the launch folder and audio overrides through
+  Rust and sets up the joystick test window. Two launch tests passed.
+* `379f3efc` measures SVG dimensions and view boxes in Rust before native
+  rasterization. Two sizing tests and a queue test passed. The dimensions
+  and RGBA pixels of 13 cached startup SVGs matched the C++ reference.
+* `481e7fa6` restores the default framebuffer after failed scene and eye
+  draws. The error-path test passed and all 59 stereo frames matched.
+  `251b2a1c` draws text from Rust texture handles and releases the lyric
+  highlight after each enlarged syllable. Four glyph tests passed and
+  25 two-singer frames matched.
+* `5de669d6` retains the preview chart with the Rust browser media until
+  the new chart has loaded notes or the browser closes. Three desktop
+  tests covered the selection delay, library clear, exit and play actions.
+  The generated 1274×720 AVI showed 75 consecutive frames in a three
+  second preview interval and 150 in six seconds of gameplay on Linux.
+  `f01474d4` translates the browser prompts on entry and fades the music
+  before loading artwork. All 38 browser frames and navigation states
+  matched. `fa10393b` reads the playlist settings in Rust. The lifecycle
+  test exercised a camera failure, a disabled camera and both empty
+  playlist transitions.
+* `f75934ef` caches ignored words and the platform character table on
+  each reader thread. A change to either the active locale or the words
+  invalidates the cache. Four desktop tests passed. The song cache and
+  XML export matched byte for byte for a fresh scan, a cached scan and
+  repeated folder arguments (32, 32 and 64 songs).
+* `bfbc892a` borrows the current chart and stage for mixing and the
+  singers and vocal parts for scoring. The screen cannot dispatch
+  another callback while either borrow is live. Seven stage tests and
+  three focused Rust tests passed. A controller chart mixed two players
+  at 0.125 and 0.375 into the expected sample of 0.25 after the original
+  frame state was released.

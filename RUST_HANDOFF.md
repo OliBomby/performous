@@ -456,6 +456,16 @@ The most recent completed changes are as follows.
   browser and loader together. The scanner still joins before releasing
   the browser. `ffe009a1` makes Rust own the intro theme.
 
+* `9cdfe90e` and `a231f57f` move MIDI stream lifetimes and launch
+  overrides into Rust. Keep the native device traversal order.
+* `379f3efc`, `481e7fa6` and `251b2a1c` move SVG sizing, stereo buffer
+  cleanup and text image ownership into Rust.
+* `5de669d6` keeps the preview chart in Rust through delayed selection
+  changes. `f01474d4` initializes the browser prompts and `fa10393b` reads
+  the playlist settings. `f75934ef` caches article rules per reader.
+* `bfbc892a` passes disjoint borrows to the Rust stage for mixing and
+  vocal scoring. End each borrow before another screen callback.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
