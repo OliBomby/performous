@@ -24,15 +24,13 @@ namespace sing {
 	struct StageHost {
 		virtual ~StageHost() = default;
 		virtual settings::Registry const& settings() const noexcept = 0;
-		virtual Stage const& state() const noexcept = 0;
-		virtual void update(StageUpdate const&) = 0;
-		virtual void paint(StagePass const&) = 0;
+		virtual void update(Stage&, StageUpdate const&) = 0;
+		virtual void paint(Stage&, StagePass const&) = 0;
 		virtual VocalScoring scoring() noexcept = 0;
 		virtual TimerInputs timer_inputs() const noexcept = 0;
-		virtual Stage& runtime() noexcept = 0;
 		virtual library::Chart const& chart() const noexcept = 0;
 		virtual playback::Output const& output() const noexcept = 0;
-		virtual void progress(rust::Str, float) = 0;
+		virtual void progress(Stage const&, rust::Str, float) = 0;
 		virtual bool camera_enabled() const noexcept = 0;
 		virtual ChartLoad chart_load() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
@@ -41,9 +39,9 @@ namespace sing {
 		virtual MixInputs mix_inputs() noexcept = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
-		virtual void play_instruments(double) = 0;
-		virtual void add_instrument(input::Claim) = 0;
-		virtual bool empty_results() const = 0;
+		virtual void play_instruments(Stage&, double) = 0;
+		virtual void add_instrument(Stage&, input::Claim) = 0;
+		virtual bool empty_results(Stage const&) const = 0;
 		virtual void mark_broken(bool) = 0;
 		virtual bool post_scores() = 0;
 		virtual void player_song() = 0;

@@ -76,43 +76,46 @@ impl Stage {
     }
 }
 
-pub(super) fn open_camera(host: Pin<&mut StageHost>) -> bool {
+pub(super) fn open_camera(stage: &mut Stage, host: Pin<&mut StageHost>) -> bool {
     host.camera_enabled()
-        && crate::textures::camera_available(host.update(&StageUpdate::Camera).map(|()| true))
+        && crate::textures::camera_available(
+            host.update(stage, &StageUpdate::Camera).map(|()| true),
+        )
 }
 
 /// Progress callbacks may draw and dispatch input. Never hold the live
 /// stage or chart across one, or across the replacement of the note data.
 pub fn enter(
+    stage: &mut Stage,
     mut host: Pin<&mut StageHost>,
     text: &LoadText,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    host.as_mut().runtime().start();
+    stage.start();
     loop {
         let instruments = host.chart().has_controllers();
-        let load = host.as_mut().runtime().advance(instruments);
+        let load = stage.advance(instruments);
         match load.step {
             Loading::Camera => {
-                host.as_mut().progress(&text.camera, load.progress)?;
+                host.as_mut().progress(stage, &text.camera, load.progress)?;
                 if host.option("graphic/webcam")? {
-                    open_camera(host.as_mut());
+                    open_camera(stage, host.as_mut());
                 }
             }
             Loading::Video => {
-                host.as_mut().progress(&text.video, load.progress)?;
+                host.as_mut().progress(stage, &text.video, load.progress)?;
                 if !host.chart().video.bytes.is_empty() && host.option("graphic/video")? {
-                    host.as_mut().update(&StageUpdate::Movie)?;
+                    host.as_mut().update(stage, &StageUpdate::Movie)?;
                 }
-                host.as_mut().update(&StageUpdate::Graphics)?;
+                host.as_mut().update(stage, &StageUpdate::Graphics)?;
             }
             Loading::Notes => {
-                host.as_mut().progress(&text.notes, load.progress)?;
+                host.as_mut().progress(stage, &text.notes, load.progress)?;
                 let load = host.as_mut().chart_load();
                 if let Err(error) =
                     load.chart
                         .load_song(load.locale, crate::library::ffi::LoadPass::Notes, false)
                 {
-                    host.as_mut().runtime().abort_load();
+                    stage.abort_load();
                     record(
                         System::SINGING,
                         Level::Warning,
@@ -131,12 +134,10 @@ pub fn enter(
                     for index in 0..host.chart().music.stems.len() {
                         let name = host.chart().music.stems[index].name.clone();
                         let label = host.label(&name)?;
-                        host.as_mut().runtime().translate_stem(&name, label);
+                        stage.translate_stem(&name, label);
                     }
                     let label = text.instrumental.clone();
-                    host.as_mut()
-                        .runtime()
-                        .translate_stem("Instrumental", label);
+                    stage.translate_stem("Instrumental", label);
                 }
                 host.output().pause(true);
                 let suppress = host.option("audio/suppress_center_channel")?;
@@ -144,11 +145,12 @@ pub fn enter(
                     .play_files(&host.chart().music, false, suppress, 0.0, load.delay)?;
             }
             Loading::Menu => {
-                host.as_mut().progress(&text.menu, load.progress)?;
-                host.as_mut().update(&StageUpdate::ChooseVoices)?;
+                host.as_mut().progress(stage, &text.menu, load.progress)?;
+                host.as_mut().update(stage, &StageUpdate::ChooseVoices)?;
             }
             Loading::Complete => {
-                host.as_mut().progress(&text.complete, load.progress)?;
+                host.as_mut()
+                    .progress(stage, &text.complete, load.progress)?;
                 return Ok(());
             }
             Loading::Done => return Ok(()),

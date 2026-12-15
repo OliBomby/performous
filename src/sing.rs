@@ -124,7 +124,6 @@ pub mod ffi {
     }
 
     struct MixInputs<'a> {
-        stage: &'a mut Stage,
         chart: &'a mut Chart,
         output: &'a Output,
     }
@@ -155,7 +154,6 @@ pub mod ffi {
     }
 
     struct TimerInputs<'a> {
-        stage: &'a Stage,
         chart: &'a Chart,
         output: &'a Output,
         settings: &'a Registry,
@@ -167,7 +165,8 @@ pub mod ffi {
         vocals: &'a mut VocalParts,
     }
 
-    // SAFETY: The desktop owns the stage, chart, output and singers. The
+    // SAFETY: A view owns its stage. The adapter can access the stage only
+    // for the duration of a call. It never keeps a reference to it. The
     // disjoint borrows for chart loads, mixing and scoring are tied to the exclusive
     // host borrow and end before the next screen callback.
     unsafe extern "C++" {
@@ -176,15 +175,22 @@ pub mod ffi {
         type Output = crate::playback::Output;
         type StageHost;
         fn settings(self: &StageHost) -> &Registry;
-        fn state(self: &StageHost) -> &Stage;
-        fn update(self: Pin<&mut StageHost>, request: &StageUpdate) -> Result<()>;
-        fn paint(self: Pin<&mut StageHost>, pass: &StagePass) -> Result<()>;
+        fn update(
+            self: Pin<&mut StageHost>,
+            stage: &mut Stage,
+            request: &StageUpdate,
+        ) -> Result<()>;
+        fn paint(self: Pin<&mut StageHost>, stage: &mut Stage, pass: &StagePass) -> Result<()>;
         fn scoring(self: Pin<&mut StageHost>) -> VocalScoring<'_>;
         fn timer_inputs(self: &StageHost) -> TimerInputs<'_>;
-        fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
         fn chart(self: &StageHost) -> &Chart;
         fn output(self: &StageHost) -> &Output;
-        fn progress(self: Pin<&mut StageHost>, message: &str, fraction: f32) -> Result<()>;
+        fn progress(
+            self: Pin<&mut StageHost>,
+            stage: &Stage,
+            message: &str,
+            fraction: f32,
+        ) -> Result<()>;
         fn camera_enabled(self: &StageHost) -> bool;
         fn chart_load(self: Pin<&mut StageHost>) -> ChartLoad<'_>;
         fn activate(self: Pin<&mut StageHost>, name: &str) -> Result<()>;
@@ -193,9 +199,10 @@ pub mod ffi {
         fn mix_inputs(self: Pin<&mut StageHost>) -> MixInputs<'_>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
-        fn play_instruments(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
-        fn empty_results(self: &StageHost) -> Result<bool>;
+        fn play_instruments(self: Pin<&mut StageHost>, stage: &mut Stage, time: f64) -> Result<()>;
+        fn add_instrument(self: Pin<&mut StageHost>, stage: &mut Stage, claim: Claim)
+        -> Result<()>;
+        fn empty_results(self: &StageHost, stage: &Stage) -> Result<bool>;
         fn mark_broken(self: Pin<&mut StageHost>, broken: bool) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
@@ -445,7 +452,7 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
+        fn enter(stage: &mut Stage, loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
         fn empty_results(self: &Stage, board: &Board) -> bool;
         type StageUpdate;
@@ -458,7 +465,7 @@ pub mod ffi {
         fn timer_scene(self: &StagePass) -> Result<Scene>;
         fn help_opacity(self: &StagePass) -> Result<f32>;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
-        fn finish_stage(host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
+        fn finish_stage(stage: &mut Stage, host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         #[derive(ExternType)]
         type Stage;
         fn stage() -> Box<Stage>;
@@ -466,6 +473,7 @@ pub mod ffi {
         fn set_menu(self: &mut Stage, open: bool);
         fn reset(self: &mut Stage);
         fn stage_action(
+            stage: &mut Stage,
             host: Pin<&mut StageHost>,
             state: Playback,
             event: &Action,
@@ -490,11 +498,15 @@ pub mod ffi {
         ) -> Result<()>;
         fn size(self: &Band) -> usize;
         fn empty(self: &Band) -> bool;
-        fn prepare_stage(host: Pin<&mut StageHost>) -> Result<()>;
-        fn render_stage(host: Pin<&mut StageHost>) -> Result<()>;
-        fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
-        fn play_stage(host: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
+        fn prepare_stage(stage: &mut Stage, host: Pin<&mut StageHost>) -> Result<()>;
+        fn render_stage(stage: &mut Stage, host: Pin<&mut StageHost>) -> Result<()>;
+        fn stage_event(stage: &mut Stage, host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
+        fn play_stage(stage: &mut Stage, host: Pin<&mut StageHost>, time: f64) -> Result<()>;
+        fn stage_input(
+            stage: &mut Stage,
+            host: Pin<&mut StageHost>,
+            event: &ScreenInput,
+        ) -> Result<()>;
     }
 }
 

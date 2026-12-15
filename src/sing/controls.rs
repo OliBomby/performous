@@ -66,24 +66,25 @@ impl StageKey {
 /// Keep each borrow local. Reentering after a reload may replace the
 /// current chart, draw a progress screen, or dispatch another input.
 pub fn stage_input(
+    stage: &mut Stage,
     mut host: std::pin::Pin<&mut StageHost>,
     event: &ScreenInput<'_>,
 ) -> super::StageResult {
-    if !host.as_mut().runtime().ready() {
+    if !stage.ready() {
         return Ok(());
     }
     let input = StageKey::from_event(
         event,
         !host.chart().dance.tracks.is_empty(),
-        host.state().has_results(),
-        event.pressed && host.as_mut().runtime().instruments.playing(),
+        stage.has_results(),
+        event.pressed && stage.instruments.playing(),
     );
-    let Hotkey { shortcut, edit } = host.as_mut().runtime().key(input);
+    let Hotkey { shortcut, edit } = stage.key(input);
     if shortcut == Shortcut::Ignore {
         return Ok(());
     }
     if !edit.name.is_empty() {
-        if shortcut == Shortcut::Webcam && !super::load::open_camera(host.as_mut()) {
+        if shortcut == Shortcut::Webcam && !super::load::open_camera(stage, host.as_mut()) {
             return Ok(());
         }
         if shortcut == Shortcut::Suppress {
@@ -97,11 +98,11 @@ pub fn stage_input(
         host.as_mut().flash(edit.name)?;
         if shortcut == Shortcut::Webcam {
             let paused = !host.option(edit.name)?;
-            host.as_mut().runtime().media.pause_camera(paused);
+            stage.media.pause_camera(paused);
         }
     } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {
         let position = host.output().position();
-        super::leave_stage(host.as_mut())?;
+        super::leave_stage(stage, host.as_mut())?;
         let load = host.as_mut().chart_load();
         load.chart
             .load_song(load.locale, crate::library::ffi::LoadPass::Reload, true)?;
@@ -109,8 +110,8 @@ pub fn stage_input(
         // chart in the catalog before re-entering the stage.
         let broken = load.chart.is_broken();
         host.as_mut().mark_broken(broken)?;
-        super::load_stage(host.as_mut())?;
-        if host.as_mut().runtime().ready() && shortcut == Shortcut::Reload {
+        super::load_stage(stage, host.as_mut())?;
+        if stage.ready() && shortcut == Shortcut::Reload {
             host.output().pause(true);
             std::thread::sleep(std::time::Duration::from_millis(500));
             host.output().seek_all(position, false);
@@ -120,7 +121,8 @@ pub fn stage_input(
         shortcut,
         crate::playback::MIX_RATE.into(),
     ) {
-        host.as_mut().update(&super::StageUpdate::ResetLyrics)?;
+        host.as_mut()
+            .update(stage, &super::StageUpdate::ResetLyrics)?;
     }
     Ok(())
 }

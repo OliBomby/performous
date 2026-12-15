@@ -85,10 +85,10 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
  
  #include "game.hh"
  #include "performous-core/src/sing.rs.h"
-@@ -51,6 +52,17 @@
+@@ -50,6 +51,17 @@
  	settings::Registry const& settings() const noexcept override { return *config.live; }
- 	sing::Stage const& state() const noexcept override { return *m_stage; }
- 	void update(sing::StageUpdate const& request) override {
+ 
+ 	void update(sing::Stage& stage, sing::StageUpdate const& request) override {
 +		if (static bool created = false; !created && request.operation() == "prepare" && autoplaySpec()) {
 +			created = true;
 +			unsigned channel = 0;
@@ -96,11 +96,11 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +				auto kind = p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK;
 +				auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
 +					p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
-+				m_stage->instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
++				stage.instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
 +				++g_autoplayPending;
 +			}
 +		}
- 		request.apply({runtime(), TextRenderer{}, *song(), m_audio,
+ 		request.apply({stage, TextRenderer{}, *song(), m_audio,
  		               m_database, game.getCurrentPlayList(), game.banners()});
  	}
 diff --git a/game/instrument_render.cc b/game/instrument_render.cc

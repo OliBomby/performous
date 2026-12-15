@@ -336,18 +336,17 @@ namespace {
 			return *config;
 		}
 
-		sing::Stage const& state() const noexcept override { return *stage; }
-		void update(sing::StageUpdate const& request) override {
+		void update(sing::Stage& current, sing::StageUpdate const& request) override {
 			auto name = std::string(request.operation());
 			events.emplace_back(name);
 			if (name == "camera") throw std::runtime_error("camera unavailable");
-			if (name == "leave") stage->reset();
+			if (name == "leave") current.reset();
 			if (name == "voices") {
 				EXPECT_TRUE(sound->paused());
-				EXPECT_FALSE(stage->ready());
+				EXPECT_FALSE(current.ready());
 			}
 		}
-		void paint(sing::StagePass const& pass) override {
+		void paint(sing::Stage&, sing::StagePass const& pass) override {
 			auto layer = std::string(pass.layer());
 			if (layer == "singers") checkVocals(pass.vocal_frame());
 			if (layer == "timer") checkTimer(pass.timer_scene());
@@ -360,7 +359,7 @@ namespace {
 			return {*singers, song.vocals};
 		}
 		sing::TimerInputs timer_inputs() const noexcept override {
-			return {*stage, song, *sound, *config, 1};
+			return {song, *sound, *config, 1};
 		}
 		void checkVocals(sing::VocalFrame const& frame) {
 			EXPECT_EQ(frame.difficulty, 3u);
@@ -375,11 +374,10 @@ namespace {
 			EXPECT_TRUE(scene.playback.playing);
 			EXPECT_TRUE(scene.microphones);
 		}
-		sing::Stage& runtime() noexcept override { return *stage; }
 		library::Chart const& chart() const noexcept override { return song; }
 		playback::Output const& output() const noexcept override { return *sound; }
-		void progress(rust::Str name, float fraction) override {
-			EXPECT_EQ(stage->ready(), fraction == 1.0f);
+		void progress(sing::Stage const& current, rust::Str name, float fraction) override {
+			EXPECT_EQ(current.ready(), fraction == 1.0f);
 			events.emplace_back(std::string(name) + std::to_string(int(fraction * 100)));
 		}
 		bool camera_enabled() const noexcept override { return true; }
@@ -404,17 +402,17 @@ namespace {
 		sing::MixInputs mix_inputs() noexcept override {
 			if (resumeDuringMix) sound->pause(false);
 			events.emplace_back("mix");
-			return {*stage, song, *sound};
+			return {song, *sound};
 		}
 		rust::Box<input::Router> devices = input::empty_router();
 		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
 		void join_hint(rust::Str message) override { events.emplace_back(message); }
-		void play_instruments(double) override { events.emplace_back("play"); }
-		void add_instrument(input::Claim claim) override {
+		void play_instruments(sing::Stage&, double) override { events.emplace_back("play"); }
+		void add_instrument(sing::Stage&, input::Claim claim) override {
 			events.emplace_back(claim.device == input::DevType::DANCEPAD ? "dance" : "instrument");
 		}
 		bool empty = false;
-		bool empty_results() const override { return empty; }
+		bool empty_results(sing::Stage const&) const override { return empty; }
 		void mark_broken(bool value) override { events.emplace_back(value ? "broken" : "restored"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
 		void player_song() override { events.emplace_back("player song"); }
@@ -430,14 +428,14 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 	TestSongHost host;
 	host.song.video.bytes.push_back('v');
 	sing::LoadText labels{"C", "V", "N", "M", "F", "broken", "Instrumental"};
-	sing::enter(host, labels);
+	sing::enter(*host.stage, host, labels);
 	EXPECT_FALSE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "Songs", "broken\n\nCould not open song file"}));
 
 	host.events.clear();
 	host.broken = false;
 	host.config->setting("graphic/video")->value.current.flag = false;
-	sing::enter(host, labels);
+	sing::enter(*host.stage, host, labels);
 	EXPECT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "F100"}));
 }
@@ -447,24 +445,24 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	desktop::ScreenInput event{};
 	event.pressed = event.modified = true;
 	event.code = 14;
-	sing::stage_input(host, event);
+	sing::stage_input(*host.stage, host, event);
 	EXPECT_TRUE(host.events.empty());
 
 	host.broken = false;
-	sing::enter(host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
+	sing::enter(*host.stage, host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
 	host.stage->set_menu(false);
 	host.events.clear();
-	sing::stage_input(host, event);
+	sing::stage_input(*host.stage, host, event);
 	EXPECT_EQ(host.config->setting("game/karaoke_mode")->ui(), 1u);
 	event.code = 4;
-	sing::stage_input(host, event);  // Camera fails. Do not edit the preference.
+	sing::stage_input(*host.stage, host, event);  // Camera fails. Do not edit the preference.
 	EXPECT_TRUE(host.config->setting("graphic/webcam")->b());
 	event.code = 74;
-	sing::stage_input(host, event);  // Dance charts ignore Home.
+	sing::stage_input(*host.stage, host, event);  // Dance charts ignore Home.
 	host.song.dance.tracks.clear();
-	sing::stage_input(host, event);
+	sing::stage_input(*host.stage, host, event);
 	event.code = 21;
-	sing::stage_input(host, event);
+	sing::stage_input(*host.stage, host, event);
 	ASSERT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
 		"camera", "lyrics", "join", "leave", "notes", "restored",
@@ -479,15 +477,15 @@ TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {
 	event.button = input::NavButton::START;
 	sing::Playback state{};
 	state.results = state.playing = true;
-	sing::stage_action(host, state, event, 5);  // Fade on the first press.
+	sing::stage_action(*host.stage, host, state, event, 5);  // Fade on the first press.
 	EXPECT_TRUE(host.events.empty());
-	sing::stage_action(host, state, event, 5);
+	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist", "player song", "Players"}));
 
 	host.events.clear();
 	host.highscore = true;
 	host.config->setting("game/karaoke_mode")->value.current.count = 1;
-	sing::stage_action(host, state, event, 5);
+	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist"}));
 }
 
@@ -499,15 +497,15 @@ TEST(Launch, StageJoinAndPauseReadTheOriginalButtonAndPlaybackState) {
 	event.device = input::DevType::DANCEPAD;
 	sing::Playback state{};
 	state.time = 8.0;
-	sing::stage_action(host, state, event, 5);
+	sing::stage_action(*host.stage, host, state, event, 5);
 	event.repeat = 1;
-	sing::stage_action(host, state, event, 5);
+	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"join"}));
 	event.device = input::DevType::GENERIC;
 	event.button = input::NavButton::PAUSE;
 	event.repeat = 0;
 	host.sound->pause(false);
-	sing::stage_action(host, state, event, 5);
+	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_TRUE(host.sound->paused());
 	EXPECT_TRUE(host.stage->menu_open());
 }
@@ -518,7 +516,7 @@ TEST(Launch, StageFinishesResultsBeforeMenusAndLeavesBeforeDrawingOverlays) {
 	host.stage->set_menu(true);
 	auto draw = [&]() {
 		host.events.clear();
-		sing::finish_stage(host, host.stage->hud(host.song, scene));
+		sing::finish_stage(*host.stage, host, host.stage->hud(host.song, scene));
 	};
 
 	host.traceSettings = true;
@@ -548,12 +546,12 @@ TEST(Launch, StageFinishesResultsBeforeMenusAndLeavesBeforeDrawingOverlays) {
 
 TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 	TestSongHost host;
-	sing::prepare_stage(host);
-	sing::render_stage(host);
+	sing::prepare_stage(*host.stage, host);
+	sing::render_stage(*host.stage, host);
 	EXPECT_TRUE(host.events.empty());
 
 	host.broken = false;
-	sing::enter(host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
+	sing::enter(*host.stage, host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
 	host.stage->set_menu(false);
 	host.sound->pause(true);
 	host.config->setting("game/karaoke_mode")->value.current.count = 2;
@@ -562,21 +560,21 @@ TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 	host.config->setting("game/pitch")->value.current.flag = true;
 	host.resumeDuringMix = true;
 	host.events.clear();
-	sing::prepare_stage(host);
-	sing::render_stage(host);
+	sing::prepare_stage(*host.stage, host);
+	sing::render_stage(*host.stage, host);
 	EXPECT_THAT(host.events, ElementsAre("join", "prepare", "backdrop",
 		"mix", "scoring", "singers", "timer", "instruments", "title"));
 }
 
 TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {
 	TestSongHost host;
-	sing::play_stage(host, -1.0);
+	sing::play_stage(*host.stage, host, -1.0);
 	// The vocal mixer looks up the instrumental stem even on a silent chart.
 	ASSERT_EQ(host.song.music.stems.size(), 1u);
 	EXPECT_EQ(std::string(host.song.music.stems[0].name), "Instrumental");
 	host.song.dance = charts::cached_dance();
-	sing::play_stage(host, -1.0);
-	sing::play_stage(host, -0.5);
+	sing::play_stage(*host.stage, host, -1.0);
+	sing::play_stage(*host.stage, host, -0.5);
 	EXPECT_THAT(host.events, ElementsAre("mix", "help", "mix", "mix"));
 }
 

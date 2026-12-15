@@ -58,28 +58,33 @@ fn playback(
     })
 }
 
-pub fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> super::StageResult {
-    if !host.state().ready() {
+pub fn stage_event(
+    stage: &mut Stage,
+    host: Pin<&mut StageHost>,
+    event: &Action,
+) -> super::StageResult {
+    if !stage.ready() {
         return Ok(());
     }
     let output = host.output();
-    let state = playback(host.state(), output, host.settings(), output.position())?;
+    let state = playback(stage, output, host.settings(), output.position())?;
     let timeout = host.results_timeout()?;
-    super::stage_action(host, state, event, timeout)
+    super::stage_action(stage, host, state, event, timeout)
 }
 
-pub fn prepare_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
-    if !host.state().ready() {
+pub fn prepare_stage(
+    stage: &mut Stage,
+    mut host: Pin<&mut StageHost>,
+) -> Result<(), cxx::Exception> {
+    if !stage.ready() {
         return Ok(());
     }
-    let enabled = host
-        .state()
-        .controller_events(host.chart(), host.state().has_results());
+    let enabled = stage.controller_events(host.chart(), stage.has_results());
     host.as_mut().router().enable_devices(enabled);
     // Preparation tracks the audio clock even with a nonzero video delay.
     let time = host.output().position();
-    host.as_mut().update(&StageUpdate::Prepare(time))?;
-    host.runtime().prepare_band(time);
+    host.as_mut().update(stage, &StageUpdate::Prepare(time))?;
+    stage.prepare_band(time);
     Ok(())
 }
 
@@ -114,24 +119,24 @@ impl Stage {
     }
 }
 
-pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
-    if !host.state().ready() {
+pub fn render_stage(stage: &mut Stage, mut host: Pin<&mut StageHost>) -> super::StageResult {
+    if !stage.ready() {
         return Ok(());
     }
     let length = host.output().duration();
     let time = host.output().position()
         - f64::from(host.settings().read("audio/video_delay", Item::decimal)?);
-    host.as_mut().paint(&StagePass::Backdrop(time))?;
+    host.as_mut().paint(stage, &StagePass::Backdrop(time))?;
 
     // Instruments can toggle pause. Lyrics see the value before the
     // instrument pass, but the timer and end-of-song logic see it after.
     let paused = host.output().paused();
-    super::play_stage(host.as_mut(), time)?;
-    if !host.state().has_results() {
+    super::play_stage(stage, host.as_mut(), time)?;
+    if !stage.has_results() {
         let scores = host.as_mut().scoring();
         scores.singers.update_scoring(scores.vocals, false);
     }
-    let instruments = !host.state().instruments.empty();
+    let instruments = !stage.instruments.empty();
     let frame = host.settings().read_group(
         [
             "game/karaoke_mode",
@@ -153,21 +158,21 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
             })
         },
     )?;
-    host.as_mut().paint(&StagePass::Singers(frame))?;
+    host.as_mut().paint(stage, &StagePass::Singers(frame))?;
     // The vocal pass can change the stage. Borrow the current state once
     // and finish reading it before handing the timer to the renderer.
     let inputs = host.timer_inputs();
     let scene = Scene {
-        playback: playback(inputs.stage, inputs.output, inputs.settings, time)?,
+        playback: playback(stage, inputs.output, inputs.settings, time)?,
         length,
         karaoke: inputs.settings.read("game/karaoke_mode", Item::count)? != 0,
-        instruments: !inputs.stage.instruments.empty(),
-        singers: !inputs.stage.singers.empty(),
+        instruments: !stage.instruments.empty(),
+        singers: !stage.singers.empty(),
         microphones: inputs.microphones != 0,
     };
-    let hud = inputs.stage.hud(inputs.chart, scene);
-    host.as_mut().paint(&StagePass::Timer(&hud))?;
-    finish_stage(host, &hud)
+    let hud = stage.hud(inputs.chart, scene);
+    host.as_mut().paint(stage, &StagePass::Timer(&hud))?;
+    finish_stage(stage, host, &hud)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -182,9 +187,13 @@ pub enum Outcome {
 
 /// The score window appears one frame after grading. A screen transition
 /// skips all overlays, including the automatic selection of vocal parts.
-pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageResult {
-    let empty = hud.scene.playback.results && host.empty_results()?;
-    let outcome = host.as_mut().runtime().finish_frame(hud, empty);
+pub fn finish_stage(
+    stage: &mut Stage,
+    mut host: Pin<&mut StageHost>,
+    hud: &Hud,
+) -> super::StageResult {
+    let empty = hud.scene.playback.results && host.empty_results(stage)?;
+    let outcome = stage.finish_frame(hud, empty);
     match outcome {
         Outcome::Continue => {}
         Outcome::Playlist => return Ok(host.activate("Playlist")?),
@@ -193,23 +202,23 @@ pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageRes
             if outcome == Outcome::Fade {
                 host.output().fade_out(crate::playback::MIX_RATE.into(), 1.);
             }
-            host.as_mut().paint(&StagePass::Results)?;
+            host.as_mut().paint(stage, &StagePass::Results)?;
         }
         Outcome::Grade => {
             let seconds = host.results_timeout()?;
-            host.as_mut().runtime().arm_results(seconds);
-            host.as_mut().update(&StageUpdate::Grade)?;
+            stage.arm_results(seconds);
+            host.as_mut().update(stage, &StageUpdate::Grade)?;
         }
     }
 
-    host.as_mut().paint(&StagePass::InstrumentMenus)?;
-    if host.as_mut().runtime().menu_open() {
-        host.as_mut().paint(&StagePass::Menu)?;
+    host.as_mut().paint(stage, &StagePass::InstrumentMenus)?;
+    if stage.menu_open() {
+        host.as_mut().paint(stage, &StagePass::Menu)?;
     }
-    if host.as_mut().runtime().start_default() {
-        select_menu(host.as_mut(), false)?;
+    if stage.start_default() {
+        select_menu(stage, host.as_mut(), false)?;
     }
-    Ok(host.paint(&StagePass::Title)?)
+    Ok(host.paint(stage, &StagePass::Title)?)
 }
 
 pub fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout) {

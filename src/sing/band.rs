@@ -15,24 +15,28 @@ pub struct Band {
 
 /// Read mute before running any graph. Graph callbacks can change the
 /// selected track, pause playback or change the screen for the next frame.
-pub fn play_stage(mut host: std::pin::Pin<&mut StageHost>, time: f64) -> super::StageResult {
-    host.as_mut().runtime().begin_mix();
+pub fn play_stage(
+    stage: &mut Stage,
+    mut host: std::pin::Pin<&mut StageHost>,
+    time: f64,
+) -> super::StageResult {
+    stage.begin_mix();
     let mute = host.option("audio/mute_vocals_track")?;
     if host.chart().has_controllers() {
         let paused = host.output().paused();
-        match host.as_mut().runtime().begin_band(time, paused) {
+        match stage.begin_band(time, paused) {
             BandAction::TogglePause => host.output().pause(!host.output().paused()),
             BandAction::Help => host
                 .as_mut()
-                .paint(&super::StagePass::Help(super::help_alpha(time)))?,
+                .paint(stage, &super::StagePass::Help(super::help_alpha(time)))?,
             _ => {}
         }
-        if !host.as_mut().runtime().instruments.empty() {
-            host.as_mut().play_instruments(time)?;
+        if !stage.instruments.empty() {
+            host.as_mut().play_instruments(stage, time)?;
         }
     }
     let mix = host.mix_inputs();
-    mix.output.mix_stage(mix.stage, mix.chart, mute);
+    mix.output.mix_stage(stage, mix.chart, mute);
     Ok(())
 }
 

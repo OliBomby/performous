@@ -1,29 +1,25 @@
 //! Navigation is sampled before device registration. A join can consume
 //! the start button and change whether grading or skipping is available.
+use super::Stage;
 use super::ffi::{Action, Command, Join, Playback, Prompts, StageHost, Tracks};
 use crate::input::ffi::{DevType, SourceType};
 use std::pin::Pin;
 
 pub fn stage_action(
+    stage: &mut Stage,
     mut host: Pin<&mut StageHost>,
     state: Playback,
     event: &Action,
     timeout: u32,
 ) -> super::StageResult {
     let tracks = Tracks::from(host.chart());
-    let control = host
-        .as_mut()
-        .runtime()
-        .control(tracks, state, event, timeout);
+    let control = stage.control(tracks, state, event, timeout);
     if control.try_join {
-        try_join(host.as_mut(), event)?;
+        try_join(stage, host.as_mut(), event)?;
     }
-    let instruments = !host.as_mut().runtime().instruments.empty();
-    let singers = !host.as_mut().runtime().singers.empty();
-    let command = host
-        .as_mut()
-        .runtime()
-        .after_join(&control, state, instruments, singers);
+    let instruments = !stage.instruments.empty();
+    let singers = !stage.singers.empty();
+    let command = stage.after_join(&control, state, instruments, singers);
     match command {
         Command::Fade => host.output().fade_out(crate::playback::MIX_RATE.into(), 1.),
         Command::Advance => advance(host)?,
@@ -31,14 +27,14 @@ pub fn stage_action(
         Command::Playlist => host.activate("Playlist")?,
         Command::Open => host.output().pause(!host.output().paused()),
         Command::Select | Command::Decrease => {
-            select_menu(host.as_mut(), command == Command::Decrease)?;
-            if !host.as_mut().runtime().menu_open() && host.output().paused() {
+            select_menu(stage, host.as_mut(), command == Command::Decrease)?;
+            if !stage.menu_open() && host.output().paused() {
                 host.output().pause(false);
             }
         }
-        Command::Grade => host.update(&super::StageUpdate::Grade)?,
+        Command::Grade => host.update(stage, &super::StageUpdate::Grade)?,
         Command::Skip => {
-            let delta = host.state().singers.skip(&host.chart().vocals, state.time);
+            let delta = stage.singers.skip(&host.chart().vocals, state.time);
             if delta.is_finite() {
                 host.output().seek_all(delta, true);
             }
@@ -48,10 +44,15 @@ pub fn stage_action(
     Ok(())
 }
 
-pub fn select_menu(mut host: Pin<&mut StageHost>, decrease: bool) -> Result<(), cxx::Exception> {
-    let next = host.as_mut().runtime().activate_menu(decrease);
+pub fn select_menu(
+    stage: &mut Stage,
+    mut host: Pin<&mut StageHost>,
+    decrease: bool,
+) -> Result<(), cxx::Exception> {
+    let next = stage.activate_menu(decrease);
     if next.begin {
-        host.as_mut().update(&super::StageUpdate::StartVoices)?;
+        host.as_mut()
+            .update(stage, &super::StageUpdate::StartVoices)?;
     }
     if next.broken {
         host.as_mut().mark_broken(true)?;
@@ -77,22 +78,21 @@ pub fn advance(mut host: Pin<&mut StageHost>) -> super::StageResult {
     Ok(())
 }
 
-fn try_join(mut host: Pin<&mut StageHost>, event: &Action) -> Result<(), cxx::Exception> {
+fn try_join(
+    stage: &mut Stage,
+    mut host: Pin<&mut StageHost>,
+    event: &Action,
+) -> Result<(), cxx::Exception> {
     let Ok(mut claim) = host.as_mut().router().claim(event.source) else {
         return Ok(());
     };
     match super::join_attempt(&mut claim) {
         Join::Hint => {
             let keys = event.source.kind == SourceType::KEYBOARD;
-            let message = host
-                .as_mut()
-                .runtime()
-                .prompts
-                .join_hint(claim.device, keys)
-                .to_owned();
+            let message = stage.prompts.join_hint(claim.device, keys).to_owned();
             host.join_hint(&message)
         }
-        Join::Accept => host.add_instrument(claim),
+        Join::Accept => host.add_instrument(stage, claim),
         _ => Ok(()),
     }
 }

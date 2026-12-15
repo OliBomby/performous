@@ -14,7 +14,10 @@ pub(super) enum View {
         screen: Box<PanelScreen>,
         host: UniquePtr<PanelHost>,
     },
-    Stage(UniquePtr<StageHost>),
+    Stage {
+        stage: Box<sing::Stage>,
+        host: UniquePtr<StageHost>,
+    },
 }
 
 impl View {
@@ -24,7 +27,10 @@ impl View {
     ) -> AssetResult<Option<Self>> {
         if kind == ScreenKind::Sing {
             let host = desktop.as_mut().make_stage();
-            return Ok((!host.is_null()).then_some(Self::Stage(host)));
+            return Ok((!host.is_null()).then(|| Self::Stage {
+                stage: sing::stage(),
+                host,
+            }));
         }
         let host = desktop.make_panel(kind);
         let Some(resources) = host.as_ref() else {
@@ -36,11 +42,11 @@ impl View {
 
     fn enter(&mut self, reload: bool) -> AssetResult<()> {
         match self {
-            Self::Stage(host) if reload => {
-                host.pin_mut().update(&sing::StageUpdate::Graphics)?;
+            Self::Stage { stage, host } if reload => {
+                host.pin_mut().update(stage, &sing::StageUpdate::Graphics)?;
                 Ok(())
             }
-            Self::Stage(host) => sing::load_stage(host.pin_mut()),
+            Self::Stage { stage, host } => sing::load_stage(stage, host.pin_mut()),
             Self::Panel { screen, host } => {
                 let setup = host.pin_mut().panel_setup();
                 screen.enter(
@@ -56,21 +62,21 @@ impl View {
 
     fn leave(&mut self) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => sing::leave_stage(host.pin_mut()),
+            Self::Stage { stage, host } => sing::leave_stage(stage, host.pin_mut()),
             Self::Panel { screen, host } => screen.leave(host.pin_mut()),
         }
     }
 
     fn prepare(&mut self) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => Ok(sing::prepare_stage(host.pin_mut())?),
+            Self::Stage { stage, host } => Ok(sing::prepare_stage(stage, host.pin_mut())?),
             Self::Panel { screen, host } => screen.prepare(host.audio(), host.painter()),
         }
     }
 
     fn draw(&mut self) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => sing::render_stage(host.pin_mut()),
+            Self::Stage { stage, host } => sing::render_stage(stage, host.pin_mut()),
             Self::Panel { screen, host } => {
                 let frame = host.pin_mut().panel_frame();
                 screen.draw(frame.host, frame.painter, frame.window, frame.backgrounds)
@@ -80,14 +86,14 @@ impl View {
 
     fn input(&mut self, event: &ScreenInput<'_>) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => sing::stage_input(host.pin_mut(), event),
+            Self::Stage { stage, host } => sing::stage_input(stage, host.pin_mut(), event),
             Self::Panel { screen, host } => screen.key(host.pin_mut(), event),
         }
     }
 
     fn navigate(&mut self, event: &Action) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => sing::stage_event(host.pin_mut(), event),
+            Self::Stage { stage, host } => sing::stage_event(stage, host.pin_mut(), event),
             Self::Panel { screen, host } => screen.navigate(host.pin_mut(), event),
         }
     }
