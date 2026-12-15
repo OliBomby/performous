@@ -1,14 +1,14 @@
 //! Guitar, bass and drum frame sequencing. Held frets and menu flashes
 //! are updated even when the menu consumes the event before scoring.
 use super::{
-    Tracks, displayed_score,
+    Overlay, Tracks, displayed_score,
     ffi::{
         BandHint, BandSignals, BatchEnd, Claim, Dispatch, EventBatch, Panel, Participation, Route,
     },
 };
 use crate::guitar::{
-    Effects, Guitar,
-    ffi::{DrumFill, Notification, Part, RenderedFret, Settings},
+    Effect, Effects, Guitar,
+    ffi::{DrumFill, Part, RenderedFret, Settings},
     new_effects, new_guitar,
 };
 use crate::recording::{Recorder, recorder};
@@ -68,14 +68,16 @@ impl BandSession {
             .map_or(f64::INFINITY, |c| c.begin)
     }
 
-    /// Return to the graph for menu changes or feedback before consuming
-    /// another event. Miss samples and whammy share the platform RNG.
+    /// Return to the graph for a menu adjustment that could replace this
+    /// session. Miss samples and whammy share the platform RNG, so play
+    /// sounds before reading the next input.
     pub fn events(
         &mut self,
         device: &mut Claim,
         player: &mut Participation,
         menu: &mut Panel,
         tracks: &Tracks,
+        overlay: &mut Overlay,
         signals: &BandSignals,
     ) -> Result<EventBatch, cxx::Exception> {
         while let Some((route, value)) = player.next_input(device, menu, self.time) {
@@ -102,7 +104,7 @@ impl BandSession {
                 signals.drum_hit(self.time, layer, fret)?;
             }
             if self.play(route.button, value, noise, player) {
-                return Ok(EventBatch::done(BatchEnd::Notify));
+                self.notify(overlay, signals)?;
             }
         }
         Ok(EventBatch::done(BatchEnd::Drained))
@@ -131,7 +133,7 @@ impl BandSession {
         self.game
             .input(self.time, button, value, noise, self.settings);
         self.recorder.input(button, value, self.game.state().whammy);
-        !self.game.feedback(&mut self.effects, player).is_empty()
+        self.game.feedback(&mut self.effects, player)
     }
 
     pub fn end_frame(&mut self, player: &mut Participation) -> bool {
@@ -142,11 +144,40 @@ impl BandSession {
         let score = self.game.state();
         self.recorder
             .state(score.score, score.streak, score.longest, score.meter);
-        !self.game.feedback(&mut self.effects, player).is_empty()
+        self.game.feedback(&mut self.effects, player)
     }
 
-    pub fn notifications(&self) -> &[Notification] {
-        self.game.notifications()
+    pub fn finish(
+        &mut self,
+        player: &mut Participation,
+        overlay: &mut Overlay,
+        signals: &BandSignals,
+    ) -> Result<(), cxx::Exception> {
+        if self.end_frame(player) {
+            self.notify(overlay, signals)?;
+        }
+        Ok(())
+    }
+
+    fn notify(&self, overlay: &mut Overlay, signals: &BandSignals) -> Result<(), cxx::Exception> {
+        for &event in self.game.notifications() {
+            match event {
+                Effect::Miss(fret) => {
+                    signals.sample(miss_audio(self.game.drums(), fret, || {
+                        signals.random_index()
+                    }))?
+                }
+                Effect::Power => overlay.power(
+                    signals.message("God Mode\nActivated!")?,
+                    signals.message("Mistakes ignored!")?,
+                ),
+                Effect::SoloEnded(percent) => overlay.solo(percent),
+                Effect::Streak(count) => overlay.streak(count, &signals.message("Streak!")?),
+                // The local effects have already been applied.
+                Effect::Flame(_) | Effect::Kick | Effect::ErrorMeter(_) | Effect::Passed(_) => {}
+            }
+        }
+        Ok(())
     }
 
     pub fn rejoin(&mut self) {
@@ -189,4 +220,17 @@ impl BandSession {
         }
         BandHint::Idle
     }
+}
+
+fn miss_audio(drums: bool, fret: Option<u32>, random: impl FnOnce() -> u32) -> &'static str {
+    super::miss_sample(drums, fret.unwrap_or_else(random))
+}
+
+#[test]
+fn only_pick_misses_consume_the_shared_random_sequence() {
+    let mut random = [11, 6].into_iter();
+    let mut pick = || random.next().unwrap();
+    assert_eq!(miss_audio(true, Some(2), &mut pick), "drum hi-hat");
+    assert_eq!(miss_audio(false, None, &mut pick), "guitar fail6");
+    assert_eq!(miss_audio(false, None, pick), "guitar fail1");
 }

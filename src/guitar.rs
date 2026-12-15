@@ -64,20 +64,6 @@ pub mod ffi {
         fill_hits: f32,
         level: u32,
     }
-    enum Effect {
-        Miss,
-        Flame,
-        Kick,
-        ErrorMeter,
-        Power,
-        SoloEnded,
-        Streak,
-        Passed,
-    }
-    struct Notification {
-        effect: Effect,
-        value: f64,
-    }
     #[derive(Default)]
     struct RenderedFret {
         fret: u32,
@@ -179,19 +165,24 @@ pub mod ffi {
         fn pressed(self: &Guitar, button: u32) -> bool;
         fn set_pressed(self: &mut Guitar, button: u32, down: bool);
         fn begin_frame(self: &mut Guitar, time: f64);
-        fn input(
-            self: &mut Guitar,
-            time: f64,
-            button: u32,
-            value: f64,
-            noise: f64,
-            settings: Settings,
-        ) -> &[Notification];
-        fn update(self: &mut Guitar, time: f64, settings: Settings) -> &[Notification];
     }
 }
 
-use ffi::{Chord, Effect, Lane, Notification, Settings, Span, State};
+use ffi::{Chord, Lane, Settings, Span, State};
+
+/// A pick miss has no associated fret. Select its sample only when
+/// playing the effect, after applying the local animation updates.
+#[derive(Debug, Clone, Copy)]
+pub enum Effect {
+    Miss(Option<u32>),
+    Flame(u32),
+    Kick,
+    ErrorMeter(f32),
+    Power,
+    SoloEnded(u32),
+    Streak(u32),
+    Passed(f64),
+}
 
 const WINDOW: f64 = 0.15;
 const PAST: f32 = -0.2;
@@ -351,7 +342,7 @@ pub struct Guitar {
     pressed: [bool; 10],
     correctness: Animation,
     power: Animation,
-    effects: Vec<Notification>,
+    effects: Vec<Effect>,
 }
 
 pub fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar> {
@@ -420,7 +411,7 @@ impl Guitar {
         self.pro
     }
 
-    pub(crate) fn notifications(&self) -> &[Notification] {
+    pub(crate) fn notifications(&self) -> &[Effect] {
         &self.effects
     }
 
@@ -428,24 +419,26 @@ impl Guitar {
         self.drums
     }
 
-    /// Apply visual and participation events in emission order, leaving
-    /// only the localized popups and audio sample requests for the host.
+    /// Update the local animations first. The session only needs a
+    /// second pass when the input also triggered sound or a popup.
     pub(crate) fn feedback(
-        &mut self,
+        &self,
         effects: &mut Effects,
         player: &mut crate::instrument::ffi::Participation,
-    ) -> &[Notification] {
-        self.effects.retain(|n| {
-            match n.effect {
-                Effect::Flame => effects.ignite(n.value as u32),
+    ) -> bool {
+        let mut pending = false;
+        for &event in &self.effects {
+            match event {
+                Effect::Flame(fret) => effects.ignite(fret),
                 Effect::Kick => effects.kick(),
-                Effect::ErrorMeter => effects.timing(n.value),
-                Effect::Passed => player.note_passed(n.value),
-                _ => return true,
+                Effect::ErrorMeter(error) => effects.timing(f64::from(error)),
+                Effect::Passed(time) => player.note_passed(time),
+                Effect::Miss(_) | Effect::Power | Effect::SoloEnded(_) | Effect::Streak(_) => {
+                    pending = true
+                }
             }
-            false
-        });
-        &self.effects
+        }
+        pending
     }
 
     pub fn can_activate(&self) -> bool {
@@ -476,10 +469,6 @@ impl Guitar {
         }
     }
 
-    fn emit(&mut self, effect: Effect, value: f64) {
-        self.effects.push(Notification { effect, value });
-    }
-
     fn end_streak(&mut self) {
         self.state.streak = 0;
         self.milestone = 0;
@@ -498,7 +487,7 @@ impl Guitar {
         if self.can_activate() {
             self.state.meter = 0.0;
             self.power.value.set(1.0);
-            self.emit(Effect::Power, 0.0);
+            self.effects.push(Effect::Power);
         }
     }
 
@@ -567,7 +556,7 @@ impl Guitar {
             }
         }
         if self.starpower() < f64::from(0.01_f32) {
-            self.emit(Effect::Miss, f64::from(fret));
+            self.effects.push(Effect::Miss(fret.try_into().ok()));
             if penalty {
                 self.state.score -= if self.state.level == KIDS { 25.0 } else { 50.0 };
             }
@@ -607,7 +596,7 @@ impl Guitar {
         value: f64,
         noise: f64,
         settings: Settings,
-    ) -> &[Notification] {
+    ) -> &[Effect] {
         self.effects.clear();
         let down = value != 0.0;
         let penalty = settings.miss_penalty;
@@ -673,7 +662,7 @@ impl Guitar {
                 self.fill_score = 0.0;
                 self.state.fill_hits = 0.0;
             }
-            self.emit(Effect::Flame, fret as f64);
+            self.effects.push(Effect::Flame(fret as u32));
             return;
         }
         let kids = self.state.level == KIDS;
@@ -707,14 +696,14 @@ impl Guitar {
         if !self.chart.fills.is_empty() {
             self.state.meter += f64::from(score);
         }
-        self.emit(Effect::Flame, fret as f64);
+        self.effects.push(Effect::Flame(fret as u32));
         if fret == 0 {
-            self.emit(Effect::Kick, 0.0);
+            self.effects.push(Effect::Kick);
         }
         if complete {
             self.count_hit();
             self.finish_ending();
-            self.emit(Effect::ErrorMeter, f64::from(error as f32));
+            self.effects.push(Effect::ErrorMeter(error as f32));
         }
     }
 
@@ -723,7 +712,7 @@ impl Guitar {
         if self.fill_span().is_some_and(|f| f.in_window(time)) {
             if down && button < 5 {
                 self.state.fill_hits += 1.0;
-                self.emit(Effect::Flame, f64::from(button));
+                self.effects.push(Effect::Flame(button));
             }
             return;
         }
@@ -781,12 +770,12 @@ impl Guitar {
             self.count_hit();
         }
         self.correctness.step(1.0);
-        self.emit(Effect::ErrorMeter, f64::from(error as f32));
+        self.effects.push(Effect::ErrorMeter(error as f32));
         for (fret, hit) in played.into_iter().enumerate() {
             if hit {
                 self.record_hit(fret);
                 if first {
-                    self.emit(Effect::Flame, fret as f64);
+                    self.effects.push(Effect::Flame(fret as u32));
                 }
             }
         }
@@ -832,7 +821,7 @@ impl Guitar {
         }
     }
 
-    pub fn update(&mut self, time: f64, settings: Settings) -> &[Notification] {
+    pub fn update(&mut self, time: f64, settings: Settings) -> &[Effect] {
         self.effects.clear();
         let volume = self.miss_volume(settings);
         while let Some(c) = self.chart.chords.get(self.next) {
@@ -848,17 +837,16 @@ impl Guitar {
                 self.solo_score += c.score;
                 self.solo_total += c.polyphony as f32 * 50.0;
             } else if self.solo_total > 0.0 {
-                self.emit(
-                    Effect::SoloEnded,
-                    f64::from((self.solo_score / self.solo_total * 100.0) as u32),
-                );
+                self.effects.push(Effect::SoloEnded(
+                    (self.solo_score / self.solo_total * 100.0) as u32,
+                ));
                 self.solo_score = 0.0;
                 self.solo_total = 0.0;
             }
             if missed {
                 self.end_streak();
             }
-            self.emit(Effect::Passed, time);
+            self.effects.push(Effect::Passed(time));
             self.next += 1;
         }
         if self
@@ -880,7 +868,7 @@ impl Guitar {
         if self.state.streak >= self.milestone + 50 {
             self.milestone += 50;
             self.state.meter += 500.0;
-            self.emit(Effect::Streak, f64::from(self.milestone));
+            self.effects.push(Effect::Streak(self.milestone as u32));
         }
         if self.starpower() > 0.01 {
             self.correctness.step(1.0);

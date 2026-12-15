@@ -142,13 +142,13 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +		m_dev.events->push(ev);
 +		++m_autoPos;
 +	}
- 	// The graph can rebuild its session or play a sample between batches.
  	BandSignals signals(m_audio);
- 	for (;;) {
+ 	auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, *m_overlay, signals);
+ 	if (batch.end == instrument::BatchEnd::Adjust) {
 @@ -117,6 +129,22 @@
- 		break;
+ 		m_menu.nav.open = true;
  	}
- 	if (m_session->end_frame(m_player)) notify();
+ 	m_session->finish(m_player, *m_overlay, signals);
 +	if (m_autoEnd > 0.0 && time > m_autoEnd) {
 +		m_autoEnd = -1.0;
 +		saveReport();

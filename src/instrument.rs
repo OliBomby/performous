@@ -30,7 +30,6 @@ pub mod ffi {
         type Guitar = crate::guitar::Guitar;
         type Effects = crate::guitar::Effects;
         type Settings = crate::guitar::ffi::Settings;
-        type Notification = crate::guitar::ffi::Notification;
         type RenderedFret = crate::guitar::ffi::RenderedFret;
         type DrumFill = crate::guitar::ffi::DrumFill;
         include!("performous-core/src/recording.rs.h");
@@ -222,7 +221,6 @@ pub mod ffi {
         Drained,
         Adjust,
         Reopen,
-        Notify,
     }
     #[derive(Debug, Default)]
     struct Response {
@@ -248,10 +246,14 @@ pub mod ffi {
         type Layout = crate::textures::ffi::Layout;
         include!("instruments.hh");
         // SAFETY: the signal adapter only reads the audio pause flag,
-        // consumes a platform random number or writes a diagnostic.
+        // samples the platform RNG, translates text, queues a sound,
+        // or logs a drum hit. It never accesses the session or overlay.
         type BandSignals;
         fn paused(self: &BandSignals) -> bool;
         fn noise(self: &BandSignals) -> f64;
+        fn random_index(self: &BandSignals) -> u32;
+        fn sample(self: &BandSignals, name: &str) -> Result<()>;
+        fn message(self: &BandSignals, key: &str) -> Result<String>;
         fn drum_hit(self: &BandSignals, time: f64, layer: u32, fret: u32) -> Result<()>;
         // SAFETY: a batch owns its responses. No session, menu, or queue
         // is borrowed when a callback replaces the track or rebuilds a menu.
@@ -296,10 +298,15 @@ pub mod ffi {
             player: &mut Participation,
             menu: &mut Panel,
             tracks: &Tracks,
+            overlay: &mut Overlay,
             signals: &BandSignals,
         ) -> Result<EventBatch>;
-        fn end_frame(self: &mut BandSession, player: &mut Participation) -> bool;
-        fn notifications(self: &BandSession) -> &[Notification];
+        fn finish(
+            self: &mut BandSession,
+            player: &mut Participation,
+            overlay: &mut Overlay,
+            signals: &BandSignals,
+        ) -> Result<()>;
         fn rejoin(self: &mut BandSession);
         fn displayed_score(self: &BandSession) -> u32;
         fn prepare_notes(
@@ -333,7 +340,6 @@ pub mod ffi {
         fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
         fn level_name(device: DevType, level: i32) -> &'static str;
-        fn miss_sample(drums: bool, fret: u32) -> &'static str;
         fn participate(time: f64) -> Participation;
         fn dead(self: &Participation) -> bool;
         fn joining(self: &Participation, time: f64) -> bool;
@@ -350,8 +356,6 @@ pub mod ffi {
         fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
         fn stopped(self: &mut Overlay, message: String);
         fn streak(self: &mut Overlay, count: u32, label: &str);
-        fn solo(self: &mut Overlay, percent: u32);
-        fn power(self: &mut Overlay, message: String, info: String);
         fn next_popup(self: &mut Overlay, index: usize) -> &[Notice];
         fn arrange(
             self: &mut Panel,

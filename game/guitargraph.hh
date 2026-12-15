@@ -25,11 +25,6 @@ class GuitarGraph: public InstrumentGraph {
 	void saveReport() override;
 
   private:
-	void notify();
-	void onMiss(int fret);
-	void onStarpowerActivated();
-	void onSoloEnded(unsigned percent);
-
 	// Reuse geometry buffers between frames.
 	rust::Vec<instrument::RenderedFret> m_visible;
 	rust::Vec<textures::Vertex> m_vertices;

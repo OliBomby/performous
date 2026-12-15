@@ -41,11 +41,6 @@ namespace {
 			EXPECT_TRUE(session->select_part(track, level));
 		}
 		instrument::Guitar const& game() const { return session->game(); }
-		void notify() {
-			for (auto const& event: session->notifications()) {
-				if (event.effect == instrument::Effect::Miss) misses.push_back(static_cast<int>(event.value));
-			}
-		}
 		/// Run one frame at song time t with the given events (all stamped with t)
 		void frame(double t, std::initializer_list<std::pair<input::ButtonId, double>> events = {}) {
 			fakeNow += clockDur(Seconds(t - m_last > 0.0 ? t - m_last : 0.0));
@@ -60,25 +55,26 @@ namespace {
 				ev.value = e.second;
 				device.events->push(ev);
 			}
-			for (;;) {
-				auto batch = session->events(device, participant, menu, *tracks, *this);
-				if (batch.end == instrument::BatchEnd::Drained) break;
-				ASSERT_EQ(batch.end, instrument::BatchEnd::Notify);
-				notify();
-			}
-			if (session->end_frame(participant)) notify();
+			auto batch = session->events(device, participant, menu, *tracks, *overlay, *this);
+			ASSERT_EQ(batch.end, instrument::BatchEnd::Drained);
+			session->finish(participant, *overlay, *this);
 		}
 		void hold(double t, input::ButtonId fret) { frame(t, {{fret, 1.0}}); }
 		void release(double t, input::ButtonId fret) { frame(t, {{fret, 0.0}}); }
 		void pick(double t) { frame(t, {{input::ButtonId::GUITAR_PICK_DOWN, 1.0}, {input::ButtonId::GUITAR_PICK_DOWN, 0.0}}); }
 		void hit(double t, input::ButtonId pad) { frame(t, {{pad, 1.0}}); }
 
-		std::vector<int> misses;
+		mutable std::vector<std::string> misses;
+		mutable unsigned randomCalls = 0;
+		rust::Box<instrument::Overlay> overlay = instrument::overlay();
 		instrument::Participation participant = instrument::participate(-1.0);
 		rust::Box<instrument::BandSession> session;
 	  private:
 		bool paused() const noexcept override { return false; }
 		double noise() const noexcept override { return 0.; }
+		std::uint32_t random_index() const noexcept override { ++randomCalls; return 11; }
+		void sample(rust::Str name) const override { misses.emplace_back(std::string(name)); }
+		rust::String message(rust::Str key) const override { return rust::String(std::string(key)); }
 		void drum_hit(double, std::uint32_t, std::uint32_t) const override {}
 		input::Claim device;
 		rust::Box<instrument::Tracks> tracks;
@@ -140,7 +136,8 @@ TEST(GuitarEngine, PickWithWrongFretIsAMiss) {
 	p.pick(1.0);
 	EXPECT_EQ(p.game().state().streak, 0);
 	ASSERT_EQ(p.misses.size(), 1u);
-	EXPECT_EQ(p.misses[0], -1);  // A pick miss plays any fail sample
+	EXPECT_EQ(p.randomCalls, 1u);
+	EXPECT_EQ(p.misses[0], "guitar fail6");
 	EXPECT_DOUBLE_EQ(p.game().state().score, 0.0);  // The miss penalty never makes the score negative
 }
 
@@ -250,7 +247,8 @@ TEST(GuitarEngine, WrongDrumPadIsPenalisedOnce) {
 	ASSERT_DOUBLE_EQ(p.game().state().score, 50.0);
 	p.hit(1.5, B::DRUMS_YELLOW);
 	ASSERT_EQ(p.misses.size(), 1u);
-	EXPECT_EQ(p.misses[0], 2);  // The pad's own fail sample
+	EXPECT_EQ(p.randomCalls, 0u);
+	EXPECT_EQ(p.misses[0], "drum hi-hat");
 	EXPECT_DOUBLE_EQ(p.game().state().score, 0.0);  // One penalty of 50 points
 }
 

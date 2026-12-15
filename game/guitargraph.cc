@@ -16,6 +16,7 @@
 namespace {
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
 	_("Kids") _("Easy") _("Medium") _("Hard") _("Expert")
+	_("God Mode\nActivated!") _("Mistakes ignored!")
 	#endif
 	const float g_angle = 1.4f; // How many radians to rotate the fretboards
 
@@ -89,13 +90,16 @@ bool GuitarGraph::selectLevel(int level) {
 /// Core engine
 namespace {
 	struct BandSignals final: instrument::BandSignals {
-		explicit BandSignals(Audio const& output): audio(output) {}
+		explicit BandSignals(Audio& output): audio(output) {}
 		bool paused() const noexcept override { return audio.isPaused(); }
 		double noise() const noexcept override { return std::rand() / double(RAND_MAX); }
 		void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const override {
 			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
 		}
-		Audio const& audio;
+		std::uint32_t random_index() const noexcept override { return std::rand(); }
+		void sample(rust::Str name) const override { audio.playSample(std::string(name)); }
+		rust::String message(rust::Str key) const override { return _(std::string(key)); }
+		Audio& audio;
 	};
 }
 
@@ -105,24 +109,15 @@ void GuitarGraph::engine() {
 	doUpdates();
 	double const notesBegin = m_session->start_frame(time, readSettings());
 	handleCountdown(time, notesBegin);
-	// The graph can rebuild its session or play a sample between batches.
 	BandSignals signals(m_audio);
-	for (;;) {
-		auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, signals);
-		using instrument::BatchEnd;
-		if (batch.end == BatchEnd::Notify) {
-			notify();
-			continue;
-		}
-		if (batch.end == BatchEnd::Adjust) {
-			batch.deliver(*this);
-		} else if (batch.end == BatchEnd::Reopen) {
-			setupJoinMenu();
-			m_menu.nav.open = true;
-		}
-		break;
+	auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, *m_overlay, signals);
+	if (batch.end == instrument::BatchEnd::Adjust) {
+		batch.deliver(*this);
+	} else if (batch.end == instrument::BatchEnd::Reopen) {
+		setupJoinMenu();
+		m_menu.nav.open = true;
 	}
-	if (m_session->end_frame(m_player)) notify();
+	m_session->finish(m_player, *m_overlay, signals);
 }
 
 void GuitarGraph::saveReport() {
@@ -133,32 +128,6 @@ void GuitarGraph::saveReport() {
 	options.pro = m_session->game().pro_mode();
 	options.bre = m_song.chart.has_bre;
 	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename() : assets::path(m_song.chart.midi), options);
-}
-
-void GuitarGraph::onStarpowerActivated() {
-	m_overlay->power(_("God Mode\nActivated!"), _("Mistakes ignored!"));
-}
-
-void GuitarGraph::onSoloEnded(unsigned percent) {
-	m_overlay->solo(percent);
-}
-
-void GuitarGraph::notify() {
-	using instrument::Effect;
-	for (auto const& event: m_session->notifications()) {
-		switch (event.effect) {
-			case Effect::Miss: onMiss(static_cast<int>(event.value)); break;
-			case Effect::Power: onStarpowerActivated(); break;
-			case Effect::SoloEnded: onSoloEnded(static_cast<unsigned>(event.value)); break;
-			case Effect::Streak: onBigStreak(static_cast<int>(event.value)); break;
-			default: break;
-		}
-	}
-}
-
-void GuitarGraph::onMiss(int fret) {
-	if (fret < 0) fret = static_cast<int>(std::rand());
-	m_audio.playSample(std::string(instrument::miss_sample(m_drums, static_cast<unsigned>(fret))));
 }
 
 void GuitarGraph::drawNotes(double time) {

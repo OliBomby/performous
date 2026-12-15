@@ -74,6 +74,9 @@ namespace instrument {
 		virtual ~BandSignals() = default;
 		virtual bool paused() const noexcept = 0;
 		virtual double noise() const noexcept = 0;
+		virtual std::uint32_t random_index() const noexcept = 0;
+		virtual void sample(rust::Str name) const = 0;
+		virtual rust::String message(rust::Str key) const = 0;
 		virtual void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const = 0;
 	};
 
