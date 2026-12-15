@@ -42,8 +42,9 @@ namespace input {
 		/// Push an SDL event for processing. Returns true if the event was taken (recognized and accepted).
 		bool pushEvent(SDL_Event const& sdlEv, Time now);
 	private:
-		struct Impl;
-		std::unique_ptr<Impl> self;
+		struct Ports;
+		rust::Box<ControllerState> m_controls;
+		std::unique_ptr<Ports> m_ports;
 	};
 
 	/// Base class for different types of hardware backends.

@@ -107,7 +107,6 @@ std::string formatPath(const fs::path& target) {
 
 fs::path PathCache::getLogFilename() { return getCacheDir() / "infolog.txt"; }
 fs::path PathCache::getProfilerLogFilename() { return getCacheDir() / "profiler.txt"; }
-fs::path PathCache::getSchemaFilename() { return getShareDir() / "config/schema.xml"; }
 fs::path PathCache::getBaseDir() { return assets::path(assets::locations().base); }
 fs::path PathCache::getHomeDir() { return assets::path(assets::locations().home); }
 fs::path PathCache::getShareDir() { return assets::path(assets::locations().share); }

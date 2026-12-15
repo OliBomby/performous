@@ -5,6 +5,7 @@ pub use assignments::{Bindings, bindings};
 mod devices;
 mod dispatch;
 pub use devices::{EventQueue, queue};
+use dispatch::{ControllerState, controllers};
 mod hardware;
 use hardware::open_midi;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
@@ -214,29 +215,26 @@ pub mod ffi {
         fn matches(self: &NativePattern, name: &[u8]) -> Result<bool>;
         fn read_midi(self: Pin<&mut ControllerHost>, slot: usize) -> MidiRead;
     }
+    extern "C++" {
+        include!("performous-core/src/xml.rs.h");
+        #[namespace = "xml"]
+        type Decoder = crate::xml::ffi::Decoder;
+    }
     extern "Rust" {
         fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
         fn open_midi(host: Pin<&mut MidiHost>, expression: &str) -> Result<()>;
-        fn parse_profiles(text: &str) -> Result<Profiles>;
-        type Bindings;
-        fn bindings() -> Box<Bindings>;
-        fn install(self: &mut Bindings, profiles: Profiles) -> Result<()>;
-
+        type ControllerState;
+        fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>>;
         type Router;
-        fn router() -> Box<Router>;
-        fn poll(
-            self: &mut Router,
-            now: i64,
-            bindings: &mut Bindings,
-            host: Pin<&mut ControllerHost>,
-        ) -> Result<()>;
+        fn router(self: &mut ControllerState) -> &mut Router;
+        fn poll(self: &mut ControllerState, now: i64, host: Pin<&mut ControllerHost>)
+        -> Result<()>;
         fn joystick(
-            self: &mut Router,
+            self: &mut ControllerState,
             event: JoyEvent,
             now: i64,
-            bindings: &mut Bindings,
             host: &ControllerHost,
         ) -> Result<bool>;
         fn needs_modes(self: &Router) -> bool;

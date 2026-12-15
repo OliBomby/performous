@@ -1,15 +1,22 @@
 //! Shared XML input and libxml-compatible escaping.
 use crate::library::path;
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
 use std::fs;
 use std::io::{self, Write};
+use std::path::Path;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "xml")]
 pub(crate) mod ffi {
-    // SAFETY: ICU reads both inputs synchronously and returns an owned UTF-8 string.
+    // SAFETY: the desktop borrows the input only for the duration of a call.
+    // The converted string and the native path label are owned by Rust.
     unsafe extern "C++" {
         include!("xmlcodec.hh");
         type Decoder;
+        fn display_path(self: &Decoder, filename: &[u8]) -> Result<Vec<u8>>;
         fn transcode(self: &Decoder, bytes: &[u8], encoding: &str) -> Result<String>;
     }
 
@@ -58,9 +65,73 @@ pub fn read_xml(filename: &[u8]) -> io::Result<Vec<u8>> {
 
 pub(crate) fn read_document(filename: &[u8], decoder: &ffi::Decoder) -> Result<String, String> {
     let bytes = read_xml(filename).map_err(|e| e.to_string())?;
-    decode_document(bytes, |raw, encoding| {
-        decoder.transcode(raw, encoding).map_err(|e| e.to_string())
-    })
+    decoder.decode(bytes)
+}
+
+impl ffi::Decoder {
+    fn decode(&self, bytes: Vec<u8>) -> Result<String, String> {
+        decode_document(bytes, |raw, encoding| {
+            self.transcode(raw, encoding).map_err(|e| e.to_string())
+        })
+    }
+
+    pub(crate) fn load_layer<T>(
+        &self,
+        filename: &Path,
+        system: System,
+        parse: impl FnOnce(&str) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        layer(
+            filename,
+            system,
+            |file| self.display_path(file).map_err(|e| e.to_string()),
+            |raw| parse(&self.decode(raw)?),
+        )
+    }
+}
+
+// Settings check for existence, controller definitions require a regular
+// file. A missing user override leaves the shared definitions in place.
+fn layer<T>(
+    filename: &Path,
+    system: System,
+    display: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
+    parse: impl FnOnce(Vec<u8>) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    let controllers = system == System::CONTROLLERS;
+    let found = match filename.metadata() {
+        Ok(meta) => !controllers || meta.is_file(),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            false
+        }
+        Err(e) => return Err(format!("{}:{e}", filename.display())),
+    };
+    let bytes = filename.as_os_str().as_encoded_bytes();
+    let label = display(bytes)?;
+    if !found {
+        record(
+            system,
+            Level::Info,
+            &[b"File not found=", label.as_slice(), b", skipping."].concat(),
+        );
+        return Ok(None);
+    }
+    let suffix = if controllers { "." } else { "" };
+    record(
+        system,
+        Level::Info,
+        &[b"Parsing file=", label.as_slice(), suffix.as_bytes()].concat(),
+    );
+    read_xml(bytes)
+        .map_err(|e| e.to_string())
+        .and_then(parse)
+        .map(Some)
+        .map_err(|e| format!("{}:{e}", filename.display()))
 }
 
 fn decode_document(
@@ -131,5 +202,47 @@ mod tests {
         assert!(text.ends_with("<name>café</name>"));
         let error = decode_document(bytes.to_vec(), |_, _| Err("conversion failed".into()));
         assert_eq!(error.unwrap_err(), "conversion failed");
+    }
+}
+
+#[cfg(test)]
+mod layers {
+    use super::*;
+    use crate::logging::ffi::System;
+    use std::path::Path;
+
+    fn read(path: &Path, system: System) -> Result<Option<String>, String> {
+        layer(
+            path,
+            system,
+            |file| Ok(file.to_vec()),
+            |bytes| String::from_utf8(bytes).map_err(|e| e.to_string()),
+        )
+    }
+
+    #[test]
+    fn controller_directories_are_skipped_but_settings_directories_are_errors() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        assert_eq!(read(&path, System::CONTROLLERS).unwrap(), None);
+        assert!(read(&path, System::CONFIG).is_err());
+        assert_eq!(
+            read(&path.join("missing.xml"), System::CONFIG).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn controller_and_settings_parse_errors_identify_the_file() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/config/controllers.xml");
+        for system in [System::CONTROLLERS, System::CONFIG] {
+            let error = layer(
+                &path,
+                system,
+                |file| Ok(file.to_vec()),
+                |_| Err::<(), _>("bad entry".to_string()),
+            )
+            .unwrap_err();
+            assert_eq!(error, format!("{}:bad entry", path.display()));
+        }
     }
 }

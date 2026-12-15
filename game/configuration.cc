@@ -16,10 +16,6 @@
 #include <stdexcept>
 #include <string>
 
-// These are set in readConfig, once the paths have been bootstrapped.
-fs::path systemConfFile;
-fs::path userConfFile;
-
 namespace {
 	std::string getValue_audio_backend(ConfigItem const& item) {
 		if (item.getName() != "audio/backend")
@@ -63,7 +59,8 @@ void writeConfig(Game& game, bool system) {
 			TranslationEngine::setLanguage(item.getEnumName(), true);
 		}
 	}
-	fs::path const& conf = system ? systemConfFile : userConfFile;
+	auto userConfFile = PathCache::getConfigDir() / "config.xml";
+	auto conf = system ? PathCache::getSysConfigDir() / "config.xml" : userConfFile;
 	try {
 		auto path = conf.u8string();
 		if (pending->write({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()})) {
@@ -88,20 +85,6 @@ void writeConfig(Game& game, bool system) {
 rust::Vec<settings::Menu> configMenu;
 
 namespace {
-	void readLayer(settings::Settings& loader, fs::path const& file, settings::Layer layer) {
-		if (!fs::exists(file)) {
-			SpdLogger::info(LogSystem::CONFIG, "File not found={}, skipping.", file);
-			return;
-		}
-		SpdLogger::info(LogSystem::CONFIG, "Parsing file={}", file);
-		try {
-			for (auto const& warning: loader.apply(readXmlText(file), layer))
-				SpdLogger::warn(LogSystem::CONFIG, "{}", std::string(warning));
-		} catch (std::exception const& e) {
-			throw std::runtime_error(file.string() + ":" + e.what());
-		}
-	}
-
 	void importSettings(settings::DocumentData data) {
 		configMenu = std::move(data.menus);
 		for (auto& entry: data.items) {
@@ -114,15 +97,7 @@ namespace {
 }
 
 void readConfig() {
-	// Find config schema
-	fs::path schemaFile = PathCache::getSchemaFilename();
-	systemConfFile = PathCache::getSysConfigDir() / "config.xml";
-	userConfFile = PathCache::getConfigDir() / "config.xml";
-	auto loader = settings::settings();
-	readLayer(*loader, schemaFile, settings::Layer::Schema);
-	readLayer(*loader, systemConfFile, settings::Layer::System);
-	readLayer(*loader, userConfFile, settings::Layer::User);
-	importSettings(loader->finish());
+	importSettings(settings::load_settings(IcuXmlDecoder{}));
 	PathCache::pathInit();
 	// Populate themes
 	ConfigItem& ci = config["game/theme"];

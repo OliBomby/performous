@@ -1,6 +1,6 @@
 //! Keep button delivery and the diagnostic for that delivery together.
 //! The platform only looks up the device name on first contact.
-use super::ffi::{ControllerHost, JoyEvent};
+use super::ffi::{ControllerHost, Decoder, JoyEvent};
 use super::{Bindings, GENERIC_UNASSIGNED, InputEvent, KeyPress, Modes, Router, SourceState};
 use crate::logging::{
     ffi::{Level, System},
@@ -20,16 +20,41 @@ fn processed(event: &InputEvent) -> Result<(), &'static str> {
     Ok(())
 }
 
-impl Router {
-    fn hardware(
-        &mut self,
-        input: InputEvent,
-        bindings: &mut Bindings,
-        host: &ControllerHost,
-    ) -> Result<(), String> {
-        if !self.dispatch_device(input, bindings)? {
+#[derive(Default)]
+pub struct ControllerState {
+    router: Router,
+    bindings: Bindings,
+}
+
+pub(super) fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>, String> {
+    let paths = crate::assets::locations();
+    let mut state = Box::<ControllerState>::default();
+    for (root, name) in [
+        (&paths.share, "config/controllers.xml"),
+        (&paths.config, "controllers.xml"),
+    ] {
+        let path = crate::library::native_path(&root.bytes)
+            .map_err(|e| e.to_string())?
+            .join(name);
+        if let Some(profiles) =
+            decoder.load_layer(&path, System::CONTROLLERS, super::parse_profiles)?
+        {
+            state.bindings.install(profiles)?;
+        }
+    }
+    Ok(state)
+}
+
+impl ControllerState {
+    pub fn router(&mut self) -> &mut Router {
+        &mut self.router
+    }
+
+    fn hardware(&mut self, input: InputEvent, host: &ControllerHost) -> Result<(), String> {
+        if !self.router.dispatch_device(input, &self.bindings)? {
             let name = host.device_name(input.source).map_err(|e| e.to_string())?;
-            self.identify_device(input, bindings, &name)?;
+            self.router
+                .identify_device(input, &mut self.bindings, &name)?;
         }
         Ok(())
     }
@@ -38,32 +63,28 @@ impl Router {
         &mut self,
         event: JoyEvent,
         now: i64,
-        bindings: &mut Bindings,
         host: &ControllerHost,
     ) -> Result<bool, String> {
         let Some(input) = event.input(now) else {
             return Ok(false);
         };
-        self.hardware(input, bindings, host)?;
+        self.hardware(input, host)?;
         Ok(true)
     }
 
-    pub fn poll(
-        &mut self,
-        now: i64,
-        bindings: &mut Bindings,
-        mut host: Pin<&mut ControllerHost>,
-    ) -> Result<(), String> {
+    pub fn poll(&mut self, now: i64, mut host: Pin<&mut ControllerHost>) -> Result<(), String> {
         while let Some(input) = super::hardware::next_midi(now, |slot| {
             let packet = host.as_mut().read_midi(slot);
             packet.present.then_some((packet.device, packet.message))
         }) {
-            self.hardware(input, bindings, &host)?;
+            self.hardware(input, &host)?;
         }
-        self.process(now);
+        self.router.process(now);
         Ok(())
     }
+}
 
+impl Router {
     pub fn dispatch_key(&mut self, press: KeyPress, modes: Modes) -> Result<bool, &'static str> {
         let key = self.key_event(press, modes);
         if !key.message.is_empty() {

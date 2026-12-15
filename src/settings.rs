@@ -156,6 +156,11 @@ pub mod ffi {
         apply: bool,
     }
 
+    extern "C++" {
+        include!("performous-core/src/xml.rs.h");
+        #[namespace = "xml"]
+        type Decoder = crate::xml::ffi::Decoder;
+    }
     extern "Rust" {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
@@ -165,10 +170,7 @@ pub mod ffi {
         fn normalize_songs() -> bool;
         fn svg_lod() -> f32;
 
-        type Settings;
-        fn settings() -> Box<Settings>;
-        fn apply(self: &mut Settings, xml: &str, layer: Layer) -> Result<Vec<String>>;
-        fn finish(self: &mut Settings) -> DocumentData;
+        fn load_settings(decoder: &Decoder) -> Result<DocumentData>;
         type PendingSave;
         fn pending_save(system: bool) -> Box<PendingSave>;
         fn add(
@@ -215,6 +217,32 @@ pub struct Settings {
 
 pub fn settings() -> Box<Settings> {
     Box::default()
+}
+
+fn load_settings(decoder: &Decoder) -> Result<DocumentData, String> {
+    use crate::logging::{
+        ffi::{Level, System},
+        record,
+    };
+    let paths = crate::assets::locations();
+    let mut loader = Settings::default();
+    for (root, name, layer) in [
+        (&paths.share, "config/schema.xml", Layer::Schema),
+        (&paths.system, "config.xml", Layer::System),
+        (&paths.config, "config.xml", Layer::User),
+    ] {
+        let path = crate::library::native_path(&root.bytes)
+            .map_err(|e| e.to_string())?
+            .join(name);
+        if let Some(warnings) =
+            decoder.load_layer(&path, System::CONFIG, |xml| loader.apply(xml, layer))?
+        {
+            for warning in warnings {
+                record(System::CONFIG, Level::Warning, warning.as_bytes());
+            }
+        }
+    }
+    Ok(loader.finish())
 }
 
 fn attr<'a>(node: Node<'a, '_>, key: &str) -> Result<&'a str, String> {

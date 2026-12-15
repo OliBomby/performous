@@ -32,7 +32,6 @@ struct PathCache {
 
 	static fs::path getLogFilename();  ///< Get the log filename.
 	static fs::path getProfilerLogFilename();  ///< Profiler get its own log, or it obliterates everything else.
-	static fs::path getSchemaFilename();  ///< Get the config schema filename.
 	static fs::path getBaseDir();  ///< Get Performous base folder.
 	static fs::path getHomeDir();  ///< Get user's home folder.
 	static fs::path getConfigDir();  ///< Get user-writable Performous config folder.
