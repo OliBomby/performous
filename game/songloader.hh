@@ -18,7 +18,6 @@ namespace library {
 	// captures metadata while holding the browser lock for a repeated song.
 	struct Visitor {
 		virtual ~Visitor() = default;
-		virtual void clear_songs() = 0;
 #ifdef _WIN32
 		virtual rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const>) const = 0;
 #endif

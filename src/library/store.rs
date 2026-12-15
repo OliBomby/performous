@@ -1,6 +1,6 @@
 //! A reload owns its cache index, independent of the last browser snapshot.
-//! Only the loader accesses Refresh. The desktop holds its list lock across
-//! Store calls, and its browser lock while using a published song's metadata.
+//! Only the loader accesses Refresh. Store synchronizes chart handles, while
+//! the desktop browser lock protects live edits to the charts themselves.
 use super::{
     Entry, Event,
     ffi::{Cache, Cached, Chart, Header, Live},
@@ -10,8 +10,8 @@ use crate::{assets::ffi::Name, settings::ffi::Field};
 use cxx::SharedPtr;
 use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, RwLock};
 
 // Only one scan can be active. A single atomic transition publishes completion
 // and arms one notification, so a new scan cannot inherit an old alert.
@@ -21,20 +21,35 @@ const FINISHED: u8 = 2;
 const NOTIFIED: u8 = 3;
 const CANCELLED: u8 = 4;
 
-pub struct Progress(Arc<AtomicU8>);
+struct ScanState {
+    status: AtomicU8,
+    songs: Store,
+}
+
+#[derive(Clone)]
+pub struct Progress(Arc<ScanState>);
 
 pub fn progress() -> Box<Progress> {
-    Box::new(Progress(Arc::new(AtomicU8::new(IDLE))))
+    Box::new(Progress(Arc::new(ScanState {
+        status: AtomicU8::new(IDLE),
+        songs: Store::default(),
+    })))
 }
 
 impl Progress {
+    pub fn songs(&self) -> &Store {
+        &self.0.songs
+    }
+
     pub fn start(&self) -> bool {
-        let mut state = self.0.load(Ordering::Acquire);
+        let mut state = self.0.status.load(Ordering::Acquire);
         while matches!(state, IDLE | FINISHED | NOTIFIED) {
-            match self
-                .0
-                .compare_exchange(state, SCANNING, Ordering::AcqRel, Ordering::Acquire)
-            {
+            match self.0.status.compare_exchange(
+                state,
+                SCANNING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => return true,
                 Err(actual) => state = actual,
             }
@@ -42,23 +57,27 @@ impl Progress {
         false
     }
     pub fn running(&self) -> bool {
-        self.0.load(Ordering::Acquire) == SCANNING
+        self.0.status.load(Ordering::Acquire) == SCANNING
     }
     pub fn cancel(&self) {
-        self.0.store(CANCELLED, Ordering::Release);
+        self.0.status.store(CANCELLED, Ordering::Release);
     }
     pub fn finish(&self) {
-        let _ = self
-            .0
-            .compare_exchange(SCANNING, FINISHED, Ordering::Release, Ordering::Relaxed);
+        let _ = self.0.status.compare_exchange(
+            SCANNING,
+            FINISHED,
+            Ordering::Release,
+            Ordering::Relaxed,
+        );
     }
     pub fn done(&self) -> bool {
-        matches!(self.0.load(Ordering::Acquire), FINISHED | NOTIFIED)
+        matches!(self.0.status.load(Ordering::Acquire), FINISHED | NOTIFIED)
     }
     pub fn take_notice(&self) -> bool {
-        self.0.load(Ordering::Acquire) == FINISHED
+        self.0.status.load(Ordering::Acquire) == FINISHED
             && self
                 .0
+                .status
                 .compare_exchange(FINISHED, NOTIFIED, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
     }
@@ -74,7 +93,7 @@ pub struct Reload {
 
 impl Progress {
     pub fn begin(&self, system: &[Field], user: &[Field]) -> Box<Reload> {
-        let state = self.start().then(|| Progress(Arc::clone(&self.0)));
+        let state = self.start().then(|| self.clone());
         let mut request = Box::new(Reload {
             state,
             folders: Vec::new(),
@@ -150,8 +169,8 @@ impl Refresh {
 
 #[derive(Default)]
 pub struct Store {
-    songs: Vec<Live>,
-    changed: bool,
+    songs: RwLock<Vec<Live>>,
+    changed: AtomicBool,
 }
 
 pub fn store() -> Box<Store> {
@@ -159,28 +178,41 @@ pub fn store() -> Box<Store> {
 }
 
 impl Store {
-    pub fn clear(&mut self) {
-        self.songs.clear();
-        self.changed = true;
+    fn edit(&self, edit: impl FnOnce(&mut Vec<Live>)) {
+        let mut rows = self.songs.write().unwrap_or_else(|e| e.into_inner());
+        edit(&mut rows);
+        self.changed.store(true, Ordering::Release);
     }
-    pub fn publish(&mut self, song: SharedPtr<Chart>) {
+
+    pub fn clear(&self) {
+        self.edit(Vec::clear);
+    }
+
+    pub fn publish(&self, song: SharedPtr<Chart>) {
         if !song.is_null() {
-            self.songs.push(Live { song });
-            self.changed = true;
+            self.edit(|rows| rows.push(Live { song }));
         }
     }
+
+    /// The frame loop can check for publications without waiting for a scan.
     pub fn changed(&self) -> bool {
-        self.changed
+        self.changed.load(Ordering::Acquire)
     }
+
     pub fn count(&self) -> usize {
-        self.songs.len()
+        self.songs.read().unwrap_or_else(|e| e.into_inner()).len()
     }
+
     pub fn snapshot(&self) -> Vec<Live> {
-        self.songs.clone()
+        self.songs.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    pub fn read_changes(&mut self) -> Vec<Live> {
-        self.changed = false;
-        self.snapshot()
+
+    pub fn read_changes(&self) -> Vec<Live> {
+        // Acknowledge only the rows copied under this lock. The loader
+        // must publish the next change after the guard is released.
+        let rows = self.songs.read().unwrap_or_else(|e| e.into_inner());
+        self.changed.store(false, Ordering::Release);
+        rows.clone()
     }
 }
 
@@ -279,8 +311,36 @@ mod reload_tests {
 mod snapshot_tests {
     use super::*;
     #[test]
+    fn loader_publications_during_filtering_remain_pending() {
+        let progress = progress();
+        let store = progress.songs();
+        let chart = |id| SharedPtr::new(crate::library::empty_chart(id));
+        store.publish(chart(1));
+        let previous = store.read_changes();
+        assert!(!store.changed());
+        std::thread::scope(|scope| {
+            let scan = progress.begin(&[], &[]);
+            let loader = scope.spawn(move || {
+                let songs = scan.state.as_ref().unwrap().songs();
+                songs.clear();
+                songs.publish(chart(2));
+                songs.publish(chart(3));
+            });
+            assert_eq!(previous[0].song.random_index, 1);
+            loader.join().unwrap();
+        });
+        // A fallback or export reads without acknowledging a browser update.
+        let export = store.snapshot();
+        assert!(progress.done());
+        assert_eq!(export.len(), 2);
+        assert!(store.changed());
+        assert_eq!(store.read_changes()[1].song.random_index, 3);
+        assert!(!store.changed());
+    }
+
+    #[test]
     fn published_charts_keep_identity_and_survive_a_rescan() {
-        let mut store = Store::default();
+        let store = Store::default();
         let chart = SharedPtr::new(crate::library::empty_chart(42));
         store.publish(chart.clone());
         store.publish(chart);

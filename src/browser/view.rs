@@ -39,7 +39,7 @@ impl Browser {
     }
 
     pub fn update(&mut self, access: Pin<&mut SongAccess>) -> Result<(), String> {
-        if self.refresh_due(access.changed().map_err(|e| e.to_string())?) {
+        if self.refresh_due(access.library_store().changed()) {
             self.refresh(access)?;
         }
         if self.first_update() {
@@ -50,7 +50,7 @@ impl Browser {
 
     pub fn refresh(&mut self, mut access: Pin<&mut SongAccess>) -> Result<(), String> {
         self.begin_filter();
-        let mut rows = access.as_mut().snapshot(true).map_err(|e| e.to_string())?;
+        let mut rows = access.library_store().read_changes();
         if !self.filter.is_empty() || self.kind() != 0 {
             let result = access
                 .as_mut()
@@ -59,7 +59,7 @@ impl Browser {
             if result.is_err() {
                 // A failed search can leave a partly filtered list. Include
                 // any new publications without acknowledging their change flag.
-                rows = access.as_mut().snapshot(false).map_err(|e| e.to_string())?;
+                rows = access.library_store().snapshot();
             }
         }
         // Keep the previous rows alive until the new order is committed.

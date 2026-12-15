@@ -64,7 +64,6 @@ pub mod ffi {
 
         type Visitor;
         fn song_random_index() -> i32;
-        fn clear_songs(self: Pin<&mut Visitor>) -> Result<()>;
         #[cfg(windows)]
         fn native_folder(self: &Visitor, folder: &[u8]) -> Result<Vec<u8>>;
         fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
@@ -278,13 +277,15 @@ pub mod ffi {
         fn accepted(self: &Reload) -> bool;
         fn run_scan(request: Box<Reload>, visitor: Pin<&mut Visitor>);
 
+        #[derive(ExternType)]
         type Store;
+        fn songs(self: &Progress) -> &Store;
         fn store() -> Box<Store>;
-        fn clear(self: &mut Store);
-        fn publish(self: &mut Store, song: SharedPtr<Chart>);
+        fn clear(self: &Store);
+        fn publish(self: &Store, song: SharedPtr<Chart>);
         fn count(self: &Store) -> usize;
         fn changed(self: &Store) -> bool;
         fn snapshot(self: &Store) -> Vec<Live>;
-        fn read_changes(self: &mut Store) -> Vec<Live>;
+        fn read_changes(self: &Store) -> Vec<Live>;
     }
 }

@@ -9,6 +9,7 @@
 namespace library {
 	struct Chart;
 	struct Live;
+	struct Store;
 }
 
 namespace browser {
@@ -21,8 +22,7 @@ namespace browser {
 		virtual ~SongAccess() = default;
 		virtual void store_order(std::uint16_t order) = 0;
 		virtual void reload() = 0;
-		virtual bool changed() const = 0;
-		virtual rust::Vec<library::Live> snapshot(bool consume) = 0;
+		virtual library::Store const& library_store() const noexcept = 0;
 		virtual void prepare_filter(rust::Str query) = 0;
 		virtual bool matches(Song const&) = 0;
 		virtual void set_strength() const = 0;

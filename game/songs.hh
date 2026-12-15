@@ -12,10 +12,8 @@
 #include <mutex>
 #include <thread>
 #include <vector>
-#include <shared_mutex>
 
 class Game;
-#include "song_fwd.hh"
 class Database;
 
 /// songs class for songs screen
@@ -60,7 +58,7 @@ class Songs {
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
 	bool doneLoading() const { return m_progress->done(); }
 	bool takeLoadNotice() { return m_progress->take_notice(); }
-	size_t loadedSongs() const { std::shared_lock lock(m_mutex); return m_store->count(); }
+	size_t loadedSongs() const { return m_progress->songs().count(); }
 	/// Keep a UI operation or a web query on a single view of the list.
 	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
 
@@ -72,13 +70,11 @@ class Songs {
 	void filter_internal();
 
 	std::string m_songlist;
-	// The loading thread and browser exchange snapshots under m_mutex.
+	// The Rust store synchronizes snapshots with the loading thread.
 	// The old view keeps its songs alive throughout a reload.
 	rust::Box<library::Progress> m_progress = library::progress();
-	rust::Box<library::Store> m_store = library::store();
 	rust::Box<browser::Browser> m_browser;
 	std::mutex m_browserMutex;
 	Database & m_database;
 	std::thread m_thread;
-	mutable std::shared_mutex m_mutex;
 };

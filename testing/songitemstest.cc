@@ -200,10 +200,7 @@ namespace {
 		unsigned reloads = 0;
 		void store_order(std::uint16_t value) override { order = value; }
 		void reload() override { ++reloads; }
-		bool changed() const override { return store->changed(); }
-		rust::Vec<library::Live> snapshot(bool consume) override {
-			return consume ? store->read_changes() : store->snapshot();
-		}
+		library::Store const& library_store() const noexcept override { return *store; }
 		void prepare_filter(rust::Str) override {}
 
 		bool matches(Song const&) override { throw std::runtime_error("search failed"); }

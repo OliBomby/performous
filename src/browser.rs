@@ -117,6 +117,8 @@ pub mod ffi {
         type Chart = crate::library::ffi::Chart;
         #[namespace = "library"]
         type Live = crate::library::ffi::Live;
+        #[namespace = "library"]
+        type Store = crate::library::Store;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -134,8 +136,7 @@ pub mod ffi {
         type SongAccess;
         fn store_order(self: Pin<&mut SongAccess>, order: u16) -> Result<()>;
         fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
-        fn changed(self: &SongAccess) -> Result<bool>;
-        fn snapshot(self: Pin<&mut SongAccess>, consume: bool) -> Result<Vec<Live>>;
+        fn library_store(self: &SongAccess) -> &Store;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn matches(self: Pin<&mut SongAccess>, song: &Chart) -> Result<bool>;
         fn set_strength(self: &SongAccess) -> Result<()>;

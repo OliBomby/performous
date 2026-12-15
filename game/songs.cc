@@ -33,11 +33,6 @@ struct Songs::FolderVisitor final : library::Visitor {
 	Songs& songs;
 	explicit FolderVisitor(Songs& owner) : songs(owner) {}
 
-	void clear_songs() override {
-		std::unique_lock lock(songs.m_mutex);
-		songs.m_store->clear();
-	}
-
 #ifdef _WIN32
 	rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const> folder) const override {
 		auto path = fs::path(std::string(folder.begin(), folder.end())).u8string();
@@ -73,8 +68,7 @@ struct Songs::FolderVisitor final : library::Visitor {
 
 	void publish_chart(SongPtr const& song) override {
 		songs.m_database.addSong(song);
-		std::unique_lock lock(songs.m_mutex);
-		songs.m_store->publish(song);
+		songs.m_progress->songs().publish(song);
 	}
 };
 
@@ -103,19 +97,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 	void store_order(std::uint16_t order) override { config["songs/sort-order"].set_count(order); }
 	void reload() override { songs.reload(); }
 
-	bool changed() const override {
-		std::shared_lock lock(songs.m_mutex);
-		return songs.m_store->changed();
-	}
-
-	rust::Vec<library::Live> snapshot(bool consume) override {
-		if (consume) {
-			std::unique_lock lock(songs.m_mutex);
-			return songs.m_store->read_changes();
-		}
-		std::shared_lock lock(songs.m_mutex);
-		return songs.m_store->snapshot();
-	}
+	library::Store const& library_store() const noexcept override { return songs.m_progress->songs(); }
 
 	void prepare_filter(rust::Str query) override {
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
@@ -224,7 +206,7 @@ Song const& Songs::current() const {
 
 void Songs::dumpSongs_internal() {
 	if (m_songlist.empty()) return;
-	auto svec = [&] { std::shared_lock lock(m_mutex); return m_store->snapshot(); }();
+	auto svec = m_progress->songs().snapshot();
 	// The UI can replace the collator or update a song while the loader
 	// exports. Keep the sort and file I/O outside the browser lock.
 	std::vector<library::ExportSong> metadata;

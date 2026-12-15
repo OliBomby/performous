@@ -237,7 +237,7 @@ impl super::Reload {
         let Some(state) = &self.state else {
             return Ok(());
         };
-        visitor.as_mut().clear_songs().map_err(io::Error::other)?;
+        state.songs().clear();
         // Windows configuration strings use the native narrow encoding.
         // Convert them only on the worker, before expanding DATADIR and ~.
         #[cfg(windows)]
