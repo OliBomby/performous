@@ -72,6 +72,8 @@ pub mod ffi {
         Decrease,
         Select,
         Start,
+        Grade,
+        Skip,
     }
     #[derive(Debug, Default, Copy, Clone)]
     struct Playback {
@@ -160,6 +162,25 @@ pub mod ffi {
     struct Lane {
         center: f32,
         width: f32,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum BandAction {
+        None,
+        Help,
+        TogglePause,
+    }
+    #[derive(Debug, Default, Copy, Clone)]
+    struct StageKey {
+        code: u32,
+        modified: bool,
+        shift: bool,
+        results: bool,
+        playing_instrument: bool,
+        dance: bool,
+    }
+    struct Hotkey {
+        shortcut: Shortcut,
+        edit: Edit,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {
@@ -254,7 +275,6 @@ pub mod ffi {
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
         fn start(self: &mut Stage);
-        fn interact(self: &mut Stage);
         fn start_default(self: &Stage) -> bool;
         fn arm_results(self: &mut Stage, seconds: u32);
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
@@ -284,10 +304,22 @@ pub mod ffi {
             event: &Action,
             timeout: u32,
         ) -> Control;
-        fn phase(self: &Stage, time: f64, menu: bool) -> Phase;
+        fn after_join(
+            self: &Stage,
+            control: &Control,
+            state: Playback,
+            instruments: bool,
+            singers: bool,
+        ) -> Command;
+        fn band_action(
+            self: &Stage,
+            time: f64,
+            instruments: bool,
+            menu: bool,
+            paused: bool,
+        ) -> BandAction;
+        fn key(self: &mut Stage, input: StageKey) -> Hotkey;
         fn join_attempt(claim: &mut Claim) -> Join;
-        fn shortcut_edit(key: Shortcut) -> Edit;
-        fn shortcut(scancode: u32, shift: bool, dance: bool) -> Shortcut;
         fn skip(time: f64, next_lyrics: &[f64]) -> f64;
         fn lane(index: usize, count: usize) -> Lane;
         fn help_alpha(time: f64) -> f32;

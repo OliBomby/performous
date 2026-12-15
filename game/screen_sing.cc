@@ -183,11 +183,11 @@ void ScreenSing::drawInstruments(double time) {
 	auto& window = getGame().getWindow();
 	m_instruments.erase(std::remove_if(m_instruments.begin(), m_instruments.end(),
 		[](auto const& i) { return i->dead(); }), m_instruments.end());
-	if (!m_instruments.empty()) {
-		bool pause = m_stage->menu_open() || std::any_of(m_instruments.begin(), m_instruments.end(),
-			[](auto const& i) { return i->menuOpen(); });
-		if (pause != m_audio.isPaused()) m_audio.togglePause();
-	} else if (time < -0.5) {
+	bool open = std::any_of(m_instruments.begin(), m_instruments.end(),
+		[](auto const& i) { return i->menuOpen(); });
+	auto action = m_stage->band_action(time, !m_instruments.empty(), open, m_audio.isPaused());
+	if (action == sing::BandAction::TogglePause) m_audio.togglePause();
+	else if (action == sing::BandAction::Help) {
 		ColorTrans c(window, Color::alpha(sing::help_alpha(time)));
 		m_help->draw(window);
 	}
@@ -257,7 +257,7 @@ void ScreenSing::manageEvent(input::Action const& event) {
 	if (control.try_join) tryJoin(event.source);
 
 	using Cmd = sing::Command;
-	switch (control.command) {
+	switch (m_stage->after_join(control, state, !m_instruments.empty(), !m_layout_singer.empty())) {
 		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
 		case Cmd::Advance: activateNextScreen(); return;
 		case Cmd::Last: return;
@@ -270,31 +270,38 @@ void ScreenSing::manageEvent(input::Action const& event) {
 			if (!m_stage->menu_open() && m_audio.isPaused()) m_audio.togglePause();
 			return;
 		}
-		case Cmd::Start: break;
+		case Cmd::Grade: grade(); return;
+		case Cmd::Skip: {
+			std::vector<double> starts;
+			starts.reserve(m_layout_singer.size());
+			for (auto const& singer: m_layout_singer) starts.push_back(singer->lyrics_begin());
+			double delta = sing::skip(state.time, {starts.data(), starts.size()});
+			if (std::isfinite(delta)) m_audio.seek(delta);
+			return;
+		}
 		default: return;
-	}
-	if (!m_instruments.empty() || m_layout_singer.empty()) return;
-	auto status = m_stage->phase(state.time, state.menu);
-	if (status == sing::Phase::Finished) grade();
-	else if (status == sing::Phase::Break) {
-		std::vector<double> starts;
-		for (auto const& singer: m_layout_singer) starts.push_back(singer->lyrics_begin());
-		double delta = sing::skip(state.time, {starts.data(), starts.size()});
-		if (std::isfinite(delta)) m_audio.seek(delta);
 	}
 }
 
 void ScreenSing::manageEvent(SDL_Event event) {
 	if (!m_ready) return;
-	m_stage->interact();
-	if (m_score_window || m_stage->menu_open() || event.type != SDL_KEYDOWN) return;
-	for (auto& i: m_instruments) if (!i->menuOpen()) return;
-	auto const& key = event.key.keysym;
-	if (!(key.mod & Platform::defaults().modifier)) return;
+	sing::StageKey input{};
+	if (event.type == SDL_KEYDOWN) {
+		auto const& key = event.key.keysym;
+		input.code = key.scancode;
+		input.modified = key.mod & Platform::defaults().modifier;
+		input.shift = key.mod & KMOD_SHIFT;
+		input.results = bool(m_score_window);
+		input.dance = m_song->hasDance();
+		input.playing_instrument = std::any_of(m_instruments.begin(), m_instruments.end(),
+			[](auto const& i) { return !i->menuOpen(); });
+	}
 	using Key = sing::Shortcut;
-	auto cmd = sing::shortcut(key.scancode, key.mod & KMOD_SHIFT, m_song->hasDance());
+	auto hotkey = m_stage->key(input);
+	auto cmd = hotkey.shortcut;
+	if (cmd == Key::Ignore) return;
 	auto& game = getGame();
-	auto edit = sing::shortcut_edit(cmd);
+	auto const& edit = hotkey.edit;
 	if (!edit.name.empty()) {
 		if (cmd == Key::Webcam) {
 			if (!Webcam::enabled()) return;

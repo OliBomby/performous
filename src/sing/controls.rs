@@ -32,6 +32,64 @@ pub fn shortcut_edit(key: Shortcut) -> Edit {
 }
 
 impl Stage {
+    // The device registration attempt can change the instrument count.
+    // Read it after processing the batch, using the original audio position.
+    pub fn after_join(
+        &self,
+        control: &Control,
+        state: Playback,
+        instruments: bool,
+        singers: bool,
+    ) -> Command {
+        if control.command != Command::Start {
+            return control.command;
+        }
+        if instruments || !singers {
+            return Command::Ignore;
+        }
+        match self.phase(state.time, state.menu) {
+            Phase::Finished => Command::Grade,
+            Phase::Break => Command::Skip,
+            _ => Command::Ignore,
+        }
+    }
+
+    pub fn band_action(
+        &self,
+        time: f64,
+        instruments: bool,
+        menu: bool,
+        paused: bool,
+    ) -> BandAction {
+        if !instruments {
+            return if time < -0.5 {
+                BandAction::Help
+            } else {
+                BandAction::None
+            };
+        }
+        if (self.menu_open() || menu) != paused {
+            BandAction::TogglePause
+        } else {
+            BandAction::None
+        }
+    }
+
+    pub fn key(&mut self, input: StageKey) -> Hotkey {
+        // Even a mouse event cancels automatic duet selection.
+        self.interact();
+        let shortcut =
+            if input.modified && !input.results && !self.menu_open() && !input.playing_instrument {
+                super::shortcut(input.code, input.shift, input.dance)
+            } else {
+                Shortcut::Ignore
+            };
+        Hotkey {
+            shortcut,
+            edit: shortcut_edit(shortcut),
+        }
+    }
+
     pub fn control(
         &mut self,
         chart: &Chart,
@@ -220,5 +278,120 @@ mod tests {
             option.adjust(&edit, limits);
             assert_eq!(option.current, before);
         }
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    use crate::animation::WALL;
+
+    #[test]
+    fn start_resolves_after_a_join_before_seeking_or_grading() {
+        let mut stage = Stage::default();
+        stage.set_notes(vec![Span { begin: 7., end: 9. }]);
+        let mut press = Control {
+            command: Command::Start,
+            try_join: true,
+        };
+        let mut playback = Playback::default();
+        assert_eq!(
+            stage.after_join(&press, playback, false, true),
+            Command::Skip
+        );
+        assert_eq!(
+            stage.after_join(&press, playback, true, true),
+            Command::Ignore
+        );
+        assert_eq!(
+            stage.after_join(&press, playback, false, false),
+            Command::Ignore
+        );
+        playback.time = 3.;
+        assert_eq!(
+            stage.after_join(&press, playback, false, true),
+            Command::Ignore
+        );
+        playback.time = 9.001;
+        assert_eq!(
+            stage.after_join(&press, playback, false, true),
+            Command::Grade
+        );
+        playback.menu = true;
+        assert_eq!(
+            stage.after_join(&press, playback, false, true),
+            Command::Ignore
+        );
+        press.command = Command::Select;
+        assert_eq!(
+            stage.after_join(&press, playback, true, true),
+            Command::Select
+        );
+    }
+
+    #[test]
+    fn raw_events_cancel_default_start_even_when_shortcuts_are_blocked() {
+        WALL.set(0);
+        let mut stage = Stage::default();
+        stage.start();
+        for second in 1..=10 {
+            WALL.set(second * 1_000_000_000);
+            assert_eq!(stage.start_default(), second == 10);
+        }
+        assert!(stage.start_default());
+        let mut key = StageKey::default();
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+        assert!(!stage.start_default());
+        key.code = 25;
+        key.modified = true;
+        stage.set_menu(true);
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+        stage.set_menu(false);
+        key.results = true;
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+        key.results = false;
+        key.playing_instrument = true;
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+        key.playing_instrument = false;
+        let command = stage.key(key);
+        assert_eq!(command.shortcut, Shortcut::Vocals);
+        assert_eq!(command.edit.name, "audio/mute_vocals_track");
+        key.code = 80;
+        key.dance = true;
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+        key.code = 21;
+        key.shift = true;
+        assert_eq!(stage.key(key).shortcut, Shortcut::Reload);
+        key.modified = false;
+        assert_eq!(stage.key(key).shortcut, Shortcut::Ignore);
+    }
+
+    #[test]
+    fn only_a_live_instrument_can_pause_the_band() {
+        let mut stage = Stage::default();
+        stage.set_menu(false);
+        assert_eq!(
+            stage.band_action(-0.75, false, false, true),
+            BandAction::Help
+        );
+        assert_eq!(
+            stage.band_action(-0.5, false, false, true),
+            BandAction::None
+        );
+        assert_eq!(
+            stage.band_action(-0.75, true, false, true),
+            BandAction::TogglePause
+        );
+        assert_eq!(
+            stage.band_action(-0.75, true, true, false),
+            BandAction::TogglePause
+        );
+        stage.set_menu(true);
+        assert_eq!(
+            stage.band_action(0., true, false, false),
+            BandAction::TogglePause
+        );
+        assert_eq!(stage.band_action(0., true, false, true), BandAction::None);
+        assert_eq!(stage.band_action(0., false, false, false), BandAction::None);
     }
 }
