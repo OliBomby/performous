@@ -22,8 +22,8 @@ pub fn registry() -> Box<Registry> {
 }
 
 impl Registry {
-    pub fn load(&mut self, decoder: &Decoder) -> Result<(), Box<dyn std::error::Error>> {
-        self.install_desktop(load_settings(decoder)?, crate::assets::installation()?)
+    pub fn load(&mut self, codecs: &Codecs) -> Result<(), Box<dyn std::error::Error>> {
+        self.install_desktop(load_settings(codecs)?, crate::assets::installation()?)
     }
 
     fn install_desktop(

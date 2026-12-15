@@ -1,6 +1,6 @@
 //! Own the scorebook and the results shared across the singing and player screens.
 //! Only the live game saves on drop. Temporary books used for queries never write.
-use super::ffi::{Chart, Decoder, Registry, Resources, ScoreEntry, SongIndex, Text};
+use super::ffi::{Chart, Codecs, Registry, Resources, ScoreEntry, SongIndex, Text};
 use super::{Board, Book, book};
 use crate::logging::{
     ffi::{Level, System},
@@ -19,14 +19,14 @@ pub fn open_store(
     filename: &[u8],
     text: &Text,
     resources: &Resources,
-    decoder: &Decoder,
+    codecs: &Codecs,
 ) -> Box<Store> {
     let mut store = Box::new(Store {
         book: book(filename),
         board: Board::default(),
         singers: Singers::default(),
     });
-    match store.book.load(text, resources, decoder) {
+    match store.book.load(text, resources, codecs) {
         Ok(true) => store.summary("Loaded", "from"),
         Ok(false) => (),
         Err(e) => store.log(Level::Error, "Error loading file=", &format!(", error={e}")),

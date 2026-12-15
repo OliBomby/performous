@@ -7,7 +7,6 @@
 #include "assets.hh"
 #include "graphic/text_renderer.hh"
 #include "fontconfig/fontconfig.h"
-#include "xmlreader.hh"
 #include "performous-core/src/graph.rs.h"
 #include "performous-core/src/dance.rs.h"
 #include "util.hh"
@@ -24,10 +23,7 @@ void loadFonts() {
 	notegraph::load_fonts(*fonts, *config.live);
 }
 
-xml::Decoder const& TextRenderer::decoder() const noexcept {
-	static IcuXmlDecoder decoder;
-	return decoder;
-}
+encoding::Codecs const& TextRenderer::codecs() const noexcept { return UnicodeUtil::codecs(); }
 
 std::shared_ptr<Texture> TextRenderer::blank_texture() const { return std::make_shared<Texture>(); }
 

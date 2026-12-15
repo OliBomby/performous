@@ -1,4 +1,6 @@
 #include "unicode.hh"
+#include "assets.hh"
+#include "performous-core/src/encoding.rs.h"
 #include <gtest/gtest.h>
 #include <thread>
 #include <future>
@@ -42,13 +44,13 @@ TEST(SongText, DeclaredEncodingsSurviveInterleavedAndFailedOpens) {
 	auto decode = [] {
 		std::string wide("a\0b\0c\0", 6);
 		for (int i = 0; i != 30; ++i) {
-			if (std::string(UnicodeUtil::transcode("\x80", "windows-1252")) != "\xe2\x82\xac") return false;
-			if (std::string(UnicodeUtil::transcode(wide, "UTF-16LE")) != "abc") return false;
+			if (std::string(encoding::transcode(UnicodeUtil::codecs(), assets::bytes("\x80"), "windows-1252")) != "\xe2\x82\xac") return false;
+			if (std::string(encoding::transcode(UnicodeUtil::codecs(), assets::bytes(wide), "UTF-16LE")) != "abc") return false;
 		}
 		return true;
 	};
 	auto other = std::async(std::launch::async, decode);
-	EXPECT_THROW(UnicodeUtil::transcode("abc", "unknown-performous-encoding"), rust::Error);
+	EXPECT_THROW(encoding::transcode(UnicodeUtil::codecs(), assets::bytes("abc"), "unknown-performous-encoding"), rust::Error);
 	EXPECT_TRUE(decode());
 	EXPECT_TRUE(other.get());
 }

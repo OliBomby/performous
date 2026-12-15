@@ -15,9 +15,9 @@ pub use store::{Store, open_store};
 #[cxx::bridge(namespace = "highscores")]
 pub mod ffi {
     extern "C++" {
-        include!("performous-core/src/xml.rs.h");
-        #[namespace = "xml"]
-        type Decoder = crate::xml::ffi::Decoder;
+        include!("encodinghost.hh");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
         include!("performous-core/src/database.rs.h");
         #[namespace = "saved"]
         #[cxx_name = "Score"]
@@ -99,7 +99,7 @@ pub mod ffi {
             filename: &[u8],
             text: &Text,
             resources: &Resources,
-            decoder: &Decoder,
+            codecs: &Codecs,
         ) -> Box<Store>;
         fn save(self: &Store);
         fn index(self: &Store) -> &SongIndex;

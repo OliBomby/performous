@@ -1,8 +1,9 @@
 #include "game/assets.hh"
 #include "game/configuration.hh"
 #include "game/database.hh"
-#include "game/xmlreader.hh"
 #include <gtest/gtest.h>
+#include <fstream>
+#include <iterator>
 
 namespace {
 	class ScoreHistory: public testing::Test {
@@ -12,6 +13,11 @@ namespace {
 		fs::path const dir = fs::temp_directory_path() /
 			("performous_history_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 		fs::path const path = dir / "database.xml";
+		// Check the bytes saved on disk independently of the XML decoder.
+		std::string contents() const {
+			std::ifstream file(path, std::ios::binary);
+			return {std::istreambuf_iterator<char>(file), {}};
+		}
 		void SetUp() override {
 			original.swap(config);
 			config["game/highscore_minimum"] = settings::blank_item("uint");
@@ -55,11 +61,27 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		auto other = std::make_shared<Song>(library::empty_chart(std::rand()));
 		EXPECT_TRUE(database.book().live_panel(other, catalog::locale(), 0, "", profiles::resources()).empty());
 	}
-	auto restored = saved::decode(readXmlText(path));
+	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.scores.size(), 4u);
 	EXPECT_EQ(restored.scores[0].level, 1u);
 	EXPECT_EQ(restored.scores[1].player, 4u);
 	EXPECT_EQ(restored.scores[2].player, 9u);
+}
+
+TEST_F(ScoreHistory, RewritesLegacyPlayerNamesInUtf8) {
+	{
+		std::ofstream out(path, std::ios::binary);
+		out << "<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n"
+		       "<performous><players><player name=\"R\xe9mi \x80\" id=\"1\"/>"
+		       "</players></performous>";
+	}
+	{
+		Database database(path);
+		database.save();
+	}
+	auto restored = saved::decode(contents());
+	ASSERT_EQ(restored.players.size(), 1u);
+	EXPECT_EQ(std::string(restored.players[0].name), "R\xc3\xa9mi \xe2\x82\xac");
 }
 
 TEST_F(ScoreHistory, FailedRestoreProtectsTheOriginalDatabase) {
@@ -68,12 +90,12 @@ TEST_F(ScoreHistory, FailedRestoreProtectsTheOriginalDatabase) {
 	records.songs.push_back({2, "Artist", "Title", false});
 	records.scores.push_back({1, 2, "Vocals", 0, 0, 10001});
 	records.save(assets::bytes(path.u8string()));
-	auto original = readXmlText(path);
+	auto original = contents();
 	{
 		Database database(path);
 		database.save();
 	}
-	EXPECT_EQ(readXmlText(path), original);
+	EXPECT_EQ(contents(), original);
 }
 
 TEST_F(ScoreHistory, NewDatabasePersistsLiveCatalogAndBrokenState) {
@@ -86,7 +108,7 @@ TEST_F(ScoreHistory, NewDatabasePersistsLiveCatalogAndBrokenState) {
 		database.addSong(song);
 		database.setBroken(song, true);
 	}
-	auto restored = saved::decode(readXmlText(path));
+	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.songs.size(), 1u);
 	EXPECT_TRUE(restored.songs[0].broken);
 	EXPECT_EQ(restored.songs[0].id, 0u);

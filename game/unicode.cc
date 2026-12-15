@@ -103,10 +103,6 @@ encoding::Codecs const& UnicodeUtil::codecs() noexcept {
 	return icu;
 }
 
-rust::String UnicodeUtil::transcode(std::string_view text, rust::Str name) {
-	return encoding::transcode(Icu{}, raw(text), name);
-}
-
 std::string UnicodeUtil::convertToUTF8(std::string_view text, std::string_view filename) {
 	return mappedText(text, Mapping::Keep, filename);
 }

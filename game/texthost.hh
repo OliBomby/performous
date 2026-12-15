@@ -7,7 +7,7 @@
 struct _FcConfig;
 class Window;
 class Texture;
-namespace xml { struct Decoder; }
+namespace encoding { struct Codecs; }
 namespace dance { struct Sprite; }
 namespace settings { struct Registry; }
 namespace textures { struct Raster; struct Layout; struct Quad; struct Vertex; }
@@ -38,7 +38,7 @@ namespace notegraph {
 
 	struct Painter {
 		virtual ~Painter() = default;
-		virtual xml::Decoder const& decoder() const noexcept = 0;
+		virtual encoding::Codecs const& codecs() const noexcept = 0;
 		virtual std::shared_ptr<Texture> blank_texture() const = 0;
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;

@@ -3,7 +3,7 @@
 #include "performous-core/src/graph.rs.h"
 
 struct TextRenderer final: notegraph::Painter {
-	xml::Decoder const& decoder() const noexcept override;
+	encoding::Codecs const& codecs() const noexcept override;
 	std::shared_ptr<Texture> blank_texture() const override;
 	textures::Layout area(Texture const&) const noexcept override;
 	std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const override;

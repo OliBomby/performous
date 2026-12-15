@@ -2,7 +2,7 @@
 //! ID table before saving, releasing its read guard before filesystem I/O.
 use super::{
     Board, History,
-    ffi::{Chart, Decoder, Registry, Resources, ScoreEntry, SongIndex, Text},
+    ffi::{Chart, Codecs, Registry, Resources, ScoreEntry, SongIndex, Text},
 };
 use crate::database::{decode, ffi::Records};
 use crate::logging::{
@@ -40,9 +40,9 @@ impl Book {
         &mut self,
         text: &Text,
         resources: &Resources,
-        decoder: &Decoder,
+        codecs: &Codecs,
     ) -> Result<bool, String> {
-        let result = self.read(text, resources, decoder);
+        let result = self.read(text, resources, codecs);
         // Keep the original file even if only the final score failed to
         // import. A later successful load must not clear an earlier failure.
         self.failed |= result.is_err();
@@ -53,13 +53,13 @@ impl Book {
         &mut self,
         text: &Text,
         resources: &Resources,
-        decoder: &Decoder,
+        codecs: &Codecs,
     ) -> Result<bool, String> {
         let path = crate::library::native_path(&self.filename).map_err(|e| e.to_string())?;
         if !path.try_exists().map_err(|e| e.to_string())? {
             return Ok(false);
         }
-        let document = crate::xml::read_document(&self.filename, decoder)?;
+        let document = crate::xml::read_document(&self.filename, codecs)?;
         let rows = decode(&document)?;
         self.players
             .load(rows.players, resources)

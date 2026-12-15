@@ -1,5 +1,5 @@
 #include "controllers.hh"
-#include "xmlreader.hh"
+#include "unicode.hh"
 
 #include <SDL_joystick.h>
 #ifdef USE_PORTMIDI
@@ -65,6 +65,6 @@ namespace input {
 	}
 
 	rust::Box<ControllerState> openControllers() {
-		return controllers(IcuXmlDecoder{}, std::make_unique<Ports>());
+		return controllers(UnicodeUtil::codecs(), std::make_unique<Ports>());
 	}
 }

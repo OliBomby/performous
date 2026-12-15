@@ -1,6 +1,6 @@
 //! Keep button delivery and the diagnostic for that delivery together.
 //! The platform only looks up the device name on first contact.
-use super::ffi::{ControllerHost, Decoder, JoyEvent, MidiStream, SourceType};
+use super::ffi::{Codecs, ControllerHost, JoyEvent, MidiStream, SourceType};
 use super::{Bindings, GENERIC_UNASSIGNED, InputEvent, KeyPress, Modes, Router, SourceState};
 use crate::logging::{
     ffi::{Level, System},
@@ -32,7 +32,7 @@ pub struct ControllerState {
 }
 
 pub(super) fn controllers(
-    decoder: &Decoder,
+    codecs: &Codecs,
     ports: UniquePtr<ControllerHost>,
 ) -> Result<Box<ControllerState>, String> {
     let paths = crate::assets::locations();
@@ -52,7 +52,7 @@ pub(super) fn controllers(
             .map_err(|e| e.to_string())?
             .join(name);
         if let Some(profiles) =
-            decoder.load_layer(&path, System::CONTROLLERS, super::parse_profiles)?
+            codecs.load_layer(&path, System::CONTROLLERS, super::parse_profiles)?
         {
             state.bindings.install(profiles)?;
         }

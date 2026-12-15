@@ -191,9 +191,9 @@ pub mod ffi {
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Backgrounds = crate::assets::Backgrounds;
-        include!("performous-core/src/xml.rs.h");
-        #[namespace = "xml"]
-        type Decoder = crate::xml::ffi::Decoder;
+        include!("encodinghost.hh");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
@@ -229,7 +229,7 @@ pub mod ffi {
         type Painter;
         #[namespace = ""]
         type Texture;
-        fn decoder(self: &Painter) -> &Decoder;
+        fn codecs(self: &Painter) -> &Codecs;
         fn blank_texture(self: &Painter) -> Result<SharedPtr<Texture>>;
         fn area(self: &Painter, image: &Texture) -> Layout;
         fn open_image(self: &Painter, file: &[u8]) -> Result<SharedPtr<Texture>>;

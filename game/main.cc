@@ -1,6 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "assets.hh"
-#include "xmlreader.hh"
+#include "unicode.hh"
 #include "game.hh"
 #include "chrono.hh"
 #include "config.hh"
@@ -242,7 +242,7 @@ public:
 	}
 
 	void configure() noexcept override {
-		config.live->load(IcuXmlDecoder{});
+		config.live->load(UnicodeUtil::codecs());
 		SpdLogger::toggleProfilerLogger();
 	}
 

@@ -219,9 +219,9 @@ pub mod ffi {
         fn matches(self: &NativePattern, name: &[u8]) -> Result<bool>;
     }
     extern "C++" {
-        include!("performous-core/src/xml.rs.h");
-        #[namespace = "xml"]
-        type Decoder = crate::xml::ffi::Decoder;
+        include!("encodinghost.hh");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
     }
     extern "Rust" {
         fn key(self: &Source) -> u32;
@@ -230,7 +230,7 @@ pub mod ffi {
         #[derive(ExternType)]
         type ControllerState;
         fn controllers(
-            decoder: &Decoder,
+            codecs: &Codecs,
             ports: UniquePtr<ControllerHost>,
         ) -> Result<Box<ControllerState>>;
         #[derive(ExternType)]

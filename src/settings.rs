@@ -169,9 +169,9 @@ pub mod ffi {
     }
 
     extern "C++" {
-        include!("performous-core/src/xml.rs.h");
-        #[namespace = "xml"]
-        type Decoder = crate::xml::ffi::Decoder;
+        include!("encodinghost.hh");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
     }
     // SAFETY: Translations and device names are copied into owned values
     // before returning. The adapter does not retain the supplied key.
@@ -231,7 +231,7 @@ pub mod ffi {
         #[derive(ExternType)]
         type Registry;
         fn registry() -> Box<Registry>;
-        fn load(self: &mut Registry, decoder: &Decoder) -> Result<()>;
+        fn load(self: &mut Registry, codecs: &Codecs) -> Result<()>;
         fn menus(self: &Registry) -> &[Menu];
         fn setting(self: &Registry, name: &str) -> SharedPtr<Item>;
         fn store(self: &Registry, system: bool, host: Pin<&mut SaveHost>) -> Result<()>;
@@ -291,7 +291,7 @@ fn config_file(
     Ok(crate::library::native_path(&dir.bytes)?.join("config.xml"))
 }
 
-fn load_settings(decoder: &Decoder) -> Result<Settings, String> {
+fn load_settings(codecs: &Codecs) -> Result<Settings, String> {
     use crate::logging::{
         ffi::{Level, System},
         record,
@@ -308,7 +308,7 @@ fn load_settings(decoder: &Decoder) -> Result<Settings, String> {
     ] {
         let path = file.map_err(|e| e.to_string())?;
         if let Some(warnings) =
-            decoder.load_layer(&path, System::CONFIG, |xml| loader.apply(xml, layer))?
+            codecs.load_layer(&path, System::CONFIG, |xml| loader.apply(xml, layer))?
         {
             for warning in warnings {
                 record(System::CONFIG, Level::Warning, warning.as_bytes());

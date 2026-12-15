@@ -3,10 +3,10 @@
 #include "configuration.hh"
 #include "assets.hh"
 #include "fs.hh"
-#include "xmlreader.hh"
+#include "unicode.hh"
 
 Database::Database(fs::path const& filename)
-: m_data(highscores::open_store(assets::bytes(filename.u8string()), catalog::locale(), profiles::resources(), IcuXmlDecoder{})) {}
+: m_data(highscores::open_store(assets::bytes(filename.u8string()), catalog::locale(), profiles::resources(), UnicodeUtil::codecs())) {}
 
 bool Database::submit(SongPtr const& song, profiles::ScoreEntry& entry) {
 	auto rows = m_data->scores().rows();

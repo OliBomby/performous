@@ -1,4 +1,5 @@
 //! Shared XML input and libxml-compatible escaping.
+use crate::encoding::{ffi::Codecs, transcode};
 use crate::library::path;
 use crate::logging::{
     ffi::{Level, System},
@@ -7,22 +8,6 @@ use crate::logging::{
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
-
-#[allow(unsafe_code)]
-#[cxx::bridge(namespace = "xml")]
-pub(crate) mod ffi {
-    // SAFETY: the desktop borrows the input only for the duration of a call.
-    // The converted string and the native path label are owned by Rust.
-    unsafe extern "C++" {
-        include!("xmlcodec.hh");
-        type Decoder;
-        fn transcode(self: &Decoder, bytes: &[u8], encoding: &str) -> Result<String>;
-    }
-
-    extern "Rust" {
-        fn read_document(filename: &[u8], decoder: &Decoder) -> Result<String>;
-    }
-}
 
 pub fn xml_encoding(bytes: &[u8]) -> String {
     let Some(input) = bytes.strip_prefix(b"<?xml") else {
@@ -62,15 +47,15 @@ pub fn read_xml(filename: &[u8]) -> io::Result<Vec<u8>> {
     fs::read(path)
 }
 
-pub(crate) fn read_document(filename: &[u8], decoder: &ffi::Decoder) -> Result<String, String> {
+pub(crate) fn read_document(filename: &[u8], codecs: &Codecs) -> Result<String, String> {
     let bytes = read_xml(filename).map_err(|e| e.to_string())?;
-    decoder.decode(bytes)
+    codecs.decode_xml(bytes)
 }
 
-impl ffi::Decoder {
-    fn decode(&self, bytes: Vec<u8>) -> Result<String, String> {
+impl Codecs {
+    fn decode_xml(&self, bytes: Vec<u8>) -> Result<String, String> {
         decode_document(bytes, |raw, encoding| {
-            self.transcode(raw, encoding).map_err(|e| e.to_string())
+            transcode(self, raw, encoding).map_err(|e| e.to_string())
         })
     }
 
@@ -88,7 +73,7 @@ impl ffi::Decoder {
                     .label_bytes(file)
                     .map_err(|e| e.to_string())
             },
-            |raw| parse(&self.decode(raw)?),
+            |raw| parse(&self.decode_xml(raw)?),
         )
     }
 }

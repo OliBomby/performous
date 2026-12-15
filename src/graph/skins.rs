@@ -35,7 +35,7 @@ impl Painter {
             record,
         };
         let path = self.theme_path(name)?;
-        let style = crate::xml::read_document(&path, self.decoder())
+        let style = crate::xml::read_document(&path, self.codecs())
             .and_then(|xml| super::text_theme(&xml))
             .map_err(|error| format!("{error} in {}", String::from_utf8_lossy(&path)))?;
         for color in &style.unknown_colors {
