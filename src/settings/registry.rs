@@ -89,8 +89,8 @@ impl Registry {
         access(&self.setting(key).get())
     }
 
-    /// Sample related controls under one read lock. The callback must only
-    /// inspect the borrowed items and cannot carry them into the next frame.
+    /// Resolve related controls under one table lock. Each read guard
+    /// expires before the caller can edit a setting or start a new frame.
     pub(crate) fn read_group<const N: usize, T>(
         &self,
         names: [&str; N],
@@ -209,7 +209,8 @@ impl Registry {
     pub fn store(
         &self,
         system: bool,
-        mut host: Pin<&mut SaveHost>,
+        audio: AudioAccess<'_>,
+        mut catalog: Pin<&mut LocaleHost>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let mut pending = pending_save(system);
         for name in self.names() {
@@ -227,7 +228,6 @@ impl Registry {
                         Level::Info,
                         b"Audio backend changed; will now restart audio subsystem.",
                     );
-                    let audio = host.as_mut().audio();
                     audio
                         .session
                         .restart_audio(audio.discovery, audio.labels, self)?;
@@ -235,7 +235,7 @@ impl Registry {
                 }
                 Effect::Language => {
                     let chosen = binding.get().enum_name().to_owned();
-                    super::set_language(host.as_mut().catalog()?.pin_mut(), &chosen, true)?;
+                    super::set_language(catalog.as_mut(), &chosen, true)?;
                 }
                 _ => {}
             }

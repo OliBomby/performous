@@ -38,14 +38,9 @@ settings::Labels const& configLabels() {
 }
 
 void writeConfig(Game& game, bool system) {
-	struct Host final: settings::SaveHost {
-		Game& game;
-		explicit Host(Game& g): game(g) {}
-		std::unique_ptr<settings::LocaleHost> catalog() override { return i18n::catalog(); }
-		settings::AudioAccess audio() noexcept override {
-			return {game.getAudio(), portaudio::apis(), configLabels()};
-		}
-	} host(game);
-	try { config.live->store(system, host); }
+	try {
+		auto catalog = i18n::catalog();
+		config.live->store(system, {game.getAudio(), portaudio::apis(), configLabels()}, *catalog);
+	}
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }

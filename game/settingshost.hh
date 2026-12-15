@@ -6,7 +6,6 @@
 namespace devices { struct Session; struct Discovery; }
 
 namespace settings {
-	struct AudioAccess;
 	struct Item;
 	struct BackendName;
 	struct Labels {
@@ -25,9 +24,5 @@ namespace settings {
 		virtual void fallback(rust::Str key) = 0;
 		virtual void collators(rust::Str key) = 0;
 	};
-	struct SaveHost {
-		virtual ~SaveHost() = default;
-		virtual std::unique_ptr<LocaleHost> catalog() = 0;
-		virtual AudioAccess audio() noexcept = 0;
-	};
+
 }

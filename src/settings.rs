@@ -204,15 +204,6 @@ mod native {
         labels: &'a Labels,
     }
 
-    // SAFETY: Saves run on the desktop thread. The adapter returns a live
-    // item for one edit and never keeps references to names. That edit ends
-    // before an audio restart or language change can access the registry.
-    unsafe extern "C++" {
-        type SaveHost;
-        fn catalog(self: Pin<&mut SaveHost>) -> Result<UniquePtr<LocaleHost>>;
-        fn audio(self: Pin<&mut SaveHost>) -> AudioAccess<'_>;
-    }
-
     extern "Rust" {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
@@ -229,7 +220,12 @@ mod native {
         fn menus(self: &Registry) -> &[Menu];
         fn setup_item(self: &mut Registry, name: String) -> &mut Item;
         fn snapshot(self: &Registry, name: &str) -> Item;
-        fn store(self: &Registry, system: bool, host: Pin<&mut SaveHost>) -> Result<()>;
+        fn store(
+            self: &Registry,
+            system: bool,
+            audio: AudioAccess,
+            catalog: Pin<&mut LocaleHost>,
+        ) -> Result<()>;
         fn blank_item(kind: &str) -> Item;
         fn change(self: &mut Item, direction: i32);
         #[cxx_name = "i"]

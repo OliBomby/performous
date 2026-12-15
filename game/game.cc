@@ -25,7 +25,7 @@ void Game::loading(rust::Str message, float progress) {
 }
 
 void Game::flashSetting(rust::Str key) {
-	banners().flash_option(config[key], configLabels());
+	banners().flash_option(*config.live, key, configLabels());
 }
 
 void Game::dialog(std::string const& text) {

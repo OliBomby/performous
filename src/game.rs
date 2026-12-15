@@ -161,7 +161,12 @@ pub mod ffi {
         fn banners(painter: &Painter) -> Result<Box<Banners>>;
         fn show_logo(self: &mut Banners, show: bool);
         fn load_message(self: &mut Banners, message: &str, progress: f32);
-        fn flash_option(self: &mut Banners, item: &Item, labels: &Labels) -> Result<()>;
+        fn flash_option(
+            self: &mut Banners,
+            settings: &Registry,
+            name: &str,
+            labels: &Labels,
+        ) -> Result<()>;
         fn notice(self: &mut Banners, text: &[u8]);
         fn notice_text(self: &mut Banners, text: &str);
         fn join_hint(self: &mut Banners, text: &str);

@@ -221,7 +221,14 @@ impl Overlay {
 }
 
 impl Banners {
-    pub fn flash_option(&mut self, item: &Item, labels: &Labels) -> Result<(), String> {
+    pub fn flash_option(
+        &mut self,
+        settings: &Registry,
+        name: &str,
+        labels: &Labels,
+    ) -> Result<(), String> {
+        let binding = settings.setting(name);
+        let item = binding.get();
         let value = item.label(labels)?;
         self.overlay.text.clear();
         self.overlay
