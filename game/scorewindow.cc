@@ -30,14 +30,12 @@ namespace {
 ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& database):
   m_game(game),
   m_database(database),
-  m_pos(0.8f, 2.0f),
   m_bg(findFile("score_window.svg")),
   m_scoreBar(findFile("score_bar_bg.svg"), findFile("score_bar_fg.svg"), ProgressBar::Mode::VERTICAL, 0.0f, 0.0f, false),
   m_score_text(findFile("score_txt.svg")),
   m_score_rank(findFile("score_rank.svg"))
 {
 	game.showLogo();
-	m_pos.setTarget(0.0);
 	auto& board = *m_database.scores;
 	board.collect(*m_database.cur);
 	instruments.erase(std::remove_if(instruments.begin(), instruments.end(), [](auto const& i) {
@@ -57,7 +55,7 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
   */
 void ScoreWindow::draw() {
 	auto& window = m_game.getWindow();
-	Transform trans(window, display::translation(0.0f, static_cast<float>(m_pos.get()), 0.0f));
+	Transform trans(window, display::translation(0.0f, m_database.scores->offset(), 0.0f));
 	m_bg.draw(window);
 	for (auto const& row: m_database.scores->rows()) {
 		auto const& color = row.color;

@@ -81,12 +81,7 @@ void DanceGraph::engine() {
 }
 
 void DanceGraph::onStop() {
-	m_popups.push_back(Popup(_("STOP!"),  Color(1.0f, 0.8f, 0.0f), 2.0f, m_popupText.get()));
-}
-
-void DanceGraph::onBigStreak(int streak) {
-	m_popups.push_back(Popup(std::to_string(unsigned(streak)) + "\n" + _("Streak!"),
-	  Color(1.0f, 0.0f, 0.0f), 1.0f, m_popupText.get()));
+	m_overlay->stopped(_("STOP!"));
 }
 
 void DanceGraph::saveReport() {
@@ -108,7 +103,7 @@ void DanceGraph::draw(double time) {
 	m_session->draw(time, m_layout, {beats.data(), beats.size()}, m_scene);
 	auto& window = m_game.getWindow();
 	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
-	dimensions.screenTop().middle(static_cast<float>(m_cx.get())).stretch(static_cast<float>(m_width.get()), 1.0f);
+	dimensions.screenTop().middle(m_overlay->center()).stretch(static_cast<float>(m_overlay->width()), 1.0f);
 	ViewTrans view(window, 0.5f * (dimensions.x1() + dimensions.x2()), 0.0f, 0.75f);  // Apply a per-player local perspective
 	{
 		// Some matrix magic to get the viewport right

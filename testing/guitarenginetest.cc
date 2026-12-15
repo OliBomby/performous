@@ -1,7 +1,6 @@
 #include "common.hh"
 
 #include "game/controllers.hh"
-#include "game/playevent.hh"
 #include "performous-core/src/instrument.rs.h"
 
 #include <initializer_list>
@@ -13,7 +12,7 @@ namespace {
 	constexpr unsigned kidsLevel = 0, hardLevel = 3, expertLevel = 4;
 	const unsigned expert = 0x60;  // Base MIDI pitch of the expert notes, + fret
 
-	/// AnimValue (correctness, GodMode...) reads this clock, so tests control how animations progress
+	/// Correctness and God Mode read this clock, so tests control how animations progress
 	Time fakeNow;
 	Time fakeClock() { return fakeNow; }
 
@@ -32,7 +31,7 @@ namespace {
 
 	/// Plays the role of GuitarGraph::engine(): maps buttons to held frets and calls the engine
 	class Player {
-		FakeClock m_clock;  // Before the engine, whose AnimValues read the clock when constructed
+		FakeClock m_clock;  // Before the engine, whose animations read the clock when constructed
 	  public:
 		Player(instrument::Part const& track, bool drums = false, unsigned level = expertLevel):
 		  session(instrument::band_session(drums, false, false)), m_drums(drums) {
@@ -52,18 +51,13 @@ namespace {
 			settings.missPenalty = true;
 			session->start_frame(t, settings);
 			for (auto const& e: events) {
-				input::InputEvent ev{};
+				instrument::Control ev{};
+				ev.device = m_drums ? input::DevType::DRUMS : input::DevType::GUITAR;
 				ev.button = to_underlying(e.first);
 				ev.value = e.second;
-				unsigned num = ev.button & 0xff;
-				bool pick = e.first == input::ButtonId::GUITAR_PICK_DOWN || e.first == input::ButtonId::GUITAR_PICK_UP;
-				if (!m_drums && !pick && ev.button < 0x100 && num + 1 < max_panels) {
-					instrument::Route route{};
-					route.hold = true;
-					route.panel = num + 1;
-					session->buttons(route, ev.value);
-				}
-				if (session->play(ev.button, ev.value, 0.0, participant)) notify();
+				auto route = participant.route(ev, t);
+				session->buttons(route, ev.value);
+				if (session->play(route.button, ev.value, 0.0, participant)) notify();
 			}
 			if (session->end_frame(participant)) notify();
 		}

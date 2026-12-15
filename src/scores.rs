@@ -108,6 +108,8 @@ pub mod ffi {
         fn active(score: u32, category: Category) -> bool;
         type Board;
         fn board() -> Box<Board>;
+        fn slide_in(self: &mut Board);
+        fn offset(self: &Board) -> f32;
         fn clear(self: &mut Board);
         fn collect(self: &mut Board, singers: &mut Singers);
         fn instrument(self: &mut Board, score: u32, device: DevType, track: String, label: &str);

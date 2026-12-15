@@ -1,6 +1,5 @@
 #pragma once
 
-#include "animvalue.hh"
 #include "fs.hh"
 #include "screen.hh"
 #include "song.hh"

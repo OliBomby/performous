@@ -2,7 +2,9 @@
 mod band;
 pub use band::{BandSession, band_session};
 mod controls;
+mod overlay;
 mod panel;
+pub use overlay::{Overlay, overlay};
 pub use panel::panel;
 mod tracks;
 pub use crate::game::miss_sample;
@@ -56,6 +58,12 @@ pub mod ffi {
         depth: f32,
         y: f32,
         reverse: bool,
+    }
+    struct Notice {
+        message: String,
+        info: String,
+        color: [f32; 3],
+        frame: Popup,
     }
     #[derive(Debug)]
     struct Menu {
@@ -258,9 +266,19 @@ pub mod ffi {
         fn note_passed(self: &mut Participation, time: f64);
         fn active(self: &mut Participation);
         fn show_pause_menu(self: &mut Participation, open: bool) -> bool;
-        fn count(self: &mut Participation, time: f64, first_note: f64) -> &'static str;
         fn displayed_score(raw: f64, factor: f64) -> u32;
-        fn popup(animation: f64) -> Popup;
+        type Overlay;
+        fn overlay() -> Box<Overlay>;
+        fn position(self: &mut Overlay, center: f32, width: f32);
+        fn center(self: &Overlay) -> f32;
+        fn width(self: &Overlay) -> f64;
+        fn neck_width(self: &Overlay) -> f32;
+        fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
+        fn stopped(self: &mut Overlay, message: String);
+        fn streak(self: &mut Overlay, count: u32, label: &str);
+        fn solo(self: &mut Overlay, percent: u32);
+        fn power(self: &mut Overlay, message: String, info: String);
+        fn next_popup(self: &mut Overlay, index: usize) -> &[Notice];
         fn menu(
             device: DevType,
             keyboard: bool,

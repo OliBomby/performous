@@ -2,6 +2,7 @@
 //! Keep the difficulty in the stored track and show its short label on the bar.
 use super::ffi::{Award, Category, Entry, Placement};
 use super::{History, active, award, bar};
+use crate::animation::Animation;
 use crate::input::ffi::DevType;
 use crate::playback::Singers;
 use crate::vocals::ffi::StarColor;
@@ -9,6 +10,7 @@ use std::cmp::Reverse;
 
 #[derive(Default)]
 pub struct Board {
+    slide: Option<Animation>,
     rows: Vec<Placement>,
     next: usize,
 }
@@ -18,6 +20,16 @@ pub fn board() -> Box<Board> {
 }
 
 impl Board {
+    pub fn slide_in(&mut self) {
+        let mut slide = Animation::new(f64::from(0.8f32), 2.);
+        slide.target = 0.;
+        self.slide = Some(slide);
+    }
+
+    pub fn offset(&self) -> f32 {
+        self.slide.as_ref().map_or(0., |s| s.get() as f32)
+    }
+
     pub fn clear(&mut self) {
         self.rows.clear();
         self.next = 0;
@@ -136,5 +148,26 @@ impl Placement {
             },
             minimum,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::animation::WALL;
+
+    #[test]
+    fn score_slide_restarts_on_open_and_survives_collecting_the_rows() {
+        let mut board = board();
+        WALL.set(0);
+        board.slide_in();
+        assert_eq!(board.offset(), 0.8);
+        WALL.set(200_000_000);
+        board.clear();
+        assert_eq!(board.offset(), (f64::from(0.8f32) - 0.4) as f32);
+        WALL.set(500_000_000);
+        assert_eq!(board.offset(), 0.);
+        board.slide_in();
+        assert_eq!(board.offset(), 0.8);
     }
 }

@@ -4,9 +4,7 @@
 
 #include "game.hh"
 #include "audio.hh"
-#include "animvalue.hh"
 #include "notes.hh"
-#include "playevent.hh"
 #include "controllers.hh"
 #include "texture.hh"
 #include "opengl_text.hh"
@@ -21,46 +19,6 @@
 #include "performous-core/src/instrument.rs.h"
 
 #include <cstdint>
-
-/// Represents popup messages
-class Popup {
-  public:
-	/// Constructor
-	Popup(std::string msg, Color c, double speed, SvgTxtThemeSimple* popupText, std::string info = "", SvgTxtTheme* infoText = nullptr):
-	  m_msg(msg), m_color(c), m_anim(AnimValue(0.0, speed)), m_popupText(popupText), m_info(info), m_infoText(infoText)
-	{
-		m_anim.setTarget(1.0, false);
-	}
-	/// Draw the popup
-	/// Returns false if it is expired
-	bool draw(Window& window) {
-		double anim = m_anim.get();
-		if (anim <= 0.0 || !m_popupText) return false;
-		auto frame = instrument::popup(anim);
-		m_color.a = frame.alpha;
-		ColorTrans color(window, m_color);
-		m_popupText->render(m_msg);
-		{
-			Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
-			m_popupText->dimensions().center(frame.y).middle().stretch(0.2f, 0.2f);
-			m_popupText->draw(window);
-		}
-		if (m_info != "" && m_infoText) {
-			m_infoText->dimensions.screenBottom(-0.02f).middle(-0.12f);
-			m_infoText->draw(window, m_info);
-		}
-		if (frame.reverse) m_anim.setTarget(0.0, true);
-		return true;
-	}
-  private:
-	std::string m_msg;  /// Popup text
-	Color m_color;  /// Color
-	AnimValue m_anim;  /// Animation timer
-	SvgTxtThemeSimple* m_popupText;  /// Font for popup
-	std::string m_info;  /// Text to show in the bottom
-	SvgTxtTheme* m_infoText;  /// Font for the additional text
-};
-
 
 class Audio;
 class Game;
@@ -100,7 +58,7 @@ public:
 	bool joining(double time) const { return m_player.joining(time); }
 	bool ready() const { return m_player.ready; };
 	bool menuOpen() const { return m_menu.nav.open; }
-	void position(float cx, float width) { m_cx.setTarget(cx); m_width.setTarget(width); }
+	void position(float cx, float width) { m_overlay->position(cx, width); }
 	virtual double correctness() const { return 1.0; }
 	virtual unsigned getScore() const = 0;
 	input::DevType getGraphType() const { return m_dev.device; }
@@ -113,9 +71,7 @@ public:
 	Audio& m_audio;
 	Song const& m_song;
 	input::Claim m_dev;
-	AnimValue m_cx, m_width; /// controls horizontal position and width smoothly
-	typedef std::vector<Popup> Popups;
-	Popups m_popups;
+	rust::Box<instrument::Overlay> m_overlay = instrument::overlay();
 	instrument::Panel m_menu;
 	Dimensions m_menuDimensions;
 
@@ -133,6 +89,7 @@ public:
 
 	// Shared functions for derived classes
 	void drawPopups();
+	void onBigStreak(int streak);
 	instrument::Route route(input::InputEvent const& event, double time);
 	void applyMenu(instrument::Route const& route);
 	void handleCountdown(double time, double beginTime);

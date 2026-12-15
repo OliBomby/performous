@@ -12,7 +12,6 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_game(game),
   m_audio(audio), m_song(song),
   m_dev(std::move(dev)),
-  m_cx(0.0, 0.2), m_width(0.5, 0.4),
   m_menu(instrument::panel()),
   m_tracks(instrument::tracks(m_dev.device)),
   m_button(findFile("button.svg")),
@@ -161,11 +160,11 @@ void InstrumentGraph::applyMenu(instrument::Route const& route) {
 
 void InstrumentGraph::drawMenu() {
 	auto& window = m_game.getWindow();
-	ViewTrans view(window, static_cast<float>(m_cx.get()), 0.0f, 0.75f);  // Apply a per-player local perspective
+	ViewTrans view(window, m_overlay->center(), 0.0f, 0.75f);  // Apply a per-player local perspective
 	if (m_menu.rows.empty()) return;
-	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
-	if (getGraphType() == input::DevType::DANCEPAD) dimensions.screenTop().middle().stretch(static_cast<float>(m_width.get()), 1.0);
-	else dimensions.screenBottom().middle().fixedWidth(static_cast<float>(std::min(m_width.get(), 0.5)));
+	// The menu read the animated width before measuring its labels and
+	// reads it again when scaling. Each read advances the animation.
+	m_overlay->width();
 	ThemeInstrumentMenu& th = *m_menuTheme;
 	th.back_h.dimensions.fixedHeight(0.08f);
 	m_arrow_up.dimensions.stretch(0.05f, 0.05f);
@@ -174,7 +173,7 @@ void InstrumentGraph::drawMenu() {
 	m_arrow_right.dimensions.stretch(0.05f, 0.05f);
 	auto const& cur = m_menu.rows.at(m_menu.nav.selected);
 	float w = m_menuDimensions.w();
-	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_menu.lefty, w, m_width.get(),
+	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_menu.lefty, w, m_overlay->width(),
 		th.option_selected.h(), m_menu.rows.size());
 	Transform trans(window, display::scale(layout.scale, layout.scale, layout.scale));
 	th.bg.dimensions.middle().center().stretch(w, layout.height);
@@ -226,19 +225,32 @@ void InstrumentGraph::drawMenu() {
 }
 
 void InstrumentGraph::drawPopups() {
-	for (auto it = m_popups.begin(); it != m_popups.end(); ) {
-		if (!it->draw(m_game.getWindow())) {
-			it = m_popups.erase(it);
-			continue;
+	for (std::size_t i = 0; ; ++i) {
+		auto next = m_overlay->next_popup(i);
+		if (next.empty()) break;
+		auto const& row = next[0];
+		auto const& frame = row.frame;
+		auto& window = m_game.getWindow();
+		ColorTrans color(window, Color(row.color[0], row.color[1], row.color[2], frame.alpha));
+		m_popupText->render(std::string(row.message));
+		{
+			Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
+			m_popupText->dimensions().center(frame.y).middle().stretch(0.2f, 0.2f);
+			m_popupText->draw(window);
 		}
-		++it;
+		if (!row.info.empty()) {
+			m_text.dimensions.screenBottom(-0.02f).middle(-0.12f);
+			m_text.draw(window, std::string(row.info));
+		}
 	}
 }
 
+void InstrumentGraph::onBigStreak(int streak) {
+	m_overlay->streak(static_cast<unsigned>(streak), _("Streak!"));
+}
+
 void InstrumentGraph::handleCountdown(double time, double firstNote) {
-	auto message = m_player.count(time, firstNote);
-	if (!message.empty())
-		m_popups.emplace_back(std::string(message), Color(0.0f, 0.0f, 1.0f), 2.0, m_popupText.get());
+	m_overlay->countdown(m_player, time, firstNote);
 }
 
 void InstrumentGraph::unjoin() {

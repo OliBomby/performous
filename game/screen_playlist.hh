@@ -4,7 +4,6 @@
 #include "screen.hh"
 #include "menu.hh"
 #include "song.hh"
-#include "animvalue.hh"
 #include "playlist.hh"
 #include "controllers.hh"
 #include "songs.hh"

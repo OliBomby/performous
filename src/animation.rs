@@ -4,10 +4,6 @@ use std::cell::Cell;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "animation")]
 mod ffi {
-    extern "Rust" {
-        fn advance(value: f64, target: f64, rate: f64, duration: f64) -> f64;
-    }
-
     // SAFETY: the desktop clock is a noexcept scalar read. The replay driver
     // installs its clock before constructing the engine and runs single-threaded.
     unsafe extern "C++" {

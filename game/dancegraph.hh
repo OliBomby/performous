@@ -36,7 +36,6 @@ class DanceGraph: public InstrumentGraph {
 
 	rust::Box<dance::Session> m_session;
 	void onStop();
-	void onBigStreak(int streak);
 
 	// Textures
 	Texture m_beat;

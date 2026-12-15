@@ -227,6 +227,7 @@ sing::Playback ScreenSing::playback(double time) const {
 
 void ScreenSing::grade() {
 	if (m_engine) { m_engine->kill(); m_engine->present(); }
+	m_database.scores->slide_in();
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
 }
 

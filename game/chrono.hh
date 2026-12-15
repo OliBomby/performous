@@ -15,7 +15,7 @@ static inline Clock::duration clockDur(Seconds d) {
 
 namespace animclock {
 	inline Time realNow() { return Clock::now(); }
-	/// Time source of every AnimValue. Tests replace it to make animations (and gameplay that
+	/// Time source for Rust game animations. Tests replace it to make animations (and gameplay that
 	/// depends on them, e.g. correctness or GodMode) deterministic.
 	inline Time (*now)() = &realNow;
 	inline std::int64_t ticks() noexcept {

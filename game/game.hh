@@ -5,7 +5,6 @@
 #include "controllers.hh"
 #include "performous-core/src/game.rs.h"
 
-#include "animvalue.hh"
 #include "opengl_text.hh"
 #include "graphic/window.hh"
 #include "dialog.hh"

@@ -132,18 +132,11 @@ void GuitarGraph::saveReport() {
 }
 
 void GuitarGraph::onStarpowerActivated() {
-	m_popups.push_back(Popup(_("God Mode\nActivated!"),
-	  Color(0.3f, 0.0f, 1.0f), 0.666f, m_popupText.get(), _("Mistakes ignored!"), &m_text));
+	m_overlay->power(_("God Mode\nActivated!"), _("Mistakes ignored!"));
 }
 
 void GuitarGraph::onSoloEnded(unsigned percent) {
-	m_popups.push_back(Popup(std::to_string(percent) + " %",
-	  Color(0.0f, 0.8f, 0.0f), 1.0f, m_popupText.get()));
-}
-
-void GuitarGraph::onBigStreak(int streak) {
-	m_popups.push_back(Popup(std::to_string(unsigned(streak)) + "\n" + _("Streak!"),
-	  Color(1.0f, 0.0f, 0.0f), 1.0f, m_popupText.get()));
+	m_overlay->solo(percent);
 }
 
 void GuitarGraph::notify() {
@@ -171,14 +164,10 @@ void GuitarGraph::drawNotes(double time) {
 	for (auto const& note: m_visible) drawNote(note);
 }
 
-float GuitarGraph::neckWidth() const {
-	return static_cast<float>(std::min(0.5, m_width.get()));
-}
-
 void GuitarGraph::drawNeckStuff(double time) {
 	auto jump = m_drums ? m_session->effects().jump() : 0.0f;
 	auto& window = m_game.getWindow();
-	ViewTrans trans(window, display::neck_transform(virtH(), g_angle, neckWidth(), jump));
+	ViewTrans trans(window, display::neck_transform(virtH(), g_angle, m_overlay->neck_width(), jump));
 
 	// Draw the neck
 	{
@@ -233,7 +222,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 void GuitarGraph::draw(double time) {
 	glutil::GLErrorChecker ec("GuitarGraph::draw");
 	auto& window = m_game.getWindow();
-	ViewTrans view(window, static_cast<float>(m_cx.get()), 0.0f, 0.75f);  // Apply a per-player local perspective
+	ViewTrans view(window, m_overlay->center(), 0.0f, 0.75f);  // Apply a per-player local perspective
 
 	drawNeckStuff(time);
 
@@ -241,7 +230,7 @@ void GuitarGraph::draw(double time) {
 	if (glow[3] > 0.0f) {
 		// Neck glow drawing
 		ColorTrans c(window, display::diagonal(glow[0], glow[1], glow[2], glow[3]));
-		m_neckglow.dimensions.screenBottom(0.0f).middle().fixedWidth(neckWidth());
+		m_neckglow.dimensions.screenBottom(0.0f).middle().fixedWidth(m_overlay->neck_width());
 		m_neckglow.draw(window);
 	}
 
@@ -302,7 +291,7 @@ void GuitarGraph::drawInfo(double time) {
 	// Draw score/streak counters
 	if (!menuOpen()) {
 		Transform trans(window, display::translation(0.0f, 0.0f, -0.5f));  // Add some depth
-		double w = neckWidth();
+		double w = m_overlay->neck_width();
 		float xcor = static_cast<float>(0.53f * w);
 		float h = static_cast<float>(0.15f * w);
 		// Draw scores

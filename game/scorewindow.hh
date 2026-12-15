@@ -2,7 +2,6 @@
 
 class Database;
 
-#include "animvalue.hh"
 #include "instruments.hh"
 #include "progressbar.hh"
 #include "texture.hh"
@@ -20,7 +19,6 @@ class ScoreWindow {
   private:
 	Game& m_game;
 	Database& m_database;
-	AnimValue m_pos;
 	Texture m_bg;
 	ProgressBar m_scoreBar;
 	SvgTxtThemeSimple m_score_text;

@@ -1,6 +1,6 @@
 #include "gamereplay.hh"
 
-#include "game/animvalue.hh"
+#include "game/chrono.hh"
 #include "game/dancesteps.hh"
 #include "performous-core/src/guitar.rs.h"
 
@@ -118,7 +118,7 @@ namespace {
 
 ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& player, double scoreTolerance) {
 	if (player.at("instrument").get<std::string>() == "dance") return replayDance(report, player);
-	ClockOverride clock;  // Before the engine: its AnimValues read the clock when constructed
+	ClockOverride clock;  // Before the engine: its animations read the clock when constructed
 	bool const drums = player.at("instrument").get<std::string>() == "drums";
 	auto engine = instrument::new_guitar(drums, player.at("proMode").get<bool>(), report.at("song").at("hasBRE").get<bool>());
 	auto settings = settingsOf(player.at("settings"));

@@ -187,8 +187,7 @@ diff --git a/game/guitargraph.hh b/game/guitargraph.hh
  	double getWhammy() const override { return m_session->game().state().whammy; }
  	unsigned getScore() const override { return m_session->displayed_score(); }
  	double correctness() const override { return m_session->game().correctness(); }
-@@ -71,4 +73,7 @@
- 	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
+@@ -69,3 +71,6 @@
  	// Gameplay rules and scoring
  	rust::Box<instrument::BandSession> m_session;
 +	std::vector<std::tuple<double, unsigned, double>> m_autoEvents;

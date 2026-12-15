@@ -29,7 +29,6 @@ class GuitarGraph: public InstrumentGraph {
 	void onMiss(int fret);
 	void onStarpowerActivated();
 	void onSoloEnded(unsigned percent);
-	void onBigStreak(int streak);
 
 	// Reuse geometry buffers between frames.
 	rust::Vec<instrument::RenderedFret> m_visible;
@@ -68,7 +67,6 @@ class GuitarGraph: public InstrumentGraph {
 	void drawDrumfill(double tBeg, double tEnd);
 	void drawInfo(double time);
 	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_menu.lefty); }
-	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
 	// Gameplay rules and scoring
 	rust::Box<instrument::BandSession> m_session;
 };
