@@ -72,6 +72,7 @@ class Window {
 	void view(unsigned num);
 	void updateStereo(float separation);
 
+	struct Backend;
 	struct SDLSystem {
 		SDLSystem();
 		~SDLSystem();

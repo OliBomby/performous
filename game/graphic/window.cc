@@ -2,7 +2,7 @@
 #include "assets.hh"
 #include "performous-core/src/display.rs.h"
 #include "performous-core/src/shader.rs.h"
-#include <vector>
+#include "rust/cxx.h"
 #include "performous-core/src/image.rs.h"
 
 #include "color_trans.hh"
@@ -35,22 +35,7 @@ namespace {
 	static_assert(SDL_WINDOW_OPENGL == 2 && SDL_WINDOW_HIDDEN == 8 && SDL_WINDOW_RESIZABLE == 32);
 	static_assert(SDL_WINDOW_ALLOW_HIGHDPI == 0x2000 && SDL_WINDOWPOS_UNDEFINED == 0x1fff0000);
 
-	struct GLAttributes {
-		display::Context const& setup;
-		explicit GLAttributes(display::Context const& request): setup(request) {
-			for (auto const& attr: setup.attributes)
-				if (SDL_GL_SetAttribute(static_cast<SDL_GLattr>(attr.id), attr.value))
-					SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}", std::string(attr.label));
-		}
-		~GLAttributes() {
-			// Check after context creation, in reverse order as before.
-			for (auto it = setup.attributes.rbegin(); it != setup.attributes.rend(); ++it) {
-				int value = 0;
-				if (SDL_GL_GetAttribute(static_cast<SDL_GLattr>(it->id), &value) || value != it->value)
-					SpdLogger::warn(LogSystem::OPENGL, "Error setting GLattr {}. Value requested={}, Value received={}", std::string(it->label), it->value, value);
-			}
-		}
-	};
+	static_assert(GL_VENDOR == 0x1f00 && GL_RENDERER == 0x1f01 && GL_VERSION == 0x1f02);
 
 	std::pair<int, int> nativeSize(SDL_Window* window) {
 		int width, height;
@@ -69,65 +54,93 @@ Window::Window()
 	m_system = std::make_unique<SDLSystem>();
 }
 
+// Keep SDL handles and the GL context on the display thread. The adapter
+// never accesses m_state while Rust is borrowing it for a window operation.
+struct Window::Backend final: display::Surface {
+	Window& owner;
+	explicit Backend(Window& window): owner(window) {}
+	SDL_Window* handle() const noexcept { return owner.screen.get(); }
+
+	void dpi_hint(bool force) const noexcept override {
+		SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", force ? "1" : "0", force ? SDL_HINT_OVERRIDE : SDL_HINT_DEFAULT);
+	}
+	bool set_attribute(std::uint32_t id, int value) const noexcept override {
+		return SDL_GL_SetAttribute(static_cast<SDL_GLattr>(id), value) == 0;
+	}
+	bool get_attribute(std::uint32_t id, int& value) const noexcept override {
+		return SDL_GL_GetAttribute(static_cast<SDL_GLattr>(id), &value) == 0;
+	}
+	int display_count() const noexcept override { return SDL_GetNumVideoDisplays(); }
+	bool display_bounds(int index, display::Rect& out) const noexcept override {
+		SDL_Rect r;
+		if (SDL_GetDisplayBounds(index, &r) != 0) return false;
+		out = {r.x, r.y, r.w, r.h};
+		return true;
+	}
+	display::Rect window_settings() const override {
+		auto width = config["graphic/window_width"].i();
+		auto height = config["graphic/window_height"].i();
+		return {config["graphic/window_pos_x"].i(), config["graphic/window_pos_y"].i(), width, height};
+	}
+	rust::String last_error() const override { return rust::String::lossy(SDL_GetError()); }
+	bool create_window(display::Rect const& r, std::uint32_t flags) const noexcept override {
+		owner.screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, r.x, r.y, r.width, r.height, flags));
+		return handle() != nullptr;
+	}
+	bool create_gl() const override {
+		owner.m_shaderManager = std::make_unique<ShaderManager>();
+		owner.glContext.reset(SDL_GL_CreateContext(handle()));
+		return owner.glContext != nullptr;
+	}
+	int gl_version() const noexcept override { return epoxy_gl_version(); }
+	void init_buffers() const override {
+		glutil::GLErrorChecker error("Initializing buffers");
+		owner.initBuffers();
+	}
+	void set_minimum(int w, int h) const noexcept override { SDL_SetWindowMinimumSize(handle(), w, h); }
+	void get_position(int& x, int& y) const noexcept override { SDL_GetWindowPosition(handle(), &x, &y); }
+	rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const override {
+		rust::Vec<std::uint8_t> result;
+		auto text = glGetString(field);
+		if (text) for (; *text; ++text) result.push_back(*text);
+		return result;
+	}
+	int switch_mode(bool fullscreen) const noexcept override {
+		return SDL_SetWindowFullscreen(handle(), fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+	}
+	void restore(display::Rect const& r) const noexcept override {
+		SDL_SetWindowSize(handle(), r.width, r.height);
+		SDL_SetWindowPosition(handle(), r.x, r.y);
+	}
+	void get_size(int& w, int& h) const noexcept override { SDL_GetWindowSize(handle(), &w, &h); }
+	void show_cursor(bool visible) const noexcept override { SDL_ShowCursor(visible ? SDL_ENABLE : SDL_DISABLE); }
+	void allow_screensaver(bool enabled) const noexcept override {
+		if (enabled) SDL_EnableScreenSaver();
+		else SDL_DisableScreenSaver();
+	}
+	void save_size(int w, int h) const override {
+		config["graphic/window_width"].i() = w;
+		config["graphic/window_height"].i() = h;
+	}
+	void native_size(int& w, int& h) const noexcept override {
+		auto size = nativeSize(handle());
+		w = size.first;
+		h = size.second;
+	}
+	void set_canvas(display::Extent canvas) const override {
+		s_width = canvas.width;
+		s_height = canvas.height;
+		if (owner.m_fbo) owner.m_fbo->resize(s_width, 2 * s_height);
+	}
+};
+
 void Window::start() {
 	SDL_JoystickEventState(SDL_ENABLE);
-	bool highDpi = config["graphic/highdpi"].b();
-	auto setup = display::context(highDpi);
-	{
-		SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", "0", SDL_HINT_DEFAULT);
-		GLAttributes attributes(setup);
-		if (!highDpi) SDL_SetHintWithPriority("SDL_HINT_VIDEO_HIGHDPI_DISABLED", "1", SDL_HINT_OVERRIDE);
-		int width = config["graphic/window_width"].i();
-		int height = config["graphic/window_height"].i();
-		int windowPosX = config["graphic/window_pos_x"].i();
-		int windowPosY = config["graphic/window_pos_y"].i();
-		int displayCount = SDL_GetNumVideoDisplays();
-		if (displayCount <= 0) {
-			throw std::runtime_error(std::string("video/error: SDL_GetNumVideoDisplays failed: ") + SDL_GetError());
-		}
-		std::vector<display::Rect> displays;
-		for (int index = 0; index < displayCount; ++index) {
-			SDL_Rect bounds;
-			if (SDL_GetDisplayBounds(index, &bounds) != 0)
-				throw std::runtime_error(std::string("video/error: SDL_GetDisplayBounds failed: ") + SDL_GetError());
-			displays.push_back({bounds.x, bounds.y, bounds.w, bounds.h});
-		}
-		auto placement = display::window_placement({displays.data(), displays.size()}, {windowPosX, windowPosY, width, height});
-		auto win = placement.window;
-		if (placement.moved)
-			SpdLogger::info(LogSystem::OPENGL, "Previous window position outside of current display set-up; resetting origin to: {},{}", placement.origin_x, placement.origin_y);
-		if (placement.resized)
-			SpdLogger::info(LogSystem::OPENGL, "Previous window size larger than current display set-up; resetting to: {}x{}", win.width, win.height);
-		SpdLogger::notice(LogSystem::OPENGL, "Creating window, dimensions={}x{} on screen coordinates={},{}", win.width, win.height, win.x, win.y);
-		screen.reset(SDL_CreateWindow(PACKAGE " " VERSION, win.x, win.y, win.width, win.height, setup.flags));
-		if (!screen) {
-			throw std::runtime_error(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
-		}
-		m_shaderManager = std::make_unique<ShaderManager>();
-		glContext.reset(SDL_GL_CreateContext(screen.get()));
-		if (glContext == nullptr) throw std::runtime_error(std::string("SDL_GL_CreateContext failed with error: ") + SDL_GetError());
-		if (epoxy_gl_version() < setup.version) throw std::runtime_error("Performous needs at least OpenGL 3.3+ Core profile to run.");
-		glutil::GLErrorChecker error("Initializing buffers");
-		{
-			initBuffers();
-		}
+	try {
+		m_state.open(Backend(*this), config["graphic/highdpi"].b());
+	} catch (rust::Error const& e) {
+		throw std::runtime_error(e.what());
 	}
-	SDL_SetWindowMinimumSize(screen.get(), setup.min_width, setup.min_height);
-	SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
-	// Dump some OpenGL info
-	std::string glVendor{reinterpret_cast<const char*>(glGetString(GL_VENDOR))};
-	std::string glVersion{reinterpret_cast<const char*>(glGetString(GL_VERSION))};
-	std::string glRenderer{reinterpret_cast<const char*>(glGetString(GL_RENDERER))};
-	SpdLogger::info(LogSystem::OPENGL,
-		"\n"
-		"{3}GL_VENDOR: {0}.\n"
-		"{3}GL_VERSION: {1}.\n"
-		"{3}GL_RENDERER: {2}.",
-		glVendor,
-		glVersion,
-		glRenderer,
-		SpdLogger::newLineDec
-		);
 	createShaders();
 	resize();
 	SDL_ShowWindow(screen.get());
@@ -330,47 +343,7 @@ FBO& Window::getFBO() {
 }
 
 void Window::resize() {
-	auto plan = m_state.resize(config["graphic/fullscreen"].b());
-	if (plan.toggle) {
-		SpdLogger::info(LogSystem::OPENGL, fmt::runtime("Toggle into {} MODE"), m_state.fullscreen ? "FULL SCREEN" : "WINDOWED");
-		auto ret = SDL_SetWindowFullscreen(screen.get(), (m_state.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0 ));
-		if (ret < 0) SpdLogger::error(LogSystem::OPENGL, "SDL_SetWindowFullscreen error code={}", ret);
-	}
-	if (plan.restore) {
-		int w = config["graphic/window_width"].i();
-		int h = config["graphic/window_height"].i();
-		SpdLogger::debug(LogSystem::OPENGL, "Restoring window size={}x{} at position={},{}", w, h, m_state.x, m_state.y);
-		SDL_SetWindowSize(screen.get(), w, h);
-		SDL_SetWindowPosition(screen.get(), m_state.x, m_state.y);
-	}
-	if (!plan.update) return;
-	// Get nominal window dimensions
-	int w, h;
-	SDL_GetWindowSize(screen.get(), &w, &h);
-	if (m_state.fullscreen) {
-		SDL_ShowCursor(SDL_DISABLE);
-		SDL_DisableScreenSaver();
-	} else {
-		SDL_ShowCursor(SDL_TRUE);
-		SDL_EnableScreenSaver();
-		config["graphic/window_width"].i() = w;
-		config["graphic/window_height"].i() = h;
-		SDL_GetWindowPosition(screen.get(), &m_state.x, &m_state.y);
-	}
-	// Get actual resolution
-	auto [nativeW, nativeH] = nativeSize(screen.get());
-	auto canvas = display::drawable(nativeW, nativeH);
-	s_width = canvas.width;
-	s_height = canvas.height;
-	std::string message{fmt::format("Window size={}x{}", w, h)};
-	if (w != nativeW) {
-		fmt::format_to(std::back_inserter(message), " (HiDPI {}x{})", nativeW, nativeH);
-	}
-	fmt::format_to(std::back_inserter(message), ", rendering in={}x{}.", s_width, s_height);
-	SpdLogger::info(LogSystem::OPENGL, message);
-	if (m_fbo) {
-		m_fbo->resize(s_width, 2 * s_height);
-	}
+	m_state.apply_mode(Backend(*this), config["graphic/fullscreen"].b());
 }
 
 void Window::screenshot() {

@@ -21,6 +21,7 @@ fn main() {
     println!("cargo:rerun-if-changed=game/controllerfilter.cc");
     println!("cargo:rerun-if-changed=game/application.hh");
     println!("cargo:rerun-if-changed=game/streamhost.hh");
+    println!("cargo:rerun-if-changed=game/surfacehost.hh");
     println!("cargo:rerun-if-changed=game/codec.hh");
     println!("cargo:rerun-if-changed=game/tempo.hh");
     println!("cargo:rerun-if-changed=game/capture.hh");
