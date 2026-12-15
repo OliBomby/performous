@@ -39,3 +39,13 @@ namespace library {
 		virtual rust::String decimal(double value, bool single) const = 0;
 	};
 }
+
+namespace catalog {
+	struct Keys;
+	// These calls borrow the current locale only during a catalog operation.
+	struct Text {
+		virtual ~Text() = default;
+		virtual Keys collate(rust::Str artist, rust::Str title) const = 0;
+		virtual bool equal(rust::Slice<std::uint8_t const> key, rust::Str value) const = 0;
+	};
+}

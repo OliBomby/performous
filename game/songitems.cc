@@ -3,35 +3,27 @@
 #include "rust/cxx.h"
 
 #include <mutex>
-#include <string_view>
 
 namespace {
-	SongId insert(catalog::Catalog& songs, std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
-		auto [artistKey, titleKey] = UnicodeUtil::collate(artist, title);
-		try {
-			return songs.insert(rust::String(artistKey), rust::String(titleKey), broken, id.has_value(), id.value_or(0));
-		} catch (rust::Error const& e) {
-			throw SongItemsException(e.what());
+	struct CatalogText final: catalog::Text {
+		catalog::Keys collate(rust::Str artist, rust::Str title) const override {
+			auto [a, t] = UnicodeUtil::collate({artist.data(), artist.size()}, {title.data(), title.size()});
+			return {rust::String(a), rust::String(t)};
 		}
-	}
 
-	std::optional<SongId> match(catalog::Catalog const& songs, Song const& song) {
-		auto records = songs.records();
-		auto const& keys = song.chart.keys;
-		std::string_view artist(reinterpret_cast<char const*>(keys.by_artist.data()), keys.artist_len);
-		std::string_view title(reinterpret_cast<char const*>(keys.by_title.data()), keys.title_len);
-		for (auto i: songs.candidates(artist.size(), title.size())) {
-			auto const& r = records.at(i);
-			if (UnicodeUtil::caseEqual(artist, {r.artist.data(), r.artist.size()}, true) &&
-				UnicodeUtil::caseEqual(title, {r.title.data(), r.title.size()}, true)) return r.id;
+		bool equal(rust::Slice<std::uint8_t const> key, rust::Str value) const override {
+			return UnicodeUtil::caseEqual({reinterpret_cast<char const*>(key.data()), key.size()}, {value.data(), value.size()}, true);
 		}
-		return std::nullopt;
-	}
+	};
 }
 
 void SongItems::load(saved::Records const& records) {
-	for (auto const& s: records.songs)
-		addSongItem(std::string(s.artist), std::string(s.title), s.broken, s.id);
+	std::unique_lock lock(m_mutex);
+	try {
+		m_catalog->restore({records.songs.data(), records.songs.size()}, CatalogText{});
+	} catch (rust::Error const& e) {
+		throw SongItemsException(e.what());
+	}
 }
 
 void SongItems::save(saved::Records& records) const {
@@ -48,21 +40,28 @@ void SongItems::setBroken(SongPtr const& song, bool broken) {
 
 SongId SongItems::addSongItem(std::string const& artist, std::string const& title, bool broken, std::optional<SongId> id) {
 	std::unique_lock lock(m_mutex);
-	return insert(*m_catalog, artist, title, broken, id);
+	try {
+		return m_catalog->add(artist, title, broken, id.has_value(), id.value_or(0), CatalogText{});
+	} catch (rust::Error const& e) {
+		throw SongItemsException(e.what());
+	}
 }
 
 void SongItems::addSong(SongPtr song) {
 	if (!song) throw SongItemsException("Cannot link a null song");
 	std::unique_lock lock(m_mutex);
-	auto id = match(*m_catalog, *song);
-	if (!id) id = insert(*m_catalog, std::string(song->chart.info.artist), std::string(song->chart.info.title), false, {});
-	song->chart.broken = m_catalog->find(*id).at(0).broken;
-	if (!m_catalog->attach(*id, std::move(song))) throw SongItemsException("Failed to link song");
+	auto& chart = song->chart;
+	try {
+		chart.broken = m_catalog->link(chart, std::move(song), CatalogText{});
+	} catch (rust::Error const& e) {
+		throw SongItemsException(e.what());
+	}
 }
 
 std::optional<SongId> SongItems::lookup(Song const& song) const {
 	std::shared_lock lock(m_mutex);
-	return match(*m_catalog, song);
+	auto match = m_catalog->lookup(song.chart, CatalogText{});
+	return match.found ? std::optional<SongId>(match.id) : std::nullopt;
 }
 
 SongId SongItems::getSongId(SongPtr const& song) const {

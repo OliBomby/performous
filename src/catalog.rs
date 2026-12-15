@@ -3,7 +3,7 @@
 //! entries, including during replacement of a song after a library rescan.
 mod prefixes;
 use cxx::SharedPtr;
-use ffi::{Record, Song};
+use ffi::{Chart, Record, Song, Text};
 pub use prefixes::{Prefixes, prefixes};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -15,9 +15,28 @@ pub mod ffi {
         #[namespace = "saved"]
         #[cxx_name = "Song"]
         type SavedSong = crate::database::ffi::Song;
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song = crate::playlist::ffi::Song;
+    }
+    struct Keys {
+        artist: String,
+        title: String,
+    }
+    struct SongMatch {
+        found: bool,
+        id: u32,
+    }
+    // SAFETY: the desktop borrows the key slices synchronously and returns
+    // owned sort keys. Neither the locale nor the slices escape this call.
+    unsafe extern "C++" {
+        include!("songloader.hh");
+        type Text;
+        fn collate(self: &Text, artist: &str, title: &str) -> Result<Keys>;
+        fn equal(self: &Text, key: &[u8], value: &str) -> Result<bool>;
     }
     struct Record {
         id: u32,
@@ -41,17 +60,24 @@ pub mod ffi {
         fn records(self: &Catalog) -> &[Record];
         fn saved_songs(self: &Catalog) -> Vec<SavedSong>;
         fn set_broken(self: &mut Catalog, song: &SharedPtr<Song>, broken: bool);
-        fn candidates(self: &Catalog, artist_bytes: usize, title_bytes: usize) -> &[usize];
         fn find(self: &Catalog, id: u32) -> &[Record];
-        fn insert(
+        fn restore(self: &mut Catalog, rows: &[SavedSong], text: &Text) -> Result<()>;
+        fn add(
             self: &mut Catalog,
-            artist: String,
-            title: String,
+            artist: &str,
+            title: &str,
             broken: bool,
             has_id: bool,
             requested: u32,
+            text: &Text,
         ) -> Result<u32>;
-        fn attach(self: &mut Catalog, id: u32, song: SharedPtr<Song>) -> bool;
+        fn lookup(self: &Catalog, chart: &Chart, text: &Text) -> Result<SongMatch>;
+        fn link(
+            self: &mut Catalog,
+            chart: &Chart,
+            song: SharedPtr<Song>,
+            text: &Text,
+        ) -> Result<bool>;
         fn identify(self: &Catalog, song: &SharedPtr<Song>) -> Result<u32>;
     }
 }
@@ -89,6 +115,85 @@ impl Catalog {
         self.by_id
             .get(&id)
             .map_or(&[], |&index| std::slice::from_ref(&self.records[index]))
+    }
+
+    pub fn restore(&mut self, rows: &[ffi::SavedSong], text: &Text) -> Result<(), String> {
+        self.records.reserve(rows.len());
+        for row in rows {
+            self.add(&row.artist, &row.title, row.broken, true, row.id, text)?;
+        }
+        Ok(())
+    }
+
+    pub fn add(
+        &mut self,
+        artist: &str,
+        title: &str,
+        broken: bool,
+        has_id: bool,
+        requested: u32,
+        text: &Text,
+    ) -> Result<u32, String> {
+        let keys = text.collate(artist, title).map_err(|e| e.to_string())?;
+        self.insert(keys.artist, keys.title, broken, has_id, requested)
+            .map_err(String::from)
+    }
+
+    fn matching_id(
+        &self,
+        chart: &Chart,
+        unicode_equal: impl Fn(&[u8], &str) -> Result<bool, cxx::Exception>,
+    ) -> Result<Option<u32>, String> {
+        let keys = &chart.keys;
+        let artist = keys
+            .by_artist
+            .get(..keys.artist_len)
+            .ok_or("Invalid artist key")?;
+        let title = keys
+            .by_title
+            .get(..keys.title_len)
+            .ok_or("Invalid title key")?;
+        let equal = |key: &[u8], value: &str| {
+            if key == value.as_bytes() {
+                Ok(true)
+            } else if key.is_ascii() && value.is_ascii() {
+                Ok(key.eq_ignore_ascii_case(value.as_bytes()))
+            } else {
+                unicode_equal(key, value).map_err(|e| e.to_string())
+            }
+        };
+        for &index in self.candidates(artist.len(), title.len()) {
+            let record = &self.records[index];
+            if equal(artist, &record.artist)? && equal(title, &record.title)? {
+                return Ok(Some(record.id));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn lookup(&self, chart: &Chart, text: &Text) -> Result<ffi::SongMatch, String> {
+        let id = self.matching_id(chart, |key, value| text.equal(key, value))?;
+        Ok(ffi::SongMatch {
+            found: id.is_some(),
+            id: id.unwrap_or_default(),
+        })
+    }
+
+    /// Return the persistent broken flag for the newly linked chart.
+    pub fn link(
+        &mut self,
+        chart: &Chart,
+        song: SharedPtr<Song>,
+        text: &Text,
+    ) -> Result<bool, String> {
+        let id = match self.matching_id(chart, |key, value| text.equal(key, value))? {
+            Some(id) => id,
+            None => self.add(&chart.info.artist, &chart.info.title, false, false, 0, text)?,
+        };
+        if !self.attach(id, song) {
+            return Err("Failed to link song".into());
+        }
+        Ok(self.records[self.by_id[&id]].broken)
     }
 
     fn next_id(&self) -> Result<u32, &'static str> {
@@ -179,5 +284,33 @@ impl Catalog {
             .next()
             .map(|&(_, id)| id)
             .ok_or("SongItems::getSongId: Did not find an item matching to song!")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::empty_chart;
+
+    #[test]
+    fn exact_and_ascii_matches_do_not_need_the_locale() {
+        let mut songs = new_catalog();
+        let mut chart = empty_chart(0);
+        chart.collate(b"A__B", b"track", &[0xff]);
+        for (id, artist, title) in [
+            (7, "A__B", "track"),
+            (1, "A__C", "track"),
+            (3, "a__b", "TRACK"),
+        ] {
+            songs
+                .insert(artist.into(), title.into(), false, true, id)
+                .unwrap();
+        }
+        let found = songs
+            .matching_id(&chart, |_, _| panic!("unneeded ICU comparison"))
+            .unwrap();
+        assert_eq!(found, Some(3));
+        chart.keys.artist_len = usize::MAX;
+        assert!(songs.matching_id(&chart, |_, _| unreachable!()).is_err());
     }
 }

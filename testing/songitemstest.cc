@@ -342,3 +342,22 @@ TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChange
 	EXPECT_EQ(press(Button::START).action, browser::Action::Play);
 	EXPECT_EQ(source.order, 2u);
 }
+
+TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
+	SongItems items;
+	saved::Records rows;
+	rows.songs.push_back({19, "The É__cho", "AB__C", false});
+	rows.songs.push_back({3, "É__CHO,THE", "ab__c", true});
+	rows.songs.push_back({3, "É__CHO,THE", "ab__d", false});
+	items.load(rows);
+	auto song = example();
+	song->chart.info.artist = "The é__cho";
+	song->chart.info.title = "AB__c";
+	song->chart.collate(assets::bytes("é__cho,The"), assets::bytes("AB__c"), assets::bytes("test.txt"));
+	ASSERT_EQ(items.lookup(song), 3u);
+	items.addSong(song);
+	EXPECT_EQ(items.getSongId(song), 3u);
+	EXPECT_TRUE(song->chart.broken);
+	EXPECT_EQ(items.lookup(20u), "É__CHO,THE - ab__d");
+	EXPECT_EQ(items.size(), 3u);
+}
