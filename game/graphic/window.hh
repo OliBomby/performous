@@ -7,7 +7,6 @@
 #include <functional>
 #include <memory>
 
-namespace input { class Controllers; }
 class FBO;
 class Game;
 
@@ -32,7 +31,7 @@ class Window {
 	void initBuffers();
 	/// swaps buffers
 	void swap();
-	desktop::PlatformInput pollInput(input::Controllers& controllers, std::int64_t time, bool keysOnly);
+	desktop::PlatformInput pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly);
 	cli::TestEvent pollTest() { return m_system->poll_test(); }
 	/// Resize window (contents) / toggle full screen according to config.
 	void resize();

@@ -21,39 +21,10 @@ namespace input {
 		#include "controllers-buttons.ii"
 	};
 
-	/// The main controller class that contains everything
-	class Controllers {
-	public:
-		Controllers(const Controllers&) = delete;
-  		const Controllers& operator=(const Controllers&) = delete;
-		Controllers();
-		~Controllers();
-		/// Enable or disable instrument delivery. Queued events are preserved.
-		void enableEvents(bool state);
-		Router& router() { return m_controls->router(); }
-		/// Internally poll for new events. The current time is passed for reference.
-		void process(Time now);
-		ControllerState& state() { return *m_controls; }
-		ControllerHost const& ports() const;
-	private:
-		struct Ports;
-		rust::Box<ControllerState> m_controls;
-		std::unique_ptr<Ports> m_ports;
-	};
-
-	/// Base class for different types of hardware backends.
-	class Hardware {
-	public:
-		Hardware(const Hardware&) = delete;
-  		const Hardware& operator=(const Hardware&) = delete;
-		static bool midiEnabled();
-		Hardware() {}
-		virtual ~Hardware() {}
-		/// Get the name of a specific device of this type
-		virtual std::string getName(int) const { return std::string(); }
-		virtual MidiRead read(std::size_t) noexcept { return {}; }
-		using ptr = std::unique_ptr<Hardware>;
-	};
-	
-	Hardware::ptr constructMidi();
+	rust::Box<ControllerState> openControllers();
+#ifdef USE_PORTMIDI
+	inline constexpr bool midiEnabled = true;
+#else
+	inline constexpr bool midiEnabled = false;
+#endif
 }

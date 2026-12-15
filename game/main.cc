@@ -56,7 +56,7 @@ class DesktopHost final: public desktop::FrameHost {
 	Game gm;
 	std::optional<WebServer> server;
 	std::unique_lock<std::mutex> browserLock;
-	Time eventTime{};
+	std::int64_t eventTime{};
 
 	static TranslationEngine startLocale() {
 		SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
@@ -156,8 +156,8 @@ public:
 					break;
 				case FrameOp::Events: {
 					browserLock.lock();
-					eventTime = Clock::now();
-					gm.controllers.process(eventTime);
+					eventTime = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
+					gm.controllers->poll(eventTime);
 					break;
 				}
 			}
@@ -176,8 +176,7 @@ public:
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
 
 	desktop::PlatformInput poll_input(bool keysOnly) override {
-		auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(eventTime.time_since_epoch()).count();
-		return window.pollInput(gm.controllers, time, keysOnly);
+		return window.pollInput(*gm.controllers, eventTime, keysOnly);
 	}
 
 	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
@@ -185,7 +184,7 @@ public:
 		auto& enabled = config["graphic/fullscreen"];
 		enabled.set_flag(!enabled.b());
 	}
-	input::Router& router() noexcept override { return gm.controllers.router(); }
+	input::Router& router() noexcept override { return gm.controllers->router(); }
 	input::Modes keyboard_modes() const override {
 		return {true, config["game/keyboard_guitar"].b(), config["game/keyboard_keytar"].b(),
 			config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
@@ -212,12 +211,12 @@ public:
 
 class JoystickWindow final : public cli::TestWindow {
 	Window window;
-	std::optional<input::Controllers> controllers;
+	std::optional<rust::Box<input::ControllerState>> controllers;
 public:
 	JoystickWindow() {
 		window.start();
-		controllers.emplace();
-		controllers->enableEvents(true);
+		controllers.emplace(input::openControllers());
+		(*controllers)->router().enable_devices(true);
 	}
 
 	cli::TestEvent poll() override { return window.pollTest(); }
@@ -298,7 +297,7 @@ public:
 	}
 
 	cli::Features features() const noexcept override {
-		return {input::Hardware::midiEnabled(), Webcam::enabled(), WebServer::enabled()};
+		return {input::midiEnabled, Webcam::enabled(), WebServer::enabled()};
 	}
 
 	void configure() noexcept override {

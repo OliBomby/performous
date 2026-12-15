@@ -1,12 +1,12 @@
 //! Keep button delivery and the diagnostic for that delivery together.
 //! The platform only looks up the device name on first contact.
-use super::ffi::{ControllerHost, Decoder, JoyEvent};
+use super::ffi::{ControllerHost, Decoder, JoyEvent, MidiStream, SourceType};
 use super::{Bindings, GENERIC_UNASSIGNED, InputEvent, KeyPress, Modes, Router, SourceState};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
-use std::pin::Pin;
+use cxx::UniquePtr;
 
 pub(super) fn report(level: Level, message: impl AsRef<[u8]>) {
     record(System::CONTROLLERS, level, message.as_ref());
@@ -20,17 +20,30 @@ fn processed(event: &InputEvent) -> Result<(), &'static str> {
     Ok(())
 }
 
-#[derive(Default)]
 pub struct ControllerState {
+    // Fields drop in declaration order. Close the streams before PortMidi
+    // terminates and release joystick references last.
+    streams: Vec<MidiStream>,
+    ports: UniquePtr<ControllerHost>,
     router: Router,
     bindings: Bindings,
     #[cfg(feature = "desktop-sdl")]
     joysticks: Vec<sdl2::joystick::Joystick>,
 }
 
-pub(super) fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>, String> {
+pub(super) fn controllers(
+    decoder: &Decoder,
+    ports: UniquePtr<ControllerHost>,
+) -> Result<Box<ControllerState>, String> {
     let paths = crate::assets::locations();
-    let mut state = Box::<ControllerState>::default();
+    let mut state = Box::new(ControllerState {
+        ports,
+        streams: Vec::new(),
+        router: Router::default(),
+        bindings: Bindings::default(),
+        #[cfg(feature = "desktop-sdl")]
+        joysticks: Vec::new(),
+    });
     for (root, name) in [
         (&paths.share, "config/controllers.xml"),
         (&paths.config, "controllers.xml"),
@@ -48,6 +61,7 @@ pub(super) fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>, Str
     {
         state.joysticks = crate::sdl::open_joysticks()?;
     }
+    state.streams = super::hardware::open_midi(state.ports.pin_mut())?;
     Ok(state)
 }
 
@@ -56,34 +70,34 @@ impl ControllerState {
         &mut self.router
     }
 
-    fn hardware(&mut self, input: InputEvent, host: &ControllerHost) -> Result<(), String> {
+    fn hardware(&mut self, input: InputEvent) -> Result<(), String> {
         if !self.router.dispatch_device(input, &self.bindings)? {
-            let name = host.device_name(input.source).map_err(|e| e.to_string())?;
+            let id = input.source.device as i32;
+            let name = if input.source.kind == SourceType::MIDI {
+                self.ports.info(id).map_err(|e| e.to_string())?.label(id)
+            } else {
+                self.ports.joystick_name(id).map_err(|e| e.to_string())?
+            };
             self.router
                 .identify_device(input, &mut self.bindings, &name)?;
         }
         Ok(())
     }
 
-    pub fn joystick(
-        &mut self,
-        event: JoyEvent,
-        now: i64,
-        host: &ControllerHost,
-    ) -> Result<bool, String> {
+    pub fn joystick(&mut self, event: JoyEvent, now: i64) -> Result<bool, String> {
         let Some(input) = event.input(now) else {
             return Ok(false);
         };
-        self.hardware(input, host)?;
+        self.hardware(input)?;
         Ok(true)
     }
 
-    pub fn poll(&mut self, now: i64, mut host: Pin<&mut ControllerHost>) -> Result<(), String> {
+    pub fn poll(&mut self, now: i64) -> Result<(), String> {
         while let Some(input) = super::hardware::next_midi(now, |slot| {
-            let packet = host.as_mut().read_midi(slot);
-            packet.present.then_some((packet.device, packet.message))
+            let port = self.streams.get_mut(slot)?;
+            Some((port.device, port.stream.pin_mut().read()))
         }) {
-            self.hardware(input, &host)?;
+            self.hardware(input)?;
         }
         self.router.process(now);
         Ok(())

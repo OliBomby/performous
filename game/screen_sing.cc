@@ -106,7 +106,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_help->draw(window);
 	}
 	void mix(bool mute) override { output().mix_stage(runtime(), screen.m_song->chart, mute); }
-	input::Router& router() noexcept override { return game.controllers.router(); }
+	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
 	void add_dancer(input::Claim device) override {
 		auto graph = std::make_unique<DanceGraph>(game, screen.m_audio, *screen.m_song, std::move(device));
@@ -214,7 +214,7 @@ void ScreenSing::reloadGL() {
 }
 
 void ScreenSing::exit() {
-	getGame().controllers.enableEvents(false);
+	getGame().controllers->router().enable_devices(false);
 	m_database.cur->clear();
 	m_score_window.reset();
 	m_stage->clear_views();

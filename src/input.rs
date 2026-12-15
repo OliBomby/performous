@@ -8,7 +8,6 @@ pub use devices::{EventQueue, queue};
 pub(crate) use dispatch::ControllerState;
 use dispatch::controllers;
 mod hardware;
-use hardware::open_midi;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
 mod keyboard;
 pub use keyboard::{Key, Keyboard, keyboard};
@@ -192,29 +191,31 @@ pub mod ffi {
     }
     #[derive(Default)]
     struct PortInfo {
+        named: bool,
         input: bool,
         opened: bool,
         name: Vec<u8>,
     }
-    struct MidiRead {
-        present: bool,
+    struct MidiStream {
         device: u32,
-        message: u32,
+        stream: UniquePtr<MidiInput>,
     }
-    // SAFETY: the desktop owns the device handles throughout each call.
+    // SAFETY: Rust owns each handle and only calls it on the SDL thread.
     // The host returns owned values and never retains a Rust reference.
     unsafe extern "C++" {
         include!("controllerhost.hh");
-        type MidiHost;
-        fn count(self: &MidiHost) -> i32;
-        fn info(self: &MidiHost, id: i32) -> Result<PortInfo>;
-        fn open(self: Pin<&mut MidiHost>, id: i32) -> Result<()>;
         type ControllerHost;
-        fn device_name(self: &ControllerHost, source: Source) -> Result<Vec<u8>>;
+        fn joystick_name(self: &ControllerHost, instance: i32) -> Result<Vec<u8>>;
+        fn start_midi(self: Pin<&mut ControllerHost>) -> Result<String>;
+        fn count(self: &ControllerHost) -> i32;
+        fn info(self: &ControllerHost, id: i32) -> Result<PortInfo>;
+        fn open(self: Pin<&mut ControllerHost>, id: i32) -> Result<()>;
+        fn inputs(self: Pin<&mut ControllerHost>) -> Result<Vec<MidiStream>>;
+        type MidiInput;
+        fn read(self: Pin<&mut MidiInput>) -> u32;
         type NativePattern;
         fn compile_pattern(expression: &str) -> Result<UniquePtr<NativePattern>>;
         fn matches(self: &NativePattern, name: &[u8]) -> Result<bool>;
-        fn read_midi(self: Pin<&mut ControllerHost>, slot: usize) -> MidiRead;
     }
     extern "C++" {
         include!("performous-core/src/xml.rs.h");
@@ -225,15 +226,16 @@ pub mod ffi {
         fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
-        fn open_midi(host: Pin<&mut MidiHost>, expression: &str) -> Result<()>;
         #[derive(ExternType)]
         type ControllerState;
-        fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>>;
+        fn controllers(
+            decoder: &Decoder,
+            ports: UniquePtr<ControllerHost>,
+        ) -> Result<Box<ControllerState>>;
         #[derive(ExternType)]
         type Router;
         fn router(self: &mut ControllerState) -> &mut Router;
-        fn poll(self: &mut ControllerState, now: i64, host: Pin<&mut ControllerHost>)
-        -> Result<()>;
+        fn poll(self: &mut ControllerState, now: i64) -> Result<()>;
         fn enable_devices(self: &mut Router, enabled: bool);
         #[cxx_name = "empty_router"]
         fn router() -> Box<Router>;

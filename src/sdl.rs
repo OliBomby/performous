@@ -27,8 +27,6 @@ mod ffi {
         type PlatformInput = crate::game::ffi::PlatformInput;
         #[namespace = "input"]
         type ControllerState = crate::input::ControllerState;
-        #[namespace = "input"]
-        type ControllerHost = crate::input::ffi::ControllerHost;
     }
     extern "Rust" {
         type System;
@@ -40,7 +38,6 @@ mod ffi {
             self: &mut System,
             surface: &Surface,
             controls: &mut ControllerState,
-            ports: &ControllerHost,
             time: i64,
             keys_only: bool,
         ) -> Result<PlatformInput>;

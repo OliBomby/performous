@@ -296,8 +296,8 @@ void Window::swap() {
 	m_system->swap();
 }
 
-desktop::PlatformInput Window::pollInput(input::Controllers& controllers, std::int64_t time, bool keysOnly) {
-	return m_system->poll_input(Backend(*this), controllers.state(), controllers.ports(), time, keysOnly);
+desktop::PlatformInput Window::pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly) {
+	return m_system->poll_input(Backend(*this), controllers, time, keysOnly);
 }
 
 FBO& Window::getFBO() {

@@ -70,7 +70,7 @@ private:
 	Audio m_audio;
 
 public:
-	input::Controllers controllers;
+	rust::Box<input::ControllerState> controllers = input::openControllers();
 
 private:
 	rust::Box<desktop::Desktop> m_state = desktop::desktop();

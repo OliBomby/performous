@@ -7,7 +7,7 @@ use crate::{
     game::ffi::PlatformInput,
     input::{
         ControllerState,
-        ffi::{ControllerHost, JoyEvent, JoyKind},
+        ffi::{JoyEvent, JoyKind},
     },
 };
 use sdl2::event::{Event, WindowEvent};
@@ -110,13 +110,12 @@ impl System {
         &mut self,
         surface: &Surface,
         controls: &mut ControllerState,
-        ports: &ControllerHost,
         time: i64,
         keys_only: bool,
     ) -> Result<PlatformInput, String> {
         while let Some(event) = self.pump.poll_event() {
             if let Some(joy) = joystick(&event) {
-                controls.joystick(joy, time, ports)?;
+                controls.joystick(joy, time)?;
             } else if let Event::Window { win_event, .. } = event {
                 self.window_event(surface, win_event)
                     .map_err(|e| e.to_string())?;

@@ -74,7 +74,7 @@ trait PortList {
     fn open(&mut self, id: i32) -> Result<(), String>;
 }
 
-impl PortList for Pin<&mut MidiHost> {
+impl PortList for Pin<&mut ControllerHost> {
     fn count(&self) -> i32 {
         self.as_ref().get_ref().count()
     }
@@ -86,8 +86,21 @@ impl PortList for Pin<&mut MidiHost> {
     }
 }
 
-pub(super) fn open_midi(mut host: Pin<&mut MidiHost>, expression: &str) -> Result<(), String> {
-    connect_midi(&mut host, expression)
+impl PortInfo {
+    pub(super) fn label(self, id: i32) -> Vec<u8> {
+        if !self.named {
+            return b"Unknown MIDI device".to_vec();
+        }
+        let mut label = format!("{id}: ").into_bytes();
+        label.extend(self.name);
+        label
+    }
+}
+
+pub(super) fn open_midi(mut host: Pin<&mut ControllerHost>) -> Result<Vec<MidiStream>, String> {
+    let expression = host.as_mut().start_midi().map_err(|e| e.to_string())?;
+    connect_midi(&mut host, &expression)?;
+    host.inputs().map_err(|e| e.to_string())
 }
 
 fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), String> {
@@ -96,10 +109,14 @@ fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), Strin
     while id < ports.count() {
         let mut open = || -> Result<(), String> {
             let info = ports.info(id)?;
-            if info.input && !info.opened && filter.matches(&info.name)? {
+            if !info.input || info.opened {
+                return Ok(());
+            }
+            let name = info.label(id);
+            if filter.matches(&name)? {
                 ports.open(id)?;
                 let mut message = Vec::from(b"MIDI device ");
-                message.extend_from_slice(&info.name);
+                message.extend_from_slice(&name);
                 message.extend_from_slice(b" opened.");
                 report(Level::Info, message);
             }
@@ -248,12 +265,13 @@ mod midi_selection {
         }
         fn info(&self, id: i32) -> Result<PortInfo, String> {
             Ok(PortInfo {
+                named: true,
                 input: id != 0,
                 opened: id == 1,
                 name: if id == 4 {
-                    b"4: Other".to_vec()
+                    b"Other".to_vec()
                 } else {
-                    format!("{id}: Pad").into_bytes()
+                    b"Pad".to_vec()
                 },
             })
         }
@@ -265,6 +283,18 @@ mod midi_selection {
                 Ok(())
             }
         }
+    }
+
+    #[test]
+    fn port_labels_keep_raw_bytes_and_distinguish_missing_and_empty_names() {
+        let named = |bytes: &[u8]| PortInfo {
+            named: true,
+            name: bytes.to_vec(),
+            ..PortInfo::default()
+        };
+        assert_eq!(named(b"Pad\xff").label(12), b"12: Pad\xff");
+        assert_eq!(named(b"").label(0), b"0: ");
+        assert_eq!(PortInfo::default().label(1), b"Unknown MIDI device");
     }
 
     #[test]

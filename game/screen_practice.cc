@@ -36,7 +36,7 @@ void ScreenPractice::enter() {
 	for (std::size_t count = m_audio.inputs().count(); count; --count)
 		m_panel->add_meter(std::make_unique<Meter>());
 	reloadGL();
-	getGame().controllers.enableEvents(true);
+	getGame().controllers->router().enable_devices(true);
 }
 
 void ScreenPractice::reloadGL() {
@@ -44,14 +44,14 @@ void ScreenPractice::reloadGL() {
 }
 
 void ScreenPractice::exit() {
-	getGame().controllers.enableEvents(false);
+	getGame().controllers->router().enable_devices(false);
 	m_panel->clear();
 	theme.reset();
 }
 
 void ScreenPractice::manageEvent(input::Action const& event) {
 	auto& game = getGame();
-	try { game.runtime().practice(game.controllers.router(), m_audio.output(), event); }
+	try { game.runtime().practice(game.controllers->router(), m_audio.output(), event); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
