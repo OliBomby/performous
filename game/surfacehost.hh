@@ -5,6 +5,7 @@
 
 namespace images { struct Screenshot; }
 namespace settings { struct Item; struct Registry; }
+namespace desktop { enum class Layer: std::uint8_t; }
 namespace display {
 	struct Rect;
 	struct Extent;
@@ -25,6 +26,8 @@ namespace display {
 		virtual void notice(rust::Str message) = 0;
 		virtual void setup(bool stereo) = 0;
 		virtual void direct(bool split) = 0;
+		virtual void draw_screen() = 0;
+		virtual void draw_banners(desktop::Layer layer) = 0;
 		virtual Extent bind_buffer() = 0;
 		virtual void render_buffer(Extent eye) = 0;
 		virtual void unbind_buffer() noexcept = 0;

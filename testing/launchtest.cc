@@ -562,6 +562,13 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		void notice(rust::Str) override { steps.emplace_back("warn"); }
 		void setup(bool stereo) override { steps.emplace_back(stereo ? "stereo" : "mono"); }
 		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
+		void draw_screen() override {
+			steps.emplace_back("screen");
+			if (failBuffer) throw std::runtime_error("Scene failed");
+		}
+		void draw_banners(desktop::Layer layer) override {
+			steps.emplace_back(layer == desktop::Layer::Loading ? "loading" : "banners");
+		}
 		display::Extent bind_buffer() override {
 			EXPECT_FALSE(bound);
 			bound = true;
@@ -577,7 +584,6 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			EXPECT_FLOAT_EQ(eye.width, 800.f);
 			EXPECT_FLOAT_EQ(eye.height, 600.f);
 			steps.emplace_back("buffer");
-			if (failBuffer) throw std::runtime_error("Scene failed");
 		}
 		display::Extent composite() override {
 			EXPECT_FALSE(bound);
@@ -591,27 +597,35 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			if (fail && eye.additive) throw std::runtime_error("Right eye upload failed");
 		}
 	} target;
-	display::render(target, false, false, 0, false);
-	display::render(target, true, false, 0, false);
-	display::render(target, true, false, 0, false);
-	display::render(target, true, true, 2, true);
-	display::render(target, true, true, 1, false);
-	EXPECT_THAT(target.steps, ElementsAre("mono", "direct", "warn", "mono", "direct", "mono", "direct",
-		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
+	display::render(target, desktop::Layer::Screen, false, false, 0, false);
+	display::render(target, desktop::Layer::Screen, true, false, 0, false);
+	display::render(target, desktop::Layer::Screen, true, false, 0, false);
+	display::render(target, desktop::Layer::Screen, true, true, 2, true);
+	display::render(target, desktop::Layer::Screen, true, true, 1, false);
+	display::render(target, desktop::Layer::Loading, false, false, 0, false);
+	display::render(target, desktop::Layer::Loading, true, true, 1, false);
+	EXPECT_THAT(target.steps, ElementsAre(
+		"mono", "direct", "screen", "banners",
+		"warn", "mono", "direct", "screen", "banners",
+		"mono", "direct", "screen", "banners",
+		"stereo", "split", "screen", "banners",
+		"stereo", "buffer", "screen", "banners", "composite", "left", "right",
+		"mono", "direct", "loading",
+		"stereo", "buffer", "loading", "composite", "left", "right"));
 	auto released = target.released;
 	target.failBuffer = true;
-	EXPECT_THROW(display::render(target, true, true, 1, false), rust::Error);
+	EXPECT_THROW(display::render(target, desktop::Layer::Screen, true, true, 1, false), rust::Error);
 	EXPECT_FALSE(target.bound);
 	EXPECT_EQ(target.released, released);
 	EXPECT_TRUE(target.stack.projections.empty());
 	target.failBuffer = false;
 	target.fail = true;
-	EXPECT_THROW(display::render(target, true, true, 1, false), rust::Error);
+	EXPECT_THROW(display::render(target, desktop::Layer::Screen, true, true, 1, false), rust::Error);
 	EXPECT_EQ(target.released, released + 1);
 	EXPECT_TRUE(target.stack.colors.empty());
 	EXPECT_TRUE(target.stack.projections.empty());
-	display::render(target, false, false, 0, false);
-	EXPECT_EQ(target.steps.back(), "direct");
+	display::render(target, desktop::Layer::Screen, false, false, 0, false);
+	EXPECT_EQ(target.steps.back(), "banners");
 }
 
 TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {

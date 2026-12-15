@@ -25,11 +25,6 @@ Screen* Game::getCurrentScreen() {
 	return m_state->current_screen().get();
 }
 
-void Game::drawScreen(desktop::Layer layer) {
-	if (layer == desktop::Layer::Screen) getCurrentScreen()->draw();
-	m_banners->draw(TextRenderer{}, m_window, layer);
-}
-
 void Game::loading(std::string const& message, float progress) {
 	m_banners->load_message(message, progress);
 	m_window.blank();

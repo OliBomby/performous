@@ -20,8 +20,6 @@ class Game {
 	desktop::Desktop& runtime() { return *m_state; }
 	/// Switches active screen
 	void activateScreen(rust::Str name);
-	/// Draws the current screen and possible transition effects
-	void drawScreen(desktop::Layer layer);
 	/// Reload OpenGL resources (after fullscreen toggle etc)
 	void reloadGL() { if (auto screen = getCurrentScreen()) screen->reloadGL(); }
 	/// Returns pointer to current Screen

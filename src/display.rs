@@ -44,6 +44,9 @@ pub mod ffi {
     // gets its own target. No Rust borrow escapes these callbacks.
     unsafe extern "C++" {
         include!("surfacehost.hh");
+        #[namespace = "desktop"]
+        #[cxx_name = "Layer"]
+        type SceneLayer = crate::game::ffi::Layer;
         type RenderTarget;
         // Only borrow the stack for one push or pop. A draw callback may
         // render another frame on the same window and transform stack.
@@ -54,6 +57,8 @@ pub mod ffi {
         fn notice(self: Pin<&mut RenderTarget>, message: &str) -> Result<()>;
         fn setup(self: Pin<&mut RenderTarget>, stereo: bool) -> Result<()>;
         fn direct(self: Pin<&mut RenderTarget>, split: bool) -> Result<()>;
+        fn draw_screen(self: Pin<&mut RenderTarget>) -> Result<()>;
+        fn draw_banners(self: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<()>;
         fn bind_buffer(self: Pin<&mut RenderTarget>) -> Result<Extent>;
         fn render_buffer(self: Pin<&mut RenderTarget>, eye: Extent) -> Result<()>;
         fn unbind_buffer(self: Pin<&mut RenderTarget>);
@@ -231,6 +236,7 @@ pub mod ffi {
         fn report_gl(action: Diagnostic, label: &str, error: u32);
         fn render(
             target: Pin<&mut RenderTarget>,
+            layer: SceneLayer,
             requested: bool,
             supported: bool,
             mode: u32,
@@ -238,6 +244,7 @@ pub mod ffi {
         ) -> Result<()>;
         fn render_window(
             target: Pin<&mut RenderTarget>,
+            layer: SceneLayer,
             surface: &Surface,
             fullscreen: bool,
         ) -> Result<()>;

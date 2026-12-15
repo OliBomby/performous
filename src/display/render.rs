@@ -2,7 +2,7 @@
 //! a shared buffer before combining them on the drawable surface.
 use super::{
     composite_eye,
-    ffi::{Extent, Item, Layer, Matrix, Registry, RenderTarget, Surface},
+    ffi::{Extent, Item, Layer, Matrix, Registry, RenderTarget, SceneLayer, Surface},
     stereo,
 };
 use std::{cell::Cell, pin::Pin};
@@ -56,8 +56,18 @@ impl Drop for Scope<'_> {
     }
 }
 
+// A screen callback can start a nested loading frame. Only the outer
+// frame draws the active screen, while both draw their own overlays.
+fn draw_scene(mut target: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<(), cxx::Exception> {
+    if layer == SceneLayer::Screen {
+        target.as_mut().draw_screen()?;
+    }
+    target.draw_banners(layer)
+}
+
 pub fn render(
     target: Pin<&mut RenderTarget>,
+    layer: SceneLayer,
     requested: bool,
     supported: bool,
     mode: u32,
@@ -86,12 +96,14 @@ pub fn render(
     }
     target.as_mut().setup(pass.enabled)?;
     if !pass.composite {
-        return target.direct(pass.enabled);
+        target.as_mut().direct(pass.enabled)?;
+        return draw_scene(target, layer);
     }
     let mut eye = target.as_mut().bind_buffer()?;
     frame.binding = Binding::Framebuffer;
     eye.height *= 0.5;
     target.as_mut().render_buffer(eye)?;
+    draw_scene(target.as_mut(), layer)?;
     target.as_mut().unbind_buffer();
     frame.binding = Binding::Texture;
     // A nested loading draw may have resized the canvas. Read its current
@@ -137,6 +149,7 @@ pub fn configured_background(settings: &Registry) -> Result<Matrix, String> {
 
 pub fn render_window(
     target: Pin<&mut RenderTarget>,
+    layer: SceneLayer,
     surface: &Surface,
     fullscreen: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -146,6 +159,7 @@ pub fn render_window(
         .read("graphic/stereo3dtype", Item::count)?;
     render(
         target,
+        layer,
         requested,
         requested && surface.viewport_array(),
         u32::from(mode),

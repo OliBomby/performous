@@ -163,12 +163,11 @@ void Window::updateTransforms() {
 struct Window::Painter final: display::RenderTarget {
 	Window& window;
 	Game& game;
-	desktop::Layer layer;
 	glutil::GLErrorChecker& glerror;
 	std::optional<UseTexture> texture;
 
-	Painter(Window& w, Game& g, desktop::Layer l, glutil::GLErrorChecker& e):
-	  window(w), game(g), layer(l), glerror(e) {}
+	Painter(Window& w, Game& g, glutil::GLErrorChecker& e):
+	  window(w), game(g), glerror(e) {}
 
 	float screen_height() const noexcept override { return virtH(); }
 	display::Transforms& layers() noexcept override { return window.m_transforms; }
@@ -186,10 +185,9 @@ struct Window::Painter final: display::RenderTarget {
 		glerror.check("setup");
 	}
 
-	void direct(bool split) override {
-		window.view(split);
-		game.drawScreen(layer);
-	}
+	void direct(bool split) override { window.view(split); }
+	void draw_screen() override { game.getCurrentScreen()->draw(); }
+	void draw_banners(desktop::Layer layer) override { game.banners().draw(TextRenderer{}, window, layer); }
 
 	display::Extent bind_buffer() override {
 		glerror.check("FBO");
@@ -206,7 +204,6 @@ struct Window::Painter final: display::RenderTarget {
 		window.view(false);
 		glViewportIndexedf(1, 0, eye.height, eye.width, eye.height);
 		glViewportIndexedf(2, 0, 0, eye.width, eye.height);
-		game.drawScreen(layer);
 	}
 
 	void unbind_buffer() noexcept override { FBO::unbind(); }
@@ -233,9 +230,9 @@ struct Window::Painter final: display::RenderTarget {
 
 void Window::render(Game& game, desktop::Layer layer) {
 	glutil::GLErrorChecker glerror("Window::render");
-	Painter painter(*this, game, layer, glerror);
+	Painter painter(*this, game, glerror);
 	try {
-		display::render_window(painter, Backend(*this), m_system->fullscreen());
+		display::render_window(painter, layer, Backend(*this), m_system->fullscreen());
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());
 	}
