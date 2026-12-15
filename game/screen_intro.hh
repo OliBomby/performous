@@ -22,7 +22,7 @@ class ScreenIntro : public Screen {
 	void draw();
 
   private:
-	void draw_menu_options();
+	struct Painter;
 	void draw_webserverNotice();
 	void populateMenu();
 	menus::IntroItem const& current() const;
@@ -33,7 +33,6 @@ class ScreenIntro : public Screen {
 	std::unique_ptr<ThemeIntro> theme;
 	std::array<std::unique_ptr<Texture>, 4> m_images;
 	std::vector<ConfigItem*> m_values;
-	float m_width = 0.0f;
 	rust::Box<menus::Intro> m_intro = menus::intro();
 	unsigned webserversetting = 0;
 };

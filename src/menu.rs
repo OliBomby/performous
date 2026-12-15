@@ -2,6 +2,7 @@
 //! A submenu is addressed by its path from the root, never by a pointer into
 //! the host's resizable vector of translated options.
 mod intro;
+mod paint;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "menus")]
@@ -16,6 +17,33 @@ pub mod ffi {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Menu = crate::settings::ffi::Menu;
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Matrix = crate::display::ffi::Matrix;
+    }
+
+    // SAFETY: The intro and its bindings outlive the painter. The painter
+    // neither calls back into Intro nor retains the rows it receives.
+    unsafe extern "C++" {
+        include!("introhost.hh");
+        type IntroPainter;
+        fn background(self: Pin<&mut IntroPainter>, matrix: &Matrix) -> Result<()>;
+        fn artwork(self: Pin<&mut IntroPainter>, index: usize) -> Result<()>;
+        fn comment(self: Pin<&mut IntroPainter>, item: &IntroItem) -> Result<()>;
+        fn help(self: Pin<&mut IntroPainter>) -> Result<()>;
+        fn size_highlight(self: Pin<&mut IntroPainter>, width: f32, height: f32) -> Result<()>;
+        fn adjustable(self: &IntroPainter, binding: usize) -> Result<bool>;
+        fn begin_row(self: Pin<&mut IntroPainter>, alpha: f32) -> Result<()>;
+        fn highlight(self: Pin<&mut IntroPainter>, x: f32, y: f32) -> Result<()>;
+        fn option(
+            self: Pin<&mut IntroPainter>,
+            item: &IntroItem,
+            row: &Row,
+            x: f32,
+            opacity: f32,
+        ) -> Result<f32>;
+        fn value(self: Pin<&mut IntroPainter>, binding: usize, x: f32, y: f32) -> Result<()>;
+        fn end_row(self: Pin<&mut IntroPainter>);
     }
 
     #[derive(Clone, Debug, Default)]
@@ -123,10 +151,9 @@ pub mod ffi {
         fn items(self: &Intro) -> &[IntroItem];
         fn selected(self: &Intro) -> usize;
         fn level(self: &Intro) -> u32;
-        fn list(self: &Intro) -> Layout;
+        fn paint(self: &mut Intro, painter: Pin<&mut IntroPainter>, ticks: u32) -> Result<()>;
         fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
         fn notice(self: &mut Intro, access: u32) -> bool;
-        fn rotation(ticks: u32) -> f32;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
         fn settings_key(style: Style, depth: u32, event: &ScreenInput) -> SettingsKey;
 
@@ -159,6 +186,7 @@ pub struct Intro {
     depth: Animation,
     timeout: Animation,
     showing: bool,
+    width: f32,
 }
 
 pub fn intro() -> Box<Intro> {
@@ -170,6 +198,7 @@ pub fn intro() -> Box<Intro> {
         depth: Animation::new(0.0, 3.0),
         timeout: Animation::new(0.0, 1.0),
         showing: false,
+        width: 0.,
     })
 }
 

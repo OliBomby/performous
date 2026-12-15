@@ -6,6 +6,7 @@
 #include "performous-core/src/playback.rs.h"
 #include "performous-core/src/sing.rs.h"
 #include "performous-core/src/playlist.rs.h"
+#include "performous-core/src/menu.rs.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -490,4 +491,62 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 	viewer->enter(0, true, true);
 	viewer->draw(host);
 	EXPECT_THAT(host.log, ElementsAre("background", "next", "clear", "Songs"));
+}
+
+TEST(Launch, IntroUsesPreviousTitleWidthsAndDimsUnavailableSettings) {
+	struct Painter final : menus::IntroPainter {
+		float width = -1.0f;
+		bool rowActive = false;
+		unsigned pictures = 0, hints = 0, highlights = 0, values = 0;
+		void background(display::Matrix const&) override {}
+		void artwork(std::size_t) override { ++pictures; }
+		void comment(menus::IntroItem const&) override {}
+		void help() override { ++hints; }
+		void size_highlight(float w, float h) override {
+			width = w;
+			EXPECT_FLOAT_EQ(h, 0.038f);
+		}
+		bool adjustable(std::size_t binding) const override { return binding != 0; }
+		void begin_row(float) override {
+			EXPECT_FALSE(rowActive);
+			rowActive = true;
+		}
+		void highlight(float, float) override {
+			EXPECT_TRUE(rowActive);
+			++highlights;
+		}
+		float option(menus::IntroItem const& item, menus::Row const& row, float, float opacity) override {
+			EXPECT_TRUE(rowActive);
+			bool disabled = item.kind == menus::ItemKind::Setting && item.binding == 0;
+			EXPECT_FLOAT_EQ(opacity, disabled ? 0.5f : 1.0f);
+			return row.selected ? 0.1f : 0.3f;
+		}
+		void value(std::size_t binding, float x, float) override {
+			EXPECT_TRUE(rowActive);
+			EXPECT_EQ(binding, 0u);
+			EXPECT_FLOAT_EQ(x, -0.32f);
+			++values;
+		}
+		void end_row() noexcept override { rowActive = false; }
+	} painter;
+	auto intro = menus::intro();
+	settings::Menu section{};
+	section.items.push_back(rust::String("audio/backend"));
+	section.items.push_back(rust::String("game/language"));
+	intro->configure({}, {&section, 1});
+	intro->paint(painter, 0);
+	EXPECT_FLOAT_EQ(painter.width, 0.0f);
+	intro->handle(input::NavButton::DOWN);
+	intro->handle(input::NavButton::DOWN);
+	intro->handle(input::NavButton::START);
+	intro->paint(painter, 16);
+	EXPECT_FLOAT_EQ(painter.width, 0.36f);
+	intro->handle(input::NavButton::START);
+	intro->paint(painter, 32);
+	EXPECT_FLOAT_EQ(painter.width, 0.16f);
+	EXPECT_EQ(painter.pictures, 2u);
+	EXPECT_EQ(painter.hints, 2u);
+	EXPECT_EQ(painter.highlights, 3u);
+	EXPECT_EQ(painter.values, 1u);
+	EXPECT_FALSE(painter.rowActive);
 }

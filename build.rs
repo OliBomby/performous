@@ -38,6 +38,7 @@ fn main() {
     println!("cargo:rerun-if-changed=game/scorehost.hh");
     println!("cargo:rerun-if-changed=game/stagehost.hh");
     println!("cargo:rerun-if-changed=game/playlisthost.hh");
+    println!("cargo:rerun-if-changed=game/introhost.hh");
     println!("cargo:rerun-if-changed=game/instruments.hh");
     println!("cargo:rerun-if-changed=game/xmlcodec.hh");
     println!("cargo:rerun-if-changed=game/songview.hh");
