@@ -14,7 +14,8 @@ namespace {
 
 TEST(UnitTest_NoteGraphScalerFactory, dynamic) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(0)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(0);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_FALSE(scaler->is_fixed());
@@ -22,7 +23,8 @@ TEST(UnitTest_NoteGraphScalerFactory, dynamic) {
 
 TEST(UnitTest_NoteGraphScalerFactory, fixed) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(1)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(1);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_TRUE(scaler->is_fixed());
@@ -30,7 +32,8 @@ TEST(UnitTest_NoteGraphScalerFactory, fixed) {
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_1) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(2)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(2);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_TRUE(scaler->is_fixed());
@@ -38,7 +41,8 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_1) {
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_2) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(3)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(3);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_TRUE(scaler->is_fixed());
@@ -46,7 +50,8 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_2) {
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_3) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(4)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(4);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_TRUE(scaler->is_fixed());
@@ -54,7 +59,8 @@ TEST(UnitTest_NoteGraphScalerFactory, auto_3) {
 
 TEST(UnitTest_NoteGraphScalerFactory, auto_4) {
     auto vocal = charts::vocal_part("Songname", "Songname");
-    auto config = Config{ {"game/notegraphscalingmode", mode(5)} };
+    Config config;
+    config["game/notegraphscalingmode"] = mode(5);
     const auto scaler = notegraph::graph(vocal, config["game/notegraphscalingmode"].ui());
 
     EXPECT_TRUE(scaler->is_fixed());

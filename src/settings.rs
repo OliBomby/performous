@@ -6,6 +6,7 @@ mod item;
 mod language;
 mod live;
 mod pending;
+mod registry;
 use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
@@ -19,6 +20,7 @@ pub use live::{
     round_trip, svg_lod,
 };
 pub use pending::{PendingSave, pending_save};
+pub use registry::{Registry, registry};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -93,7 +95,7 @@ pub mod ffi {
         change: Change,
         last: u16,
     }
-    #[derive(Debug, Copy, Clone)]
+    #[derive(Debug, Copy, Clone, Default)]
     struct Bounds {
         minimum: f64,
         maximum: f64,
@@ -120,7 +122,7 @@ pub mod ffi {
         initialized: bool,
         id: i32,
     }
-    #[derive(Debug)]
+    #[derive(Debug, Default)]
     struct Item {
         name: String,
         kind: String,
@@ -168,6 +170,18 @@ pub mod ffi {
         #[namespace = "xml"]
         type Decoder = crate::xml::ffi::Decoder;
     }
+    // SAFETY: Saves run on the desktop thread. The adapter returns a live
+    // item for one edit and never keeps references to names. That edit ends
+    // before an audio restart or language change can access the registry.
+    unsafe extern "C++" {
+        include!("settingshost.hh");
+        type SaveHost;
+        fn setting(self: Pin<&mut SaveHost>, name: &str) -> Result<&mut Item>;
+        fn language(self: &SaveHost) -> Result<String>;
+        fn change_language(self: Pin<&mut SaveHost>, name: &str) -> Result<()>;
+        fn restart_audio(self: Pin<&mut SaveHost>) -> Result<()>;
+    }
+
     extern "Rust" {
         fn publish(name: &str, value: f64);
         fn music_volume(preview: bool) -> u32;
@@ -177,19 +191,18 @@ pub mod ffi {
         fn normalize_songs() -> bool;
         fn svg_lod() -> f32;
 
-        fn load_settings(decoder: &Decoder) -> Result<DocumentData>;
-        type PendingSave;
-        fn pending_save(system: bool) -> Box<PendingSave>;
-        fn add(
-            self: &mut PendingSave,
-            name: &str,
-            item: &mut Item,
-            language: &str,
-        ) -> Result<Effect>;
-        fn commit(self: &PendingSave, decoder: &Decoder) -> Result<bool>;
-        fn remove_override(self: &PendingSave) -> Result<()>;
+        type Registry;
+        fn registry() -> Box<Registry>;
+        fn load(self: &mut Registry, decoder: &Decoder) -> Result<()>;
+        fn menus(self: &Registry) -> &[Menu];
+        fn setting(self: &Registry, name: &str) -> SharedPtr<Item>;
+        fn store(
+            self: &Registry,
+            system: bool,
+            host: Pin<&mut SaveHost>,
+            decoder: &Decoder,
+        ) -> Result<()>;
         fn blank_item(kind: &str) -> Item;
-        fn item(entry: Entry) -> Item;
         fn change(self: &mut Item, direction: i32);
         #[cxx_name = "i"]
         fn integer(self: &Item) -> Result<i32>;
@@ -217,7 +230,6 @@ pub mod ffi {
         fn backend_label(self: &BackendChoice, index: i32, available: bool, name: &str) -> String;
         fn enum_name(self: &Item) -> &str;
         fn display(self: &Item) -> Result<DisplayValue>;
-        fn make_system(self: &mut Control);
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);

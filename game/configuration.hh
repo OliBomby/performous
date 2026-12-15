@@ -2,10 +2,15 @@
 
 #include "performous-core/src/settings.rs.h"
 
-#include <map>
+#include <utility>
 #include <string>
 
-using Config = std::map<std::string, settings::Item>;
+// The installed registry retains every binding for the desktop lifetime.
+struct Config {
+	rust::Box<settings::Registry> live = settings::registry();
+	settings::Item& operator[](rust::Str name) const { return *live->setting(name); }
+	void swap(Config& other) { std::swap(live, other.live); }
+};
 extern Config config;
 
 inline settings::Control& stringList(settings::Item& item) {
@@ -28,5 +33,3 @@ class Game;
 
 /** Write modified config options to user's or system-wide config XML **/
 void writeConfig(Game &game, bool system = false);
-
-extern rust::Vec<settings::Menu> configMenu;

@@ -134,7 +134,7 @@ void ScreenIntro::populateMenu() {
 		{translate_noop("Practice"), translate_noop("Check your skills or test the microphones.")},
 		{translate_noop("Configure"), translate_noop("Configure audio and game options.")},
 		{translate_noop("Quit"), translate_noop("Leave the game.")}
-	}}, {configMenu.data(), configMenu.size()});
+	}}, config.live->menus());
 	m_values.clear();
 	m_values.reserve(keys.size());
 	for (auto const& key: keys) m_values.push_back(&config[std::string(key)]);
