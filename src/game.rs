@@ -9,9 +9,11 @@ pub(crate) use frames::run;
 #[cxx::bridge(namespace = "desktop")]
 pub mod ffi {
     extern "C++" {
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Vertex = crate::textures::ffi::Vertex;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         include!("screen.hh");
         #[namespace = ""]
         type Screen;
@@ -163,30 +165,21 @@ pub mod ffi {
         Notifications,
     }
 
-    // SAFETY: The painter and panels belong to the display thread and
-    // are destroyed before their window. No borrowed text or geometry
-    // is retained by a draw callback.
-    unsafe extern "C++" {
-        include!("dialog.hh");
-        type BannerPainter;
-        type DialogView;
-        fn open(self: &BannerPainter) -> Result<UniquePtr<DialogView>>;
-        fn logo(self: Pin<&mut BannerPainter>, y: f32) -> Result<()>;
-        fn flash(self: Pin<&mut BannerPainter>, bytes: &[u8], alpha: f32) -> Result<()>;
-        fn progress(self: Pin<&mut BannerPainter>, vertices: &[Vertex], alpha: f32) -> Result<()>;
-        fn paint(self: Pin<&mut DialogView>, bytes: &[u8], layout: &DialogLayout) -> Result<()>;
-    }
-
     extern "Rust" {
         type Banners;
-        fn banners(painter: UniquePtr<BannerPainter>) -> Box<Banners>;
+        fn banners(painter: &Painter) -> Result<Box<Banners>>;
         fn show_logo(self: &mut Banners, show: bool);
         fn load_message(self: &mut Banners, message: &str, progress: f32);
         fn flash_message(self: &mut Banners, text: &[u8], fade_in: f32, hold: f32, fade_out: f32);
-        fn open_dialog(self: &mut Banners, text: &[u8]) -> Result<()>;
+        fn open_dialog(self: &mut Banners, painter: &Painter, text: &[u8]) -> Result<()>;
         fn close_dialog(self: &mut Banners) -> bool;
         fn dialog_open(self: &Banners) -> bool;
-        fn draw(self: &mut Banners, layer: Layer) -> Result<()>;
+        fn draw(
+            self: &mut Banners,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            layer: Layer,
+        ) -> Result<()>;
 
         type Desktop;
         fn desktop() -> Box<Desktop>;
@@ -635,7 +628,7 @@ mod tests {
     #[test]
     fn flash_logo_and_dialog_use_the_same_animation_clock() {
         WALL.set(0);
-        let mut game = banners(UniquePtr::null());
+        let mut game = banners::Overlay::new();
         game.flash(0.5, 0.5, 1.0);
         game.show_logo(true);
         game.dialog();
@@ -661,7 +654,7 @@ mod tests {
 
     #[test]
     fn progress_includes_both_endpoints_and_samples_are_registered() {
-        let mut game = banners(UniquePtr::null());
+        let mut game = banners::Overlay::new();
         assert_eq!(game.loading("Loading", 0.125), "Loading 13%");
         assert_eq!(game.loading_bar().count, 3);
         assert_eq!(game.loading_vertices().len(), 18);

@@ -201,6 +201,11 @@ pub mod ffi {
             image: &SharedPtr<Texture>,
             area: &Layout,
         ) -> Result<()>;
+        fn solid_triangles(
+            self: &Painter,
+            window: Pin<&mut Window>,
+            vertices: &[Vertex],
+        ) -> Result<()>;
         fn triangles(
             self: &Painter,
             window: Pin<&mut Window>,

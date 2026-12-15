@@ -126,7 +126,7 @@ public:
 			switch (op) {
 				case FrameOp::Draw:
 					window.blank();
-					window.render(gm, [this]{ gm.drawScreen(); });
+					window.render(gm, desktop::Layer::Screen);
 					break;
 				case FrameOp::Sync:
 					glFinish();

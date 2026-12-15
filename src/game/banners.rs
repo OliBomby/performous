@@ -1,6 +1,13 @@
 //! A dialog has its own slide clock. Flash text and the loading indicator
 //! share the fade clock and are painted underneath any open dialog.
-use super::{Animation, UniquePtr, ffi::*};
+use super::{Animation, ffi::*};
+use crate::{
+    graph::ffi::{Label, Texture},
+    textures::ffi::Vertex,
+    vocals::ffi::StarColor,
+};
+use cxx::SharedPtr;
+use std::pin::Pin;
 
 /// A replacement dialog starts its own slide once its assets have loaded.
 /// The separate desktop timeout still runs from the original dialog request.
@@ -58,12 +65,18 @@ impl Notification {
 struct Dialog {
     text: Vec<u8>,
     motion: Box<Notification>,
-    view: UniquePtr<DialogView>,
+    label: Label,
+    image: SharedPtr<Texture>,
 }
 
 pub struct Banners {
     panel: Option<Dialog>,
-    painter: UniquePtr<BannerPainter>,
+    brand: SharedPtr<Texture>,
+    message: Label,
+    overlay: Overlay,
+}
+
+pub(super) struct Overlay {
     text: Vec<u8>,
     progress: f32,
     markers: Vec<Vertex>,
@@ -74,22 +87,32 @@ pub struct Banners {
     dialog: Animation,
 }
 
-pub fn banners(painter: UniquePtr<BannerPainter>) -> Box<Banners> {
-    Box::new(Banners {
+pub fn banners(painter: &Painter) -> Result<Box<Banners>, cxx::Exception> {
+    let mut message = painter.themed("message_text.svg")?;
+    let brand = painter.image("logo.svg")?;
+    message.dimensions.centered(0., -0.05);
+    Ok(Box::new(Banners {
         panel: None,
-        painter,
-        text: Vec::new(),
-        progress: 0.0,
-        markers: Vec::with_capacity(21 * 6),
-        popup: Animation::new(0.0, 1.0),
-        fade_in: 0.0,
-        fade_out: 0.0,
-        logo: Animation::new(0.0, 0.5),
-        dialog: Animation::new(0.0, 1.0),
-    })
+        brand,
+        message,
+        overlay: Overlay::new(),
+    }))
 }
 
-impl Banners {
+impl Overlay {
+    pub(super) fn new() -> Self {
+        Self {
+            text: Vec::new(),
+            progress: 0.0,
+            markers: Vec::with_capacity(21 * 6),
+            popup: Animation::new(0.0, 1.0),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            logo: Animation::new(0.0, 0.5),
+            dialog: Animation::new(0.0, 1.0),
+        }
+    }
+
     pub fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
         self.text.clear();
         self.text.extend_from_slice(text);
@@ -99,51 +122,6 @@ impl Banners {
     pub fn load_message(&mut self, message: &str, progress: f32) {
         self.text = self.loading(message, progress).into_bytes();
         self.flash(0., 0.5, 0.2);
-    }
-
-    pub fn open_dialog(&mut self, text: &[u8]) -> Result<(), cxx::Exception> {
-        self.dialog();
-        let text = text.to_vec();
-        let view = self.painter.open()?;
-        self.panel = Some(Dialog {
-            text,
-            view,
-            motion: notification(),
-        });
-        Ok(())
-    }
-
-    pub fn close_dialog(&mut self) -> bool {
-        self.panel.take().is_some()
-    }
-
-    pub fn dialog_open(&self) -> bool {
-        self.panel.is_some()
-    }
-
-    pub fn draw(&mut self, layer: Layer) -> Result<(), cxx::Exception> {
-        if layer != Layer::Notifications {
-            let y = self.logo_y();
-            self.painter.pin_mut().logo(y)?;
-        }
-        let flash = self.message();
-        if flash.visible {
-            self.painter.pin_mut().flash(&self.text, flash.alpha)?;
-        }
-        if let Some(dialog) = &mut self.panel {
-            dialog
-                .view
-                .pin_mut()
-                .paint(&dialog.text, &dialog.motion.layout())?;
-            if self.dialog_expired() {
-                self.close_dialog();
-            }
-        }
-        if layer == Layer::Loading {
-            let alpha = self.loading_alpha();
-            self.painter.pin_mut().progress(&self.markers, alpha)?;
-        }
-        Ok(())
     }
 
     pub fn show_logo(&mut self, show: bool) {
@@ -234,14 +212,97 @@ impl Banners {
     }
 }
 
+impl Banners {
+    pub fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
+        self.overlay.flash_message(text, fade_in, hold, fade_out);
+    }
+
+    pub fn load_message(&mut self, message: &str, progress: f32) {
+        self.overlay.load_message(message, progress);
+    }
+
+    pub fn show_logo(&mut self, show: bool) {
+        self.overlay.show_logo(show);
+    }
+
+    pub fn open_dialog(&mut self, painter: &Painter, text: &[u8]) -> Result<(), cxx::Exception> {
+        self.overlay.dialog();
+        self.panel = Some(Dialog {
+            text: text.to_vec(),
+            image: painter.image("warning.svg")?,
+            label: painter.themed("dialog_txt.svg")?,
+            motion: notification(),
+        });
+        Ok(())
+    }
+
+    pub fn close_dialog(&mut self) -> bool {
+        self.panel.take().is_some()
+    }
+    pub fn dialog_open(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    pub fn draw(
+        &mut self,
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        layer: Layer,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if layer != Layer::Notifications {
+            let y = self.overlay.logo_y();
+            let mut area = painter.area(&self.brand);
+            area.fixed_height(0.1).left_at(-0.45).screen_top(y);
+            painter.image_at(window.as_mut(), &self.brand, &area)?;
+        }
+        let flash = self.overlay.message();
+        if flash.visible {
+            painter.alpha(window.as_mut(), flash.alpha, |window| {
+                self.message.draw_bytes(painter, window, &self.overlay.text)
+            })?;
+        }
+        if let Some(dialog) = &mut self.panel {
+            let layout = dialog.motion.layout();
+            let mut area = painter.area(&dialog.image);
+            area.fixed_height(layout.height)
+                .right_at(layout.right)
+                .screen_top(layout.top);
+            painter.image_at(window.as_mut(), &dialog.image, &area)?;
+            dialog
+                .label
+                .dimensions
+                .right_at(layout.text_right)
+                .screen_top(layout.text_top);
+            dialog
+                .label
+                .draw_bytes(painter, window.as_mut(), &dialog.text)?;
+            if self.overlay.dialog_expired() {
+                self.close_dialog();
+            }
+        }
+        if layer == Layer::Loading {
+            let color = StarColor {
+                r: 0.2,
+                g: 0.7,
+                b: 0.7,
+                a: self.overlay.loading_alpha(),
+            };
+            painter.tinted(window, color, |window| {
+                painter.solid_triangles(window, self.overlay.loading_vertices())
+            })?;
+        }
+        Ok(())
+    }
+}
+
 #[test]
 fn loading_replaces_flash_bytes_and_timing_without_altering_dialog_state() {
-    let mut hud = banners(cxx::UniquePtr::null());
+    let mut hud = Overlay::new();
     hud.flash_message(b"old\xff", 1., 2., 3.);
     assert_eq!(hud.text, b"old\xff");
     hud.load_message("Song", 0.125);
     assert_eq!(hud.text, b"Song 13%");
     assert_eq!(hud.fade_in, 0.);
     assert_eq!(hud.fade_out, f64::from(0.2f32));
-    assert!(!hud.close_dialog());
+    assert!(hud.dialog_expired());
 }

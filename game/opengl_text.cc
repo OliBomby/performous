@@ -89,10 +89,19 @@ void TextRenderer::place_image(Window& window, std::shared_ptr<Texture> const& i
 	set_area(image, area);
 	image->draw(window);
 }
+namespace {
+	void drawTriangles(rust::Slice<textures::Vertex const> vertices) {
+		if (vertices.size() > std::numeric_limits<GLsizei>::max()) throw std::out_of_range("Triangle count outside vertex buffer");
+		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
+	}
+}
+void TextRenderer::solid_triangles(Window& window, rust::Slice<textures::Vertex const> vertices) const {
+	UseShader shader(window.programs().color);
+	drawTriangles(vertices);
+}
 void TextRenderer::triangles(Window& window, Texture const& texture, rust::Slice<textures::Vertex const> vertices) const {
-	if (vertices.size() > std::numeric_limits<GLsizei>::max()) throw std::out_of_range("Triangle count outside vertex buffer");
 	UseTexture bind(window, texture);
-	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
+	drawTriangles(vertices);
 }
 void TextRenderer::image_at(Window& window, Texture const& image, textures::Layout const& area) const {
 	image.drawAt(window, area);

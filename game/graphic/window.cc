@@ -197,12 +197,12 @@ void Window::updateTransforms() {
 struct Window::Painter final: display::RenderTarget {
 	Window& window;
 	Game& game;
-	std::function<void()> const& draw;
+	desktop::Layer layer;
 	glutil::GLErrorChecker& glerror;
 	std::optional<UseTexture> texture;
 
-	Painter(Window& w, Game& g, std::function<void()> const& d, glutil::GLErrorChecker& e):
-	  window(w), game(g), draw(d), glerror(e) {}
+	Painter(Window& w, Game& g, desktop::Layer l, glutil::GLErrorChecker& e):
+	  window(w), game(g), layer(l), glerror(e) {}
 
 	void notice(rust::Str message) override { game.flashMessage(std::string(message)); }
 
@@ -214,7 +214,7 @@ struct Window::Painter final: display::RenderTarget {
 
 	void direct(bool split) override {
 		window.view(split);
-		draw();
+		game.drawScreen(layer);
 	}
 
 	void render_buffer() override {
@@ -227,7 +227,7 @@ struct Window::Painter final: display::RenderTarget {
 			float height = fbo.height() / 2;
 			glViewportIndexedf(1, 0, height, fbo.width(), height);
 			glViewportIndexedf(2, 0, 0, fbo.width(), height);
-			draw();
+			game.drawScreen(layer);
 		}
 		glerror.check("Render to FBO");
 	}
@@ -252,12 +252,12 @@ struct Window::Painter final: display::RenderTarget {
 	}
 };
 
-void Window::render(Game& game, std::function<void()> drawFunc) {
+void Window::render(Game& game, desktop::Layer layer) {
 	glutil::GLErrorChecker glerror("Window::render");
 	ViewTrans trans(*this);
 	bool requested = config["graphic/stereo3d"].b();
 	auto type = config["graphic/stereo3dtype"].ui();
-	Painter painter(*this, game, drawFunc, glerror);
+	Painter painter(*this, game, layer, glerror);
 	try {
 		display::render(painter, requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"),
 			type, m_system->fullscreen());

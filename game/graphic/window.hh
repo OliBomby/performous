@@ -4,9 +4,10 @@
 #include "glutil.hh"
 #include "performous-core/src/sdl.rs.h"
 
-#include <functional>
+#include <cstdint>
 #include <memory>
 
+namespace desktop { enum class Layer: std::uint8_t; }
 class FBO;
 class Game;
 
@@ -24,7 +25,7 @@ class Window {
 	void start();
 	void shutdown();
 
-	void render(Game &game, std::function<void (void)> drawFunc);
+	void render(Game& game, desktop::Layer layer);
 	/// clears window
 	void blank();
 	/// Initialize VAO and VBO.

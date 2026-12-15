@@ -7,7 +7,6 @@
 
 #include "opengl_text.hh"
 #include "graphic/window.hh"
-#include "dialog.hh"
 #include "performous-core/src/playlist.rs.h"
 #include "fbo.hh"
 #include "audio.hh"
@@ -24,7 +23,7 @@ class Game {
 	/// Prepare (slow loading operations) of the current screen for rendering
 	void prepareScreen();
 	/// Draws the current screen and possible transition effects
-	void drawScreen();
+	void drawScreen(desktop::Layer layer);
 	/// Reload OpenGL resources (after fullscreen toggle etc)
 	void reloadGL() { if (auto screen = getCurrentScreen()) screen->reloadGL(); }
 	/// Returns pointer to current Screen
@@ -46,8 +45,6 @@ class Game {
 	bool closeDialog();
 	/// Returns true if dialog is open
 	bool isDialogOpen() { return m_banners->dialog_open(); }
-	/// Draw dialogs & flash messages, called automatically by drawScreen
-	void drawNotifications();
 
 	/// Sets finished to true
 	void finished();

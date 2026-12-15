@@ -13,7 +13,7 @@
 
 Game::Game(Window& window):
   m_window(window),
-  m_banners(desktop::banners(makeBanners(window)))
+  m_banners(desktop::banners(TextRenderer{}))
 {
 	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
 }
@@ -36,22 +36,22 @@ void Game::prepareScreen() {
 	getCurrentScreen()->prepare();
 }
 
-void Game::drawScreen() {
-	getCurrentScreen()->draw();
-	m_banners->draw(desktop::Layer::Screen);
+void Game::drawScreen(desktop::Layer layer) {
+	if (layer == desktop::Layer::Screen) getCurrentScreen()->draw();
+	m_banners->draw(TextRenderer{}, m_window, layer);
 }
 
 void Game::loading(std::string const& message, float progress) {
 	m_banners->load_message(message, progress);
 	m_window.blank();
-	m_window.render(*this, [this] { m_banners->draw(desktop::Layer::Loading); });
+	m_window.render(*this, desktop::Layer::Loading);
 	m_window.swap();
 }
 
 void Game::fatalError(std::string const& message) {
 	dialog("FATAL ERROR\n\n" + message);
 	m_window.blank();
-	m_window.render(*this, [this] { drawNotifications(); });
+	m_window.render(*this, desktop::Layer::Notifications);
 	m_window.swap();
 	std::this_thread::sleep_for(4s);
 }
@@ -61,15 +61,11 @@ void Game::flashMessage(std::string const& message, float fadeIn, float hold, fl
 }
 
 void Game::dialog(std::string const& text) {
-	m_banners->open_dialog(assets::bytes(text));
+	m_banners->open_dialog(TextRenderer{}, assets::bytes(text));
 }
 
 bool Game::closeDialog() {
 	return m_banners->close_dialog();
-}
-
-void Game::drawNotifications() {
-	m_banners->draw(desktop::Layer::Notifications);
 }
 
 void Game::finished() {

@@ -34,7 +34,6 @@ fn main() {
     println!("cargo:rerun-if-changed=game/capture.hh");
     println!("cargo:rerun-if-changed=game/texturedecode.hh");
     println!("cargo:rerun-if-changed=game/framehost.hh");
-    println!("cargo:rerun-if-changed=game/dialog.hh");
     println!("cargo:rerun-if-changed=game/logplatform.hh");
     println!("cargo:rerun-if-changed=game/logplatform.cc");
     println!("cargo:rerun-if-changed=game/songloader.hh");
