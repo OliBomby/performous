@@ -1,4 +1,4 @@
-//! --songlist exports the artist-sorted rows supplied by the ICU adapter.
+//! --songlist writes a snapshot in artist order without moving its strings or cover paths.
 use super::{
     ffi::{CoverError, ExportSong},
     path,
@@ -32,17 +32,46 @@ fn element(out: &mut impl Write, indent: &str, name: &str, text: &str) -> io::Re
 }
 
 pub fn export_songs(folder: &[u8], songs: &[ExportSong]) -> io::Result<Vec<CoverError>> {
+    write_rows(folder, songs.iter().enumerate())
+}
+
+/// The native collator supplies a permutation of the snapshot. XML and
+/// cover numbers follow the output position. Diagnostics refer back to
+/// the original song in the snapshot, even for equal sort keys.
+pub fn export_ordered(
+    folder: &[u8],
+    songs: &[ExportSong],
+    order: &[usize],
+) -> io::Result<Vec<CoverError>> {
+    let mut seen = vec![false; songs.len()];
+    if order.len() != songs.len()
+        || order
+            .iter()
+            .any(|&i| i >= songs.len() || std::mem::replace(&mut seen[i], true))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid song list order",
+        ));
+    }
+    write_rows(folder, order.iter().map(|&i| (i, &songs[i])))
+}
+
+fn write_rows<'a>(
+    folder: &[u8],
+    songs: impl ExactSizeIterator<Item = (usize, &'a ExportSong)>,
+) -> io::Result<Vec<CoverError>> {
     let dir = path(folder)?;
     fs::create_dir_all(dir.join("covers"))?;
     let file = dir.join("songlist.xml");
     let mut errors = Vec::new();
     replace_file(&file, |out| {
         writeln!(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
-        if songs.is_empty() {
+        if songs.len() == 0 {
             return writeln!(out, "<songlist size=\"0\"/>");
         }
         writeln!(out, "<songlist size=\"{}\">", songs.len())?;
-        for (index, song) in songs.iter().enumerate() {
+        for (index, (source, song)) in songs.enumerate() {
             writeln!(out, "  <song num=\"{}\">\n    <collate>", index + 1)?;
             element(out, "      ", "artist", &song.artist_key)?;
             element(out, "      ", "title", &song.title_key)?;
@@ -54,7 +83,7 @@ pub fn export_songs(folder: &[u8], songs: &[ExportSong]) -> io::Result<Vec<Cover
                     Ok(Some(link)) => element(out, "    ", "cover", &link)?,
                     Ok(None) => {}
                     Err(e) => errors.push(CoverError {
-                        index,
+                        index: source,
                         message: e.to_string(),
                     }),
                 }

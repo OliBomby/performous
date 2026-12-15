@@ -11,7 +11,7 @@ pub use diagnostics::Adjustment;
 mod directory;
 mod export;
 pub use directory::directory;
-pub use export::export_songs;
+pub use export::{export_ordered, export_songs};
 mod media;
 mod scan;
 mod store;
@@ -282,7 +282,11 @@ pub mod ffi {
             folders: &mut Control,
             hidden: &mut bool,
         );
-        fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
+        fn export_ordered(
+            folder: &[u8],
+            songs: &[ExportSong],
+            order: &[usize],
+        ) -> Result<Vec<CoverError>>;
         fn empty_chart(random_index: i32) -> Chart;
         fn restore_chart(self: &Header, random_index: i32, locale: &ChartText) -> Result<Chart>;
         fn add_warning(self: &mut Chart, message: &str);

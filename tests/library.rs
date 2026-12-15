@@ -919,3 +919,29 @@ fn folder_picker_updates_live_paths_without_duplicating_or_removing_stale_rows()
     assert_eq!(list.text.len(), 1);
     assert!(!list.contains(path));
 }
+
+#[test]
+fn songlist_follows_the_collator_and_preserves_the_file_on_invalid_order() {
+    use performous_core::library::{export_ordered, ffi::ExportSong};
+    let root = Temp::new();
+    let folder = root.0.to_str().unwrap().as_bytes();
+    let songs = [
+        ExportSong {
+            title: "second".into(),
+            ..Default::default()
+        },
+        ExportSong {
+            title: "first".into(),
+            ..Default::default()
+        },
+    ];
+    let errors = export_ordered(folder, &songs, &[1, 0]).unwrap();
+    assert!(errors.is_empty());
+    let path = root.0.join("songlist.xml");
+    let xml = fs::read_to_string(&path).unwrap();
+    assert!(xml.find("<title>first").unwrap() < xml.find("<title>second").unwrap());
+    for order in [&[0, 3][..], &[0, 0], &[1]] {
+        assert!(export_ordered(folder, &songs, order).is_err());
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), xml);
+}

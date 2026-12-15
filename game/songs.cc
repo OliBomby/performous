@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 
 Songs::Songs(Database& database, std::string const& songlist)
@@ -229,34 +230,34 @@ void Songs::dumpSongs_internal() {
 	// The UI can replace the collator or update a song while the loader
 	// exports. Keep the sort and file I/O outside the browser lock.
 	std::vector<library::ExportSong> metadata;
-	std::vector<std::pair<icu::UnicodeString, std::size_t>> keys;
 	metadata.reserve(svec.size());
-	keys.reserve(svec.size());
 	auto lock = lockBrowser();
 	std::unique_ptr<icu::Collator> collator(UnicodeUtil::m_sortCollator->clone());
 	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
-	for (auto const& item: svec) {
-		auto const& song = item.song;
-		auto row = song->chart.export_row();
-		auto artist = icu::StringPiece(row.artist_key.data(), static_cast<std::int32_t>(row.artist_key.size()));
-		keys.emplace_back(icu::UnicodeString::fromUTF8(artist), metadata.size());
-		metadata.push_back(std::move(row));
-	}
+	for (auto const& item: svec) metadata.push_back(item.song->chart.export_row());
 	lock.unlock();
-	std::sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) {
+
+	// Both the text and collator now belong to this export. Convert keys
+	// outside the browser lock and keep the native ordering of equal keys.
+	std::vector<icu::UnicodeString> keys;
+	keys.reserve(metadata.size());
+	for (auto const& row: metadata) {
+		auto artist = icu::StringPiece(row.artist_key.data(), static_cast<std::int32_t>(row.artist_key.size()));
+		keys.push_back(icu::UnicodeString::fromUTF8(artist));
+	}
+	std::vector<std::size_t> order(metadata.size());
+	std::iota(order.begin(), order.end(), std::size_t{0});
+	std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
 		icu::ErrorCode error;
-		auto result = collator->compare(a.first, b.first, error);
+		auto result = collator->compare(keys[a], keys[b], error);
 		if (!error.isSuccess()) throw std::runtime_error("unicode/error: Sorting comparison error in CmpByField<std::string> ");
 		return result == UCOL_LESS;
 	});
-	std::vector<library::ExportSong> rows;
-	rows.reserve(keys.size());
-	for (auto const& key: keys) rows.push_back(std::move(metadata[key.second]));
-	auto errors = library::export_songs({reinterpret_cast<std::uint8_t const*>(m_songlist.data()), m_songlist.size()},
-		{rows.data(), rows.size()});
+	auto errors = library::export_ordered(assets::bytes(m_songlist),
+		{metadata.data(), metadata.size()}, {order.data(), order.size()});
 	for (auto const& error: errors) {
 		auto guard = lockBrowser();
-		auto const& song = *svec.at(keys.at(error.index).second).song;
+		auto const& song = *svec.at(error.index).song;
 		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
 			song.str(), song.folder(), std::string(error.message));
 	}
