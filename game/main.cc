@@ -17,7 +17,6 @@
 #include "webserver.hh"
 
 // Screens
-#include "screen_intro.hh"
 #include "screen_songs.hh"
 #include "screen_sing.hh"
 #include "menu.hh"
@@ -84,9 +83,9 @@ public:
 		using Kind = desktop::ScreenKind;
 		auto& audio = gm.getAudio();
 		switch (kind) {
-			case Kind::Intro: return std::make_unique<ScreenIntro>(gm, audio);
 			case Kind::Songs: return std::make_unique<ScreenSongs>(gm, audio, songs, database);
 			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, *backgrounds);
+			case Kind::Intro:
 			case Kind::Practice:
 			case Kind::AudioDevices:
 			case Kind::Paths:

@@ -6,8 +6,16 @@
 #include "i18n.hh"
 #include "opengl_text.hh"
 #include "songs.hh"
+#include <SDL_timer.h>
+#include <optional>
 
 #if 0 // Translation keys used in the Rust panels
+_("Perform") _("Start performing!")
+_("Practice") _("Check your skills or test the microphones.")
+_("Configure") _("Configure audio and game options.")
+_("Quit") _("Leave the game.")
+_("Ctrl + S to save, Ctrl + R to reset defaults")
+_("No playback devices could be used.\n") _("\nPlease configure some before playing.")
 _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults")
 _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details).")
 _("Hide hidden folders") _("Show hidden folders")
@@ -34,6 +42,19 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 		return {game.runtime(), game.controllers->router(), game.getAudio()};
 	}
 	void rescan() override { songs.reload(); }
+	desktop::Banners& banners() noexcept override { return game.banners(); }
+	devices::Session const& audio() const noexcept override { return game.getAudio(); }
+	std::uint32_t ticks() const noexcept override { return SDL_GetTicks(); }
+	rust::Vec<std::uint8_t> status_text() override {
+		rust::Vec<std::uint8_t> bytes;
+#ifdef USE_WEBSERVER
+		auto message = game.subscribeWebserverMessages();
+		auto text = std::string(_("Webserver active!\n connect to this computer\nusing: ")) + message;
+		bytes.reserve(text.size());
+		for (auto ch : text) bytes.push_back(ch);
+#endif
+		return bytes;
+	}
 
 	profiles::EntryHost& entry_host() noexcept override { return *this; }
 	profiles::EntryFrame entry_frame() override {
@@ -85,7 +106,9 @@ public:
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 	void draw() override {
-		try { view->draw(*this, TextRenderer{}, game.getWindow(), game.getAudio()); }
+		std::optional<glutil::GLErrorChecker> check;
+		if (view->is_intro()) check.emplace("ScreenIntro::draw()");
+		try { view->draw(*this, TextRenderer{}, game.getWindow()); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 };

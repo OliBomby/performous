@@ -118,14 +118,15 @@ impl Intro {
         Ok(())
     }
 
+    #[cfg(feature = "webserver")]
     pub fn draw_notice(
         &mut self,
         painter: &Painter,
         window: Pin<&mut Window>,
-        text: &cxx::CxxString,
+        text: &[u8],
     ) -> Result<()> {
         let theme = self.theme.as_mut().ok_or("Missing intro theme")?;
-        theme.notice.draw_bytes(painter, window, text.as_bytes())?;
+        theme.notice.draw_bytes(painter, window, text)?;
         Ok(())
     }
 

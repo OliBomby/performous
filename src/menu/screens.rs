@@ -1,9 +1,7 @@
-//! Practice, device, folder and player screens retain their own state
-//! between visits. A graphics reload must leave practice playback running.
+//! Each panel keeps its state between visits. Reloading graphics must
+//! preserve practice playback, the current intro menu and its notice timer.
 use super::{
-    ffi::{
-        Discovery, Labels, Navigation, Painter, PanelHost, ScreenInput, ScreenKind, Session, Window,
-    },
+    ffi::{Discovery, Labels, Navigation, Painter, PanelHost, ScreenInput, ScreenKind, Window},
     folders::{FolderPicker, folder_picker},
     paths_key,
 };
@@ -16,6 +14,7 @@ use crate::{
 use std::pin::Pin;
 
 pub enum PanelScreen {
+    Intro(Box<super::Intro>),
     Practice(Box<PracticePanel>),
     Audio(Box<DeviceScreen>),
     Folders(Box<FolderPicker>),
@@ -24,6 +23,7 @@ pub enum PanelScreen {
 
 pub fn panel_screen(kind: ScreenKind, painter: &Painter) -> AssetResult<Box<PanelScreen>> {
     Ok(Box::new(match kind {
+        ScreenKind::Intro => PanelScreen::Intro(super::intro()),
         ScreenKind::Practice => PanelScreen::Practice(practice_panel()),
         ScreenKind::AudioDevices => PanelScreen::Audio(device_screen(painter)?),
         ScreenKind::Players => PanelScreen::Players(PlayerScreen::new()),
@@ -33,6 +33,10 @@ pub fn panel_screen(kind: ScreenKind, painter: &Painter) -> AssetResult<Box<Pane
 }
 
 impl PanelScreen {
+    pub fn is_intro(&self) -> bool {
+        matches!(self, Self::Intro(_))
+    }
+
     pub fn enter(
         &mut self,
         mut host: Pin<&mut PanelHost>,
@@ -42,12 +46,30 @@ impl PanelScreen {
         reload: bool,
     ) -> AssetResult<()> {
         if reload {
+            if let Self::Intro(intro) = self {
+                return intro.reload(painter);
+            }
             if let Self::Practice(panel) = self {
                 return panel.reload(painter);
             }
             self.leave(host.as_mut())?;
         }
         match self {
+            Self::Intro(intro) => {
+                host.as_mut().banners().show_logo(true);
+                if intro.open(host.audio(), painter)? {
+                    let mut text = labels.translate(b"No playback devices could be used.\n")?;
+                    text.extend(labels.translate(b"\nPlease configure some before playing.")?);
+                    host.as_mut().banners().open_dialog(painter, &text)?;
+                }
+                intro.reload(painter)?;
+                intro.notice_access = painter
+                    .settings()
+                    .read("game/webserver_access", super::ffi::Item::count)?
+                    .into();
+                host.audio().output().trigger("notice.ogg".into());
+                Ok(())
+            }
             Self::Practice(panel) => {
                 let access = host.practice_access();
                 panel.start(access.audio, painter, access.router)
@@ -60,6 +82,7 @@ impl PanelScreen {
 
     pub fn leave(&mut self, host: Pin<&mut PanelHost>) -> AssetResult<()> {
         match self {
+            Self::Intro(intro) => intro.unbind(),
             Self::Practice(panel) => panel.leave(host.practice_access().router),
             Self::Players(players) => players.leave(host.entry_host())?,
             Self::Audio(screen) => screen.clear(),
@@ -73,6 +96,7 @@ impl PanelScreen {
 
     pub fn key(&mut self, host: Pin<&mut PanelHost>, event: &ScreenInput<'_>) -> AssetResult<()> {
         match self {
+            Self::Intro(intro) => intro.key(host.options(), event)?,
             Self::Players(players) => players.key(host.entry_host(), event)?,
             Self::Practice(_) => {}
             Self::Audio(screen) => screen.active().key(host.devices_panel(), event)?,
@@ -83,6 +107,7 @@ impl PanelScreen {
 
     pub fn navigate(&mut self, host: Pin<&mut PanelHost>, event: &Navigation) -> AssetResult<()> {
         match self {
+            Self::Intro(intro) => intro.dispatch(host.options(), event.button)?,
             Self::Practice(_) => {
                 let access = host.practice_access();
                 access
@@ -100,13 +125,26 @@ impl PanelScreen {
 
     pub fn draw(
         &mut self,
-        host: Pin<&mut PanelHost>,
+        mut host: Pin<&mut PanelHost>,
         painter: &Painter,
-        window: Pin<&mut Window>,
-        audio: &Session,
+        mut window: Pin<&mut Window>,
     ) -> AssetResult<()> {
         match self {
-            Self::Practice(panel) => panel.draw(audio.inputs(), window, painter),
+            Self::Intro(intro) => {
+                let ticks = host.ticks();
+                intro.paint(
+                    painter,
+                    window.as_mut(),
+                    host.as_mut().options().labels(),
+                    ticks,
+                )?;
+                #[cfg(feature = "webserver")]
+                if intro.notice(intro.notice_access) {
+                    intro.draw_notice(painter, window, &host.status_text()?)?;
+                }
+                Ok(())
+            }
+            Self::Practice(panel) => panel.draw(host.audio().inputs(), window, painter),
             Self::Players(players) => players.draw(host.entry_host(), painter, window),
             Self::Audio(screen) => screen.paint(painter, window),
             Self::Folders(picker) => picker.paint(painter, window),

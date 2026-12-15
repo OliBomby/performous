@@ -21,6 +21,8 @@ pub mod ffi {
         #[namespace = "desktop"]
         type Desktop = crate::game::Desktop;
         #[namespace = "desktop"]
+        type Banners = crate::game::Banners;
+        #[namespace = "desktop"]
         type ScreenKind = crate::game::ffi::ScreenKind;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
@@ -73,6 +75,11 @@ pub mod ffi {
         fn devices_panel(self: Pin<&mut PanelHost>) -> Pin<&mut Panel>;
         fn practice_access(self: Pin<&mut PanelHost>) -> PracticeAccess<'_>;
         fn rescan(self: Pin<&mut PanelHost>) -> Result<()>;
+        fn banners(self: Pin<&mut PanelHost>) -> &mut Banners;
+        fn audio(self: &PanelHost) -> &Session;
+        fn ticks(self: &PanelHost) -> u32;
+        #[cfg(feature = "webserver")]
+        fn status_text(self: Pin<&mut PanelHost>) -> Result<Vec<u8>>;
         type Preferences;
         fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
         fn labels(self: &Preferences) -> &Labels;
@@ -202,35 +209,15 @@ pub mod ffi {
             host: Pin<&mut PanelHost>,
             event: &Navigation,
         ) -> Result<()>;
+        fn is_intro(self: &PanelScreen) -> bool;
         fn draw(
             self: &mut PanelScreen,
             host: Pin<&mut PanelHost>,
             painter: &Painter,
             window: Pin<&mut Window>,
-            audio: &Session,
         ) -> Result<()>;
         fn intro() -> Box<Intro>;
-        fn open(self: &mut Intro, audio: &Session, painter: &Painter) -> Result<bool>;
-        fn reload(self: &mut Intro, painter: &Painter) -> Result<()>;
-        fn draw_notice(
-            self: &mut Intro,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            text: &CxxString,
-        ) -> Result<()>;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);
-        fn unbind(self: &mut Intro);
-        fn selected(self: &Intro) -> usize;
-        fn level(self: &Intro) -> u32;
-        fn paint(
-            self: &mut Intro,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            labels: &Labels,
-            ticks: u32,
-        ) -> Result<()>;
-        fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
-        fn notice(self: &mut Intro, access: u32) -> bool;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
         fn paths_key(host: Pin<&mut Preferences>, event: &ScreenInput) -> Result<()>;
         fn key(self: &Intro, host: Pin<&mut Preferences>, event: &ScreenInput) -> Result<()>;
@@ -269,6 +256,7 @@ pub struct Intro {
     depth: Animation,
     timeout: Animation,
     showing: bool,
+    notice_access: u32,
     width: f32,
 }
 
@@ -284,6 +272,7 @@ pub fn intro() -> Box<Intro> {
         depth: Animation::new(0.0, 3.0),
         timeout: Animation::new(0.0, 1.0),
         showing: false,
+        notice_access: 0,
         width: 0.,
     })
 }
