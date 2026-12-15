@@ -176,6 +176,11 @@ pub mod ffi {
     // owned by that row's live song and remain immutable during sorting.
     unsafe extern "C++" {
         include!("songview.hh");
+        // Resetting the search returns the live view under the same lock.
+        // Clone the chosen chart before the next host callback.
+        #[namespace = "playlist"]
+        type ScreenHost = crate::playlist::ffi::ScreenHost;
+        fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<&Browser>;
         type SongAccess;
         fn setting(self: Pin<&mut SongAccess>, key: &str) -> Result<&mut Item>;
         fn settings(self: &SongAccess) -> &Registry;

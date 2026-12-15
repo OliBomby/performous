@@ -130,9 +130,6 @@ pub mod ffi {
         fn translate(self: &ScreenHost, key: &str) -> Result<String>;
         fn pause(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn has_stage(self: &ScreenHost) -> Result<bool>;
-        fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
-        fn random_index(self: &ScreenHost) -> u32;
-        fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Chart>>;
         fn playing(self: Pin<&mut ScreenHost>) -> &mut NowPlaying;
         fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
     }

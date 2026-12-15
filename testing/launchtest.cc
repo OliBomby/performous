@@ -8,6 +8,7 @@
 #include "performous-core/src/playback.rs.h"
 #include "performous-core/src/sing.rs.h"
 #include "performous-core/src/playlist.rs.h"
+#include "performous-core/src/browser.rs.h"
 #include "performous-core/src/menu.rs.h"
 #include "performous-core/src/devices.rs.h"
 #include <algorithm>
@@ -670,9 +671,8 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
 		void pause() override { log.emplace_back("pause"); }
 		bool has_stage() const override { return true; }
-		std::size_t reset_filter() override { log.emplace_back("clear"); return 0; }
-		std::uint32_t random_index() const noexcept override { return 0; }
-		std::shared_ptr<Song> pick(std::size_t) const override { return {}; }
+		rust::Box<browser::Browser> list = browser::new_browser(0);
+		browser::Browser const& reset_filter() override { log.emplace_back("clear"); return *list; }
 		rust::Box<playlist::NowPlaying> selected = playlist::now_playing();
 		playlist::NowPlaying& playing() noexcept override { log.emplace_back("song"); return *selected; }
 		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }

@@ -10,7 +10,6 @@
 #include "performous-core/src/browser.rs.h"
 #include "webcam.hh"
 #include "performous-core/src/playlist.rs.h"
-#include <cstdlib>
 #include <SDL_timer.h>
 #include <optional>
 
@@ -127,12 +126,10 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
 	bool has_stage() const override { return game.runtime().has_stage(); }
-	std::size_t reset_filter() override {
+	browser::Browser const& reset_filter() override {
 		songs.setFilter("");
-		return songs.size();
+		return songs.view();
 	}
-	std::uint32_t random_index() const noexcept override { return std::rand(); }
-	SongPtr pick(std::size_t index) const override { return songs[index]; }
 	playlist::NowPlaying& playing() noexcept override { return game.playing(); }
 
 	profiles::EntryHost& entry_host() noexcept override { return *this; }

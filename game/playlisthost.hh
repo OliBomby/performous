@@ -6,6 +6,7 @@
 #include <memory>
 #include <random>
 
+namespace browser { struct Browser; }
 namespace settings { struct Registry; }
 namespace playlist {
 	// Keep the platform's shuffle algorithm and random engine. Rust lends
@@ -33,9 +34,7 @@ namespace playlist {
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual void pause() = 0;
 		virtual bool has_stage() const = 0;
-		virtual std::size_t reset_filter() = 0;
-		virtual std::uint32_t random_index() const noexcept = 0;
-		virtual std::shared_ptr<Song> pick(std::size_t) const = 0;
+		virtual browser::Browser const& reset_filter() = 0;
 		virtual NowPlaying& playing() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
 	};

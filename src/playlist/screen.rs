@@ -50,12 +50,12 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
     }
     let mut next = host.queue().take(0);
     if next.is_null() {
-        let count = host.as_mut().reset_filter()?;
-        if count == 0 {
+        let songs = host.as_mut().reset_filter()?;
+        let Some(song) = songs.playlist_song(crate::platform::random::index) else {
             host.activate("Songs")?;
             return Ok(false);
-        }
-        next = host.pick(host.random_index() as usize % count)?;
+        };
+        next = song;
     }
     host.as_mut().playing().select_song(next);
     host.activate("Sing")?;

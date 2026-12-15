@@ -36,6 +36,17 @@ impl Browser {
             .map(|live| &live.song)
     }
 
+    pub(crate) fn playlist_song(
+        &self,
+        draw: impl FnOnce() -> i32,
+    ) -> Option<cxx::SharedPtr<Chart>> {
+        let count = self.visible.len();
+        if count == 0 {
+            return None;
+        }
+        self.song_at(draw() as usize % count).cloned()
+    }
+
     pub fn selected(&self) -> cxx::SharedPtr<Chart> {
         self.selection()
             .cloned()
@@ -291,6 +302,25 @@ mod tests {
         ] {
             assert_eq!(order.tag(&chart), text.as_bytes());
         }
+    }
+
+    #[test]
+    fn playlist_draw_uses_visible_order_and_skips_random_on_empty_lists() {
+        let mut browser = new_browser(0);
+        assert!(
+            browser
+                .playlist_song(|| panic!("unexpected draw"))
+                .is_none()
+        );
+        for index in 0..4 {
+            browser.rows.push(Live {
+                song: cxx::SharedPtr::new(empty_chart(index)),
+            });
+        }
+        browser.visible = vec![3, 0, 2];
+        assert_eq!(browser.playlist_song(|| 7).unwrap().random_index, 0);
+        assert_eq!(browser.playlist_song(|| 3).unwrap().random_index, 3);
+        assert_eq!(browser.playlist_song(|| 5).unwrap().random_index, 2);
     }
 
     #[test]
