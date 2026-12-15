@@ -83,10 +83,10 @@ bool Database::reachedHiscore(SongPtr const& s) const {
 	}
 }
 
-std::string Database::scorePanel(SongPtr const& song, std::string const& dateFormat) const {
+rust::String Database::scorePanel(SongPtr const& song, std::string const& dateFormat) const {
 	auto id = m_songs.lookup(song);
 	if (!id) return {};
-	return std::string(m_book->panel(*id, level(), dateFormat, profiles::resources()));
+	return m_book->panel(*id, level(), dateFormat, profiles::resources());
 }
 
 unsigned Database::getHiscore(SongPtr const& s) const {

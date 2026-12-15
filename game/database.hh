@@ -37,7 +37,7 @@ public: // methods for database management
 	void setBroken(SongPtr const& song, bool broken) { m_songs.setBroken(song, broken); }
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);
 	bool reachedHiscore(SongPtr const& song) const;
-	std::string scorePanel(SongPtr const& song, std::string const& dateFormat) const;
+	rust::String scorePanel(SongPtr const& song, std::string const& dateFormat) const;
 	unsigned getHiscore(SongPtr const& song) const;
 	std::size_t scoreCount(SongPtr const& song) const;
 

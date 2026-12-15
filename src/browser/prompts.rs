@@ -14,6 +14,8 @@ pub struct Screen {
     pub jukebox: bool,
     pub(super) search: String,
     labels: Labels,
+    title: String,
+    scores: String,
     sort: [String; 11],
     filter: [String; 7],
 }
@@ -85,6 +87,41 @@ impl Screen {
         &self.search
     }
 
+    pub fn present_song(&mut self, chart: &super::Chart, scores: String) {
+        let info = &chart.info;
+        self.title.clear();
+        if self.jukebox {
+            self.title.push_str(&info.title);
+            self.title.push('\n');
+            self.title.push_str(&info.artist);
+        } else {
+            self.title.push_str(&info.artist);
+            self.title.push_str(": ");
+            self.title.push_str(&info.title);
+        }
+        self.scores = scores;
+    }
+
+    pub fn present_empty(&mut self, kind: u16) {
+        let mut title = std::mem::take(&mut self.title);
+        title.clear();
+        title.push_str(self.empty_message(kind));
+        self.title = title;
+        self.scores.clear();
+    }
+
+    pub fn caption(&self) -> &[u8] {
+        self.title.as_bytes()
+    }
+
+    pub fn score_text(&self) -> &[u8] {
+        self.scores.as_bytes()
+    }
+
+    pub fn order_text(&self, empty: bool, kind: u16, order: u16, playlist_empty: bool) -> &[u8] {
+        self.prompt(empty, kind, order, playlist_empty).as_bytes()
+    }
+
     pub fn empty_message(&self, kind: u16) -> &str {
         if !self.search.is_empty() {
             &self.labels.no_search
@@ -113,4 +150,25 @@ impl Screen {
             _ => "",
         }
     }
+}
+
+#[test]
+fn the_browser_and_jukebox_use_different_caption_order_and_clear_scores() {
+    let mut screen = screen();
+    screen.enter(Labels {
+        no_filter: "No tracks".into(),
+        ..Default::default()
+    });
+    let mut chart = crate::library::empty_chart(0);
+    chart.info.artist = "Écho".into();
+    chart.info.title = "星".into();
+    screen.present_song(&chart, "1. Ada".into());
+    assert_eq!(screen.caption(), "Écho: 星".as_bytes());
+    assert_eq!(screen.score_text(), b"1. Ada");
+    screen.present_empty(1);
+    assert_eq!(screen.caption(), b"No tracks");
+    assert!(screen.score_text().is_empty());
+    screen.jukebox = true;
+    screen.present_song(&chart, String::new());
+    assert_eq!(screen.caption(), "星\nÉcho".as_bytes());
 }

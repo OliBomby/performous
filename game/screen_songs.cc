@@ -155,11 +155,10 @@ void ScreenSongs::drawJukebox() {
 		if (!song.chart.cover.bytes.empty()) cover = &m_covers.load(song.chart.cover);
 		if (cover && !cover->empty()) {
 			Texture& s = *cover;
-			s.dimensions.left_at(theme->song.dimensions.left()).top_at(theme->song.dimensions.bottom_edge(virtH()) + 0.05f).fit_inside(0.15f, 0.15f);
+			browser::jukebox_cover(s.dimensions, theme->song.dimensions, virtH());
 			s.draw(window);
 		}
-		// Format && draw the song information text
-		theme->song.draw(window, fmt::format("{}\n{}", song.chart.info.title, song.chart.info.artist));
+		theme->song.drawBytes(window, m_picker->caption());
 	}
 }
 
@@ -192,24 +191,22 @@ void ScreenSongs::draw() {
 	update();
 	drawMultimedia();
 
-	std::string songText, hiscore;
 	if (m_songs.empty()) {
-		songText = std::string(m_picker->empty_message(m_songs.typeNum()));
+		m_picker->present_empty(m_songs.typeNum());
 	} else {
 		Song& song = m_songs.current();
-		songText = fmt::format("{}: {}", song.chart.info.artist, song.chart.info.title);
-		hiscore = m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so());
+		m_picker->present_song(song.chart, m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so()));
 	}
 
 	if (m_picker->jukebox()) drawJukebox();
 	else {
 		auto& window = getGame().getWindow();
 		// Draw song and order texts
-		theme->song.draw(window, songText);
+		theme->song.drawBytes(window, m_picker->caption());
 		bool playlistEmpty = m_picker->menu() == 0 && getGame().getCurrentPlayList().isEmpty();
-		theme->order.draw(window, std::string(m_picker->prompt(m_songs.empty(), m_songs.typeNum(), m_songs.sortNum(), playlistEmpty)));
-		drawInstruments(textures::layout(1.0f).fixed_height(0.09f).right_at(0.45f).screen_top(0.02f));
-		theme->hiscores.draw(window, hiscore);
+		theme->order.drawBytes(window, m_picker->order_text(m_songs.empty(), m_songs.typeNum(), m_songs.sortNum(), playlistEmpty));
+		drawInstruments();
+		theme->hiscores.drawBytes(window, m_picker->score_text());
 	}
 	// Menus on top of everything
 	if (m_picker->popup_open()) {
@@ -258,10 +255,10 @@ void ScreenSongs::drawCovers() {
 	}
 }
 
-void ScreenSongs::drawInstruments(textures::Layout const& dim) {
+void ScreenSongs::drawInstruments() {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
-	m_picker->prepare_icons(song->chart, dim.left(), dim.width, dim.top(virtH()), dim.bottom_edge(virtH()));
+	m_picker->prepare_instruments(song->chart, virtH());
 	auto vertices = m_picker->icon_vertices();
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
 	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));

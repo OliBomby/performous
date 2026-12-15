@@ -35,7 +35,26 @@ pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter:
     (1.0 + (PI * phase).cos().abs().powf(10.0)) as f32
 }
 
+pub fn jukebox_cover(cover: &mut super::ffi::Layout, label: &super::ffi::Layout, height: f32) {
+    cover
+        .left_at(label.left())
+        .top_at(label.bottom_edge(height) + 0.05)
+        .fit_inside(0.15, 0.15);
+}
+
 impl Screen {
+    pub fn prepare_instruments(&mut self, chart: &Chart, height: f32) {
+        let mut area = crate::textures::layout(1.);
+        area.fixed_height(0.09).right_at(0.45).screen_top(0.02);
+        self.prepare_icons(
+            chart,
+            area.left(),
+            area.width,
+            area.top(height),
+            area.bottom_edge(height),
+        );
+    }
+
     pub fn prepare_icons(&mut self, chart: &Chart, x: f32, width: f32, top: f32, bottom: f32) {
         let icons = icons(chart, x, width);
         self.sprites.clear();

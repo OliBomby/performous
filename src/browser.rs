@@ -7,7 +7,7 @@ mod prompts;
 mod view;
 use crate::animation::Animation;
 use ffi::{Chart, Key, Order};
-pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
+pub use layout::{covers, icons, jukebox_cover, jukebox_title, pulse, queued_cover};
 pub use preview::{Artwork, artwork, background, cover_art, poll_library};
 pub use prompts::{Screen, screen};
 use std::cmp::Reverse;
@@ -98,6 +98,8 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
         include!("performous-core/src/playback.rs.h");
         #[namespace = "playback"]
         type Output = crate::playback::Output;
@@ -219,8 +221,17 @@ pub mod ffi {
         fn popup_open(self: &Screen) -> bool;
         fn popup_index(self: &Screen) -> usize;
         fn playlist_titles(self: &Screen) -> &[String];
-        fn empty_message(self: &Screen, kind: u16) -> &str;
-        fn prompt(self: &Screen, empty: bool, kind: u16, order: u16, playlist_empty: bool) -> &str;
+        fn present_song(self: &mut Screen, chart: &Chart, scores: String);
+        fn present_empty(self: &mut Screen, kind: u16);
+        fn caption(self: &Screen) -> &[u8];
+        fn score_text(self: &Screen) -> &[u8];
+        fn order_text(
+            self: &Screen,
+            empty: bool,
+            kind: u16,
+            order: u16,
+            playlist_empty: bool,
+        ) -> &[u8];
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
@@ -236,15 +247,9 @@ pub mod ffi {
         fn cover_art(chart: &Chart) -> CoverArt;
         fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
         fn queued_cover(index: usize, count: usize) -> Cover;
-        fn prepare_icons(
-            self: &mut Screen,
-            chart: &Chart,
-            x: f32,
-            width: f32,
-            top: f32,
-            bottom: f32,
-        );
+        fn prepare_instruments(self: &mut Screen, chart: &Chart, height: f32);
         fn icon_vertices(self: &Screen) -> &[Vertex];
+        fn jukebox_cover(cover: &mut Layout, label: &Layout, height: f32);
         fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
 
         type Browser;
