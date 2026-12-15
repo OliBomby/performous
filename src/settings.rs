@@ -179,7 +179,8 @@ pub mod ffi {
             item: &mut Item,
             language: &str,
         ) -> Result<Effect>;
-        fn write(self: &PendingSave, path: &[u8]) -> Result<bool>;
+        fn commit(self: &PendingSave, decoder: &Decoder) -> Result<bool>;
+        fn remove_override(self: &PendingSave) -> Result<()>;
         fn blank_item(kind: &str) -> Item;
         fn item(entry: Entry) -> Item;
         fn change(self: &mut Item, direction: i32);
@@ -219,6 +220,14 @@ pub fn settings() -> Box<Settings> {
     Box::default()
 }
 
+fn config_file(
+    paths: &crate::assets::ffi::SystemPaths,
+    system: bool,
+) -> io::Result<std::path::PathBuf> {
+    let dir = if system { &paths.system } else { &paths.config };
+    Ok(crate::library::native_path(&dir.bytes)?.join("config.xml"))
+}
+
 fn load_settings(decoder: &Decoder) -> Result<DocumentData, String> {
     use crate::logging::{
         ffi::{Level, System},
@@ -226,14 +235,15 @@ fn load_settings(decoder: &Decoder) -> Result<DocumentData, String> {
     };
     let paths = crate::assets::locations();
     let mut loader = Settings::default();
-    for (root, name, layer) in [
-        (&paths.share, "config/schema.xml", Layer::Schema),
-        (&paths.system, "config.xml", Layer::System),
-        (&paths.config, "config.xml", Layer::User),
+    for (file, layer) in [
+        (
+            crate::library::native_path(&paths.share.bytes).map(|p| p.join("config/schema.xml")),
+            Layer::Schema,
+        ),
+        (config_file(paths, true), Layer::System),
+        (config_file(paths, false), Layer::User),
     ] {
-        let path = crate::library::native_path(&root.bytes)
-            .map_err(|e| e.to_string())?
-            .join(name);
+        let path = file.map_err(|e| e.to_string())?;
         if let Some(warnings) =
             decoder.load_layer(&path, System::CONFIG, |xml| loader.apply(xml, layer))?
         {

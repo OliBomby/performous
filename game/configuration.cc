@@ -59,27 +59,13 @@ void writeConfig(Game& game, bool system) {
 			TranslationEngine::setLanguage(item.getEnumName(), true);
 		}
 	}
-	auto userConfFile = PathCache::getConfigDir() / "config.xml";
-	auto conf = system ? PathCache::getSysConfigDir() / "config.xml" : userConfFile;
 	try {
-		auto path = conf.u8string();
-		if (pending->write({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()})) {
-			SpdLogger::notice(LogSystem::CONFIG, "Configuration saved to file.");
-			SpdLogger::info(LogSystem::CONFIG, "Configuration file path={}.", conf);
-		}
-		else {
-			SpdLogger::notice(LogSystem::CONFIG, "Using default settings, no configuration file needed.");
-		}
+		if (!pending->commit(IcuXmlDecoder{})) return;
+		for (auto& elem: config) elem.second.makeSystem();
+		pending->remove_override();
+	} catch (rust::Error const& e) {
+		throw std::runtime_error(e.what());
 	}
-	catch (...) {
-		SpdLogger::error(LogSystem::CONFIG, "Configuration failed to save to path={}", conf);
-		throw std::runtime_error("Unable to save " + conf.string());
-	}
-	if (!system) return;
-	// Tell the items that we have changed the system default
-	for (auto& elem : config) elem.second.makeSystem();
-	// User config is no longer needed
-	if (exists(userConfFile)) remove(userConfFile);
 }
 
 rust::Vec<settings::Menu> configMenu;
