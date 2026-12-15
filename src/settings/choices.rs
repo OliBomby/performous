@@ -54,6 +54,12 @@ impl Item {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) struct BackendChoice {
+    initialized: bool,
+    id: i32,
+}
+
 impl BackendChoice {
     // At startup the configuration holds the numeric PortAudio type.
     // Once the menu has selected a label, its value is a menu index.

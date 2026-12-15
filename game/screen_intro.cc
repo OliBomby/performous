@@ -49,19 +49,9 @@ void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
 _("Ctrl + S to save, Ctrl + R to reset defaults")
 #endif
 
-struct ScreenIntro::Labels final: menus::IntroLabels {
-	rust::Vec<std::uint8_t> formatted(settings::Item const& item) const override {
-		auto value = _(displayValue(item));
-		rust::Vec<std::uint8_t> bytes;
-		bytes.reserve(value.size());
-		for (auto c: value) bytes.push_back(static_cast<std::uint8_t>(c));
-		return bytes;
-	}
-};
-
 void ScreenIntro::draw() {
 	glutil::GLErrorChecker glerror("ScreenIntro::draw()");
-	try { m_intro->paint(TextRenderer{}, getGame().getWindow(), *theme, Labels{}, SDL_GetTicks()); }
+	try { m_intro->paint(TextRenderer{}, getGame().getWindow(), *theme, configLabels(), SDL_GetTicks()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	draw_webserverNotice();
 }

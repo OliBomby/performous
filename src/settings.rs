@@ -3,6 +3,7 @@ mod access;
 mod choices;
 mod control;
 mod item;
+mod labels;
 mod language;
 mod live;
 mod pending;
@@ -118,9 +119,10 @@ pub mod ffi {
         selection: u16,
     }
     #[derive(Debug, Default)]
-    struct BackendChoice {
-        initialized: bool,
-        id: i32,
+    struct BackendName {
+        index: i32,
+        available: bool,
+        name: String,
     }
     #[derive(Debug, Default)]
     struct Item {
@@ -170,11 +172,19 @@ pub mod ffi {
         #[namespace = "xml"]
         type Decoder = crate::xml::ffi::Decoder;
     }
+    // SAFETY: Translations and device names are copied into owned values
+    // before returning. The adapter does not retain the supplied key.
+    unsafe extern "C++" {
+        include!("settingshost.hh");
+        type Labels;
+        fn translate(self: &Labels, key: &[u8]) -> Result<Vec<u8>>;
+        fn item_count(self: &Labels, count: usize) -> Result<String>;
+        fn backend(self: &Labels, id: i32) -> Result<BackendName>;
+    }
     // SAFETY: Saves run on the desktop thread. The adapter returns a live
     // item for one edit and never keeps references to names. That edit ends
     // before an audio restart or language change can access the registry.
     unsafe extern "C++" {
-        include!("settingshost.hh");
         type SaveHost;
         fn setting(self: Pin<&mut SaveHost>, name: &str) -> Result<&mut Item>;
         fn language(self: &SaveHost) -> Result<String>;
@@ -227,10 +237,8 @@ pub mod ffi {
         fn install_languages(self: &mut Item, languages: &[Language]) -> Result<()>;
         fn add_backends(self: &mut Item, names: &[String]);
         fn select_initial(self: &mut Item, label: &str) -> Result<()>;
-        fn resolve(self: &mut BackendChoice, item: &Item) -> Result<i32>;
-        fn backend_label(self: &BackendChoice, index: i32, available: bool, name: &str) -> String;
         fn enum_name(self: &Item) -> &str;
-        fn display(self: &Item) -> Result<DisplayValue>;
+        fn label(self: &Item, labels: &Labels) -> Result<Vec<u8>>;
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);

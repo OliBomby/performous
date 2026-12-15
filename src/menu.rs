@@ -28,6 +28,8 @@ pub mod ffi {
         #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
+        type Labels = crate::settings::ffi::Labels;
+        #[namespace = "settings"]
         type Registry = crate::settings::Registry;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
@@ -38,17 +40,10 @@ pub mod ffi {
         type Window = crate::graph::ffi::Window;
     }
 
-    // SAFETY: The formatter only borrows a setting for the duration
-    // of the call and returns owned bytes, including native filenames.
-    unsafe extern "C++" {
-        include!("introhost.hh");
-        type IntroLabels;
-        fn formatted(self: &IntroLabels, item: &Item) -> Result<Vec<u8>>;
-    }
-
     // SAFETY: A binding addresses one live configuration item. Its
     // mutable borrow ends before any operation that can reload settings.
     unsafe extern "C++" {
+        include!("introhost.hh");
         type Preferences;
         fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
         fn display(self: &Preferences, binding: &str) -> Result<String>;
@@ -220,7 +215,7 @@ pub mod ffi {
             painter: &Painter,
             window: Pin<&mut Window>,
             theme: &mut IntroTheme,
-            labels: &IntroLabels,
+            labels: &Labels,
             ticks: u32,
         ) -> Result<()>;
         fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;

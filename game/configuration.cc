@@ -11,34 +11,41 @@
 #include <stdexcept>
 #include <string>
 
-namespace {
-	rust::String backendLabel(settings::Item const& item) {
-		static settings::BackendChoice choice{};
-		auto id = choice.resolve(item);
-		int index = portaudio::apis().lookup(id).index;
-		auto info = index >= 0 ? Pa_GetHostApiInfo(index) : nullptr;
-		return choice.backend_label(index, info != nullptr, info ? info->name : "");
-	}
-}
+#if 0 // Translation keys selected by the Rust settings formatter.
+_("Enabled") _("Disabled")
+#endif
 
 Config config;
 
-std::string displayValue(settings::Item const& item) {
-	if (item.name == "audio/backend") return std::string(backendLabel(item));
-	using settings::DisplayMode;
-	try {
-		auto display = item.display();
-		switch (display.mode) {
-			case DisplayMode::Enabled: return _("Enabled");
-			case DisplayMode::Disabled: return _("Disabled");
-			case DisplayMode::Count: return fmt::format(_("{:d} items"), item.value.text.size());
-			case DisplayMode::Number: return std::string(display.bytes.begin(), display.bytes.end()) + _(std::string(item.unit));
-			case DisplayMode::Literal: return {display.bytes.begin(), display.bytes.end()};
+settings::Labels const& configLabels() {
+	struct Host final : settings::Labels {
+		rust::Vec<std::uint8_t> translate(rust::Slice<std::uint8_t const> key) const override {
+			auto value = _(nativeText(key));
+			rust::Vec<std::uint8_t> bytes;
+			bytes.reserve(value.size());
+			for (auto c: value) bytes.push_back(static_cast<std::uint8_t>(c));
+			return bytes;
 		}
+		rust::String item_count(std::size_t count) const override {
+			return fmt::format(_("{:d} items"), count);
+		}
+		settings::BackendName backend(std::int32_t id) const override {
+			int index = portaudio::apis().lookup(id).index;
+			auto info = index >= 0 ? Pa_GetHostApiInfo(index) : nullptr;
+			return {index, info != nullptr, info ? info->name : ""};
+		}
+	};
+	static Host const host;
+	return host;
+}
+
+std::string displayValue(settings::Item const& item) {
+	try {
+		auto bytes = item.label(configLabels());
+		return {bytes.begin(), bytes.end()};
 	} catch (rust::Error const& e) {
 		throw std::logic_error(e.what());
 	}
-	throw std::logic_error("Invalid config display mode");
 }
 
 void writeConfig(Game& game, bool system) {

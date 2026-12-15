@@ -19,7 +19,6 @@ class ScreenIntro : public Screen {
 	void draw();
 
   private:
-	struct Labels;
 	void draw_webserverNotice();
 	void populateMenu();
 

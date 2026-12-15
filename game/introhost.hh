@@ -6,13 +6,6 @@
 #include <cstdint>
 
 namespace settings { struct Item; }
-namespace menus {
-	struct IntroLabels {
-		virtual ~IntroLabels() = default;
-		virtual rust::Vec<std::uint8_t> formatted(settings::Item const&) const = 0;
-	};
-}
-
 namespace settings { struct Control; }
 namespace menus {
 	struct Location;

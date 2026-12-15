@@ -213,6 +213,18 @@ impl Overlay {
 }
 
 impl Banners {
+    pub fn flash_option(&mut self, item: &Item, labels: &Labels) -> Result<(), String> {
+        let value = item.label(labels)?;
+        self.overlay.text.clear();
+        self.overlay
+            .text
+            .extend_from_slice(item.short_desc.as_bytes());
+        self.overlay.text.extend_from_slice(b": ");
+        self.overlay.text.extend_from_slice(&value);
+        self.overlay.flash(0.5, 1.5, 1.);
+        Ok(())
+    }
+
     pub fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
         self.overlay.flash_message(text, fade_in, hold, fade_out);
     }

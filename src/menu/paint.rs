@@ -74,7 +74,7 @@ impl Intro {
     }
 }
 
-use super::ffi::{IntroLabels, IntroTheme, Painter, Window};
+use super::ffi::{IntroTheme, Labels, Painter, Window};
 use crate::{
     display::{self, ffi::Layer},
     graph::ffi::Texture,
@@ -86,7 +86,7 @@ use std::pin::Pin;
 struct MenuView<'a> {
     painter: &'a Painter,
     window: Pin<&'a mut Window>,
-    labels: &'a IntroLabels,
+    labels: &'a Labels,
     images: &'a [SharedPtr<Texture>; 4],
     theme: &'a mut IntroTheme,
     highlight: crate::textures::ffi::Layout,
@@ -108,7 +108,7 @@ impl Intro {
         painter: &Painter,
         mut window: Pin<&mut Window>,
         theme: &mut IntroTheme,
-        labels: &IntroLabels,
+        labels: &Labels,
         ticks: u32,
     ) -> Result<()> {
         let hue = display::hue_rotation(rotation(ticks));
@@ -189,7 +189,7 @@ impl View for MenuView<'_> {
                 painter.alpha(window.as_mut(), choice.opacity, |window| -> Result<f32> {
                     let title = match choice.title {
                         Title::Key(key) => painter.translate(key)?.into_bytes(),
-                        Title::Value(item) => self.labels.formatted(item)?,
+                        Title::Value(item) => item.menu_label(self.labels)?,
                     };
                     if row.selected {
                         theme
@@ -217,7 +217,7 @@ impl View for MenuView<'_> {
                     .dimensions
                     .left_at(list.x + list.margin)
                     .center(list.value_y);
-                let mut value = self.labels.formatted(item)?;
+                let mut value = item.menu_label(self.labels)?;
                 value.splice(..0, *b"<  ");
                 value.extend_from_slice(b"  >");
                 theme.option_selected.draw_bytes(painter, window, &value)?;

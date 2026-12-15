@@ -27,6 +27,8 @@ pub mod ffi {
         type Registry = crate::settings::Registry;
         #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
+        #[namespace = "settings"]
+        type Labels = crate::settings::ffi::Labels;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -168,6 +170,7 @@ pub mod ffi {
         fn banners(painter: &Painter) -> Result<Box<Banners>>;
         fn show_logo(self: &mut Banners, show: bool);
         fn load_message(self: &mut Banners, message: &str, progress: f32);
+        fn flash_option(self: &mut Banners, item: &Item, labels: &Labels) -> Result<()>;
         fn flash_message(self: &mut Banners, text: &[u8], fade_in: f32, hold: f32, fade_out: f32);
         fn open_dialog(self: &mut Banners, painter: &Painter, text: &[u8]) -> Result<()>;
         fn close_dialog(self: &mut Banners) -> bool;
