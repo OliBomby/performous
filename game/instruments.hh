@@ -41,7 +41,7 @@ namespace sing {
 	};
 }
 
-namespace textures { struct Layout; }
+namespace textures { struct Layout; struct Vertex; }
 
 namespace microphone {
 	struct LevelMeter {
@@ -68,6 +68,27 @@ namespace instrument {
 		virtual bool selectLevel(int level) = 0;
 		virtual void rejoin() = 0;
 		virtual void updateJoinMenu() = 0;
+	};
+
+	struct Tint;
+	struct TailRow;
+	struct NeckPainter {
+		using Vertices = rust::Slice<textures::Vertex const>;
+		virtual ~NeckPainter() = default;
+		virtual void board(Vertices) = 0;
+		virtual void bar(Tint, Vertices) = 0;
+		virtual void button(float x, float y, Tint, float brightness) = 0;
+		virtual void begin_notes() = 0;
+		virtual void fill(Vertices) = 0;
+		virtual double begin_tail(bool glow) = 0;
+		virtual void shake(rust::Slice<TailRow>) const noexcept = 0;
+		virtual void tail(Vertices) = 0;
+		virtual void head(float x, float y, float scale, Tint) = 0;
+		virtual void cap(float x, float y, float scale, float brightness) = 0;
+		virtual void end_notes() noexcept = 0;
+		virtual void flames(bool powered, Vertices) = 0;
+		virtual void begin_meter() = 0;
+		virtual void meter(Vertices) = 0;
 	};
 
 	struct BandSignals {

@@ -25,11 +25,11 @@ namespace {
 		return Color(c[0], c[1], c[2], c[3]);
 	}
 
-	void drawStrip(rust::Vec<textures::Vertex> const& vertices) {
+	void drawStrip(rust::Slice<textures::Vertex const> vertices) {
 		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 
-	void drawTriangles(rust::Vec<textures::Vertex> const& vertices) {
+	void drawTriangles(rust::Slice<textures::Vertex const> vertices) {
 		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 }
@@ -55,7 +55,6 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Clai
 	// Score calculator (TODO a better one)
 	m_scoreText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_streakText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_pads = 5;
 	finalizeTrackChange();
 }
 
@@ -130,65 +129,81 @@ void GuitarGraph::saveReport() {
 	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename() : assets::path(m_song.chart.midi), options);
 }
 
-void GuitarGraph::drawNotes(double time) {
-	glutil::UseDepthTest depthtest;
-	auto fill = m_session->prepare_notes(time, joining(time), m_visible);
-	if (fill.visible) drawDrumfill(fill.begin, fill.end);
-	for (auto const& note: m_visible) drawNote(note);
-}
+// Keep each binding alive until its last draw, including the fret model
+// after a sustain. The Rust session owns and reuses all geometry buffers.
+struct GuitarGraph::Painter final: instrument::NeckPainter {
+	GuitarGraph& graph;
+	Window& window;
+	std::optional<glutil::UseDepthTest> depth;
+	std::optional<UseTexture> texture;
+	std::optional<UseShader> shader;
+
+	Painter(GuitarGraph& g, Window& w): graph(g), window(w) { texture.emplace(window, *graph.m_neck); }
+	void board(Vertices vertices) override {
+		drawStrip(vertices);
+		texture.reset();
+	}
+	void bar(instrument::Tint color, Vertices vertices) override {
+		ColorTrans c(window, toColor(color));
+		UseShader use(window.programs().color);
+		drawStrip(vertices);
+	}
+	void button(float x, float y, instrument::Tint color, float level) override {
+		{
+			ColorTrans c(window, toColor(color));
+			graph.m_button.dimensions.center(y).middle(x);
+			graph.m_button.draw(window);
+		}
+		ColorTrans c(window, Color(level, level, level));
+		graph.m_tap.dimensions = graph.m_button.dimensions;
+		graph.m_tap.draw(window);
+	}
+	void begin_notes() override { depth.emplace(); }
+	void fill(Vertices vertices) override {
+		UseTexture block(window, graph.m_tail_drumfill);
+		drawStrip(vertices);
+	}
+	double begin_tail(bool glow) override {
+		texture.emplace(window, glow ? graph.m_tail_glow : graph.m_tail);
+		return graph.m_audio.getPosition();
+	}
+	void shake(rust::Slice<instrument::TailRow> rows) const noexcept override {
+		for (auto& row: rows) if (row.shake) {
+			for (auto& value: row.noise) value = float(std::rand()) / float(RAND_MAX) - 0.5f;
+		}
+	}
+	void tail(Vertices vertices) override {
+		glDisable(GL_DEPTH_TEST);
+		drawStrip(vertices);
+		glEnable(GL_DEPTH_TEST);
+	}
+	void head(float x, float y, float scale, instrument::Tint color) override {
+		{
+			ColorTrans c(window, toColor(color));
+			graph.m_fretObj.draw(window, x, y, 0.0f, scale);
+		}
+		texture.reset();
+	}
+	void cap(float x, float y, float scale, float brightness) override {
+		ColorTrans c(window, Color(brightness, brightness, brightness, scale));
+		graph.m_tappableObj.draw(window, x, y, 0.0f, scale);
+	}
+	void end_notes() noexcept override { depth.reset(); }
+	void flames(bool powered, Vertices vertices) override {
+		UseTexture flame(window, powered ? graph.m_flame_godmode : graph.m_flame);
+		drawTriangles(vertices);
+	}
+	void begin_meter() override { shader.emplace(window.programs().color); }
+	void meter(Vertices vertices) override { drawTriangles(vertices); }
+};
 
 void GuitarGraph::drawNeckStuff(double time) {
 	auto jump = m_drums ? m_session->effects().jump() : 0.0f;
 	auto& window = m_game.getWindow();
 	ViewTrans trans(window, display::neck_transform(virtH(), g_angle, m_overlay->neck_width(), jump));
-
-	// Draw the neck
-	{
-		UseTexture tex(m_game.getWindow(), *m_neck);
-		m_session->game().neck_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_vertices);
-		drawStrip(m_vertices);
-	}
-
-	if (!menuOpen()) {
-		// Draw the cursor
-		{
-			float level = m_session->effects().brightness(0);
-			ColorTrans c(window, Color(level, level, level));
-			drawBar(0.0f, 0.01f);
-		}
-		// Fret buttons on cursor
-		for (unsigned fret = m_drums; fret < m_pads; ++fret) {
-			float x = getFretX(fret);
-			float l = m_session->effects().brightness(fret + !m_drums);
-			// The note head
-			{
-				ColorTrans c(window, toColor(m_session->game().fret_tint(fret, time))); // Get a color for the fret and adjust it if GodMode is on
-				m_button.dimensions.center(instrument::fret_y(0.0f)).middle(x);
-				m_button.draw(window);
-			}
-			// Tap note indicator
-			{
-				ColorTrans c(window, Color(l, l, l));
-				m_tap.dimensions = m_button.dimensions;
-				m_tap.draw(window);
-			}
-		}
-	}
-
-	drawNotes(time);
-
-	for (unsigned fret = 0; fret < m_pads; ++fret) {
-		bool powered = !(m_drums && fret == 0) && m_session->game().starpower() > 0.01f;
-		m_session->effects().flames(fret, m_drums, m_menu.lefty, m_vertices);
-		if (!m_vertices.empty()) {
-			UseTexture texture(window, powered ? m_flame_godmode : m_flame);
-			drawTriangles(m_vertices);
-		}
-	}
-
-	UseShader us(window.programs().color);
-	m_session->effects().meter(m_vertices);
-	drawTriangles(m_vertices);
+	Painter painter(*this, window);
+	auto const& beats = m_song.chart.timeline.beats;
+	m_session->draw_neck({time, joining(time), menuOpen(), m_menu.lefty}, {beats.data(), beats.size()}, painter);
 }
 
 /// Main drawing function (projection, neck, cursor...)
@@ -210,52 +225,6 @@ void GuitarGraph::draw(double time) {
 	drawInfo(time); // Go draw some texts and other interface stuff
 	// Drawing changes game state (passed chords, notes under drum fills) and reads animated values
 	m_session->record_draw(time);
-}
-
-void GuitarGraph::drawNote(instrument::RenderedFret const& note) {
-	auto& window = m_game.getWindow();
-	auto color = toColor(note.color);
-	if (note.kick) {
-		ColorTrans c(window, color);
-		drawBar(note.begin, 0.015f);
-		return;
-	}
-	float x = getFretX(note.fret);
-	auto const& head = note.head;
-	if (head.sustain) {
-		UseTexture tblock(window, note.glow ? m_tail_glow : m_tail);
-		instrument::tail(head, note.glow, m_audio.getPosition(), note.whammy, m_strip);
-		// Share the original RNG sequence with the controller and menu.
-		for (auto& row: m_strip) if (row.shake) {
-			for (auto& v: row.noise) v = float(std::rand()) / float(RAND_MAX) - 0.5f;
-		}
-		instrument::tail_strip(x, {m_strip.data(), m_strip.size()}, {{color.r, color.g, color.b, color.a}}, note.whammy, m_vertices);
-		glDisable(GL_DEPTH_TEST);
-		drawStrip(m_vertices);
-		glEnable(GL_DEPTH_TEST);
-		ColorTrans c(window, color);
-		m_fretObj.draw(window, x, head.y, 0.0f);
-	} else {
-		ColorTrans c(window, color);
-		m_fretObj.draw(window, x, head.y, 0.0f, head.scale);
-	}
-	// Hammer note caps
-	if (note.cap > 0.0f) {
-		ColorTrans c(window, Color(note.cap, note.cap, note.cap, note.cap_scale));
-		m_tappableObj.draw(window, x, head.cap, 0.0f, note.cap_scale);
-	}
-}
-
-/// Draws a drum fill
-void GuitarGraph::drawDrumfill(double tBeg, double tEnd) {
-	auto& window = m_game.getWindow();
-	instrument::fill_strip(tBeg, tEnd, m_strip);
-	for (unsigned fret = m_drums; fret < m_pads; ++fret) {
-		UseTexture tblock(window, m_tail_drumfill);
-		instrument::tail_strip(instrument::fret_x(fret, m_drums, false), {m_strip.data(), m_strip.size()},
-			instrument::fret_color(fret, m_drums), 0.0f, m_vertices);
-		drawStrip(m_vertices);
-	}
 }
 
 /// Draw popups and other info texts
@@ -297,12 +266,4 @@ void GuitarGraph::drawInfo(double time) {
 		}
 	}
 	drawPopups();
-}
-
-/// Draw a bar for drum bass pedal/note
-void GuitarGraph::drawBar(double time, float h) {
-	auto& window = m_game.getWindow();
-	UseShader shader(window.programs().color);
-	instrument::bar(time, h, m_vertices);
-	drawStrip(m_vertices);
 }

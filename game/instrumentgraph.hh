@@ -104,6 +104,5 @@ public:
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 
 	// Misc counters etc.
-	unsigned m_pads; /// how many panels the current gaming mode uses
 	instrument::Participation m_player;
 };

@@ -119,29 +119,14 @@ pub mod ffi {
         channels: [f32; 4],
     }
 
-    impl Vec<RenderedFret> {}
-
     extern "Rust" {
         #[derive(ExternType)]
         type Effects;
-        fn fret_x(fret: u32, drums: bool, lefty: bool) -> f32;
-        fn fret_color(fret: u32, drums: bool) -> Tint;
-        fn fret_tint(self: &Guitar, fret: u32, time: f64) -> Tint;
-        fn neck_strip(self: &Guitar, time: f64, beats: &[f64], out: &mut Vec<Vertex>);
-        fn brightness(self: &Effects, button: u32) -> f32;
         fn jump(self: &mut Effects) -> f32;
-        fn flames(self: &mut Effects, fret: u32, drums: bool, lefty: bool, out: &mut Vec<Vertex>);
-        fn meter(self: &mut Effects, out: &mut Vec<Vertex>);
         fn neck_glow(self: &Effects) -> Tint;
-        fn bar(time: f64, half: f32, out: &mut Vec<Vertex>);
-        fn tail_strip(x: f32, rows: &[TailRow], color: Tint, whammy: f32, out: &mut Vec<Vertex>);
 
         #[derive(ExternType)]
         type Guitar;
-        fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>);
-        fn fret_y(time: f32) -> f32;
-        fn tail(head: &Head, glow: bool, time: f64, whammy: f32, out: &mut Vec<TailRow>);
-        fn fill_strip(begin: f64, end: f64, out: &mut Vec<TailRow>);
         fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
         fn base_pitch(level: u32) -> u32;
         fn cached_band(keyboard: bool, drums: bool, guitars: bool) -> Band;

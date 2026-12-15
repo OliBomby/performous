@@ -1,5 +1,7 @@
 //! Guitar, bass and drum frame sequencing. Held frets and menu flashes
 //! are updated even when the menu consumes the event before scoring.
+mod neck;
+
 use super::{
     Overlay, Tracks, displayed_score,
     ffi::{
@@ -8,7 +10,7 @@ use super::{
 };
 use crate::guitar::{
     Effect, Effects, Guitar,
-    ffi::{DrumFill, Part, RenderedFret, Settings},
+    ffi::{Part, Settings},
     new_effects, new_guitar,
 };
 use crate::recording::{Recorder, recorder};
@@ -17,6 +19,7 @@ pub struct BandSession {
     game: Box<Guitar>,
     effects: Box<Effects>,
     recorder: Box<Recorder>,
+    buffers: neck::Buffers,
     time: f64,
     settings: Settings,
 }
@@ -26,6 +29,7 @@ pub fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession> {
         game: new_guitar(drums, pro, bre),
         effects: new_effects(),
         recorder: recorder(),
+        buffers: neck::Buffers::default(),
         time: 0.,
         settings: Settings::default(),
     })
@@ -188,15 +192,6 @@ impl BandSession {
     pub fn displayed_score(&self) -> u32 {
         let score = self.game.state();
         displayed_score(score.score, score.factor)
-    }
-
-    pub fn prepare_notes(
-        &mut self,
-        time: f64,
-        joining: bool,
-        out: &mut Vec<RenderedFret>,
-    ) -> DrumFill {
-        self.effects.prepare_notes(&self.game, time, joining, out)
     }
 
     pub fn record_draw(&mut self, time: f64) {

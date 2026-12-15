@@ -30,8 +30,8 @@ pub mod ffi {
         type Guitar = crate::guitar::Guitar;
         type Effects = crate::guitar::Effects;
         type Settings = crate::guitar::ffi::Settings;
-        type RenderedFret = crate::guitar::ffi::RenderedFret;
-        type DrumFill = crate::guitar::ffi::DrumFill;
+        type Tint = crate::guitar::ffi::Tint;
+        type TailRow = crate::guitar::ffi::TailRow;
         include!("performous-core/src/recording.rs.h");
         #[namespace = "recording"]
         type Recorder = crate::recording::Recorder;
@@ -238,13 +238,52 @@ pub mod ffi {
         Fill,
         Solo,
     }
+    struct NeckScene {
+        time: f64,
+        joining: bool,
+        menu: bool,
+        lefty: bool,
+    }
+
     // SAFETY: the painter borrows window and theme resources on the
     // drawing thread. It never keeps a label or layout after the call.
     unsafe extern "C++" {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
         include!("instruments.hh");
+        // SAFETY: vertex and row slices live only for a single call.
+        // The painter uses the window, audio clock and textures exclusively.
+        type NeckPainter;
+        fn board(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
+        fn bar(self: Pin<&mut NeckPainter>, color: Tint, vertices: &[Vertex]) -> Result<()>;
+        fn button(
+            self: Pin<&mut NeckPainter>,
+            x: f32,
+            y: f32,
+            color: Tint,
+            brightness: f32,
+        ) -> Result<()>;
+        fn begin_notes(self: Pin<&mut NeckPainter>) -> Result<()>;
+        fn fill(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
+        fn begin_tail(self: Pin<&mut NeckPainter>, glow: bool) -> Result<f64>;
+        fn shake(self: &NeckPainter, rows: &mut [TailRow]);
+        fn tail(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
+        fn head(self: Pin<&mut NeckPainter>, x: f32, y: f32, scale: f32, color: Tint)
+        -> Result<()>;
+        fn cap(
+            self: Pin<&mut NeckPainter>,
+            x: f32,
+            y: f32,
+            scale: f32,
+            brightness: f32,
+        ) -> Result<()>;
+        fn end_notes(self: Pin<&mut NeckPainter>);
+        fn flames(self: Pin<&mut NeckPainter>, powered: bool, vertices: &[Vertex]) -> Result<()>;
+        fn begin_meter(self: Pin<&mut NeckPainter>) -> Result<()>;
+        fn meter(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
         // SAFETY: the signal adapter only reads the audio pause flag,
         // samples the platform RNG, translates text, queues a sound,
         // or logs a drum hit. It never accesses the session or overlay.
@@ -309,12 +348,12 @@ pub mod ffi {
         ) -> Result<()>;
         fn rejoin(self: &mut BandSession);
         fn displayed_score(self: &BandSession) -> u32;
-        fn prepare_notes(
+        fn draw_neck(
             self: &mut BandSession,
-            time: f64,
-            joining: bool,
-            out: &mut Vec<RenderedFret>,
-        ) -> DrumFill;
+            scene: NeckScene,
+            beats: &[f64],
+            painter: Pin<&mut NeckPainter>,
+        ) -> Result<()>;
         fn record_draw(self: &mut BandSession, time: f64);
         fn hint(self: &BandSession, time: f64) -> BandHint;
         fn panel() -> Panel;

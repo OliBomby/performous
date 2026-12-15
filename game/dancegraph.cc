@@ -39,8 +39,7 @@ DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Claim 
 
 void DanceGraph::finalizeTrackChange() {
 	m_layout = dance::layout(m_tracks->current());
-	m_pads = m_layout.panels;
-	if (m_pads == 0) throw std::runtime_error("Unknown track " + std::string(m_tracks->current()));
+	if (m_layout.panels == 0) throw std::runtime_error("Unknown track " + std::string(m_tracks->current()));
 	changeDifficulty(0);
 	setupJoinMenu();
 	m_menu.nav.select(1, m_menu.rows.size());

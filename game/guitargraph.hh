@@ -25,10 +25,7 @@ class GuitarGraph: public InstrumentGraph {
 	void saveReport() override;
 
   private:
-	// Reuse geometry buffers between frames.
-	rust::Vec<instrument::RenderedFret> m_visible;
-	rust::Vec<textures::Vertex> m_vertices;
-	rust::Vec<instrument::TailRow> m_strip;
+	struct Painter;
 
 	// Media
 	Texture m_tail;
@@ -56,12 +53,7 @@ class GuitarGraph: public InstrumentGraph {
 
 	// Graphics functions
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates
-	void drawNotes(double time);  ///< Frets etc.
-	void drawBar(double time, float h);
-	void drawNote(instrument::RenderedFret const& note);
-	void drawDrumfill(double tBeg, double tEnd);
 	void drawInfo(double time);
-	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_menu.lefty); }
 	// Gameplay rules and scoring
 	rust::Box<instrument::BandSession> m_session;
 };

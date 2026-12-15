@@ -22,7 +22,6 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_arrows{Texture(findFile("arrow_button_up.svg")), Texture(findFile("arrow_button_down.svg")),
            Texture(findFile("arrow_button_left.svg")), Texture(findFile("arrow_button_right.svg"))},
   m_text(findFile("sing_timetxt.svg"), config["graphic/text_lod"].f()),
-  m_pads(),
   m_player(instrument::participate(m_audio.getPosition()))
 {
 	m_popupText = std::make_unique<SvgTxtThemeSimple>(findFile("sing_popup_text.svg"), config["graphic/text_lod"].f());
