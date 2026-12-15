@@ -88,7 +88,11 @@ void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
 }
 
 void SvgTxtTheme::draw(Window& window, std::string const& text) {
-	m_size = m_text->label(TextRenderer{}, window, assets::bytes(text), dimensions, virtH());
+	drawBytes(window, assets::bytes(text));
+}
+
+void SvgTxtTheme::drawBytes(Window& window, rust::Slice<std::uint8_t const> bytes) {
+	m_size = m_text->label(TextRenderer{}, window, bytes, dimensions, virtH());
 }
 
 void SvgTxtTheme::draw(Window& window, charts::VocalLine const& track, notegraph::Line const& line) {

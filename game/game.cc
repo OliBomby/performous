@@ -2,9 +2,7 @@
 
 #include "audio.hh"
 #include "configuration.hh"
-#include "fs.hh"
-#include "graphic/glutil.hh"
-#include "graphic/color_trans.hh"
+#include "assets.hh"
 #include "log.hh"
 #include "screen.hh"
 #include "rust/cxx.h"
@@ -15,11 +13,9 @@
 
 Game::Game(Window& window):
   m_window(window),
-  m_textMessage(findFile("message_text.svg"), config["graphic/text_lod"].f()),
-  m_logo(findFile("logo.svg"))
+  m_banners(desktop::banners(makeBanners(window)))
 {
 	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
-	m_textMessage.dimensions.centered(0.0f, -0.05f);
 }
 
 void Game::activateScreen(std::string const& name) {
@@ -42,24 +38,14 @@ void Game::prepareScreen() {
 
 void Game::drawScreen() {
 	getCurrentScreen()->draw();
-	drawLogo();
-	drawNotifications();
+	m_banners->draw(desktop::Layer::Screen);
 }
 
 void Game::loading(std::string const& message, float progress) {
-	flashMessage(std::string(m_state->loading(message, progress)), 0.0f, 0.5f, 0.2f);
+	m_banners->load_message(message, progress);
 	m_window.blank();
-	m_window.render(*this, [this] { drawLoading(); });
+	m_window.render(*this, [this] { m_banners->draw(desktop::Layer::Loading); });
 	m_window.swap();
-}
-
-void Game::drawLoading() {
-	drawLogo();
-	drawNotifications();
-	auto markers = m_state->loading_vertices();
-	ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, m_state->loading_alpha()));
-	UseShader shader(m_window.programs().color);
-	glutil::drawVertices(GL_TRIANGLES, markers.data(), static_cast<GLsizei>(markers.size()));
 }
 
 void Game::fatalError(std::string const& message) {
@@ -71,37 +57,19 @@ void Game::fatalError(std::string const& message) {
 }
 
 void Game::flashMessage(std::string const& message, float fadeIn, float hold, float fadeOut) {
-	m_message = message;
-	m_state->flash(fadeIn, hold, fadeOut);
+	m_banners->flash_message(assets::bytes(message), fadeIn, hold, fadeOut);
 }
 
 void Game::dialog(std::string const& text) {
-	m_state->dialog();
-	m_dialog = std::make_unique<Dialog>(text);
+	m_banners->open_dialog(assets::bytes(text));
 }
 
 bool Game::closeDialog() {
-	bool ret = !!m_dialog;
-	m_dialog.reset();
-	return ret;
-}
-
-void Game::drawLogo() {
-	m_logo.dimensions.fixed_height(0.1f).left_at(-0.45f).screen_top(m_state->logo_y());
-	m_logo.draw(m_window);
+	return m_banners->close_dialog();
 }
 
 void Game::drawNotifications() {
-	auto flash = m_state->message();
-	if (flash.visible) {
-		ColorTrans c(m_window, Color::alpha(flash.alpha));
-		m_textMessage.draw(m_window, m_message);
-	}
-	// Dialog
-	if (m_dialog) {
-		m_dialog->draw(m_window);
-		if (m_state->dialog_expired()) closeDialog();
-	}
+	m_banners->draw(desktop::Layer::Notifications);
 }
 
 void Game::finished() {

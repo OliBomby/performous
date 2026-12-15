@@ -149,10 +149,38 @@ pub mod ffi {
 
     impl UniquePtr<FrameHost> {}
 
+    #[repr(u8)]
+    #[derive(PartialEq, Eq)]
+    enum Layer {
+        Screen,
+        Loading,
+        Notifications,
+    }
+
+    // SAFETY: The painter and panels belong to the display thread and
+    // are destroyed before their window. No borrowed text or geometry
+    // is retained by a draw callback.
+    unsafe extern "C++" {
+        include!("dialog.hh");
+        type BannerPainter;
+        type DialogView;
+        fn open(self: &BannerPainter) -> Result<UniquePtr<DialogView>>;
+        fn logo(self: Pin<&mut BannerPainter>, y: f32) -> Result<()>;
+        fn flash(self: Pin<&mut BannerPainter>, bytes: &[u8], alpha: f32) -> Result<()>;
+        fn progress(self: Pin<&mut BannerPainter>, vertices: &[Vertex], alpha: f32) -> Result<()>;
+        fn paint(self: Pin<&mut DialogView>, bytes: &[u8], layout: &DialogLayout) -> Result<()>;
+    }
+
     extern "Rust" {
-        type Notification;
-        fn notification() -> Box<Notification>;
-        fn layout(self: &mut Notification) -> DialogLayout;
+        type Banners;
+        fn banners(painter: UniquePtr<BannerPainter>) -> Box<Banners>;
+        fn show_logo(self: &mut Banners, show: bool);
+        fn load_message(self: &mut Banners, message: &str, progress: f32);
+        fn flash_message(self: &mut Banners, text: &[u8], fade_in: f32, hold: f32, fade_out: f32);
+        fn open_dialog(self: &mut Banners, text: &[u8]) -> Result<()>;
+        fn close_dialog(self: &mut Banners) -> bool;
+        fn dialog_open(self: &Banners) -> bool;
+        fn draw(self: &mut Banners, layer: Layer) -> Result<()>;
 
         type Desktop;
         fn desktop() -> Box<Desktop>;
@@ -170,72 +198,13 @@ pub mod ffi {
             shortcut: u16,
             event: &mut ScreenInput,
         );
-        fn show_logo(self: &mut Desktop, show: bool);
-        fn logo_y(self: &Desktop) -> f32;
-        fn loading(self: &mut Desktop, message: &str, progress: f32) -> String;
-        fn loading_vertices(self: &Desktop) -> &[Vertex];
-        fn loading_alpha(self: &Desktop) -> f32;
-        fn flash(self: &mut Desktop, fade_in: f32, hold: f32, fade_out: f32);
-        fn message(self: &mut Desktop) -> Flash;
-        fn dialog(self: &mut Desktop);
-        fn dialog_expired(self: &Desktop) -> bool;
         fn next_practice_sample(claim: &mut Claim) -> &'static str;
     }
 }
 use ffi::*;
 
-/// A replacement dialog starts its own slide once its assets have loaded.
-/// The separate desktop timeout still runs from the original dialog request.
-pub struct Notification {
-    slide: Animation,
-    phase: Phase,
-}
-
-enum Phase {
-    Enter,
-    Hold,
-    Leave,
-}
-
-pub fn notification() -> Box<Notification> {
-    let slide = Animation::new(0.0, 1.0);
-    slide.value.set(1.0);
-    Box::new(Notification {
-        slide,
-        phase: Phase::Enter,
-    })
-}
-
-impl Notification {
-    pub fn layout(&mut self) -> DialogLayout {
-        let offset = match self.phase {
-            Phase::Enter => {
-                let position = (1.0 - (1.0 - self.slide.get())) as f32;
-                // The original samples the clock again for the transition.
-                if self.slide.get() == 0.0 {
-                    self.phase = Phase::Hold;
-                    self.slide.value.set(6.0);
-                }
-                position
-            }
-            Phase::Hold => {
-                if self.slide.get() == 0.0 {
-                    self.phase = Phase::Leave;
-                    self.slide.value.set(1.0);
-                }
-                0.0
-            }
-            Phase::Leave => (1.0 - self.slide.get()) as f32,
-        };
-        DialogLayout {
-            height: 0.15,
-            right: 0.5,
-            top: -0.10 + 0.11 - offset,
-            text_right: 0.35,
-            text_top: 0.08 - 0.10 + 0.11 - offset,
-        }
-    }
-}
+mod banners;
+pub use banners::{Banners, Notification, banners, notification};
 
 struct RegisteredScreen {
     name: String,
@@ -249,13 +218,6 @@ pub struct Desktop {
     active: Option<usize>,
     finished: bool,
     screenshot: bool,
-    progress: f32,
-    markers: Vec<Vertex>,
-    popup: Animation,
-    fade_in: f64,
-    fade_out: f64,
-    logo: Animation,
-    dialog: Animation,
 }
 
 pub fn desktop() -> Box<Desktop> {
@@ -266,13 +228,6 @@ pub fn desktop() -> Box<Desktop> {
         active: None,
         finished: false,
         screenshot: false,
-        progress: 0.0,
-        markers: Vec::with_capacity(21 * 6),
-        popup: Animation::new(0.0, 1.0),
-        fade_in: 0.0,
-        fade_out: 0.0,
-        logo: Animation::new(0.0, 0.5),
-        dialog: Animation::new(0.0, 1.0),
     })
 }
 
@@ -422,93 +377,6 @@ impl Desktop {
             direction,
             music: matches!(screen, Some("Sing" | "Practice")),
         }
-    }
-
-    pub fn show_logo(&mut self, show: bool) {
-        self.logo.target = f64::from(show);
-    }
-    pub fn logo_y(&self) -> f32 {
-        let x = self.logo.get().clamp(0.0, 1.0);
-        -0.1 + 0.11 * (x * x * (3.0 - 2.0 * x)) as f32
-    }
-
-    pub fn loading(&mut self, message: &str, progress: f32) -> String {
-        self.progress = progress;
-        let bar = self.loading_bar();
-        self.markers.clear();
-        let r = bar.radius;
-        for x in &bar.centers[..bar.count] {
-            let square = crate::textures::solid(x - r, r, x + r, -r);
-            crate::textures::append_quad(&mut self.markers, square.vertices);
-        }
-        format!("{message} {}%", (progress * 100.0).round() as i32)
-    }
-
-    pub fn loading_vertices(&self) -> &[Vertex] {
-        &self.markers
-    }
-
-    pub fn loading_alpha(&self) -> f32 {
-        (self.progress + 1.) * 0.5
-    }
-
-    pub fn loading_bar(&self) -> Loading {
-        const WIDTH: f32 = 0.3;
-        const SPACING: f32 = 0.01;
-        const SIZE: f32 = (2.0 * WIDTH - 19.0 * SPACING) / 20.0;
-        let mut bar = Loading {
-            radius: SIZE / 2.0,
-            alpha: self.loading_alpha(),
-            ..Default::default()
-        };
-        // The native progress loop includes both endpoints.
-        for (i, x) in bar.centers.iter_mut().enumerate() {
-            if i as f32 <= self.progress * 20.0 {
-                *x = -WIDTH + i as f32 * (SIZE + SPACING);
-                bar.count += 1;
-            }
-        }
-        bar
-    }
-
-    pub fn flash(&mut self, fade_in: f32, hold: f32, fade_out: f32) {
-        self.fade_in = f64::from(fade_in);
-        self.fade_out = f64::from(fade_out);
-        self.popup.target = f64::from(fade_in + hold + fade_out);
-        self.popup.value.set(0.0);
-    }
-
-    pub fn message(&mut self) -> Flash {
-        let time = self.popup.get();
-        if time == 0.0 {
-            return Flash::default();
-        }
-        let remaining = self.popup.target - time;
-        let alpha = if time <= self.fade_in {
-            time / self.fade_in
-        } else if time >= self.popup.target - self.fade_out {
-            if time >= self.popup.target {
-                self.popup.step(0.0);
-            }
-            if self.fade_out == 0.0 {
-                0.0
-            } else {
-                remaining / self.fade_out
-            }
-        } else {
-            1.0
-        };
-        Flash {
-            visible: true,
-            alpha: alpha as f32,
-        }
-    }
-
-    pub fn dialog(&mut self) {
-        self.dialog.value.set(10.0);
-    }
-    pub fn dialog_expired(&self) -> bool {
-        self.dialog.get() == 0.0
     }
 }
 
@@ -695,7 +563,7 @@ mod tests {
     #[test]
     fn flash_logo_and_dialog_use_the_same_animation_clock() {
         WALL.set(0);
-        let mut game = desktop();
+        let mut game = banners(UniquePtr::null());
         game.flash(0.5, 0.5, 1.0);
         game.show_logo(true);
         game.dialog();
@@ -721,7 +589,7 @@ mod tests {
 
     #[test]
     fn progress_includes_both_endpoints_and_samples_are_registered() {
-        let mut game = desktop();
+        let mut game = banners(UniquePtr::null());
         assert_eq!(game.loading("Loading", 0.125), "Loading 13%");
         assert_eq!(game.loading_bar().count, 3);
         assert_eq!(game.loading_vertices().len(), 18);

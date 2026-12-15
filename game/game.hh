@@ -36,8 +36,6 @@ class Game {
 
 	/// Draw a loading progress indication
 	void loading(std::string const& message, float progress);
-	/// Internal rendering function for loading indicator
-	void drawLoading();
 	/// Draw an error notification and quit
 	void fatalError(std::string const& message);
 	/// Set a message to flash in current screen
@@ -47,7 +45,7 @@ class Game {
 	/// Close dialog and return true if it was opened in the first place
 	bool closeDialog();
 	/// Returns true if dialog is open
-	bool isDialogOpen() { return !!m_dialog; }
+	bool isDialogOpen() { return m_banners->dialog_open(); }
 	/// Draw dialogs & flash messages, called automatically by drawScreen
 	void drawNotifications();
 
@@ -56,9 +54,7 @@ class Game {
 	/// Returns finished state
 	bool isFinished() const;
 	/// Show performous logo
-	void showLogo(bool show = true) { m_state->show_logo(show); }
-	/// Draw the logo
-	void drawLogo();
+	void showLogo(bool show = true) { m_banners->show_logo(show); }
 	///global playlist access
 	PlayList& getCurrentPlayList() { return currentPlaylist; }
 #ifdef USE_WEBSERVER
@@ -79,11 +75,7 @@ public:
 private:
 	rust::Box<desktop::Desktop> m_state = desktop::desktop();
 	PlayList currentPlaylist;
-	std::string m_message;
-	SvgTxtTheme m_textMessage;
-	Texture m_logo;
-	// Dialog members
-	std::unique_ptr<Dialog> m_dialog;
+	rust::Box<desktop::Banners> m_banners;
 #ifdef USE_WEBSERVER
 	std::string m_webserverMessage = "Trying to connect to webserver";
 #endif

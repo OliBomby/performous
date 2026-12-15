@@ -37,6 +37,7 @@ public:
 	void draw(Window&, charts::VocalLine const& track, notegraph::Line const& line);
 	/// draw text with alpha
 	void draw(Window&, std::string const& text);
+	void drawBytes(Window&, rust::Slice<std::uint8_t const> bytes);
 	notegraph::TextSize measure(std::string const& text);
 	/// sets highlight
 	void setHighlight(fs::path const& themeFile);
