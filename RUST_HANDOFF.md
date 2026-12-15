@@ -406,18 +406,23 @@ The most recent completed changes are as follows.
 * `ef53a417` and `de2a9bc3` move instrument menus, score displays and
   dance lane rendering to Rust. Preserve animated dimension reads and
   platform ordering for simultaneous dance steps.
-
 * `58481a20` through `cfcef1ea` move guitar and drum lanes, the intro,
   browser, profile, device and folder screens to Rust. The captured
   frames and selection or score data matched the C++ reference.
 * `2b065f4e`, `cb9f40d2` and `cacdc799` move overlays, keyboard instrument
   settings, fullscreen and stereo decisions to Rust. The controlled
   animation and stereo recordings matched 30 and 59 frames respectively.
+* `00e9fc44` through `556861aa` move playlist drawing and queue actions,
+  frame dispatch, settings labels, ranking and media presentation into
+  Rust. The browser now borrows its sources for the whole frame. Keep
+  duration probes ahead of chart field borrows and recycle pixels only
+  after the GL upload. The two generated AVI patterns still delivered
+  every measured frame in preview and play.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
-configuration display, localization, logging, controller and device access,
+localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server thread and UI callbacks also remain. Preserve the web frontend. Replace
 temporary bridges and build dependencies and

@@ -3110,3 +3110,40 @@ in that run. Native Windows hardware still needs a playback check.
   Under Wine the 29 targeted display, menu and instrument checks passed
   and the packaged game entered singing and exited normally. This run
   did not exercise physical Windows devices.
+
+### Frame dispatch, sorting, playlist and display media
+
+* `00e9fc44` moves the playlist drawing batches to Rust. Rust draws the
+  front nine covers in reverse order. Two focused Rust checks and the
+  desktop playlist test passed.
+* `57dd339d` formats live settings, notifications and backend labels in
+  Rust. The configuration menu performs a second translation on the
+  completed label. Three Rust checks and one desktop check passed.
+  All 59 configuration frames, menu states and four XML snapshots matched.
+* `ff6ab1b6` dispatches typed frame operations, timestamps and profiler
+  reports inside Rust. Four clock and ordering checks and one launch check
+  passed. The native adapter still distinguishes recoverable runtime
+  errors from fatal errors in renderer callbacks.
+* `63bb87de` reads ranking data from the scorebook in Rust and records
+  captured folder times in order. The MinGW path sort packs UTF-16
+  components once. The result matched the MinGW C++ comparator under
+  Wine for 6,000 generated folder names. Other Windows toolchains keep
+  their native root-name comparator. Three unit and three desktop checks
+  passed. The Windows Rust library and both affected C++ browser units
+  compiled. The packaging milestone above predates these changes.
+* `11427854` uses the real queue for browser actions and playlist title
+  snapshots. Four Rust and two desktop tests passed. A changed queue
+  supplies new covers on the current frame and new titles on the next.
+* `83662a38` removes the native movie and background classes. The Rust
+  renderer keeps the webcam and video textures, uploads only new frames,
+  and returns pixel buffers to the worker after a successful upload.
+  The C++ layer still supplies OpenCV capture, GL texture calls and the
+  platform shuffle. Six Rust checks and five desktop checks passed.
+  On Linux both generated reordered H.264 AVI patterns (1920×1080 and
+  1274×720) delivered all 75 measured preview and 150 measured gameplay
+  frames at 25 fps, with consecutive timestamps. Both runs also rendered
+  after seeking. These are software-rendered test runs with generated
+  media. The user's two root clips remain deleted.
+* `556861aa` reads the borrowed browser, live queue, scorebook, settings
+  and playback clock directly from Rust. Both desktop checks passed.
+  All 38 song-picker frames and navigation states matched the reference.
