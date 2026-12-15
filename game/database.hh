@@ -32,6 +32,7 @@ private: // will be bypassed by above friend declaration
 
 public: // methods for database management
 
+	catalog::SongIndex const& songIndex() const { return *m_songs; }
 	void addSong(SongPtr const& song) { catalog::linkSong(*m_songs, song); }
 	void setBroken(SongPtr const& song, bool broken) { catalog::markBroken(*m_songs, song, broken); }
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);

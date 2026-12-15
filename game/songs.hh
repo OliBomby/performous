@@ -9,8 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <mutex>
-#include <thread>
 #include <vector>
 
 class Game;
@@ -23,7 +21,6 @@ class Songs {
 	const Songs& operator=(const Songs&) = delete;
 	/// constructor
 	Songs(Database& database, std::string const& songlist = std::string());
-	~Songs();
 	/// updates filtered songlist
 	void update();
 	void preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output);
@@ -56,25 +53,19 @@ class Songs {
 	void typeChange(SortChange diff);
 	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
-	bool doneLoading() const { return m_progress->done(); }
-	bool takeLoadNotice() { return m_progress->take_notice(); }
-	size_t loadedSongs() const { return m_progress->songs().count(); }
+	bool doneLoading() const { return m_loader->progress().done(); }
+	bool takeLoadNotice() { return m_loader->progress().take_notice(); }
+	size_t loadedSongs() const { return m_loader->progress().songs().count(); }
 	/// Keep a UI operation or a web query on a single view of the list.
-	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
+	auto lockBrowser() const { return m_loader->progress().browser_guard(); }
 
   private:
 	struct SongAccess;
 
-	void dumpSongs_internal();
-	struct FolderVisitor;
 	void filter_internal();
 
-	std::string m_songlist;
-	// The Rust store synchronizes snapshots with the loading thread.
-	// The old view keeps its songs alive throughout a reload.
-	rust::Box<library::Progress> m_progress = library::progress();
 	rust::Box<browser::Browser> m_browser;
-	std::mutex m_browserMutex;
-	Database & m_database;
-	std::thread m_thread;
+	Database& m_database;
+	// Cancel and join the scan before releasing its browser and catalog.
+	rust::Box<library::Loader> m_loader;
 };

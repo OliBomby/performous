@@ -13,7 +13,7 @@ use crate::{
     },
     profiler::ffi::Profile,
 };
-use std::{io, path::Path, pin::Pin, time::Instant};
+use std::{io, path::Path, time::Instant};
 
 fn fresh_chart(path: &[u8], random_index: i32) -> io::Result<Chart> {
     let folder = native_path(path)?.parent().unwrap_or_else(|| Path::new(""));
@@ -81,19 +81,30 @@ trait Host {
     fn export_list(&mut self) -> io::Result<()>;
 }
 
-impl Host for Pin<&mut Visitor> {
+struct DesktopScan<'a> {
+    progress: &'a Progress,
+    index: &'a crate::catalog::SongIndex,
+    export: &'a [u8],
+    native: cxx::UniquePtr<Visitor>,
+}
+
+impl DesktopScan<'_> {
+    fn publish(&self, chart: &cxx::SharedPtr<Chart>) -> io::Result<()> {
+        self.native
+            .link_song(self.index, chart)
+            .map_err(io::Error::other)?;
+        self.progress.songs().publish(chart.clone());
+        Ok(())
+    }
+}
+
+impl Host for DesktopScan<'_> {
     fn display_path(&self, path: &[u8]) -> io::Result<Vec<u8>> {
-        self.as_ref()
-            .get_ref()
-            .display_path(path)
-            .map_err(io::Error::other)
+        self.native.display_path(path).map_err(io::Error::other)
     }
 
     fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool> {
-        self.as_ref()
-            .get_ref()
-            .unchanged(path, mtime)
-            .map_err(io::Error::other)
+        self.native.unchanged(path, mtime).map_err(io::Error::other)
     }
 
     fn publish_file(
@@ -102,14 +113,14 @@ impl Host for Pin<&mut Visitor> {
         cached: Option<&mut Cached>,
         headers: &mut Vec<Header>,
     ) -> io::Result<bool> {
-        let locale = self.as_ref().get_ref().chart_text();
+        let locale = self.native.chart_text();
         let chart = if let Some(row) = cached.as_deref() {
             if !row.live.is_null() {
                 // A second visit must reuse the live object, whose preview
                 // position or note state may already have changed in the UI.
-                self.as_mut()
-                    .publish_again(&row.live, headers)
-                    .map_err(io::Error::other)?;
+                let _guard = self.progress.lock_browser();
+                row.live.cache_for_scan(headers, locale);
+                self.publish(&row.live)?;
                 return Ok(true);
             }
             row.header
@@ -134,9 +145,7 @@ impl Host for Pin<&mut Visitor> {
         };
         chart.cache_for_scan(headers, locale);
         let live = cxx::SharedPtr::new(chart);
-        self.as_mut()
-            .publish_chart(&live)
-            .map_err(io::Error::other)?;
+        self.publish(&live)?;
         if let Some(row) = cached {
             row.live = live;
         }
@@ -144,7 +153,41 @@ impl Host for Pin<&mut Visitor> {
     }
 
     fn export_list(&mut self) -> io::Result<()> {
-        self.as_mut().export_list().map_err(io::Error::other)
+        if self.export.is_empty() {
+            return Ok(());
+        }
+        let rows = self.progress.songs().snapshot();
+        let metadata = {
+            // The UI can replace both the collator and chart fields. Keep
+            // conversion, sorting and filesystem work outside the UI lock.
+            let _guard = self.progress.lock_browser();
+            self.native
+                .pin_mut()
+                .copy_collator()
+                .map_err(io::Error::other)?;
+            rows.iter()
+                .map(|row| row.song.export_row().map_err(io::Error::other))
+                .collect::<io::Result<Vec<_>>>()?
+        };
+        let order = self
+            .native
+            .export_order(&metadata)
+            .map_err(io::Error::other)?;
+        for error in super::export_ordered(self.export, &metadata, &order)? {
+            let _guard = self.progress.lock_browser();
+            let chart = &rows[error.index].song;
+            report(
+                System::SONGS,
+                Level::Error,
+                &format!(
+                    "Error setting cover image for song={}(",
+                    chart.info.description()
+                ),
+                &self.display_path(&chart.folder)?,
+                &format!("). Exception={}", error.message),
+            );
+        }
+        Ok(())
     }
 }
 
@@ -219,11 +262,12 @@ fn visit(
 }
 
 #[expect(clippy::boxed_local, reason = "CXX transfers the opaque Reload by Box")]
-pub(super) fn run_scan(request: Box<super::Reload>, mut visitor: Pin<&mut Visitor>) {
-    // Release the bridge allocation now. The scan owns completion until
-    // both loading and any final diagnostic have finished.
-    let mut request = *request;
-    if let Err(error) = request.scan(&mut visitor) {
+pub(super) fn run_scan(
+    mut request: super::Reload,
+    index: &crate::catalog::SongIndex,
+    export: &[u8],
+) {
+    if let Err(error) = request.scan(index, export) {
         record(
             System::SONGS,
             Level::Error,
@@ -233,22 +277,32 @@ pub(super) fn run_scan(request: Box<super::Reload>, mut visitor: Pin<&mut Visito
 }
 
 impl super::Reload {
-    fn scan(&mut self, visitor: &mut Pin<&mut Visitor>) -> io::Result<()> {
+    fn scan(&mut self, index: &crate::catalog::SongIndex, export: &[u8]) -> io::Result<()> {
         let Some(state) = &self.state else {
             return Ok(());
         };
+        let native = super::ffi::make_visitor().map_err(io::Error::other)?;
+        if native.is_null() {
+            return Err(io::Error::other("Missing song loader adapter"));
+        }
         state.songs().clear();
         // Windows configuration strings use the native narrow encoding.
         // Convert them only on the worker, before expanding DATADIR and ~.
         #[cfg(windows)]
         for folder in &mut self.folders {
-            folder.bytes = visitor
+            folder.bytes = native
                 .native_folder(&folder.bytes)
                 .map_err(io::Error::other)?;
         }
         let folders = crate::assets::installation()?.song_folders(&self.folders, &[])?;
         let cache = native_path(&crate::assets::locations().cache.bytes)?.join("songs.json");
-        state.load(&cache, &folders, visitor, song_random_index)
+        let mut visitor = DesktopScan {
+            progress: state,
+            index,
+            export,
+            native,
+        };
+        state.load(&cache, &folders, &mut visitor, song_random_index)
     }
 }
 

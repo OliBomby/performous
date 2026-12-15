@@ -3,7 +3,9 @@ mod cache;
 mod chart;
 mod import;
 mod loader;
-use loader::run_scan;
+mod worker;
+use store::BrowserGuard;
+use worker::{Loader, loader};
 mod parser;
 pub use chart::empty_chart;
 mod diagnostics;
@@ -62,20 +64,19 @@ pub mod ffi {
         fn asset_label(self: &ChartText, path: &[u8], basename: bool) -> Result<Vec<u8>>;
         fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
+        #[namespace = "catalog"]
+        type SongIndex = crate::catalog::SongIndex;
         type Visitor;
+        fn make_visitor() -> Result<UniquePtr<Visitor>>;
         fn song_random_index() -> i32;
         #[cfg(windows)]
         fn native_folder(self: &Visitor, folder: &[u8]) -> Result<Vec<u8>>;
         fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
-        fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
+        fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
+        fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
         fn chart_text(self: &Visitor) -> &ChartText;
-        fn publish_chart(self: Pin<&mut Visitor>, chart: &SharedPtr<Chart>) -> Result<()>;
-        fn publish_again(
-            self: Pin<&mut Visitor>,
-            song: &SharedPtr<Chart>,
-            headers: &mut Vec<Header>,
-        ) -> Result<()>;
+        fn link_song(self: &Visitor, index: &SongIndex, chart: &SharedPtr<Chart>) -> Result<()>;
     }
 
     #[derive(Clone)]
@@ -253,29 +254,21 @@ pub mod ffi {
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
-        fn export_ordered(
-            folder: &[u8],
-            songs: &[ExportSong],
-            order: &[usize],
-        ) -> Result<Vec<CoverError>>;
         fn empty_chart(random_index: i32) -> Chart;
         fn restore_chart(self: &Header, random_index: i32, locale: &ChartText) -> Result<Chart>;
         fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
-        fn cache_for_scan(self: &Chart, headers: &mut Vec<Header>, locale: &ChartText);
         fn cache_header(self: &Chart) -> Result<Header>;
-        fn export_row(self: &Chart) -> Result<ExportSong>;
         fn drop_notes(self: &mut Chart);
+        type Loader;
+        fn loader(index: &SongIndex, directory: &[u8]) -> Box<Loader>;
+        fn reload(self: &Loader, system: &[Field], user: &[Field]) -> Result<()>;
+        fn progress(self: &Loader) -> &Progress;
         type Progress;
-        fn progress() -> Box<Progress>;
-        fn begin(self: &Progress, system: &[Field], user: &[Field]) -> Box<Reload>;
-        fn cancel(self: &Progress);
+        type BrowserGuard<'a>;
+        fn browser_guard(self: &Progress) -> Box<BrowserGuard<'_>>;
         fn done(self: &Progress) -> bool;
         fn take_notice(self: &Progress) -> bool;
-
-        type Reload;
-        fn accepted(self: &Reload) -> bool;
-        fn run_scan(request: Box<Reload>, visitor: Pin<&mut Visitor>);
 
         #[derive(ExternType)]
         type Store;

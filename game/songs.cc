@@ -16,72 +16,18 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <numeric>
 #include <stdexcept>
 
 Songs::Songs(Database& database, std::string const& songlist)
- : m_songlist(songlist), m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database) {
+ : m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database),
+   m_loader(library::loader(database.songIndex(), assets::bytes(songlist))) {
 	reload();
 }
-
-Songs::~Songs() {
-	m_progress->cancel();
-	if (m_thread.joinable()) m_thread.join();
-}
-
-struct Songs::FolderVisitor final : library::Visitor {
-	Songs& songs;
-	explicit FolderVisitor(Songs& owner) : songs(owner) {}
-
-#ifdef _WIN32
-	rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const> folder) const override {
-		auto path = fs::path(std::string(folder.begin(), folder.end())).u8string();
-		rust::Vec<std::uint8_t> bytes;
-		bytes.reserve(path.size());
-		for (auto c: path) bytes.push_back(static_cast<std::uint8_t>(c));
-		return bytes;
-	}
-#endif
-
-	rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const> path) const override {
-		auto name = formatPath(assets::path(path));
-		rust::Vec<std::uint8_t> bytes;
-		bytes.reserve(name.size());
-		for (auto c: name) bytes.push_back(static_cast<std::uint8_t>(c));
-		return bytes;
-	}
-
-	void export_list() override { songs.dumpSongs_internal(); }
-
-	bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const override {
-		// Preserve the platform-specific file clock used in existing caches.
-		return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;
-	}
-
-	library::ChartText const& chart_text() const noexcept override { return chartLocale(); }
-
-	void publish_again(SongPtr const& song, rust::Vec<library::Header>& headers) override {
-		auto lock = songs.lockBrowser();
-		song->cache_for_scan(headers, chartLocale());
-		publish_chart(song);
-	}
-
-	void publish_chart(SongPtr const& song) override {
-		songs.m_database.addSong(song);
-		songs.m_progress->songs().publish(song);
-	}
-};
 
 void Songs::reload() {
 	auto const& system = stringList(config["paths/system-songs"]).text;
 	auto const& user = stringList(config["paths/songs"]).text;
-	auto request = m_progress->begin({system.data(), system.size()}, {user.data(), user.size()});
-	if (!request->accepted()) return;
-	if (m_thread.joinable()) m_thread.join();
-	m_thread = std::thread([this, request = std::move(request)]() mutable {
-		FolderVisitor visitor(*this);
-		library::run_scan(std::move(request), visitor);
-	});
+	m_loader->reload({system.data(), system.size()}, {user.data(), user.size()});
 }
 
 void Songs::setFilter(rust::Str query) {
@@ -97,7 +43,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 	void store_order(std::uint16_t order) override { config["songs/sort-order"].set_count(order); }
 	void reload() override { songs.reload(); }
 
-	library::Store const& library_store() const noexcept override { return songs.m_progress->songs(); }
+	library::Store const& library_store() const noexcept override { return songs.m_loader->progress().songs(); }
 
 	void prepare_filter(rust::Str query) override {
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
@@ -202,45 +148,6 @@ Song& Songs::current() {
 Song const& Songs::current() const {
 	if (empty()) throw std::runtime_error("songs/error: out-of-bounds access attempt for Songs");
 	return *(*this)[m_browser->target()];
-}
-
-void Songs::dumpSongs_internal() {
-	if (m_songlist.empty()) return;
-	auto svec = m_progress->songs().snapshot();
-	// The UI can replace the collator or update a song while the loader
-	// exports. Keep the sort and file I/O outside the browser lock.
-	std::vector<library::ExportSong> metadata;
-	metadata.reserve(svec.size());
-	auto lock = lockBrowser();
-	std::unique_ptr<icu::Collator> collator(UnicodeUtil::m_sortCollator->clone());
-	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
-	for (auto const& item: svec) metadata.push_back(item.song->export_row());
-	lock.unlock();
-
-	// Both the text and collator now belong to this export. Convert keys
-	// outside the browser lock and keep the native ordering of equal keys.
-	std::vector<icu::UnicodeString> keys;
-	keys.reserve(metadata.size());
-	for (auto const& row: metadata) {
-		auto artist = icu::StringPiece(row.artist_key.data(), static_cast<std::int32_t>(row.artist_key.size()));
-		keys.push_back(icu::UnicodeString::fromUTF8(artist));
-	}
-	std::vector<std::size_t> order(metadata.size());
-	std::iota(order.begin(), order.end(), std::size_t{0});
-	std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-		icu::ErrorCode error;
-		auto result = collator->compare(keys[a], keys[b], error);
-		if (!error.isSuccess()) throw std::runtime_error("unicode/error: Sorting comparison error in CmpByField<std::string> ");
-		return result == UCOL_LESS;
-	});
-	auto errors = library::export_ordered(assets::bytes(m_songlist),
-		{metadata.data(), metadata.size()}, {order.data(), order.size()});
-	for (auto const& error: errors) {
-		auto guard = lockBrowser();
-		auto const& song = *svec.at(error.index).song;
-		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
-			song.info.description(), songFolder(song), std::string(error.message));
-	}
 }
 
 void Songs::setToTarget(int target) {

@@ -55,7 +55,7 @@ class DesktopHost final: public desktop::FrameHost {
 	Songs songs;
 	Game gm;
 	std::optional<WebServer> server;
-	std::unique_lock<std::mutex> browserLock;
+	std::optional<rust::Box<library::BrowserGuard>> browserLock;
 	std::int64_t eventTime{};
 
 	static TranslationEngine startLocale() {
@@ -139,14 +139,14 @@ public:
 					glFinish();
 					break;
 				case FrameOp::Swap:
-					browserLock.unlock();
+					browserLock.reset();
 					window.swap();
 					break;
 				case FrameOp::Prepare:
 					updateTextures();
-					browserLock.lock();
+					browserLock = songs.lockBrowser();
 					gm.prepareScreen();
-					browserLock.unlock();
+					browserLock.reset();
 					break;
 				case FrameOp::ShowFps:
 					gm.flashMessage(fmt::format("{} FPS", value));
@@ -155,7 +155,7 @@ public:
 					std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(value))));
 					break;
 				case FrameOp::Events: {
-					browserLock.lock();
+					browserLock = songs.lockBrowser();
 					eventTime = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
 					gm.controllers->poll(eventTime);
 					break;
@@ -201,7 +201,7 @@ public:
 	void resize() override { window.resize(); }
 
 	void end_frame() noexcept override {
-		if (browserLock.owns_lock()) browserLock.unlock();
+		browserLock.reset();
 	}
 
 	void log_profile(rust::Str report) const noexcept override {
