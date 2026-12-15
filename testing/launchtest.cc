@@ -201,7 +201,7 @@ namespace {
 			song.dance = charts::cached_dance();
 			song.music.stems.push_back({"Guitar", {}});
 		}
-		void return_to_songs() override { events.emplace_back("abort"); }
+		void activate(rust::Str name) override { events.emplace_back(name); }
 		void warning(rust::Str message) override { events.emplace_back(message); }
 		rust::String label(rust::Str name) const override {
 			events.emplace_back(name);
@@ -214,7 +214,19 @@ namespace {
 		}
 		void hide_logo() override { events.emplace_back("hide"); }
 		bool results() const noexcept override { return false; }
-		bool playing_instrument() const noexcept override { return false; }
+		rust::Box<sing::Band> band = sing::band();
+		rust::Box<sing::VocalViews> views = sing::vocal_views();
+		bool highscore = false;
+		bool karaokeMode = false;
+		sing::Band const& instruments() const noexcept override { return *band; }
+		sing::VocalViews const& singers() const noexcept override { return *views; }
+		void try_join(input::Action const&) override { events.emplace_back("join"); }
+		void grade() override { events.emplace_back("grade"); }
+		void setup_vocals() override { events.emplace_back("vocals"); }
+		void mark_broken() override { events.emplace_back("broken"); }
+		bool post_scores() override { events.emplace_back("scores"); return highscore; }
+		bool karaoke() const override { return karaokeMode; }
+		void player_song() override { events.emplace_back("player song"); }
 		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
 		void pause_camera(bool) override { events.emplace_back("pause camera"); }
@@ -231,7 +243,7 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 	sing::LoadText labels{"C", "V", "N", "M", "F", "broken", "Instrumental"};
 	sing::enter(host, labels);
 	EXPECT_FALSE(host.stage->ready());
-	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "abort", "broken\n\ntrack"}));
+	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "Songs", "broken\n\ntrack"}));
 
 	host.events.clear();
 	host.broken = false;
@@ -265,4 +277,43 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	sing::stage_input(host, event);  // The fake reentry leaves the stage unready.
 	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
 		"camera", "lyrics", "leave", "reload", "reenter"}));
+}
+
+TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {
+	TestSongHost host;
+	input::Action event{};
+	event.button = input::NavButton::START;
+	sing::Playback state{};
+	state.results = state.playing = true;
+	sing::stage_action(host, state, event, 5);  // Fade on the first press.
+	EXPECT_TRUE(host.events.empty());
+	sing::stage_action(host, state, event, 5);
+	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist", "player song", "Players"}));
+
+	host.events.clear();
+	host.highscore = true;
+	host.karaokeMode = true;
+	sing::stage_action(host, state, event, 5);
+	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist"}));
+}
+
+TEST(Launch, StageJoinAndPauseReadTheOriginalButtonAndPlaybackState) {
+	TestSongHost host;
+	host.song.dance = charts::cached_dance();
+	input::Action event{};
+	event.button = input::NavButton::START;
+	event.device = input::DevType::DANCEPAD;
+	sing::Playback state{};
+	state.time = 8.0;
+	sing::stage_action(host, state, event, 5);
+	event.repeat = 1;
+	sing::stage_action(host, state, event, 5);
+	EXPECT_EQ(host.events, (std::vector<std::string>{"join"}));
+	event.device = input::DevType::GENERIC;
+	event.button = input::NavButton::PAUSE;
+	event.repeat = 0;
+	host.sound->pause(false);
+	sing::stage_action(host, state, event, 5);
+	EXPECT_TRUE(host.sound->paused());
+	EXPECT_TRUE(host.stage->menu_open());
 }

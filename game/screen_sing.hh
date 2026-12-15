@@ -58,7 +58,6 @@ class ScreenSing: public Screen {
 	void createPauseMenu();
 	void drawMenu();
 	void prepareVoicesMenu();
-	void activateMenu(bool decrease = false);
 
 	Audio& m_audio;
 	Database& m_database;

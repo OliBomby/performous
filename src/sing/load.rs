@@ -120,7 +120,7 @@ pub fn enter(
                         Level::Warning,
                         format!("Aborting Song: {error}").as_bytes(),
                     );
-                    host.as_mut().return_to_songs()?;
+                    host.as_mut().activate("Songs")?;
                 }
                 let warnings = &host.chart().warnings;
                 if !warnings.is_empty() {

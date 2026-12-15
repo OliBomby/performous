@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
-#include <cmath>
 #include <utility>
 
 ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds& bgs):
@@ -44,13 +43,28 @@ struct ScreenSing::Host final: sing::StageHost {
 	void video() override { screen.m_video = std::make_unique<Video>(chart()); }
 	void graphics() override { screen.reloadGL(); }
 	void notes() override { screen.m_song->loadNotes(false); }
-	void return_to_songs() override { game.activateScreen("Songs"); }
+	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	void voices() override { screen.prepareVoicesMenu(); }
 	void hide_logo() override { game.showLogo(false); }
 	bool results() const noexcept override { return bool(screen.m_score_window); }
-	bool playing_instrument() const noexcept override { return screen.m_instruments->playing(); }
+	sing::Band const& instruments() const noexcept override { return *screen.m_instruments; }
+	sing::VocalViews const& singers() const noexcept override { return *screen.m_singers; }
+	void try_join(input::Action const& event) override { screen.tryJoin(event.source); }
+	void grade() override { screen.grade(); }
+	void setup_vocals() override { screen.setupVocals(); }
+	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
+	bool post_scores() override {
+		screen.m_database.addSong(screen.m_song);
+		return screen.m_database.reachedHiscore(screen.m_song);
+	}
+	bool karaoke() const override { return config["game/karaoke_mode"].ui() != 0; }
+	void player_song() override {
+		auto* players = dynamic_cast<ScreenPlayers*>(game.getScreen("Players"));
+		assert(players);
+		players->setSong(screen.m_song);
+	}
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
 	void flash(rust::Str key) override {
 		auto& option = config[std::string(key)];
@@ -109,13 +123,6 @@ void ScreenSing::createPauseMenu() {
 	});
 }
 
-void ScreenSing::activateMenu(bool decrease) {
-	auto next = m_stage->activate_menu(decrease);
-	if (next.begin) setupVocals();
-	if (next.broken) m_database.setBroken(m_song, true);
-	if (!next.screen.empty()) getGame().activateScreen(std::string(next.screen));
-}
-
 void ScreenSing::reloadGL() {
 	// Load UI graphics
 	theme = std::make_shared<ThemeSing>();
@@ -172,24 +179,9 @@ void ScreenSing::drawInstruments(double time) {
 	m_instruments->draw(*m_stage, time);
 }
 
-void ScreenSing::activateNextScreen()
-{
-	m_database.addSong(m_song);
-	if (!m_database.reachedHiscore(m_song)) {
-		// if no highscore reached..
-		getGame().activateScreen("Playlist");
-	}
-
-	// Score window visible -> Enter quits to Players Screen
-	if(!config["game/karaoke_mode"].ui()) {
-		Screen* s = getGame().getScreen("Players");
-		ScreenPlayers* ss = dynamic_cast<ScreenPlayers*> (s);
-		assert(ss);
-		ss->setSong(m_song);
-		getGame().activateScreen("Players");
-	} else {
-		getGame().activateScreen("Playlist");
-	}
+void ScreenSing::activateNextScreen() {
+	Host host(*this);
+	sing::advance(host);
 }
 
 sing::Playback ScreenSing::playback(double time) const {
@@ -223,31 +215,9 @@ void ScreenSing::tryJoin(input::Source source) {
 void ScreenSing::manageEvent(input::Action const& event) {
 	if (!m_stage->ready()) return;
 	auto state = playback(m_audio.getPosition());
-	auto control = m_stage->control(m_song->chart, state, event, config["game/results_timeout"].ui());
-	if (control.try_join) tryJoin(event.source);
-
-	using Cmd = sing::Command;
-	switch (m_stage->after_join(control, state, !m_instruments->empty(), !m_singers->empty())) {
-		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
-		case Cmd::Advance: activateNextScreen(); return;
-		case Cmd::Last: return;
-		case Cmd::Songs: getGame().activateScreen("Songs"); return;
-		case Cmd::Playlist: getGame().activateScreen("Playlist"); return;
-		case Cmd::Open: m_audio.togglePause(); return;
-		case Cmd::Select:
-		case Cmd::Decrease: {
-			activateMenu(control.command == Cmd::Decrease);
-			if (!m_stage->menu_open() && m_audio.isPaused()) m_audio.togglePause();
-			return;
-		}
-		case Cmd::Grade: grade(); return;
-		case Cmd::Skip: {
-			double delta = m_singers->skip(state.time);
-			if (std::isfinite(delta)) m_audio.seek(delta);
-			return;
-		}
-		default: return;
-	}
+	Host host(*this);
+	try { sing::stage_action(host, state, event, config["game/results_timeout"].ui()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSing::screenInput(desktop::ScreenInput const& event) {
@@ -334,7 +304,10 @@ void ScreenSing::draw() {
 	m_instruments->draw_menus();
 	if (m_stage->menu_open())
 		drawMenu();
-	if (m_stage->start_default()) activateMenu();
+	if (m_stage->start_default()) {
+		Host host(*this);
+		sing::select_menu(host, false);
+	}
 	theme->songinfo.drawBytes(window, m_stage->song_label());
 }
 

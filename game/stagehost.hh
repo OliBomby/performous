@@ -2,12 +2,15 @@
 
 #include "rust/cxx.h"
 
+namespace input { struct Action; }
 namespace settings { struct Edit; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
 
 namespace sing {
 	struct Stage;
+	struct Band;
+	struct VocalViews;
 
 	// Each call gets a distinct stack adapter. Progress can dispatch input and
 	// draw the current screen before returning to the loader.
@@ -22,13 +25,21 @@ namespace sing {
 		virtual void video() = 0;
 		virtual void graphics() = 0;
 		virtual void notes() = 0;
-		virtual void return_to_songs() = 0;
+		virtual void activate(rust::Str) = 0;
 		virtual void warning(rust::Str) = 0;
 		virtual rust::String label(rust::Str) const = 0;
 		virtual void voices() = 0;
 		virtual void hide_logo() = 0;
 		virtual bool results() const noexcept = 0;
-		virtual bool playing_instrument() const noexcept = 0;
+		virtual Band const& instruments() const noexcept = 0;
+		virtual VocalViews const& singers() const noexcept = 0;
+		virtual void try_join(input::Action const&) = 0;
+		virtual void grade() = 0;
+		virtual void setup_vocals() = 0;
+		virtual void mark_broken() = 0;
+		virtual bool post_scores() = 0;
+		virtual bool karaoke() const = 0;
+		virtual void player_song() = 0;
 		virtual void apply(settings::Edit const&) = 0;
 		virtual void flash(rust::Str) = 0;
 		virtual void pause_camera(bool) = 0;

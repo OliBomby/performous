@@ -79,7 +79,7 @@ pub fn stage_input(
         event,
         !host.chart().dance.tracks.is_empty(),
         host.results(),
-        event.pressed && host.playing_instrument(),
+        event.pressed && host.instruments().playing(),
     );
     let Hotkey { shortcut, edit } = host.as_mut().runtime().key(input);
     if shortcut == Shortcut::Ignore {
@@ -120,6 +120,16 @@ pub fn stage_input(
         host.as_mut().reset_lyrics()?;
     }
     Ok(())
+}
+
+impl From<&Chart> for Tracks {
+    fn from(chart: &Chart) -> Self {
+        Self {
+            dance: !chart.dance.tracks.is_empty(),
+            guitars: chart.band.has_guitars(),
+            drums: chart.band.has("Drums"),
+        }
+    }
 }
 
 impl Stage {
@@ -183,18 +193,13 @@ impl Stage {
 
     pub fn control(
         &mut self,
-        chart: &Chart,
+        tracks: Tracks,
         playback: Playback,
         event: &Action,
         timeout: u32,
     ) -> Control {
         self.interact();
         self.arm_results(timeout);
-        let tracks = Tracks {
-            dance: !chart.dance.tracks.is_empty(),
-            guitars: chart.band.has_guitars(),
-            drums: chart.band.has("Drums"),
-        };
         let participant = tracks.participates(event.device);
         let command = self.navigation(playback, event.button, participant);
         let try_join = participant
@@ -246,6 +251,17 @@ mod tests {
     }
 
     #[test]
+    fn track_snapshot_preserves_a_dance_join_if_the_chart_is_replaced() {
+        let mut chart = empty_chart(0);
+        chart.dance = crate::charts::cached_dance();
+        let tracks = Tracks::from(&chart);
+        chart.dance.tracks.clear();
+        assert!(tracks.participates(DevType::DANCEPAD));
+        assert!(!tracks.participates(DevType::GUITAR));
+        assert!(!Tracks::from(&chart).participates(DevType::DANCEPAD));
+    }
+
+    #[test]
     fn only_a_first_press_during_play_can_claim_a_matching_part() {
         let mut stage = Stage::default();
         let mut chart = empty_chart(0);
@@ -255,28 +271,44 @@ mod tests {
             playing: true,
             ..Default::default()
         };
-        assert!(!stage.control(&chart, state, &event, 5).try_join);
+        assert!(
+            !stage
+                .control(Tracks::from(&chart), state, &event, 5)
+                .try_join
+        );
         chart.band = cached_band(false, false, true);
-        let start = stage.control(&chart, state, &event, 5);
+        let start = stage.control(Tracks::from(&chart), state, &event, 5);
         assert!(start.try_join);
         assert_eq!(start.command, Command::Start);
         event.repeat = 1;
-        assert!(!stage.control(&chart, state, &event, 5).try_join);
+        assert!(
+            !stage
+                .control(Tracks::from(&chart), state, &event, 5)
+                .try_join
+        );
         event.repeat = 0;
         state.results = true;
-        let finish = stage.control(&chart, state, &event, 5);
+        let finish = stage.control(Tracks::from(&chart), state, &event, 5);
         assert_eq!(finish.command, Command::Fade);
         assert!(!finish.try_join);
         event.button = NavButton::CANCEL;
         state.time = -0.75;
         state.results = false;
-        let cancel = stage.control(&chart, state, &event, 5);
+        let cancel = stage.control(Tracks::from(&chart), state, &event, 5);
         assert_eq!(cancel.command, Command::Playlist);
         assert!(!cancel.try_join);
         state.menu = true;
-        assert!(!stage.control(&chart, state, &event, 5).try_join);
+        assert!(
+            !stage
+                .control(Tracks::from(&chart), state, &event, 5)
+                .try_join
+        );
         event.button = NavButton::START;
-        assert!(stage.control(&chart, state, &event, 5).try_join);
+        assert!(
+            stage
+                .control(Tracks::from(&chart), state, &event, 5)
+                .try_join
+        );
     }
 
     #[test]

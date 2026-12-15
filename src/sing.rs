@@ -9,6 +9,8 @@ mod load;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
 mod menu;
+mod navigation;
+pub use navigation::{advance, select_menu, stage_action};
 mod mix;
 use mix::Level;
 pub use mix::Stream;
@@ -92,13 +94,21 @@ pub mod ffi {
         fn video(self: Pin<&mut StageHost>) -> Result<()>;
         fn graphics(self: Pin<&mut StageHost>) -> Result<()>;
         fn notes(self: Pin<&mut StageHost>) -> Result<()>;
-        fn return_to_songs(self: Pin<&mut StageHost>) -> Result<()>;
+        fn activate(self: Pin<&mut StageHost>, name: &str) -> Result<()>;
         fn warning(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
         fn label(self: &StageHost, name: &str) -> Result<String>;
         fn voices(self: Pin<&mut StageHost>) -> Result<()>;
         fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
         fn results(self: &StageHost) -> bool;
-        fn playing_instrument(self: &StageHost) -> bool;
+        fn instruments(self: &StageHost) -> &Band;
+        fn singers(self: &StageHost) -> &VocalViews;
+        fn try_join(self: Pin<&mut StageHost>, event: &Action) -> Result<()>;
+        fn grade(self: Pin<&mut StageHost>) -> Result<()>;
+        fn setup_vocals(self: Pin<&mut StageHost>) -> Result<()>;
+        fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
+        fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
+        fn karaoke(self: &StageHost) -> Result<bool>;
+        fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
         fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
         fn pause_camera(self: Pin<&mut StageHost>, paused: bool) -> Result<()>;
@@ -385,7 +395,6 @@ pub mod ffi {
         fn empty(self: &VocalViews) -> bool;
         fn clear(self: &mut VocalViews);
         fn reset(self: &mut VocalViews);
-        fn skip(self: &VocalViews, time: f64) -> f64;
         fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
@@ -412,22 +421,15 @@ pub mod ffi {
         fn cursor(self: &Stage) -> usize;
         fn menu_open(self: &Stage) -> bool;
         fn set_menu(self: &mut Stage, open: bool);
-        fn activate_menu(self: &mut Stage, decrease: bool) -> Transition;
         fn reset(self: &mut Stage);
-        fn control(
-            self: &mut Stage,
-            chart: &Chart,
-            playback: Playback,
+        fn stage_action(
+            host: Pin<&mut StageHost>,
+            state: Playback,
             event: &Action,
             timeout: u32,
-        ) -> Control;
-        fn after_join(
-            self: &Stage,
-            control: &Control,
-            state: Playback,
-            instruments: bool,
-            singers: bool,
-        ) -> Command;
+        ) -> Result<()>;
+        fn select_menu(host: Pin<&mut StageHost>, decrease: bool) -> Result<()>;
+        fn advance(host: Pin<&mut StageHost>) -> Result<()>;
         #[derive(ExternType)]
         type Band;
         fn band() -> Box<Band>;
@@ -435,7 +437,6 @@ pub mod ffi {
         fn clear(self: &mut Band);
         fn size(self: &Band) -> usize;
         fn empty(self: &Band) -> bool;
-        fn playing(self: &Band) -> bool;
         fn prepare(self: &mut Band, stage: &mut Stage, time: f64);
         fn begin(self: &mut Band, stage: &Stage, time: f64, paused: bool) -> BandAction;
         fn draw(self: &mut Band, stage: &mut Stage, time: f64) -> Result<()>;
