@@ -51,7 +51,14 @@ struct ScreenSing::Host final: sing::StageHost {
 	bool results() const noexcept override { return bool(screen.m_score_window); }
 	sing::Band const& instruments() const noexcept override { return *screen.m_instruments; }
 	sing::VocalViews const& singers() const noexcept override { return *screen.m_singers; }
-	void try_join(input::Action const& event) override { screen.tryJoin(event.source); }
+	input::Router& router() noexcept override { return game.controllers.router(); }
+	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
+	void add_dancer(input::Claim device) override {
+		screen.m_instruments->add(std::make_unique<DanceGraph>(game, screen.m_audio, *screen.m_song, std::move(device)));
+	}
+	void add_instrument(input::Claim device) override {
+		screen.m_instruments->add(std::make_unique<GuitarGraph>(game, screen.m_audio, *screen.m_song, std::move(device), instruments().size()));
+	}
 	void grade() override { screen.grade(); }
 	void setup_vocals() override { screen.setupVocals(); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
@@ -128,7 +135,10 @@ void ScreenSing::reloadGL() {
 	theme = std::make_shared<ThemeSing>();
 	m_stage->set_prompts({
 		_("   ENTER to skip instrumental break"), _("   Autoplay enabled"),
-		_("   Remember to wait for grading!"), _("   Prepare for the next song!"), _("   Choose your next song!")
+		_("   Remember to wait for grading!"), _("   Prepare for the next song!"), _("   Choose your next song!"),
+		{_("Press UP to join dance!"), _("Step UP to join!")},
+		{_("Press 1 to join guitar!"), _("Press GREEN to join!")},
+		{_("Press SPACE to join drums!"), _("KICK to join!")}
 	});
 	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
 	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
@@ -191,25 +201,6 @@ sing::Playback ScreenSing::playback(double time) const {
 void ScreenSing::grade() {
 	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), *m_instruments, m_database);
-}
-
-void ScreenSing::tryJoin(input::Source source) {
-	auto dev = getGame().controllers.registerDevice(source);
-	if (!dev) return;
-	auto result = sing::join_attempt(*dev);
-	if (result == sing::Join::Hint) {
-		bool keys = source.kind == input::SourceType::KEYBOARD;
-		std::string msg;
-		if (dev->device == input::DevType::DANCEPAD) msg = keys ? _("Press UP to join dance!") : _("Step UP to join!");
-		else if (dev->device == input::DevType::GUITAR) msg = keys ? _("Press 1 to join guitar!") : _("Press GREEN to join!");
-		else msg = keys ? _("Press SPACE to join drums!") : _("KICK to join!");
-		getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
-	} else if (result == sing::Join::Accept) {
-		if (dev->device == input::DevType::DANCEPAD)
-			m_instruments->add(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(*dev)));
-		else
-			m_instruments->add(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(*dev), m_instruments->size()));
-	}
 }
 
 void ScreenSing::manageEvent(input::Action const& event) {

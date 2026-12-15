@@ -7,6 +7,7 @@
 class Screen;
 
 namespace input { struct Action; }
+namespace playback { struct Output; }
 
 namespace desktop {
 	struct Desktop;

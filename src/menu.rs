@@ -127,7 +127,6 @@ pub mod ffi {
         fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
         fn notice(self: &mut Intro, access: u32) -> bool;
         fn rotation(ticks: u32) -> f32;
-        fn practice_action(button: NavButton) -> Action;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
         fn settings_key(style: Style, depth: u32, event: &ScreenInput) -> SettingsKey;
 

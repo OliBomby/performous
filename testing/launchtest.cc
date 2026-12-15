@@ -220,7 +220,11 @@ namespace {
 		bool karaokeMode = false;
 		sing::Band const& instruments() const noexcept override { return *band; }
 		sing::VocalViews const& singers() const noexcept override { return *views; }
-		void try_join(input::Action const&) override { events.emplace_back("join"); }
+		rust::Box<input::Router> devices = input::empty_router();
+		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
+		void join_hint(rust::Str message) override { events.emplace_back(message); }
+		void add_dancer(input::Claim) override { events.emplace_back("dance"); }
+		void add_instrument(input::Claim) override { events.emplace_back("instrument"); }
 		void grade() override { events.emplace_back("grade"); }
 		void setup_vocals() override { events.emplace_back("vocals"); }
 		void mark_broken() override { events.emplace_back("broken"); }

@@ -227,6 +227,7 @@ pub mod ffi {
         fn open_midi(host: Pin<&mut MidiHost>, expression: &str) -> Result<()>;
         type ControllerState;
         fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>>;
+        #[derive(ExternType)]
         type Router;
         fn router(self: &mut ControllerState) -> &mut Router;
         fn poll(self: &mut ControllerState, now: i64, host: Pin<&mut ControllerHost>)
@@ -241,8 +242,8 @@ pub mod ffi {
         fn dispatch_key(self: &mut Router, key: KeyPress, modes: Modes) -> Result<bool>;
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
         fn enable_devices(self: &mut Router, enabled: bool);
-        fn can_claim(self: &Router, source: u32) -> bool;
-        fn claim(self: &mut Router, source: Source) -> Result<Claim>;
+        #[cxx_name = "empty_router"]
+        fn router() -> Box<Router>;
 
         type EventQueue;
         fn queue() -> Box<EventQueue>;

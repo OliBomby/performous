@@ -19,7 +19,7 @@ pub mod ffi {
         #[namespace = "input"]
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
-        type Claim = crate::input::ffi::Claim;
+        type Router = crate::input::Router;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -120,6 +120,8 @@ pub mod ffi {
     // further callback. No callback retains a Rust borrow.
     unsafe extern "C++" {
         include!("framehost.hh");
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
         type FrameHost;
         fn steady_ticks() -> i64;
         fn loading(self: Pin<&mut FrameHost>, step: LoadStep, progress: f32);
@@ -198,7 +200,12 @@ pub mod ffi {
             shortcut: u16,
             event: &mut ScreenInput,
         );
-        fn next_practice_sample(claim: &mut Claim) -> &'static str;
+        fn practice(
+            self: &mut Desktop,
+            router: &mut Router,
+            output: &Output,
+            event: &Action,
+        ) -> Result<()>;
     }
 }
 use ffi::*;
@@ -267,6 +274,32 @@ impl Desktop {
             .iter()
             .position(|entry| entry.name == name)
             .ok_or_else(|| format!("Screen {name} does not exist"))
+    }
+
+    pub fn practice(
+        &mut self,
+        router: &mut Router,
+        output: &Output,
+        event: &Action,
+    ) -> Result<(), String> {
+        use crate::menu::{ffi::Action as MenuAction, practice_action};
+        match practice_action(event.button) {
+            MenuAction::ReturnHome => self.activate("Intro")?,
+            MenuAction::Pause => output.pause(!output.paused()),
+            _ => {}
+        }
+        // A navigation press can also carry drum hits. Consume the entire
+        // batch even when the press just requested a screen change.
+        if let Ok(mut device) = router.claim(event.source) {
+            loop {
+                let sample = next_practice_sample(&mut device);
+                if sample.is_empty() {
+                    break;
+                }
+                output.trigger(sample.to_owned());
+            }
+        }
+        Ok(())
     }
 
     pub fn activate(&mut self, name: &str) -> Result<(), String> {
@@ -456,10 +489,45 @@ mod tests {
     use crate::animation::WALL;
 
     #[test]
+    fn practice_claims_hits_while_pausing_and_leaving_the_screen() {
+        use crate::input::{
+            self,
+            ffi::{DevType, NavMenu},
+        };
+        let mut game = desktop();
+        game.register_screen("Intro".into(), UniquePtr::null());
+        let mut router = input::router();
+        router.enable_devices(true);
+        let output = crate::playback::output();
+        output.pause(false);
+        let mut hit = input::joystick_button(7, 0, true, 0);
+        hit.device = DevType::DRUMS;
+        hit.button = 0x201;
+        let mut event = Action {
+            source: hit.source,
+            device: hit.device,
+            button: NavButton::PAUSE,
+            menu: NavMenu::NONE,
+            time: 0,
+            repeat: 0,
+        };
+        assert!(router.direct(&mut hit));
+        game.practice(&mut router, &output, &event).unwrap();
+        assert!(output.paused());
+        assert!(!router.can_claim(hit.source.key()));
+        event.button = NavButton::START;
+        hit.value = 0.;
+        assert!(router.direct(&mut hit));
+        game.practice(&mut router, &output, &event).unwrap();
+        assert!(!router.can_claim(hit.source.key()));
+        assert_eq!(game.pending, Some(0));
+    }
+
+    #[test]
     fn practice_keeps_drum_hit_order_and_consumes_releases() {
         use crate::input::{self, ffi::DevType};
         let mut event = input::joystick_button(7, 0, true, 0);
-        let mut claim = Claim {
+        let mut claim = input::ffi::Claim {
             source: event.source,
             device: DevType::DRUMS,
             events: input::queue(),

@@ -66,6 +66,8 @@ pub mod ffi {
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Claim = crate::input::ffi::Claim;
+        #[namespace = "input"]
+        type Router = crate::input::Router;
     }
 
     struct LoadText {
@@ -102,7 +104,10 @@ pub mod ffi {
         fn results(self: &StageHost) -> bool;
         fn instruments(self: &StageHost) -> &Band;
         fn singers(self: &StageHost) -> &VocalViews;
-        fn try_join(self: Pin<&mut StageHost>, event: &Action) -> Result<()>;
+        fn router(self: Pin<&mut StageHost>) -> &mut Router;
+        fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
+        fn add_dancer(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
+        fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn grade(self: Pin<&mut StageHost>) -> Result<()>;
         fn setup_vocals(self: Pin<&mut StageHost>) -> Result<()>;
         fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
@@ -223,6 +228,9 @@ pub mod ffi {
         grading: String,
         prepare: String,
         choose: String,
+        dance_join: [String; 2],
+        guitar_join: [String; 2],
+        drum_join: [String; 2],
     }
 
     struct Caption {
@@ -442,7 +450,6 @@ pub mod ffi {
         fn draw(self: &mut Band, stage: &mut Stage, time: f64) -> Result<()>;
         fn draw_menus(self: &mut Band) -> Result<()>;
         fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
-        fn join_attempt(claim: &mut Claim) -> Join;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
     }

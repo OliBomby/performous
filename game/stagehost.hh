@@ -2,7 +2,7 @@
 
 #include "rust/cxx.h"
 
-namespace input { struct Action; }
+namespace input { struct Router; struct Claim; }
 namespace settings { struct Edit; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
@@ -33,7 +33,10 @@ namespace sing {
 		virtual bool results() const noexcept = 0;
 		virtual Band const& instruments() const noexcept = 0;
 		virtual VocalViews const& singers() const noexcept = 0;
-		virtual void try_join(input::Action const&) = 0;
+		virtual input::Router& router() noexcept = 0;
+		virtual void join_hint(rust::Str) = 0;
+		virtual void add_dancer(input::Claim) = 0;
+		virtual void add_instrument(input::Claim) = 0;
 		virtual void grade() = 0;
 		virtual void setup_vocals() = 0;
 		virtual void mark_broken() = 0;

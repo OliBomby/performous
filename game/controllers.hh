@@ -12,7 +12,6 @@
 #include "performous-core/src/input.rs.h"
 #include <iostream>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -35,8 +34,7 @@ namespace input {
 		bool getNav(Action& ev);
 		/// Enable or disable instrument delivery. Queued events are preserved.
 		void enableEvents(bool state);
-		/// Adopt a specific orphan device (for receiving Events).
-		std::optional<Claim> registerDevice(Source source);
+		Router& router() { return m_controls->router(); }
 		/// Internally poll for new events. The current time is passed for reference.
 		void process(Time now);
 		/// Push an SDL event for processing. Returns true if the event was taken (recognized and accepted).

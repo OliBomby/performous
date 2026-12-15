@@ -58,11 +58,6 @@ namespace input {
 	}
 
 	bool Controllers::getNav(Action& ev) { return m_controls->router().next_action(ev); }
-	std::optional<Claim> Controllers::registerDevice(Source source) {
-		auto& router = m_controls->router();
-		if (!router.can_claim(source.key())) return {};
-		return router.claim(source);
-	}
 	void Controllers::enableEvents(bool state) { m_controls->router().enable_devices(state); }
 	void Controllers::process(Time now) { m_controls->poll(ticks(now), *m_ports); }
 }
