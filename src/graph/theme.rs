@@ -206,3 +206,46 @@ pub fn text_layout(
     }
     TextSize { width, height }
 }
+
+/// Register files in theme search order. A rejected file is diagnostic only.
+/// Keep native path bytes all the way through Fontconfig and the startup log.
+pub(super) fn load_fonts(
+    mut db: std::pin::Pin<&mut super::ffi::FontConfig>,
+    settings: &crate::settings::Registry,
+) -> super::AssetResult<()> {
+    use super::ffi;
+    use crate::{
+        assets,
+        logging::{
+            ffi::{Level, System},
+            record,
+        },
+    };
+    let info = |text: &[u8]| record(System::TEXT, Level::Info, text);
+    let theme = settings.setting("game/theme");
+    for font in assets::installation()?.files(theme.enum_name(), b"fonts")? {
+        let mut line = b"Loading font=".to_vec();
+        line.extend(assets::locations().label(&font)?);
+        let added = ffi::add_font(db.as_mut(), &assets::narrow(font)?)?;
+        line.extend_from_slice(if added { b" : OK)" } else { b" : Error)" });
+        info(&line);
+    }
+    if !ffi::build_fonts(db.as_mut()) {
+        return Err("Could not build font database.".into());
+    }
+    ffi::use_fonts(db);
+    info(format!("PangoCairo using font map={}.", ffi::font_map()?).as_bytes());
+    if !ffi::uses_freetype() {
+        let map = ffi::switch_to_freetype()?;
+        if map.is_empty() {
+            record(
+                System::TEXT,
+                Level::Error,
+                b"Can't switch to FreeType; fonts will be unavailable!",
+            );
+        } else {
+            info(format!("Switching to font map={map}.").as_bytes());
+        }
+    }
+    Ok(())
+}

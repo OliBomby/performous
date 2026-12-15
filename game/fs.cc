@@ -11,14 +11,6 @@
 #include <shlobj.h>
 #endif
 
-namespace {
-	Paths nativePaths(rust::Vec<assets::Name> const& entries) {
-		Paths paths;
-		for (auto const& entry: entries) paths.push_back(assets::path(entry));
-		return paths;
-	}
-}
-
 void PathCache::pathBootstrap() {
 	std::string roaming;
 #if (BOOST_OS_WINDOWS)
@@ -47,9 +39,4 @@ fs::path findFile(fs::path const& filename) {
 	auto file = assets::installation().resource(config["game/theme"].enum_name(), assets::bytes(filename.u8string()));
 	if (!file.bytes.empty()) return assets::path(file);
 	throw std::runtime_error("Cannot find file \"" + filename.string() + "\" in Performous theme or data folders");
-}
-
-Paths listFiles(fs::path const& dir) {
-	if (dir.is_absolute()) throw std::logic_error("listFiles expects a folder name without path.");
-	return nativePaths(assets::installation().files(config["game/theme"].enum_name(), assets::bytes(dir.u8string())));
 }

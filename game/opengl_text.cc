@@ -10,7 +10,6 @@
 #include "xmlreader.hh"
 #include "performous-core/src/graph.rs.h"
 #include "performous-core/src/dance.rs.h"
-#include "log.hh"
 #include "util.hh"
 
 #include <pango/pangocairo.h>
@@ -23,30 +22,28 @@
 #include <string_view>
 
 void loadFonts() {
-	auto config = std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)>(FcInitLoadConfig(), &FcConfigDestroy);
-	for (fs::path const& font: listFiles("fonts")) {
-		FcBool err = FcConfigAppFontAddFile(config.get(), reinterpret_cast<const FcChar8*>(font.string().c_str()));
-		SpdLogger::info(LogSystem::TEXT, fmt::runtime("Loading font={} : {})"), font, err == FcTrue ? "OK" : "Error");
+	auto fonts = std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)>(FcInitLoadConfig(), &FcConfigDestroy);
+	if (!fonts) throw std::runtime_error("Could not build font database.");
+	notegraph::load_fonts(*fonts, *config.live);
+}
+
+namespace notegraph {
+	bool add_font(FontConfig& db, rust::Slice<std::uint8_t const> file) {
+		std::string name(file.begin(), file.end());
+		return FcConfigAppFontAddFile(&db, reinterpret_cast<FcChar8 const*>(name.c_str())) == FcTrue;
 	}
-	if (!FcConfigBuildFonts(config.get()))
-		throw std::runtime_error("Could not build font database.");
-
-		// FcConfigSetCurrent increments the refcount of config, thus the local handle on config can be deleted safely.
-	FcConfigSetCurrent(config.get());
-
-	// This would all be very useless if pango+cairo didn't use the fontconfig+freetype backend:
-
-	PangoCairoFontMap *map = PANGO_CAIRO_FONT_MAP(pango_cairo_font_map_get_default());
-	SpdLogger::info(LogSystem::TEXT, "PangoCairo using font map={}.", G_OBJECT_TYPE_NAME(map));
-	if (pango_cairo_font_map_get_font_type(map) != CAIRO_FONT_TYPE_FT) {
-		PangoCairoFontMap *ftMap = PANGO_CAIRO_FONT_MAP(pango_cairo_font_map_new_for_font_type(CAIRO_FONT_TYPE_FT));
-		if (ftMap) {
-			SpdLogger::info(LogSystem::TEXT, "Switching to font map={}.", G_OBJECT_TYPE_NAME(ftMap));
-			pango_cairo_font_map_set_default(ftMap);
-		}
-		else {
-			SpdLogger::error(LogSystem::TEXT, "Can't switch to FreeType; fonts will be unavailable!");
-		}
+	bool build_fonts(FontConfig& db) noexcept { return FcConfigBuildFonts(&db); }
+	void use_fonts(FontConfig& db) noexcept { FcConfigSetCurrent(&db); }
+	rust::String font_map() { return G_OBJECT_TYPE_NAME(pango_cairo_font_map_get_default()); }
+	bool uses_freetype() noexcept {
+		return pango_cairo_font_map_get_font_type(PANGO_CAIRO_FONT_MAP(pango_cairo_font_map_get_default())) == CAIRO_FONT_TYPE_FT;
+	}
+	rust::String switch_to_freetype() {
+		auto map = pango_cairo_font_map_new_for_font_type(CAIRO_FONT_TYPE_FT);
+		if (!map) return {};
+		pango_cairo_font_map_set_default(PANGO_CAIRO_FONT_MAP(map));
+		g_object_unref(map); // The thread's default map retains a reference.
+		return font_map();
 	}
 }
 

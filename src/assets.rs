@@ -65,7 +65,6 @@ pub mod ffi {
         fn installation() -> Result<&'static Installation>;
         fn configure(self: &Installation, settings: &Registry) -> Result<()>;
         fn resource(self: &Installation, theme: &str, file: &[u8]) -> Result<Name>;
-        fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
 
         #[derive(ExternType)]
         type Backgrounds;

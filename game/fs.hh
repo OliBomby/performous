@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <list>
 #include <mutex>
 #include <string_view>
 #include <vector>
@@ -18,8 +17,6 @@ namespace fs {
 	using std::fstream;
 	using std::ofstream;
 }
-
-using Paths = std::list<fs::path>;
 
 struct PathCache {
 	/// Determine where the important system paths and most importantly the config schema are. Must be run before any of the functions below.
@@ -44,11 +41,3 @@ struct fmt::formatter<std::filesystem::path>: formatter<std::string_view>
 };
 
 fs::path findFile(fs::path const& filename);  ///< Look for the specified file in theme and data folders.
-
-Paths listFiles(fs::path const& dir);  ///< List contents of specified folder in theme and data folders (omit duplicates).
-
-struct FsPathHash {
-	size_t operator()(const fs::path& path) const noexcept {
-		return fs::hash_value(path);
-	}
-};

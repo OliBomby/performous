@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 
+struct _FcConfig;
 class Window;
 class Texture;
 namespace xml { struct Decoder; }
@@ -13,6 +14,14 @@ namespace textures { struct Raster; struct Layout; struct Quad; struct Vertex; }
 namespace display { struct LyricColors; struct Transforms; }
 
 namespace notegraph {
+	using FontConfig = _FcConfig;
+	bool add_font(FontConfig&, rust::Slice<std::uint8_t const>);
+	bool build_fonts(FontConfig&) noexcept;
+	void use_fonts(FontConfig&) noexcept;
+	rust::String font_map();
+	bool uses_freetype() noexcept;
+	rust::String switch_to_freetype();
+
 	struct Strip;
 	struct TextSize;
 	struct TextTheme;
