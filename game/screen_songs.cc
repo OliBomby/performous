@@ -19,7 +19,7 @@ ScreenSongs::ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Data
 
 void ScreenSongs::enter() {
 	m_songs.setFilter(m_picker->search());
-	fadeMusic(m_audio);
+	m_audio.fade_music(*config.live);
 	m_picker->enter({
 		_("Sorry, no songs match the search!"), _("Sorry, no songs match the filter!"),
 		_("No songs found!"), _("Visit performous.org for free songs"),

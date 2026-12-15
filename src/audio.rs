@@ -11,6 +11,8 @@ pub mod ffi {
     extern "C++" {
         include!("performous-core/src/playback.rs.h");
         type Inputs = crate::playback::Inputs;
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type Router = crate::input::Router;
@@ -26,7 +28,7 @@ pub mod ffi {
         fn practice_panel() -> Box<PracticePanel>;
         fn start(
             self: &mut PracticePanel,
-            inputs: &Inputs,
+            audio: &Session,
             painter: &Painter,
             router: &mut Router,
         ) -> Result<()>;

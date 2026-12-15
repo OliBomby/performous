@@ -34,7 +34,7 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	void reset(bool system) override { config["audio/devices"].restore(system); }
 	void write() override { writeConfig(game, false); }
 	void restart() override { restartAudio(screen.m_audio); }
-	void music() override { playTheme(screen.m_audio, findFile("menu.ogg"), true); }
+	void music() override { screen.m_audio.menu_music(*config.live); }
 	rust::Slice<devices::Route const> routes() const override { return screen.m_audio.inputs().routes(); }
 };
 

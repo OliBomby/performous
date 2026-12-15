@@ -1,6 +1,5 @@
 ﻿#include "screen_intro.hh"
 
-#include "fs.hh"
 #include "audio.hh"
 #include "i18n.hh"
 #include "controllers.hh"
@@ -15,9 +14,12 @@ ScreenIntro::ScreenIntro(Game& game, devices::Session& audio): Screen(game), m_a
 void ScreenIntro::enter() {
 	getGame().showLogo();
 
-	playTheme(m_audio, findFile("menu.ogg"), true);
-	bool warn = m_intro->start(m_audio.inputs().playback());
-	populateMenu();
+	bool warn = m_intro->open(m_audio, TextRenderer{}, {{
+		{translate_noop("Perform"), translate_noop("Start performing!")},
+		{translate_noop("Practice"), translate_noop("Check your skills or test the microphones.")},
+		{translate_noop("Configure"), translate_noop("Configure audio and game options.")},
+		{translate_noop("Quit"), translate_noop("Leave the game.")}
+	}});
 	if (warn) getGame().dialog(std::string(_("No playback devices could be used.\n")) + _("\nPlease configure some before playing."));
 	reloadGL();
 	webserversetting = config["game/webserver_access"].ui();
@@ -54,16 +56,6 @@ void ScreenIntro::draw() {
 	try { m_intro->paint(TextRenderer{}, getGame().getWindow(), *theme, configLabels(), SDL_GetTicks()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	draw_webserverNotice();
-}
-
-void ScreenIntro::populateMenu() {
-	m_intro->load_pictures(TextRenderer{});
-	m_intro->bind({{
-		{translate_noop("Perform"), translate_noop("Start performing!")},
-		{translate_noop("Practice"), translate_noop("Check your skills or test the microphones.")},
-		{translate_noop("Configure"), translate_noop("Configure audio and game options.")},
-		{translate_noop("Quit"), translate_noop("Leave the game.")}
-	}}, config.live->menus(), *config.live);
 }
 
 #ifdef USE_WEBSERVER

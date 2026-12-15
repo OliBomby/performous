@@ -9,7 +9,10 @@ use crate::{
         ffi::{Level, System},
         record,
     },
-    settings::ffi::Field,
+    settings::{
+        Registry,
+        ffi::{Field, Item},
+    },
 };
 use std::{pin::Pin, sync::Arc};
 
@@ -44,8 +47,35 @@ impl Session {
         self.output.pause(!self.output.paused());
     }
 
-    pub fn play_theme(&self, path: &[u8], preview: bool, suppress: bool) -> std::io::Result<()> {
-        self.output.play_file(path, preview, suppress, 0.5, 0.0)
+    pub fn menu_music(&self, settings: &Registry) -> crate::graph::AssetResult<()> {
+        self.theme_music(settings, "menu.ogg", true)
+    }
+
+    pub(crate) fn theme_music(
+        &self,
+        settings: &Registry,
+        file: &str,
+        preview: bool,
+    ) -> crate::graph::AssetResult<()> {
+        let path = settings.theme_path(file)?;
+        let suppress = settings.read("audio/suppress_center_channel", Item::flag)?;
+        self.output.play_file(&path, preview, suppress, 0.5, 0.0)?;
+        Ok(())
+    }
+
+    pub fn fade_music(&self, settings: &Registry) -> crate::graph::AssetResult<()> {
+        let suppress = settings.read("audio/suppress_center_channel", Item::flag)?;
+        self.output.fade_to_silence(1.0, suppress)?;
+        Ok(())
+    }
+
+    pub fn load_theme_effect(
+        &mut self,
+        settings: &Registry,
+        name: &str,
+        file: &str,
+    ) -> std::io::Result<()> {
+        self.load_effect(name, &settings.theme_path(file)?)
     }
 
     pub fn restart_streams(

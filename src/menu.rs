@@ -31,6 +31,9 @@ pub mod ffi {
         type Labels = crate::settings::ffi::Labels;
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
+        include!("performous-core/src/devices.rs.h");
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
@@ -204,12 +207,16 @@ pub mod ffi {
         ) -> Result<()>;
         fn close(self: &mut FolderPicker);
         fn intro() -> Box<Intro>;
-        fn start(self: &mut Intro, playback: bool) -> bool;
+        fn open(
+            self: &mut Intro,
+            audio: &Session,
+            painter: &Painter,
+            captions: [Caption; 4],
+        ) -> Result<bool>;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);
         fn unbind(self: &mut Intro);
         fn selected(self: &Intro) -> usize;
         fn level(self: &Intro) -> u32;
-        fn load_pictures(self: &mut Intro, painter: &Painter) -> Result<()>;
         fn paint(
             self: &mut Intro,
             painter: &Painter,

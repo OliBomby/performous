@@ -49,6 +49,8 @@ pub mod ffi {
         #[namespace = "settings"]
         type Field = crate::settings::ffi::Field;
         #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+        #[namespace = "settings"]
         type Control = crate::settings::ffi::Control;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
@@ -180,7 +182,14 @@ pub mod ffi {
         fn inputs(self: &Session) -> &Inputs;
         fn output(self: &Session) -> &Output;
         fn toggle_pause(self: &Session);
-        fn play_theme(self: &Session, path: &[u8], preview: bool, suppress: bool) -> Result<()>;
+        fn menu_music(self: &Session, settings: &Registry) -> Result<()>;
+        fn fade_music(self: &Session, settings: &Registry) -> Result<()>;
+        fn load_theme_effect(
+            self: &mut Session,
+            settings: &Registry,
+            name: &str,
+            file: &str,
+        ) -> Result<()>;
 
         fn is_open(self: &Session) -> bool;
         fn load_effect(self: &mut Session, name: &str, path: &[u8]) -> Result<()>;

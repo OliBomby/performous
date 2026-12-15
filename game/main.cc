@@ -81,7 +81,7 @@ public:
 	}
 
 	void load_sample(rust::Str name, rust::Str file) noexcept override {
-		gm.getAudio().load_effect(name, assets::bytes(findFile(std::string(file)).u8string()));
+		gm.getAudio().load_theme_effect(*config.live, name, file);
 	}
 
 	std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {

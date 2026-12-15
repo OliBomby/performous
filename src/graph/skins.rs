@@ -14,8 +14,7 @@ pub(crate) fn load_label(painter: &Painter, file: &str, factor: f32) -> AssetRes
 
 impl Painter {
     pub(crate) fn theme_path(&self, name: &str) -> AssetResult<Vec<u8>> {
-        let theme = self.settings().setting("game/theme");
-        Ok(crate::assets::installation()?.theme_path(theme.enum_name(), name)?)
+        Ok(self.settings().theme_path(name)?)
     }
 
     pub(crate) fn image(&self, name: &str) -> AssetResult<cxx::SharedPtr<Texture>> {

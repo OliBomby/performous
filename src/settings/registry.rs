@@ -90,6 +90,11 @@ impl Registry {
         })
     }
 
+    pub(crate) fn theme_path(&self, file: &str) -> std::io::Result<Vec<u8>> {
+        let theme = self.setting("game/theme");
+        crate::assets::installation()?.theme_path(theme.enum_name(), file)
+    }
+
     pub fn menus(&self) -> &[Menu] {
         &self.menus
     }

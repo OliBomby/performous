@@ -20,7 +20,6 @@ class ScreenIntro : public Screen {
 
   private:
 	void draw_webserverNotice();
-	void populateMenu();
 
 	devices::Session& m_audio;
 	std::unique_ptr<notegraph::IntroTheme> theme;

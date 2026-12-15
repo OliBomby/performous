@@ -2,7 +2,6 @@
 
 #include "audio.hh"
 #include "performous-core/src/game.rs.h"
-#include "fs.hh"
 #include "controllers.hh"
 #include "opengl_text.hh"
 #include "game.hh"
@@ -12,8 +11,7 @@ ScreenPractice::ScreenPractice(Game& game, devices::Session& audio):
 {}
 
 void ScreenPractice::enter() {
-	playTheme(m_audio, findFile("practice.ogg"), false);
-	m_panel->start(m_audio.inputs(), TextRenderer{}, getGame().controllers->router());
+	m_panel->start(m_audio, TextRenderer{}, getGame().controllers->router());
 }
 
 void ScreenPractice::reloadGL() {

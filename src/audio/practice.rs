@@ -30,11 +30,12 @@ pub fn practice_panel() -> Box<PracticePanel> {
 impl PracticePanel {
     pub fn start(
         &mut self,
-        inputs: &Inputs,
+        audio: &crate::devices::Session,
         painter: &Painter,
         router: &mut Router,
     ) -> crate::graph::AssetResult<()> {
-        for _ in 0..inputs.count() {
+        audio.theme_music(painter.settings(), "practice.ogg", false)?;
+        for _ in 0..audio.inputs().count() {
             self.meters.push(ProgressBar::microphone(painter)?);
         }
         self.reload(painter)?;

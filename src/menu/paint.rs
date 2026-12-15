@@ -93,7 +93,21 @@ struct MenuView<'a> {
 }
 
 impl Intro {
-    pub fn load_pictures(&mut self, painter: &Painter) -> Result<()> {
+    pub fn open(
+        &mut self,
+        audio: &crate::devices::Session,
+        painter: &Painter,
+        captions: [super::ffi::Caption; 4],
+    ) -> Result<bool> {
+        let settings = painter.settings();
+        audio.menu_music(settings)?;
+        let warn = self.start(audio.inputs().playback());
+        self.load_pictures(painter)?;
+        self.bind(captions, settings.menus(), settings);
+        Ok(warn)
+    }
+
+    fn load_pictures(&mut self, painter: &Painter) -> Result<()> {
         self.images = Some([
             painter.image("intro_sing.svg")?,
             painter.image("intro_practice.svg")?,

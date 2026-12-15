@@ -58,7 +58,7 @@ void writeConfig(Game& game, bool system) {
 		void restart_audio() override {
 			auto& audio = game.getAudio();
 			restartAudio(audio);
-			playTheme(audio, findFile("menu.ogg"), true);
+			audio.menu_music(*config.live);
 		}
 	} host(game);
 	try { config.live->store(system, host); }

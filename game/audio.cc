@@ -7,7 +7,6 @@
 #include "libda/portaudio.hpp"
 #include "log.hh"
 #include "game.hh"
-#include "assets.hh"
 #include "util.hh"
 
 #include <algorithm>
@@ -87,14 +86,4 @@ rust::Box<devices::Session> openAudio() {
 void restartAudio(devices::Session& audio) {
 	StreamFactory factory;
 	audio.restart_streams(factory, factory.selected, factory.rules(), AUDIO_MAX_ANALYZERS);
-}
-
-void playTheme(devices::Session const& audio, fs::path const& path, bool preview) {
-	try { audio.play_theme(assets::bytes(path.u8string()), preview, config["audio/suppress_center_channel"].b()); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-void fadeMusic(devices::Session const& audio, double seconds) {
-	try { audio.output().fade_to_silence(seconds, config["audio/suppress_center_channel"].b()); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

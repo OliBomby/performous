@@ -15,7 +15,7 @@ ScreenPlayers::ScreenPlayers(Game& game, devices::Session& audio, Database& data
 
 void ScreenPlayers::enter() {
 	m_art = profiles::player_art(TextRenderer{}, m_song->vocals, config["game/notegraphscalingmode"].ui());
-	fadeMusic(m_audio);
+	m_audio.fade_music(*config.live);
 	m_entry->localize({
 		_("No Players found!"), _("Enter a name to create a new player."),
 		_("Press enter to create player!"), _("No players worth mentioning!"),
