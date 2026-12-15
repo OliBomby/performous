@@ -3446,3 +3446,27 @@ in that run. Native Windows hardware still needs a playback check.
   Rust resolves the configured MIDI filter when PortMidi is enabled.
   The Linux desktop probe opened and released the virtual devices twice
   and checked modifiers, event order, button, axis and hat values.
+
+### Browser snapshots, input batches and asynchronous artwork
+
+* `01074442` stores both binary chart sort keys in one reusable vector and
+  keeps the broken flag in the same index. The Linux 32-song cold and warm
+  scans and 64-song duplicate-root run matched all six reference XML and
+  JSON files. `c72fa0d0` saves the new order before reading case sensitivity
+  and takes one difficulty snapshot for ranking. `29f91765` draws a random
+  song only for a nonempty filtered view, using the original CRT sequence.
+* `f10a0234` keeps the canvas on the Rust display thread. Packed stereo
+  updates the active drawing area until the next resize. All 59 stereo
+  captures matched C++ with shader refreshes. `f2eb70d3` samples one clock
+  for MIDI, repeat processing, joystick and keyboard events. The two
+  desktop frame tests and ten Rust checks passed. `5fe8b788` keeps the
+  three-second notice and 0.2-second join hint durations in Rust.
+* `d0431798` opens the audio help session in Rust, re-enumerates devices
+  for the printed list and holds the session through the output flush.
+  All 721 report bytes and 15 audio log records matched the Linux reference.
+* `bdcf52f6` passes path bytes straight to the decoder queue. The desktop
+  upgrades a weak texture reference only during upload. Cancellation can
+  remove an already decoded target. A failed upload still allows later
+  images through before the first error is returned. The 28 focused queue
+  and image cases passed and 38 typed browser frames and their selection
+  states matched C++.

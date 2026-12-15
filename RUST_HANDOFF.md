@@ -511,6 +511,16 @@ The most recent completed changes are as follows.
   use `--test recording`. The old C++ test filters no longer run them.
 * `2e658965` and `036e11b9` keep device bindings and MIDI preferences in
   Rust. Button IDs now live in `src/input/buttons.rs`.
+* `01074442`, `c72fa0d0` and `29f91765` keep the binary sort keys in
+  one Rust allocation, read the browser settings in Rust and choose the
+  next random song by visible position. An empty view consumes no draw.
+* `f10a0234`, `f2eb70d3` and `5fe8b788` move the canvas, controller polling,
+  frame timestamps and notice timing into Rust. The temporary Linux
+  loader comparison in /tmp/performous-sdl/portchart.py hooks the first
+  controller state access of a frame.
+* `d0431798` exercises the real audio startup path in the CLI audio help
+  fixture. `bdcf52f6` delivers decoded artwork through weak image handles.
+  The display and desktop queue tests use the same Rust loader.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
