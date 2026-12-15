@@ -283,6 +283,24 @@ The most recent completed changes are as follows.
   concrete graphs and transfers ownership to `sing::Band`. In replay
   probes install custom graph behavior before calling `add`. Score
   collection removes low scores before sorting the remaining players.
+* `6edd6f1c` handles event routing in Rust. Keep non-key activity on the
+  browser, singing and player screens. The event check uses
+  /tmp/eventpump/probe.py and /tmp/eventpump/test. `28a852e2` keeps the
+  audio streams and callbacks in a Rust session. Stop all devices before
+  closing any. The two AVI samples in the root belong to the user.
+  Keep them out of commits and builds. They tested at 25 fps in the
+  preview and gameplay intervals on Linux and under Wine.
+* `632c83dd` and `0c3e3b83` move score entry to Rust. The display is
+  invalidated on every edit, player change and new result. Keep the
+  ICU search collator and recheck qualification after each award.
+* `a29e45d5` and `824c138b` move header creation, path snapshots and
+  reload completion into Rust. The browser lock is required for a repeat
+  visit to a live song. The native thread transfers its request to
+  `run_scan`. Dropping an accepted request publishes the completion
+  unless shutdown has cancelled the scan. Use /tmp/comparechartscan
+  for a cold and stale scan, and /tmp/hdrport/twice for overlapping
+  folders with valid file times. Both take a unique tag and executable
+  path and run under /tmp/withdisplay.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -296,7 +314,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `d212b176`. All 725 files matched the staging copy. Linux release
+from `824c138b`. All 725 files matched the staging copy. Linux release
 passed 215 CTest cases. Windows under Wine passed 214 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without

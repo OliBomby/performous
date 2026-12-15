@@ -2534,7 +2534,7 @@ in that run. Native Windows hardware still needs a playback check.
   and player entry still receive non-key activity. Other menus can skip
   events they ignore. In four paired trials with 128 text and pointer
   pairs per frame, the median event pass took 10.35 µs compared with
-  14.19 µs at `d7ed6e21`. Empty polls took 6.19 µs compared with
+  14.18 µs at `d7ed6e21`. Empty polls took 6.19 µs compared with
   5.71 µs. The volume, fullscreen, screenshot and dialog actions matched.
   Six alternating intro runs with software Mesa, 60 warmup frames and
   360 measured frames gave median and 95th percentile frame times of
@@ -2544,7 +2544,7 @@ in that run. Native Windows hardware still needs a playback check.
   and shutdown in Rust. Stop every stream before closing any, including
   handles whose start failed. The native adapter still calls PortAudio.
   All 317,440 output samples matched the reference byte for byte with
-  two stems and guide tones. All 439 frames matched across the staff,
+  two stems and guide tones. All 441 frames matched across the staff,
   duet, device screen, microphone, results and karaoke comparisons.
   The Linux desktop passed 215 tests and the sanitizer build passed
   214 plus the video seek and reload run. Both slices of the universal
@@ -2571,3 +2571,17 @@ in that run. Native Windows hardware still needs a playback check.
   matched the previous build's logs and JSON in four comparisons. The
   local Rust suites passed 450 tests on stable, Rust 1.88 and release,
   and 445 under Wine. Clippy passed with warnings denied.
+* `824c138b` gives each accepted scan ownership of its folder list and
+  completion signal. Rejecting a second request leaves the active scan
+  alone. Cancellation still suppresses publication of the finished
+  notice. Four cache comparisons matched the pre-migration loader, and
+  the two new tests exercise failed thread startup, changing paths,
+  overlapping requests and shutdown. The desktop still starts and joins
+  the native thread because live song handles are shared with C++.
+  Local Rust suites passed 452 tests on stable, Rust 1.88 and release
+  and 447 under Wine. Linux passed 215 desktop cases. The sanitizer
+  build passed 214 plus video playback, seeks and reload. The universal
+  macOS archive matched both single-architecture builds. All 725 files
+  in the Windows package matched staging. Under Wine, 214 desktop
+  tests passed. Separate startup checks also passed with locked
+  logs and a Unicode song directory.
