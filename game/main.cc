@@ -107,7 +107,6 @@ public:
 	}
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }
-	void prepare() override { guarded([&] { gm.runtime().prepare(); }); }
 	void flash(rust::Str text) override {
 		guarded([&] { gm.banners().notice_text(text); });
 	}
@@ -118,13 +117,9 @@ public:
 		return window.pollInput(gm.controllers(), time, keysOnly);
 	}
 
-	void forward(desktop::ScreenInput const& input) override { gm.runtime().input(input); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
 	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
-	void navigate(input::Action const& action) override {
-		gm.banners().close_dialog();
-		gm.runtime().navigate(action);
-	}
+	void close_dialog() noexcept override { gm.banners().close_dialog(); }
 	void resize() override { window.resize(); }
 };
 

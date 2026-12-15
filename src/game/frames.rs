@@ -31,7 +31,7 @@ fn begin_frame(
     }
     // A screenshot belongs to the previous frame, even when a navigation
     // request and the capture key arrived in the same event batch.
-    if host.as_mut().runtime().take_screenshot() {
+    if host.views().take_screenshot() {
         let saved = host.as_mut().screenshot();
         if let Err(error) = &saved {
             use crate::logging::{
@@ -79,7 +79,7 @@ impl FrameOp {
             Self::Swap => host.swap(),
             Self::Sync => host.sync_gpu(),
             Self::Upload => crate::textures::upload_frame()?,
-            Self::Prepare => host.prepare()?,
+            Self::Prepare => host.views().prepare()?,
             Self::ShowFps(fps) => host.flash(&format!("{fps} FPS"))?,
             Self::WaitUntil(deadline) => wait_until(deadline, steady_ticks(), std::thread::sleep),
             Self::Events => super::events::pump(host, steady_ticks())?,
@@ -174,8 +174,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) -> crate::graph::AssetRe
             .runtime()
             .register_screen(name.to_owned(), view);
     }
-    host.as_mut()
-        .runtime()
+    host.views()
         .activate("Intro")
         .expect("registered intro screen");
     host.as_mut().loading("Entering main menu...", 0.8);
@@ -204,7 +203,7 @@ fn run_frames(
 ) -> crate::graph::AssetResult<()> {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
-    while !host.as_mut().runtime().finished() {
+    while !host.views().finished() {
         profile.begin_frame(steady_ticks());
         let mut drawing = Some(progress.lock_browser());
         let benchmark = begin_frame(host.as_mut(), progress)?;
@@ -302,20 +301,31 @@ mod tests {
     }
 
     #[test]
-    fn upload_failure_skips_prepare_wait_and_input_without_advancing_the_deadline() {
-        let mut timer = Timer::new(72);
-        let mut calls = Vec::new();
-        timer.draw(
-            false,
-            &mut Profile::default(),
-            || 900,
-            |op| {
-                calls.push(op);
-                op != FrameOp::Upload
-            },
-        );
-        assert_eq!(calls, [FrameOp::Draw, FrameOp::Swap, FrameOp::Upload]);
-        assert_eq!(timer.start, 72);
+    fn upload_or_prepare_failure_skips_wait_and_input_without_advancing_the_deadline() {
+        let ops = [
+            FrameOp::Draw,
+            FrameOp::Swap,
+            FrameOp::Upload,
+            FrameOp::Prepare,
+        ];
+        for failure in [FrameOp::Upload, FrameOp::Prepare] {
+            let mut timer = Timer::new(72);
+            let mut calls = Vec::new();
+            timer.draw(
+                false,
+                &mut Profile::default(),
+                || 900,
+                |op| {
+                    calls.push(op);
+                    op != failure
+                },
+            );
+            assert_eq!(
+                calls,
+                &ops[..=ops.iter().position(|op| *op == failure).unwrap()]
+            );
+            assert_eq!(timer.start, 72);
+        }
     }
 
     #[test]

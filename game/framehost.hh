@@ -7,7 +7,7 @@
 namespace menus { struct PanelHost; }
 namespace sing { struct StageHost; }
 
-namespace input { struct Action; struct ControllerState; }
+namespace input { struct ControllerState; }
 namespace settings { struct Registry; struct Item; }
 namespace playback { struct Output; }
 namespace library { struct Progress; }
@@ -15,7 +15,6 @@ namespace library { struct Progress; }
 namespace desktop {
 	struct Desktop;
 	struct PlatformInput;
-	struct ScreenInput;
 	enum class ScreenKind: std::uint8_t;
 
 	// All calls stay on the SDL thread. A recoverable failure skips the
@@ -37,15 +36,13 @@ namespace desktop {
 		virtual void draw() = 0;
 		virtual void sync_gpu() noexcept = 0;
 		virtual void swap() noexcept = 0;
-		virtual void prepare() = 0;
 		virtual void flash(rust::Str text) = 0;
 		virtual input::ControllerState& controller_state() noexcept = 0;
 		virtual Desktop& runtime() noexcept = 0;
 		virtual PlatformInput poll_input(std::int64_t time, bool keys_only) = 0;
-		virtual void forward(ScreenInput const&) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual void flash_setting(rust::Str key) = 0;
-		virtual void navigate(input::Action const&) = 0;
+		virtual void close_dialog() noexcept = 0;
 		virtual void resize() = 0;
 	};
 }

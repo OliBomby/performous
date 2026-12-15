@@ -5,7 +5,7 @@ pub use assignments::{Bindings, bindings};
 mod devices;
 mod dispatch;
 pub use devices::{EventQueue, queue};
-use dispatch::idle_controllers;
+pub(crate) use dispatch::idle_controllers;
 pub(crate) use dispatch::{ControllerState, controllers};
 mod hardware;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};

@@ -1,5 +1,8 @@
 //! Global screen transitions, shortcuts, loading progress and notifications.
-use crate::{animation::Animation, input::ffi::NavButton};
+use crate::{
+    animation::Animation,
+    input::ffi::{Action, NavButton},
+};
 use std::cell::{Cell, RefCell};
 mod session;
 mod views;
@@ -25,8 +28,6 @@ pub mod ffi {
         type StageHost = crate::sing::ffi::StageHost;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
-        type Action = crate::input::ffi::Action;
-        #[namespace = "input"]
         type Router = crate::input::Router;
         #[namespace = "input"]
         type ControllerState = crate::input::ControllerState;
@@ -37,11 +38,6 @@ pub mod ffi {
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Labels = crate::settings::ffi::Labels;
-    }
-    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
-    struct Slot {
-        present: bool,
-        index: usize,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Key {
@@ -128,7 +124,6 @@ pub mod ffi {
         fn draw(self: Pin<&mut FrameHost>) -> Result<()>;
         fn sync_gpu(self: Pin<&mut FrameHost>);
         fn swap(self: Pin<&mut FrameHost>);
-        fn prepare(self: Pin<&mut FrameHost>) -> Result<()>;
         fn flash(self: Pin<&mut FrameHost>, text: &str) -> Result<()>;
         fn controller_state(self: Pin<&mut FrameHost>) -> &mut ControllerState;
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
@@ -137,10 +132,9 @@ pub mod ffi {
             time: i64,
             keys_only: bool,
         ) -> Result<PlatformInput>;
-        fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
         fn settings(self: &FrameHost) -> &Registry;
         fn flash_setting(self: Pin<&mut FrameHost>, key: &str) -> Result<()>;
-        fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
+        fn close_dialog(self: Pin<&mut FrameHost>);
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
     }
 
@@ -183,17 +177,14 @@ pub mod ffi {
         fn desktop() -> Box<Desktop>;
         fn close_screen(self: &Desktop) -> Result<()>;
         fn reload_screen(self: &Desktop) -> Result<()>;
-        fn prepare(self: &Desktop) -> Result<()>;
         fn draw(self: &Desktop) -> Result<()>;
         fn is_intro(self: &Desktop) -> bool;
-        fn input(self: &Desktop, event: &ScreenInput) -> Result<()>;
-        fn navigate(self: &Desktop, event: &Action) -> Result<()>;
         fn find(self: &Desktop, name: &str) -> Result<usize>;
         fn activate(self: &Desktop, name: &str) -> Result<()>;
         fn finish(self: &Desktop);
         fn has_stage(self: &Desktop) -> Result<bool>;
         fn classify(
-            self: &mut Desktop,
+            self: &Desktop,
             kind: u32,
             code: u32,
             modifiers: u16,
@@ -223,7 +214,7 @@ pub struct Desktop {
     pending: Cell<Option<usize>>,
     active: Cell<Option<usize>>,
     finished: Cell<bool>,
-    screenshot: bool,
+    screenshot: Cell<bool>,
 }
 
 pub fn desktop() -> Box<Desktop> {
@@ -232,17 +223,8 @@ pub fn desktop() -> Box<Desktop> {
         pending: Cell::new(None),
         active: Cell::new(None),
         finished: Cell::new(false),
-        screenshot: false,
+        screenshot: Cell::new(false),
     })
-}
-
-impl From<Option<usize>> for Slot {
-    fn from(index: Option<usize>) -> Self {
-        Self {
-            present: index.is_some(),
-            index: index.unwrap_or_default(),
-        }
-    }
 }
 
 impl Desktop {
@@ -309,29 +291,17 @@ impl Desktop {
 
     // Consume a request before exit/enter callbacks. Either callback may
     // schedule the next transition without replacing the one in progress.
-    fn next_screen(&self) -> Slot {
-        self.pending.take().into()
-    }
-    pub fn current(&self) -> Slot {
-        self.active.get().into()
-    }
-    fn entered(&self, screen: Slot) {
-        self.active
-            .set((screen.present && screen.index < self.screens.len()).then_some(screen.index));
-    }
-
     fn transition(
         &self,
         mut visit: impl FnMut(&Self, Transition) -> crate::graph::AssetResult<()>,
     ) -> crate::graph::AssetResult<()> {
-        let next = self.next_screen();
-        if next.present {
+        if let Some(next) = self.pending.take() {
             if let Some(current) = self.active.get() {
                 visit(self, Transition::Leave(current))?;
             }
             self.active.set(None);
-            visit(self, Transition::Enter(next.index))?;
-            self.entered(next);
+            visit(self, Transition::Enter(next))?;
+            self.active.set(Some(next));
         }
         Ok(())
     }
@@ -351,7 +321,7 @@ impl Desktop {
     }
 
     fn classify(
-        &mut self,
+        &self,
         kind: u32,
         code: u32,
         modifiers: u16,
@@ -364,7 +334,7 @@ impl Desktop {
     /// Controllers see every event first. Screens still receive releases,
     /// pointer motion and quit events so any activity can cancel auto-join.
     pub fn screen_input<'a>(
-        &mut self,
+        &self,
         kind: u32,
         code: u32,
         modifiers: u16,
@@ -396,7 +366,7 @@ impl Desktop {
         }
     }
 
-    fn key(&mut self, code: u32, modifiers: u16, shortcut: u16) -> Key {
+    fn key(&self, code: u32, modifiers: u16, shortcut: u16) -> Key {
         const CTRL: u16 = 0xc0;
         const ALT: u16 = 0x300;
         const GUI: u16 = 0xc00;
@@ -405,7 +375,7 @@ impl Desktop {
             9 if modifiers & CTRL != 0 && modifiers & GUI != 0 => Key::Fullscreen,
             68 => Key::Fullscreen,
             70 | 69 if code == 70 || modifiers & shortcut != 0 => {
-                self.screenshot = true;
+                self.screenshot.set(true);
                 Key::Handled
             }
             61 if modifiers & ALT != 0 => {
@@ -416,8 +386,8 @@ impl Desktop {
         }
     }
 
-    pub fn take_screenshot(&mut self) -> bool {
-        std::mem::take(&mut self.screenshot)
+    pub fn take_screenshot(&self) -> bool {
+        self.screenshot.take()
     }
 
     fn volume(&self, button: NavButton) -> Option<(&'static str, i32)> {
@@ -588,14 +558,13 @@ mod tests {
                 events.push(change);
                 match change {
                     Transition::Leave(index) => {
-                        assert_eq!(state.current().index, index);
-                        assert!(state.current().present);
+                        assert_eq!(state.active.get(), Some(index));
                         if index == 0 {
                             state.activate("Intro")?;
                         }
                     }
                     Transition::Enter(index) => {
-                        assert!(!state.current().present);
+                        assert!(state.active.get().is_none());
                         match index {
                             0 => state.activate("Songs")?,
                             1 => state.activate("Sing")?,
@@ -609,7 +578,7 @@ mod tests {
         }
         use Transition::{Enter, Leave};
         assert_eq!(events, [Enter(0), Leave(0), Enter(1), Leave(1), Enter(2)]);
-        assert_eq!(game.current().index, 2);
+        assert_eq!(game.active.get(), Some(2));
     }
 
     #[test]
@@ -621,7 +590,7 @@ mod tests {
         game.activate("Songs").unwrap();
         let error = game.transition(|_, _| Err("leave".into())).unwrap_err();
         assert_eq!(error.to_string(), "leave");
-        assert!(game.current().present);
+        assert!(game.active.get().is_some());
         game.activate("Songs").unwrap();
         let error = game
             .transition(|_, op| match op {
@@ -630,11 +599,11 @@ mod tests {
             })
             .unwrap_err();
         assert_eq!(error.to_string(), "enter");
-        assert!(!game.current().present);
+        assert!(game.active.get().is_none());
     }
 
     #[test]
-    fn screen_requests_survive_exit_and_enter_callbacks() {
+    fn screen_requests_keep_their_volume_target_until_the_transition() {
         let mut game = desktop();
         assert!(game.register_screen("Songs".into(), None));
         assert_eq!(game.has_stage().unwrap_err(), "Screen Sing does not exist");
@@ -643,31 +612,25 @@ mod tests {
         assert!(!game.register_screen("Sing".into(), None));
         game.activate("Sing").unwrap();
         assert!(game.activate("Unknown").is_err());
-        let next = game.next_screen();
-        assert!(next.present);
-        assert_eq!(next.index, 1);
-        assert!(!game.current().present);
-        game.activate("Songs").unwrap();
-        game.entered(next);
-        assert_eq!(game.current(), next);
+        assert_eq!(game.pending.get(), Some(1));
+        assert!(game.active.get().is_none());
+        game.update_screen().unwrap();
+        assert_eq!(game.active.get(), Some(1));
         assert!(std::ptr::eq(
             game.current_screen().unwrap(),
-            game.screen(next.index).unwrap()
+            game.screen(1).unwrap()
         ));
         assert_eq!(
             game.volume(NavButton::VOLUME_DOWN),
             Some(("audio/music_volume", -1))
         );
-        let pending = game.next_screen();
-        assert!(pending.present);
-        game.entered(Slot::default());
-        assert!(!game.current().present);
-        game.entered(pending);
+        game.activate("Songs").unwrap();
+        game.update_screen().unwrap();
         assert_eq!(
             game.volume(NavButton::VOLUME_UP),
             Some(("audio/preview_volume", 1))
         );
-        assert!(!game.next_screen().present);
+        assert!(game.pending.get().is_none());
     }
 
     #[test]
@@ -681,7 +644,7 @@ mod tests {
         callback.finish();
         assert!(callback.finished());
         assert!(std::ptr::eq(view, callback.screen(0).unwrap()));
-        assert_eq!(game.next_screen().index, 1);
+        assert_eq!(game.pending.get(), Some(1));
     }
 
     #[test]
@@ -702,7 +665,7 @@ mod tests {
 
     #[test]
     fn shortcuts_coalesce_screenshots_and_preserve_unhandled_keys() {
-        let mut game = desktop();
+        let game = desktop();
         for (code, mods) in [(40, 0x100), (88, 0x200), (9, 0x440), (68, 0)] {
             assert_eq!(game.key(code, mods, 0xc0), Key::Fullscreen);
         }
@@ -793,7 +756,7 @@ mod tests {
     }
     #[test]
     fn screen_input_borrows_typed_bytes_and_separates_global_shortcuts() {
-        let mut game = desktop();
+        let game = desktop();
         let text = "歌é".as_bytes();
         let typed = game.screen_input(0x303, 42, 0xffff, 0xC0, text);
         assert!(typed.typed);

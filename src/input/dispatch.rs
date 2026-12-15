@@ -32,7 +32,7 @@ pub struct ControllerState {
 }
 
 // A keyboard-only session has no SDL joystick handles or MIDI ports.
-pub(super) fn idle_controllers() -> Box<ControllerState> {
+pub(crate) fn idle_controllers() -> Box<ControllerState> {
     Box::new(ControllerState {
         ports: UniquePtr::null(),
         streams: Vec::new(),

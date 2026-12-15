@@ -31,7 +31,7 @@ namespace {
 		rust::Box<library::Progress> progress = library::progress();
 	public:
 		rust::Box<settings::Registry> config = settings::registry();
-		bool failPrepare = false;
+		bool failDraw = false;
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
 			for (auto key: {"graphic/fps", "graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
 					"game/keyboard_drumkit", "game/keyboard_dancepad"})
@@ -73,13 +73,12 @@ namespace {
 			batchTime.reset();
 			return *config;
 		}
-		void draw() override { calls.emplace_back("draw"); }
+		void draw() override {
+			calls.emplace_back("draw");
+			if (std::exchange(failDraw, false)) throw std::runtime_error("draw failed");
+		}
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
 		void swap() noexcept override { calls.emplace_back("swap"); }
-		void prepare() override {
-			calls.emplace_back("prepare");
-			if (std::exchange(failPrepare, false)) throw std::runtime_error("prepare failed");
-		}
 		void flash(rust::Str message) override { calls.emplace_back(std::string(message)); }
 		input::ControllerState& controller_state() noexcept override { return *controls; }
 		desktop::Desktop& runtime() noexcept override { return *state; }
@@ -101,21 +100,12 @@ namespace {
 				default: return {};
 			}
 		}
-		void forward(desktop::ScreenInput const& event) override {
-			if (event.typed) {
-				EXPECT_TRUE(config->snapshot("graphic/fullscreen").b());
-				calls.emplace_back(event.text.begin(), event.text.end());
-			}
-		}
 		settings::Registry const& settings() const noexcept override { return *config; }
 		void flash_setting(rust::Str key) override {
 			EXPECT_TRUE(config->snapshot("graphic/fullscreen").b());
 			calls.emplace_back(std::string(key) + " " + std::to_string(config->snapshot(key).ui()));
 		}
-		void navigate(input::Action const& action) override {
-			EXPECT_EQ(action.time, 123);
-			calls.emplace_back(action.button == input::NavButton::START ? "start" : "other");
-		}
+		void close_dialog() noexcept override { calls.emplace_back("close dialog"); }
 		void resize() override { calls.emplace_back("resize"); }
 	};
 
@@ -175,7 +165,7 @@ namespace {
 			Resource(TestApplication& owner, std::string id): app(owner), name(std::move(id)) {}
 			~Resource() override { app.released.push_back(name); }
 		};
-		bool failPrepare = false;
+		bool failDraw = false;
 		rust::Box<settings::Registry> config = settings::registry();
 		void print(bool error, Bytes bytes) noexcept override {
 			calls.emplace_back((error ? "error " : "out ") + std::string(bytes.begin(), bytes.end()));
@@ -258,7 +248,7 @@ namespace {
 		std::unique_ptr<desktop::FrameHost> open_game(Bytes path) noexcept override {
 			calls.emplace_back("game " + std::string(path.begin(), path.end()));
 			auto host = std::make_unique<TestDesktop>(calls);
-			host->failPrepare = failPrepare;
+			host->failDraw = failDraw;
 			return host;
 		}
 
@@ -300,9 +290,9 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "catalog", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"Entering main menu... 80", "Loading complete! 100", "ready", "begin", "draw", "swap", "prepare", "controllers",
-		"ok", "audio/preview_volume 65", "start", "resize",
-		"begin", "capture", "Screenshot taken!", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
+		"Entering main menu... 80", "Loading complete! 100", "ready", "begin", "draw", "swap", "controllers",
+		"audio/preview_volume 65", "close dialog", "resize",
+		"begin", "capture", "Screenshot taken!", "draw", "swap", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
@@ -312,14 +302,14 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 
 TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
 	TestApplication app;
-	app.failPrepare = true;
+	app.failDraw = true;
 	ASSERT_TRUE(app.run({"--log", "info"}));
 	auto begin = std::find(app.calls.begin(), app.calls.end(), "draw");
 	ASSERT_NE(begin, app.calls.end());
 	EXPECT_THAT(std::vector<std::string>(begin, app.calls.end()), ElementsAre(
-		"draw", "swap", "prepare", "ERROR: prepare failed",
-		"begin", "draw", "swap", "prepare", "controllers",
-		"ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
+		"draw", "ERROR: draw failed",
+		"begin", "draw", "swap", "controllers",
+		"audio/music_volume 65", "close dialog", "resize", "save", "drop"));
 }
 
 TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {

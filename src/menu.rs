@@ -537,8 +537,8 @@ mod tests {
     #[test]
     fn reset_and_save_require_a_platform_shortcut_in_settings() {
         let ctrl = 0xc0;
-        let mut game = crate::game::desktop();
-        let mut key = |style, depth, code, mods, mask| {
+        let game = crate::game::desktop();
+        let key = |style, depth, code, mods, mask| {
             let press = game.screen_input(0x300, code, mods, mask, &[]);
             settings_key(style, depth, &press)
         };

@@ -1,6 +1,6 @@
 //! Desktop views live for the session. A screen may request a transition
 //! while drawing or handling input. Only its own state is borrowed mutably.
-use super::{Desktop, ffi::*};
+use super::{Action, Desktop, ffi::*};
 use crate::{
     graph::AssetResult,
     menu::{PanelScreen, panel_screen},
