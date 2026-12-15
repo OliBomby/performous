@@ -10,7 +10,6 @@
 #include "i18n.hh"
 #include "log.hh"
 #include "screen_sing.hh"
-#include "screen_playlist.hh"
 #include "songs.hh"
 #include "theme.hh"
 #include "util.hh"
@@ -62,37 +61,60 @@ void ScreenSongs::exit() {
 	m_previewSong.reset();
 }
 
-void ScreenSongs::manageEvent(input::Action const& event) {
-	using browser::Action;
-	auto command = m_songs.control(*m_picker, event, getGame().getCurrentPlayList().isEmpty());
-	switch (command.action) {
-		case Action::Idle: break;
-		case Action::Pause: m_audio.togglePause(); break;
-		case Action::PlayQueue:
-		case Action::Shuffle:
-		case Action::ClearQueue:
-		case Action::Back: {
-			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}",
-				std::string(m_picker->playlist_titles().at(static_cast<std::size_t>(command.amount))));
-			auto& queue = getGame().getCurrentPlayList();
-			if (command.action == Action::PlayQueue) {
-				queue.addSong(m_songs.currentPtr());
-				sing();
-			} else if (command.action == Action::Shuffle) queue.shuffle();
-			else if (command.action == Action::ClearQueue) queue.clear();
-			break;
+struct ScreenSongs::Controls final: browser::Controls {
+	ScreenSongs& screen;
+	Game& game;
+	PlayList& queue;
+
+	explicit Controls(ScreenSongs& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
+	std::size_t queue_size() const override { return queue.size(); }
+	void append(SongPtr song) override { queue.addSong(std::move(song)); }
+	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
+	void start_queue() override {
+		auto& stage = dynamic_cast<ScreenSing&>(*game.getScreen("Sing"));
+		if (auto next = queue.getNext()) {
+			stage.setSong(next);
+			game.activateScreen("Sing");
 		}
-		case Action::ViewQueue:
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
-			getGame().activateScreen("Playlist");
-			break;
-		case Action::Sort: writeConfig(getGame(), false); break;
-		case Action::Seek: m_audio.seek(command.amount); break;
-		case Action::Play: if (addSong()) sing(); break;
-		case Action::Queue: addSong(); break;
-		case Action::Intro: getGame().activateScreen("Intro"); break;
-		default: break;
 	}
+	void shuffle() override { queue.shuffle(); }
+	void clear_queue() override { queue.clear(); }
+	void selected_option(rust::Str name) override {
+		SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(name));
+	}
+	void activate(rust::Str name) override {
+		if (name == "Playlist") SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
+		game.activateScreen(std::string(name));
+	}
+	void save_order() override { writeConfig(game, false); }
+	void logo(bool show) override { game.showLogo(show); }
+	bool has_preview() const noexcept override { return bool(screen.m_previewSong); }
+	library::Chart& preview_chart() override {
+		if (!screen.m_previewSong) throw std::logic_error("No active song preview");
+		return screen.m_previewSong->chart;
+	}
+	void load_notes(SongPtr const& song) override {
+		if (!song) throw std::logic_error("No song to load");
+		song->loadNotes();
+	}
+	void replace_media(SongPtr song) override {
+		screen.m_songbg.reset();
+		screen.m_video.reset();
+		screen.m_previewSong = std::move(song);
+	}
+	bool suppress_center() const override { return config["audio/suppress_center_channel"].b(); }
+	bool videos_enabled() const override { return config["graphic/video"].b(); }
+	void background(rust::Slice<std::uint8_t const> path) override {
+		try { screen.m_songbg = std::make_unique<Texture>(assets::path(path)); }
+		catch (std::exception const&) {}
+	}
+	void start_video() override { screen.m_video = std::make_unique<Video>(preview_chart()); }
+};
+
+void ScreenSongs::manageEvent(input::Action const& event) {
+	Controls host(*this);
+	try { m_songs.control(*m_picker, event, host, m_audio.output()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
@@ -100,46 +122,9 @@ void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
 }
 
 void ScreenSongs::update() {
-	getGame().showLogo(!m_picker->jukebox());
-	if (m_previewSong) m_picker->collect_beats(m_previewSong->chart);
-	auto change = m_songs.preview(*m_picker, m_audio.output());
-	if (!change.replace) return;
-	auto const& song = change.song;
-	if (change.notes) song->loadNotes();
-	m_songbg.reset();
-	m_video.reset();
-	m_previewSong = song;
-	if (!song) {
-		m_audio.playMusic(getGame(), library::Music{}, true, 1.);
-		return;
-	}
-	m_audio.playPreview(*m_picker, song->chart);
-	auto background = song->chart.preview_background();
-	if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
-	if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->chart);
-}
-
-bool ScreenSongs::addSong() {
-	auto& pl = getGame().getCurrentPlayList();
-	auto song = m_songs.currentPtr();
-	if (!song) return false;
-	if (song->chart.status != library::LoadStatus::ParserError) {
-		pl.addSong(song);
-	}
-	else {
-		getGame().dialog(_("Song load status is error. Please check what's wrong with it."));
-	}
-	auto size = pl.size();
-
-	return size == 1;
-}
-
-void ScreenSongs::sing() {
-	ScreenSing& ss = dynamic_cast<ScreenSing&>(*getGame().getScreen("Sing"));
-	if (auto next = getGame().getCurrentPlayList().getNext()) {
-		ss.setSong(next);
-		getGame().activateScreen("Sing");
-	}
+	Controls host(*this);
+	try { m_songs.preview(*m_picker, host, m_audio.output()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 // These objects borrow the window and the current song list for one call.

@@ -8,7 +8,6 @@
 #include "log.hh"
 #include "game.hh"
 #include "assets.hh"
-#include "performous-core/src/browser.rs.h"
 #include "util.hh"
 
 #include <algorithm>
@@ -129,11 +128,6 @@ void Audio::unloadSample(std::string const& streamId) {
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
 	try { output().play_files(filenames, preview, config["audio/suppress_center_channel"].b(), fadeTime, startPos); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-void Audio::playPreview(browser::Screen& picker, library::Chart& chart) {
-	try { picker.play_preview(chart, output(), config["audio/suppress_center_channel"].b()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 

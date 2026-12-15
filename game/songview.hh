@@ -2,6 +2,7 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
 
 class Song;
 
@@ -41,6 +42,30 @@ namespace browser {
 	struct Frame;
 	struct Background;
 	struct ImageSize;
+	// A browser interaction never retains an input, title or path. The
+	// current preview stays pinned until its replacement has loaded notes.
+	struct Controls {
+		virtual ~Controls() = default;
+		virtual std::size_t queue_size() const = 0;
+		virtual void append(std::shared_ptr<Song>) = 0;
+		virtual void load_error() = 0;
+		virtual void start_queue() = 0;
+		virtual void shuffle() = 0;
+		virtual void clear_queue() = 0;
+		virtual void selected_option(rust::Str) = 0;
+		virtual void activate(rust::Str) = 0;
+		virtual void save_order() = 0;
+		virtual void logo(bool) = 0;
+		virtual bool has_preview() const noexcept = 0;
+		virtual library::Chart& preview_chart() = 0;
+		virtual void load_notes(std::shared_ptr<Song> const&) = 0;
+		virtual void replace_media(std::shared_ptr<Song>) = 0;
+		virtual bool suppress_center() const = 0;
+		virtual bool videos_enabled() const = 0;
+		virtual void background(rust::Slice<std::uint8_t const>) = 0;
+		virtual void start_video() = 0;
+	};
+
 	struct Painter {
 		using Text = rust::Slice<std::uint8_t const>;
 		virtual ~Painter() = default;

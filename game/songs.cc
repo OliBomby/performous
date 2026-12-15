@@ -180,9 +180,9 @@ void Songs::update() {
 	m_browser->update(access);
 }
 
-browser::PreviewChange Songs::preview(browser::Screen& picker, playback::Output const& output) {
+void Songs::preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output) {
 	SongAccess access(*this);
-	return m_browser->preview(picker, access, output);
+	m_browser->update_player(picker, access, host, output);
 }
 
 void Songs::filter_internal() {
@@ -195,9 +195,9 @@ void Songs::typeChange(SortChange diff) {
 	filter_internal();
 }
 
-browser::Command Songs::control(browser::Screen& picker, input::Action const& event, bool playlistEmpty) {
+void Songs::control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output) {
 	SongAccess access(*this);
-	return m_browser->control(picker, access, event.button, event.menu, playlistEmpty);
+	m_browser->dispatch(picker, access, host, output, event.button, event.menu);
 }
 
 bool Songs::keyInput(browser::Screen& picker, desktop::ScreenInput const& event) {

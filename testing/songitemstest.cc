@@ -5,6 +5,7 @@
 #include "performous-core/src/game.rs.h"
 #include "performous-core/src/browser.rs.h"
 #include "performous-core/src/library.rs.h"
+#include <algorithm>
 #include <gtest/gtest.h>
 
 namespace {
@@ -360,4 +361,104 @@ TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
 	EXPECT_TRUE(song->chart.broken);
 	EXPECT_EQ(items.lookup(20u), "É__CHO,THE - ab__d");
 	EXPECT_EQ(items.size(), 3u);
+}
+
+namespace {
+	struct PickerControls final : browser::Controls {
+		std::vector<SongPtr> queued;
+		SongPtr preview;
+		unsigned starts = 0, errors = 0, replacements = 0, saves = 0;
+		std::string lastOption;
+		std::string screen;
+		bool showLogo = false;
+		std::size_t queue_size() const override { return queued.size(); }
+		void append(SongPtr song) override { queued.push_back(std::move(song)); }
+		void load_error() override { ++errors; }
+		void start_queue() override { ++starts; }
+		void shuffle() override { std::reverse(queued.begin(), queued.end()); }
+		void clear_queue() override { queued.clear(); }
+		void selected_option(rust::Str name) override { lastOption = std::string(name); }
+		void activate(rust::Str name) override { screen = std::string(name); }
+		void save_order() override { ++saves; }
+		void logo(bool show) override { showLogo = show; }
+		bool has_preview() const noexcept override { return bool(preview); }
+		library::Chart& preview_chart() override { return preview->chart; }
+		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
+		void replace_media(SongPtr song) override {
+			++replacements;
+			preview = std::move(song);
+		}
+		bool suppress_center() const override { return false; }
+		bool videos_enabled() const override { return true; }
+		void background(rust::Slice<std::uint8_t const>) override { FAIL() << "Unexpected background"; }
+		void start_video() override { FAIL() << "Unexpected video"; }
+	};
+}
+
+TEST_F(SongCatalog, BrowserChecksNormalPlayButAppendsDirectlyFromThePlaylistMenu) {
+	BrowserAccess source;
+	PickerControls host;
+	auto view = browser::new_browser(1);
+	auto picker = browser::screen();
+	auto output = playback::output();
+	auto song = example();
+	source.store->publish(song);
+	view->refresh(source);
+	browser::Labels labels{};
+	labels.playlist[0] = "Play queue";
+	picker->enter(std::move(labels));
+	using Button = input::NavButton;
+	using Menu = input::NavMenu;
+	auto press = [&](Button button, Menu menu = Menu::NONE) {
+		view->dispatch(*picker, source, host, *output, button, menu);
+	};
+	press(Button::PAUSE);
+	EXPECT_TRUE(output->paused());
+	press(Button::PAUSE);
+	EXPECT_FALSE(output->paused());
+	press(Button::NONE, Menu::B_NEXT);
+	press(Button::START);
+	ASSERT_EQ(host.queued.size(), 1u);
+	EXPECT_EQ(host.queued.front(), song);
+	EXPECT_EQ(host.starts, 0u);
+	song->chart.status = library::LoadStatus::ParserError;
+	press(Button::START);
+	EXPECT_EQ(host.errors, 1u);
+	EXPECT_EQ(host.starts, 1u);
+	EXPECT_EQ(host.queued.size(), 1u);
+	press(Button::NONE, Menu::B_NEXT);
+	press(Button::START);
+	press(Button::START);
+	EXPECT_EQ(host.errors, 1u);
+	EXPECT_EQ(host.starts, 2u);
+	EXPECT_EQ(host.lastOption, "Play queue");
+	ASSERT_EQ(host.queued.size(), 2u);
+	EXPECT_EQ(host.queued.back(), song);
+	press(Button::NONE, Menu::B_PREV);
+	press(Button::NONE, Menu::A_NEXT);
+	EXPECT_EQ(host.saves, 1u);
+}
+
+TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
+	PreviewClock clock;
+	BrowserAccess source;
+	PickerControls host;
+	auto view = browser::new_browser(1);
+	auto picker = browser::screen();
+	auto output = playback::output();
+	host.preview = example();
+	host.preview->chart.music.set_track("MAIN", assets::bytes("old.ogg"));
+	picker->select_preview(browser::Preview::Restart, host.preview->chart.music);
+	auto update = [&] { view->update_player(*picker, source, host, *output); };
+	previewTime += 299ms;
+	update();
+	EXPECT_TRUE(host.showLogo);
+	EXPECT_TRUE(host.preview);
+	EXPECT_EQ(host.replacements, 0u);
+	previewTime += 1ms;
+	update();
+	EXPECT_FALSE(host.preview);
+	EXPECT_EQ(host.replacements, 1u);
+	update();
+	EXPECT_EQ(host.replacements, 1u);
 }

@@ -1,5 +1,6 @@
 //! Song list navigation, filtering and ordering. The browser owns a snapshot of
 //! the live songs. The host supplies ICU matching, file times and database scores.
+mod controls;
 mod input;
 mod layout;
 mod paint;
@@ -225,6 +226,31 @@ pub mod ffi {
         aspect: f32,
     }
 
+    // SAFETY: Calls run synchronously on the screen thread. Controls
+    // pins the preview while its chart is borrowed and never re-enters
+    // the borrowed browser or picker during a command.
+    unsafe extern "C++" {
+        type Controls;
+        fn queue_size(self: &Controls) -> Result<usize>;
+        fn append(self: Pin<&mut Controls>, song: SharedPtr<Song>) -> Result<()>;
+        fn load_error(self: Pin<&mut Controls>) -> Result<()>;
+        fn start_queue(self: Pin<&mut Controls>) -> Result<()>;
+        fn shuffle(self: Pin<&mut Controls>) -> Result<()>;
+        fn clear_queue(self: Pin<&mut Controls>) -> Result<()>;
+        fn selected_option(self: Pin<&mut Controls>, label: &str) -> Result<()>;
+        fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
+        fn save_order(self: Pin<&mut Controls>) -> Result<()>;
+        fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;
+        fn has_preview(self: &Controls) -> bool;
+        fn preview_chart(self: Pin<&mut Controls>) -> Result<&mut Chart>;
+        fn load_notes(self: Pin<&mut Controls>, song: &SharedPtr<Song>) -> Result<()>;
+        fn replace_media(self: Pin<&mut Controls>, song: SharedPtr<Song>) -> Result<()>;
+        fn suppress_center(self: &Controls) -> Result<bool>;
+        fn videos_enabled(self: &Controls) -> Result<bool>;
+        fn background(self: Pin<&mut Controls>, path: &[u8]) -> Result<()>;
+        fn start_video(self: Pin<&mut Controls>) -> Result<()>;
+    }
+
     // SAFETY: the desktop holds the browser lock throughout this pass.
     // The painter never touches the screen state or keeps borrowed titles.
     unsafe extern "C++" {
@@ -269,8 +295,6 @@ pub mod ffi {
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
-        fn jukebox(self: &Screen) -> bool;
-        fn playlist_titles(self: &Screen) -> &[String];
         fn prepare_media(self: &Screen, painter: Pin<&mut Painter>) -> Result<()>;
         fn paint(self: &mut Screen, painter: Pin<&mut Painter>) -> Result<()>;
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
@@ -292,6 +316,22 @@ pub mod ffi {
         fn order(self: &Browser) -> Order;
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
+        fn dispatch(
+            self: &mut Browser,
+            picker: &mut Screen,
+            access: Pin<&mut SongAccess>,
+            host: Pin<&mut Controls>,
+            output: &Output,
+            button: NavButton,
+            axis: NavMenu,
+        ) -> Result<()>;
+        fn update_player(
+            self: &mut Browser,
+            picker: &mut Screen,
+            access: Pin<&mut SongAccess>,
+            host: Pin<&mut Controls>,
+            output: &Output,
+        ) -> Result<()>;
         fn control(
             self: &mut Browser,
             picker: &mut Screen,

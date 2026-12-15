@@ -28,7 +28,7 @@ class Songs {
 	~Songs();
 	/// updates filtered songlist
 	void update();
-	browser::PreviewChange preview(browser::Screen& picker, playback::Output const& output);
+	void preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output);
 	/// reloads songlist
 	void reload();
 	/// array access
@@ -37,7 +37,7 @@ class Songs {
 	size_t size() const { return m_browser->visible().size(); }
 	/// true if empty
 	bool empty() const { return m_browser->visible().empty(); }
-	browser::Command control(browser::Screen& picker, input::Action const& event, bool playlistEmpty);
+	void control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output);
 	bool keyInput(browser::Screen& picker, desktop::ScreenInput const& event);
 	/// sets to a specified song index
 	void setToTarget(int target);
