@@ -2681,3 +2681,35 @@ in that run. Native Windows hardware still needs a playback check.
   With no parallel builds, both instrumented Wine runs showed all 75
   consecutive pictures in the three-second preview sample and all 150
   in gameplay seconds 1–7. Forward and backward seeks resumed playback.
+
+### Live stage controls and instrument menus
+
+* `b75e346a` and `49ffe181` handle device claims, button presses, pause
+  and menu actions, grading and high score transitions in Rust. A join
+  attempt precedes navigation. Preserve the two queued transitions when
+  no record is earned in regular play. The Players request replaces
+  Playlist before the screen changes.
+* `8e935bb6` owns the microphone meters and practice display in Rust. With
+  two synthetic microphone signals all 79 practice frames matched the
+  original, including the opposite text anchors for the accidental and
+  the note. All 441 singing and device frames matched as well.
+* `18c51f28` lays out keyboard hints, arrows, comments and option labels
+  in Rust. A stack adapter draws borrowed text. The animated width is
+  still sampled twice and only the rows set the next frame's width.
+  All 114 guitar, drum and dance menu frames matched.
+* At `18c51f28` the local desktop suites passed 476 Rust tests each on
+  Linux stable, 1.88 and release, plus 470 under Wine. Clippy passed
+  with warnings denied. Linux passed 227 desktop tests. The native
+  sanitizer build passed 226 tests and the changing-format playback,
+  seek and reload run. Both slices of the universal macOS Rust archive
+  matched the single-architecture builds.
+* The Windows 11 x64 portable build at `18c51f28` passed 226 desktop
+  tests under Wine. Launch checks included normal log rotation, both
+  logs locked, and songs with Unicode paths. All 725 portable files
+  matched staging and the ZIP. The Windows reader delivered every
+  frame from both local AVIs (6,309 and 3,903 respectively).
+  With compilation paused, both instrumented Wine runs showed all 75
+  consecutive pictures at preview seconds 31–34 and all 150 at gameplay
+  seconds 1–7. Both resumed after forward and backward seeks. Neither
+  run logged an audio underrun or an FFmpeg error. This measures the
+  local Wine setup. Native Windows and macOS checks remain outstanding.

@@ -327,6 +327,11 @@ The most recent completed changes are as follows.
   timer text, and shortcut actions in Rust. Never keep a mutable stage
   borrow through a callback that can draw, take input or replace the
   chart. The stack adapter in game/stagehost.hh is temporary.
+* `b75e346a` and `49ffe181` handle stage navigation, device joining and
+  practice controls. `8e935bb6` owns the practice meters and draws
+  microphone results. `18c51f28` draws instrument menu rows and keyboard
+  hints. Their tests include 79 exact practice frames and 114 exact
+  instrument menu frames.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -340,8 +345,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `06260e63`. All 725 files matched the staging copy. Linux release
-passed 225 CTest cases. Windows under Wine passed 224 GoogleTests. Desktop
+from `18c51f28`. All 725 files matched the staging copy. Linux release
+passed 227 CTest cases. Windows under Wine passed 226 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
