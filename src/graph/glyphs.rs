@@ -207,15 +207,6 @@ impl Text {
         }
         Ok(size)
     }
-
-    pub fn measure(&self, painter: &Painter, bytes: &[u8]) -> Result<TextSize, cxx::Exception> {
-        let width = self.run.glyphs.iter().map(|glyph| glyph.width).sum::<f32>();
-        let size = painter.measure(bytes, &self.style, self.factor)?;
-        Ok(TextSize {
-            width: size.width / width,
-            height: size.height / width,
-        })
-    }
 }
 #[cfg(test)]
 mod tests {

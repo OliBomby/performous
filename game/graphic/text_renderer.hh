@@ -30,5 +30,4 @@ struct TextRenderer final: notegraph::Painter {
 	float screen_height() const noexcept override;
 	std::unique_ptr<notegraph::TextImage> render(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style,
 		float factor, notegraph::TextSize& size, textures::Layout& area) const override;
-	notegraph::TextSize measure(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style, float factor) const override;
 };

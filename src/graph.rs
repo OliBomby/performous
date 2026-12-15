@@ -85,6 +85,12 @@ pub mod ffi {
         height: f32,
     }
 
+    struct TextRaster {
+        font: Font,
+        size: TextSize,
+        bitmap: Raster,
+    }
+
     #[repr(u8)]
     #[derive(Copy, Clone, Debug, PartialEq, Eq)]
     enum Align {
@@ -284,12 +290,12 @@ pub mod ffi {
             size: &mut TextSize,
             area: &mut Layout,
         ) -> Result<UniquePtr<TextImage>>;
-        fn measure(
-            self: &Painter,
-            bytes: &[u8],
-            style: &TextTheme,
-            factor: f32,
-        ) -> Result<TextSize>;
+        // A layout is borrowed from the renderer for a single upload. Pango
+        // copies the family, text and stops before returning from each call.
+        type TextLayout;
+        fn configure(self: Pin<&mut TextLayout>, font: &Font, family: &str) -> Result<()>;
+        fn extents(self: Pin<&mut TextLayout>, bytes: &[u8]) -> Result<TextSize>;
+        fn tabs(self: Pin<&mut TextLayout>, stops: &TabStops) -> Result<()>;
         fn paint(
             self: Pin<&mut TextImage>,
             window: Pin<&mut Window>,
@@ -497,9 +503,12 @@ pub mod ffi {
         fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
         fn pause_camera(self: &Media, paused: bool);
-        fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
-        fn cells(text: &[u8]) -> Vec<Cell>;
-        fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
+        fn shape(
+            self: &TextTheme,
+            layout: Pin<&mut TextLayout>,
+            bytes: &[u8],
+            factor: f32,
+        ) -> Result<TextRaster>;
         type MenuLabels;
         type Text;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;

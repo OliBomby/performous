@@ -25,6 +25,15 @@ namespace notegraph {
 	struct Strip;
 	struct TextSize;
 	struct TextTheme;
+	struct Font;
+	struct TabStops;
+
+	struct TextLayout {
+		virtual ~TextLayout() = default;
+		virtual void configure(Font const&, rust::Str) = 0;
+		virtual TextSize extents(rust::Slice<std::uint8_t const>) = 0;
+		virtual void tabs(TabStops const&) = 0;
+	};
 
 	struct TextImage {
 		virtual ~TextImage() = default;
@@ -59,6 +68,5 @@ namespace notegraph {
 		virtual rust::String title_case(rust::Str) const = 0;
 		virtual float screen_height() const noexcept = 0;
 		virtual std::unique_ptr<TextImage> render(rust::Slice<std::uint8_t const>, TextTheme const&, float, TextSize&, textures::Layout&) const = 0;
-		virtual TextSize measure(rust::Slice<std::uint8_t const>, TextTheme const&, float) const = 0;
 	};
 }

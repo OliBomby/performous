@@ -228,7 +228,6 @@ pub mod ffi {
         fn apply(self: &Loader) -> UniquePtr<Upload>;
         fn placeholder() -> Raster;
         fn resize(self: &mut Raster, width: u32, height: u32) -> Result<()>;
-        fn text_raster(width: f64, height: f64) -> Result<Raster>;
     }
 }
 

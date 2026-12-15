@@ -17,18 +17,15 @@ namespace {
 	static_assert(PANGO_ALIGN_LEFT == 0 && PANGO_ALIGN_CENTER == 1 && PANGO_ALIGN_RIGHT == 2);
 	static_assert(PANGO_STYLE_NORMAL == 0 && PANGO_STYLE_OBLIQUE == 1 && PANGO_STYLE_ITALIC == 2);
 
-	struct Layout {
-		notegraph::Font font;
+	struct Layout final: notegraph::TextLayout {
 		std::unique_ptr<PangoLayout, decltype(&g_object_unref)> layout{nullptr, g_object_unref};
 
-		Layout(notegraph::TextTheme const& style, float factor):
-			font(style.raster_font(factor))
-		{
+		void configure(notegraph::Font const& font, rust::Str family) override {
 			std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>
 				desc(pango_font_description_new(), pango_font_description_free);
 			pango_font_description_set_weight(desc.get(), static_cast<PangoWeight>(font.weight));
 			pango_font_description_set_style(desc.get(), static_cast<PangoStyle>(font.style));
-			pango_font_description_set_family(desc.get(), std::string(style.font_family).c_str());
+			pango_font_description_set_family(desc.get(), std::string(family).c_str());
 			pango_font_description_set_absolute_size(desc.get(), font.absolute_size);
 			std::unique_ptr<PangoContext, decltype(&g_object_unref)>
 				context(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
@@ -37,27 +34,17 @@ namespace {
 			pango_layout_set_font_description(layout.get(), desc.get());
 		}
 
-		notegraph::TextSize extents(std::string_view text) {
+		notegraph::TextSize extents(rust::Slice<std::uint8_t const> bytes) override {
+			std::string_view text(bytes.empty() ? "" : reinterpret_cast<char const*>(bytes.data()), bytes.size());
 			if (text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
 				throw std::length_error("Text exceeds the Pango layout limit");
 			pango_layout_set_text(layout.get(), text.data(), static_cast<int>(text.size()));
 			PangoRectangle rect;
 			pango_layout_get_pixel_extents(layout.get(), nullptr, &rect);
-			return {static_cast<float>(rect.width) + font.border, static_cast<float>(rect.height) + font.border};
+			return {static_cast<float>(rect.width), static_cast<float>(rect.height)};
 		}
 
-		void tabs(std::string_view text, notegraph::TextTheme const& style) {
-			if (text.find('\t') == std::string_view::npos) return;
-			// Column measurement historically applies the quality multiplier twice.
-			// Use a single measurement layout for all the cells and the spacer.
-			Layout measurement(style, font.scale);
-			auto cells = notegraph::cells({reinterpret_cast<std::uint8_t const*>(text.data()), text.size()});
-			for (auto& cell: cells) {
-				auto part = text.substr(cell.start, cell.len);
-				cell.width = measurement.extents(part).width / measurement.font.scale;
-			}
-			auto spacer = measurement.extents("WWWW").width / measurement.font.scale;
-			auto stops = notegraph::tab_stops({cells.data(), cells.size()}, font.scale, spacer);
+		void tabs(notegraph::TabStops const& stops) override {
 			std::unique_ptr<PangoTabArray, decltype(&pango_tab_array_free)>
 				tabs(pango_tab_array_new(static_cast<int>(stops.count), TRUE), pango_tab_array_free);
 			for (std::size_t i = 0; i < stops.count; ++i)
@@ -81,23 +68,17 @@ namespace {
 			texture.draw(window);
 		}
 	};
-
-	std::string_view view(rust::Slice<std::uint8_t const> bytes) {
-		return {bytes.empty() ? "" : reinterpret_cast<char const*>(bytes.data()), bytes.size()};
-	}
 }
 
 std::unique_ptr<notegraph::TextImage> TextRenderer::render(rust::Slice<std::uint8_t const> bytes,
 	notegraph::TextTheme const& style, float m, notegraph::TextSize& size, textures::Layout& area) const {
-	auto text = view(bytes);
-	Layout shaped(style, m);
-	shaped.tabs(text, style);
-	auto& layout = shaped.layout;
+	Layout native;
+	auto shaped = style.shape(native, bytes, m);
+	auto& layout = native.layout;
 	auto const border = shaped.font.border;
-	auto const [width, height] = shaped.extents(text);
 	// The raster outlives the Cairo context and surface, including during
 	// exception unwinding. Upload the same allocation after Cairo flushes.
-	auto bitmap = textures::text_raster(width, height);
+	auto& bitmap = shaped.bitmap;
 	std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
 	  cairo_image_surface_create_for_data(bitmap.pixels.empty() ? nullptr : bitmap.pixels.data(), CAIRO_FORMAT_ARGB32,
 	      static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
@@ -137,12 +118,6 @@ std::unique_ptr<notegraph::TextImage> TextRenderer::render(rust::Slice<std::uint
 	auto image = std::make_unique<TextImage>();
 	image->texture.load(bitmap, true);
 	area = image->texture.dimensions;
-	size = {width / shaped.font.scale, height / shaped.font.scale};
+	size = shaped.size;
 	return image;
-}
-
-notegraph::TextSize TextRenderer::measure(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style, float m) const {
-	Layout measurement(style, m);
-	auto size = measurement.extents(view(bytes));
-	return {size.width / measurement.font.scale, size.height / measurement.font.scale};
 }

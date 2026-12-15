@@ -1,6 +1,7 @@
 //! Text measurements use Pango's pixel extents before the texture is scaled
 //! back down to screen units. Tab positions are integer pixel coordinates.
-use super::ffi::{Cell, Font, TabStops};
+use super::ffi::{Cell, Font, TabStops, TextLayout, TextRaster, TextSize, TextTheme};
+use std::pin::Pin;
 
 pub fn font(
     anchor: &str,
@@ -93,4 +94,68 @@ pub fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops {
         *slot = (position + 0.5) as i32;
     }
     tabs
+}
+
+impl TextTheme {
+    pub fn shape(
+        &self,
+        mut layout: Pin<&mut TextLayout>,
+        bytes: &[u8],
+        factor: f32,
+    ) -> super::AssetResult<TextRaster> {
+        let font = self.raster_font(factor)?;
+        let stops = if bytes.contains(&b'\t') {
+            // Column measurement applies the quality multiplier twice.
+            // Keep a single Pango layout for all fields and the spacer.
+            let measurement = self.raster_font(font.scale)?;
+            layout.as_mut().configure(&measurement, &self.font_family)?;
+            Some(measure_tabs(bytes, font.scale, |field| {
+                layout
+                    .as_mut()
+                    .extents(field)
+                    .map(|size| (size.width + measurement.border) / measurement.scale)
+            })?)
+        } else {
+            None
+        };
+        layout.as_mut().configure(&font, &self.font_family)?;
+        if let Some(stops) = stops {
+            layout.as_mut().tabs(&stops)?;
+        }
+        let pixels = layout.extents(bytes)?;
+        let width = pixels.width + font.border;
+        let height = pixels.height + font.border;
+        let bitmap = crate::textures::text_raster(width.into(), height.into())?;
+        let size = TextSize {
+            width: width / font.scale,
+            height: height / font.scale,
+        };
+        Ok(TextRaster { font, size, bitmap })
+    }
+}
+
+fn measure_tabs<E>(
+    text: &[u8],
+    scale: f32,
+    mut width: impl FnMut(&[u8]) -> Result<f32, E>,
+) -> Result<TabStops, E> {
+    let mut fields = cells(text);
+    for cell in &mut fields {
+        cell.width = width(&text[cell.start..cell.start + cell.len])?;
+    }
+    Ok(tab_stops(&fields, scale, width(b"WWWW")?))
+}
+
+#[cfg(test)]
+#[test]
+fn tab_measurement_preserves_raw_fields_and_measures_one_spacer() {
+    let mut calls = Vec::new();
+    let stops = measure_tabs(b"skip\na\t\txyz\n\xffz\tb", 2., |bytes| {
+        calls.push(bytes.to_vec());
+        Ok::<_, ()>(bytes.len() as f32)
+    })
+    .unwrap();
+    assert_eq!(calls, [b"a".as_slice(), b"xyz", b"\xffz", b"b", b"WWWW"]);
+    assert_eq!(stops.count, 2);
+    assert_eq!(&stops.positions[..2], &[8, 18]);
 }
