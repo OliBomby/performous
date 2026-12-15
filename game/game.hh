@@ -11,16 +11,17 @@
 #include "fbo.hh"
 #include "audio.hh"
 #include "i18n.hh"
+#include "performous-core/src/game/session.rs.h"
 
 class Game {
   public:
 	Game(Window& window);
 	~Game();
-	desktop::Desktop& runtime() { return *m_state; }
+	desktop::Desktop& runtime() { return *m_session->runtime; }
 	/// Switches active screen
 	void activateScreen(rust::Str name);
 	/// Reload OpenGL resources (after fullscreen toggle etc)
-	void reloadGL() { m_state->reload_screen(); }
+	void reloadGL() { runtime().reload_screen(); }
 
 	/// Draw a loading progress indication
 	void loading(rust::Str message, float progress);
@@ -29,30 +30,22 @@ class Game {
 	void dialog(std::string const& text);
 
 	/// Show performous logo
-	desktop::Banners& banners() noexcept { return *m_banners; }
+	desktop::Banners& banners() noexcept { return *m_session->banners; }
 	///global playlist access
-	playlist::NowPlaying& playing() noexcept { return *m_playing; }
-	playlist::Queue const& getCurrentPlayList() const { return *currentPlaylist; }
+	playlist::NowPlaying& playing() noexcept { return *m_session->playing; }
+	playlist::Queue const& getCurrentPlayList() const { return *m_session->queue; }
 #ifdef USE_WEBSERVER
 	void notificationFromWebserver(std::string message) { m_webserverMessage = message; }
 	std::string subscribeWebserverMessages() { return m_webserverMessage; }
 #endif
 
+	input::ControllerState& controllers() noexcept { return *m_session->controllers; }
 	Window& getWindow() { return m_window; }
-	devices::Session& getAudio() { return *m_audio; }
+	devices::Session& getAudio() { return *m_session->audio; }
 
 private:
 	Window& m_window;
-	rust::Box<devices::Session> m_audio = openAudio();
-
-public:
-	rust::Box<input::ControllerState> controllers = input::openControllers();
-
-private:
-	rust::Box<playlist::NowPlaying> m_playing = playlist::now_playing();
-	rust::Box<desktop::Desktop> m_state = desktop::desktop();
-	rust::Box<playlist::Queue> currentPlaylist = playlist::new_queue();
-	rust::Box<desktop::Banners> m_banners;
+	rust::Box<desktop::GameSession> m_session;
 #ifdef USE_WEBSERVER
 	std::string m_webserverMessage = "Trying to connect to webserver";
 #endif

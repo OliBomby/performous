@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace input {
+	std::unique_ptr<ControllerHost> ports();
 	rust::Box<ControllerState> openControllers();
 #ifdef USE_PORTMIDI
 	inline constexpr bool midiEnabled = true;

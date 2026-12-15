@@ -90,7 +90,7 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	void finish() override { game.runtime().finish(); }
 	devices::Panel& devices_panel() noexcept override { return *this; }
 	menus::PracticeAccess practice_access() noexcept override {
-		return {game.runtime(), game.controllers->router(), game.getAudio()};
+		return {game.runtime(), game.controllers().router(), game.getAudio()};
 	}
 	void rescan() override { songs.reload(); }
 	desktop::Banners& banners() noexcept override { return game.banners(); }

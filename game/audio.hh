@@ -11,5 +11,4 @@
 #include <optional>
 #include <string>
 
-rust::Box<devices::Session> openAudio();
 void restartAudio(devices::Session& audio);

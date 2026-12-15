@@ -112,11 +112,11 @@ public:
 	void flash(rust::Str text) override {
 		guarded([&] { gm.banners().notice_text(text); });
 	}
-	input::ControllerState& controller_state() noexcept override { return *gm.controllers; }
+	input::ControllerState& controller_state() noexcept override { return gm.controllers(); }
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
 
 	desktop::PlatformInput poll_input(std::int64_t time, bool keysOnly) override {
-		return window.pollInput(*gm.controllers, time, keysOnly);
+		return window.pollInput(gm.controllers(), time, keysOnly);
 	}
 
 	void forward(desktop::ScreenInput const& input) override { gm.runtime().input(input); }

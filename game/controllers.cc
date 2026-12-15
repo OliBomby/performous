@@ -64,7 +64,9 @@ namespace input {
 		};
 	}
 
+	std::unique_ptr<ControllerHost> ports() { return std::make_unique<Ports>(); }
+
 	rust::Box<ControllerState> openControllers() {
-		return controllers(UnicodeUtil::codecs(), *config.live, std::make_unique<Ports>());
+		return controllers(UnicodeUtil::codecs(), *config.live, ports());
 	}
 }

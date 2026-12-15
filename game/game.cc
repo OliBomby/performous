@@ -3,36 +3,35 @@
 #include "audio.hh"
 #include "configuration.hh"
 #include "assets.hh"
-#include "log.hh"
+#include "unicode.hh"
 #include "rust/cxx.h"
 
 #include <stdexcept>
 
 Game::Game(Window& window):
   m_window(window),
-  m_banners(desktop::banners(TextRenderer{}))
-{
-	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
-}
+  m_session(desktop::open_session(
+      {portaudio::apis(), config["audio/backend"], configLabels(), *config.live},
+      UnicodeUtil::codecs(), input::ports(), TextRenderer{})) {}
 
 void Game::activateScreen(rust::Str name) {
-	try { m_state->activate(name); }
+	try { runtime().activate(name); }
 	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
 }
 
 void Game::loading(rust::Str message, float progress) {
-	m_banners->load_message(message, progress);
+	banners().load_message(message, progress);
 	m_window.render(*this, desktop::Layer::Loading);
 }
 
 void Game::flashSetting(rust::Str key) {
-	m_banners->flash_option(config[key], configLabels());
+	banners().flash_option(config[key], configLabels());
 }
 
 void Game::dialog(std::string const& text) {
-	m_banners->open_dialog(TextRenderer{}, assets::bytes(text));
+	banners().open_dialog(TextRenderer{}, assets::bytes(text));
 }
 
 Game::~Game() {
-	m_state->close_screen();
+	runtime().close_screen();
 }

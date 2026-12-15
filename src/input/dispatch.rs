@@ -43,7 +43,7 @@ pub(super) fn idle_controllers() -> Box<ControllerState> {
     })
 }
 
-pub(super) fn controllers(
+pub(crate) fn controllers(
     codecs: &Codecs,
     settings: &crate::settings::Registry,
     ports: UniquePtr<ControllerHost>,

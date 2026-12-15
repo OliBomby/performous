@@ -70,7 +70,7 @@ struct ScreenSing final: sing::StageHost {
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	sing::MixInputs mix_inputs() noexcept override { return {*song(), output()}; }
-	input::Router& router() noexcept override { return game.controllers->router(); }
+	input::Router& router() noexcept override { return game.controllers().router(); }
 	void join_hint(rust::Str message) override { game.banners().join_hint(message); }
 	void play_instruments(sing::Stage& stage, double time) override {
 		drawInstruments(game, stage, output(), chart(), time);

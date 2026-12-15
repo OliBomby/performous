@@ -1,6 +1,7 @@
 //! Global screen transitions, shortcuts, loading progress and notifications.
 use crate::{animation::Animation, input::ffi::NavButton};
 use std::cell::{Cell, RefCell};
+mod session;
 mod views;
 use views::View;
 mod events;

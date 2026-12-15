@@ -94,10 +94,6 @@ devices::Discovery const& portaudio::apis() noexcept {
 	return catalog;
 }
 
-rust::Box<devices::Session> openAudio() {
-	return devices::open_audio(portaudio::apis(), config["audio/backend"], configLabels(), *config.live);
-}
-
 void restartAudio(devices::Session& audio) {
 	audio.restart_audio(portaudio::apis(), configLabels(), *config.live);
 }
