@@ -74,11 +74,7 @@ pub mod ffi {
         fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
         fn chart_text(self: &Visitor) -> &ChartText;
-        fn publish_chart(
-            self: Pin<&mut Visitor>,
-            chart: Chart,
-            headers: &mut Vec<Header>,
-        ) -> Result<SharedPtr<Song>>;
+        fn publish_chart(self: Pin<&mut Visitor>, chart: Chart) -> Result<SharedPtr<Song>>;
         fn publish_again(
             self: Pin<&mut Visitor>,
             song: &SharedPtr<Song>,
@@ -270,6 +266,7 @@ pub mod ffi {
         fn restore_chart(self: &Header, random_index: i32, locale: &ChartText) -> Result<Chart>;
         fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
+        fn cache_for_scan(self: &Chart, headers: &mut Vec<Header>, locale: &ChartText);
         fn cache_header(self: &Chart) -> Result<Header>;
         fn export_row(self: &Chart) -> Result<ExportSong>;
         fn drop_notes(self: &mut Chart);

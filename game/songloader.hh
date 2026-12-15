@@ -25,7 +25,7 @@ namespace library {
 		virtual rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const>) const = 0;
 		virtual bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const = 0;
 		virtual ChartText const& chart_text() const noexcept = 0;
-		virtual std::shared_ptr<Song> publish_chart(Chart, rust::Vec<Header>&) = 0;
+		virtual std::shared_ptr<Song> publish_chart(Chart) = 0;
 		virtual void publish_again(std::shared_ptr<Song> const&, rust::Vec<Header>&) = 0;
 		virtual void export_list() = 0;
 	};

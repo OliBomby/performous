@@ -64,25 +64,20 @@ struct Songs::FolderVisitor final : library::Visitor {
 
 	library::ChartText const& chart_text() const noexcept override { return Song::locale(); }
 
-	SongPtr publish_chart(library::Chart chart, rust::Vec<library::Header>& headers) override {
+	SongPtr publish_chart(library::Chart chart) override {
 		auto song = std::make_shared<Song>(std::move(chart));
-		publish(song, headers);
+		publish(song);
 		return song;
 	}
 
 	void publish_again(SongPtr const& song, rust::Vec<library::Header>& headers) override {
 		auto lock = songs.lockBrowser();
-		publish(song, headers);
+		song->chart.cache_for_scan(headers, Song::locale());
+		publish(song);
 	}
 
 private:
-	void publish(SongPtr const& song, rust::Vec<library::Header>& headers) {
-		// Take the header before the browser can change this song.
-		try {
-			headers.push_back(song->chart.cache_header());
-		} catch (std::exception const& e) {
-			SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", song->filename(), e.what());
-		}
+	void publish(SongPtr const& song) {
 		songs.m_database.addSong(song);
 		std::unique_lock lock(songs.m_mutex);
 		songs.m_store->publish(song);

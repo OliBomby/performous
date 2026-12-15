@@ -22,6 +22,36 @@ fn fresh_chart(path: &[u8], random_index: i32) -> io::Result<Chart> {
     Ok(chart)
 }
 
+impl Chart {
+    // Capture before the browser can update a newly published chart. A
+    // repeated root calls this again under the browser lock with the live
+    // chart, so preview edits are included. Invalid JSON text must never
+    // prevent the song itself from becoming playable.
+    pub fn cache_for_scan(&self, headers: &mut Vec<Header>, locale: &super::ffi::ChartText) {
+        self.capture_header(headers, |filename, message| {
+            let path = locale.chart_label(filename);
+            report(
+                System::SONGCACHE,
+                Level::Warning,
+                "Skipping cache entry for ",
+                path.as_deref().unwrap_or(filename),
+                &format!(": {message}"),
+            );
+        });
+    }
+
+    fn capture_header(
+        &self,
+        headers: &mut Vec<Header>,
+        warn: impl FnOnce(&[u8], std::str::Utf8Error),
+    ) {
+        match self.cache_header() {
+            Ok(header) => headers.push(header),
+            Err(error) => warn(&self.filename, error),
+        }
+    }
+}
+
 fn parse_warning(path: &[u8], line: u32, reason: &str) -> Vec<u8> {
     let location = if line == 0 {
         String::new()
@@ -102,9 +132,10 @@ impl Host for Pin<&mut Visitor> {
             }
             chart
         };
+        chart.cache_for_scan(headers, locale);
         let live = self
             .as_mut()
-            .publish_chart(chart, headers)
+            .publish_chart(chart)
             .map_err(io::Error::other)?;
         if let Some(row) = cached {
             row.live = live;
@@ -410,6 +441,26 @@ mod tests {
             self.exported = true;
             Ok(())
         }
+    }
+
+    #[test]
+    fn cache_tracks_live_changes_and_skips_only_the_unrepresentable_row() {
+        let mut rows = Vec::new();
+        let mut chart = fresh_chart(b"songs/artist/song.txt", 18).unwrap();
+        chart.info.title = "Original".into();
+        chart.capture_header(&mut rows, |_, _| panic!("valid chart"));
+        chart.info.title = "Updated".into();
+        chart.capture_header(&mut rows, |_, _| panic!("valid update"));
+        chart.filename = b"songs/artist/\xff.txt".to_vec();
+        let mut warning = None;
+        chart.capture_header(&mut rows, |name, error| {
+            warning = Some((name.to_owned(), error.valid_up_to()));
+        });
+        assert_eq!(warning, Some((chart.filename.clone(), 13)));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].info.title, "Original");
+        assert_eq!(rows[1].info.title, "Updated");
+        assert_eq!(chart.info.title, "Updated");
     }
 
     #[test]
