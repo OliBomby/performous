@@ -12,7 +12,7 @@
 #include "opengl_text.hh"
 #include "configuration.hh"
 #include <vector>
-#include "song_covers.hh"
+#include "performous-core/src/browser.rs.h"
 
 namespace devices { struct Session; }
 class Database;
@@ -34,7 +34,7 @@ private:
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Backgrounds& m_backgrounds;
-	SongCovers m_covers;
+	rust::Box<browser::CoverCache> m_covers = browser::cover_cache();
 	rust::Box<menus::Popup> m_popup = menus::popup();
 	std::unique_ptr<notegraph::PlaylistScreenTheme> theme;
 	std::unique_ptr<Texture> m_background;

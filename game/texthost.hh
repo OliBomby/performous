@@ -25,6 +25,11 @@ namespace notegraph {
 		virtual rust::Vec<std::uint8_t> theme_path(rust::Str name) const = 0;
 		virtual std::shared_ptr<Texture> image(rust::Str name) const = 0;
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
+		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;
+		virtual float pixel_width(Texture const&) const noexcept = 0;
+		virtual bool empty_image(Texture const&) const noexcept = 0;
+		virtual void place_image(Window&, std::shared_ptr<Texture> const&, textures::Layout const&) const = 0;
+		virtual void triangles(Window&, Texture const&, rust::Slice<textures::Vertex const>) const = 0;
 		virtual void image_at(Window&, Texture const&, textures::Layout const&) const = 0;
 		virtual void paint_quad(Window&, Texture const&, textures::Quad const&) const = 0;
 		virtual void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<Strip const>) const = 0;

@@ -1,6 +1,5 @@
 ﻿#include "screen_playlist.hh"
 #include "game.hh"
-#include "graphic/transform.hh"
 #include "menu.hh"
 #include "screen_sing.hh"
 #include "performous-core/src/playlist.rs.h"
@@ -92,11 +91,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	}
 	bool edited() noexcept override { return queue.take_edit(); }
 	void cover(std::size_t index, display::Matrix const& matrix) override {
-		auto& window = game.getWindow();
-		Texture& image = screen.m_covers.get(*songs->items.at(index).song);
-		Transform trans(window, matrix);
-		image.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
-		image.draw(window);
+		screen.m_covers->queued(TextRenderer{}, game.getWindow(), *songs->items.at(index).song, matrix);
 	}
 };
 
@@ -112,7 +107,7 @@ void ScreenPlaylist::enter() {
 void ScreenPlaylist::reloadGL() {
 	theme = std::make_unique<notegraph::PlaylistScreenTheme>(notegraph::playlist_screen_theme(TextRenderer{}));
 	m_popup->reload(TextRenderer{});
-	m_covers.reload();
+	m_covers->reload(TextRenderer{});
 }
 
 void ScreenPlaylist::exit() {

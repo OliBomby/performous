@@ -76,6 +76,21 @@ std::shared_ptr<Texture> TextRenderer::image(rust::Str name) const {
 }
 
 textures::Layout TextRenderer::area(Texture const& image) const noexcept { return image.dimensions; }
+std::shared_ptr<Texture> TextRenderer::open_image(rust::Slice<std::uint8_t const> file) const {
+	return std::make_shared<Texture>(assets::path(file));
+}
+float TextRenderer::pixel_width(Texture const& image) const noexcept { return image.width(); }
+bool TextRenderer::empty_image(Texture const& image) const noexcept { return image.empty(); }
+void TextRenderer::place_image(Window& window, std::shared_ptr<Texture> const& image, textures::Layout const& area) const {
+	if (!image) throw std::logic_error("Missing image");
+	image->dimensions = area;
+	image->draw(window);
+}
+void TextRenderer::triangles(Window& window, Texture const& texture, rust::Slice<textures::Vertex const> vertices) const {
+	if (vertices.size() > std::numeric_limits<GLsizei>::max()) throw std::out_of_range("Triangle count outside vertex buffer");
+	UseTexture bind(window, texture);
+	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
+}
 void TextRenderer::image_at(Window& window, Texture const& image, textures::Layout const& area) const {
 	image.drawAt(window, area);
 }

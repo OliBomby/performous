@@ -6,6 +6,11 @@ struct TextRenderer final: notegraph::Painter {
 	rust::Vec<std::uint8_t> theme_path(rust::Str name) const override;
 	std::shared_ptr<Texture> image(rust::Str name) const override;
 	textures::Layout area(Texture const&) const noexcept override;
+	std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const override;
+	float pixel_width(Texture const&) const noexcept override;
+	bool empty_image(Texture const&) const noexcept override;
+	void place_image(Window&, std::shared_ptr<Texture> const&, textures::Layout const&) const override;
+	void triangles(Window&, Texture const&, rust::Slice<textures::Vertex const>) const override;
 	void image_at(Window&, Texture const&, textures::Layout const&) const override;
 	void paint_quad(Window&, Texture const&, textures::Quad const&) const override;
 	void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<notegraph::Strip const>) const override;

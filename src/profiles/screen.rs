@@ -1,7 +1,7 @@
 //! Score entry uses the same cached portrait for its front and reflection.
 use super::{
-    Action, NavButton, Profiles, ScoreEntry,
-    ffi::{Board, EntryHost, Resources},
+    Action, NavButton, ScoreEntry,
+    ffi::{EntryFrame, EntryHost, Painter, Resources, Singers, VocalParts, Window},
 };
 use std::pin::Pin;
 
@@ -45,31 +45,86 @@ impl ScoreEntry {
         }
         Ok(())
     }
+}
 
+use crate::{
+    browser::CoverCache,
+    graph::{
+        self,
+        ffi::{SongsTheme, Texture},
+    },
+    sing::{self, PlayerScore},
+};
+type DrawResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+pub struct PlayerArt {
+    score: Box<PlayerScore>,
+    portraits: CoverCache,
+    empty: cxx::SharedPtr<Texture>,
+    theme: SongsTheme,
+}
+
+pub fn player_art(
+    painter: &Painter,
+    parts: &mut VocalParts,
+    mode: u32,
+) -> DrawResult<Box<PlayerArt>> {
+    let score = sing::player_score(painter, parts, mode)?;
+    let theme = graph::songs_theme(painter)?;
+    let empty = painter.image("no_player_image.svg")?;
+    Ok(Box::new(PlayerArt {
+        score,
+        portraits: CoverCache::default(),
+        empty,
+        theme,
+    }))
+}
+
+impl PlayerArt {
+    /// Return true when the timeout takes the player back to the playlist.
     pub fn draw(
         &mut self,
-        mut host: Pin<&mut EntryHost>,
-        players: &Profiles,
-        board: &Board,
-        resources: &Resources,
-    ) -> Result<(), cxx::Exception> {
-        host.as_mut().background()?;
-        let view = self.view(players, board.rows().first(), |score| {
-            resources.points(score)
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        entry: &mut ScoreEntry,
+        singers: &mut Singers,
+        frame: EntryFrame<'_>,
+    ) -> DrawResult<bool> {
+        let theme = &mut self.theme;
+        painter.image_at(window.as_mut(), &theme.bg, &painter.area(&theme.bg))?;
+        let view = entry.view(frame.players, frame.board.rows().first(), |score| {
+            frame.resources.points(score)
         })?;
         for avatar in &view.avatars.items[..view.avatars.count] {
-            let mut image = host.as_mut().portrait(players.picture(avatar.index))?;
-            avatar.place(&mut image);
-            let mut reflected = image;
-            let uv = avatar.reflect(&mut reflected);
-            host.as_mut().draw_pair(&image, &reflected, uv, 0.4)?;
+            let path = frame.players.picture(avatar.index);
+            let image = if path.is_empty() {
+                &self.empty
+            } else {
+                self.portraits.load(painter, path)?
+            };
+            if painter.empty_image(image) {
+                continue;
+            }
+            let mut area = painter.area(image);
+            avatar.place(&mut area);
+            painter.image_at(window.as_mut(), image, &area)?;
+            let uv = avatar.reflect(&mut area);
+            // The front draw established the blend mode for this image.
+            let quad = area.quad(painter.screen_height(), uv, false, &[]);
+            painter.alpha(window.as_mut(), 0.4, |window| {
+                painter.paint_quad(window, image, &quad)
+            })?;
         }
-        host.as_mut()
-            .labels(view.song.as_bytes(), view.order.as_bytes())?;
-        if self.expired() {
-            host.activate("Playlist")
-        } else {
-            host.score()
+        theme
+            .song
+            .draw_bytes(painter, window.as_mut(), view.song.as_bytes())?;
+        theme
+            .order
+            .draw_bytes(painter, window.as_mut(), view.order.as_bytes())?;
+        if entry.expired() {
+            return Ok(true);
         }
+        self.score.draw(painter, window, singers, frame.parts)?;
+        Ok(false)
     }
 }

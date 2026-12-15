@@ -1,7 +1,5 @@
 #include "screen_songs.hh"
 #include "game.hh"
-#include "graphic/color_trans.hh"
-#include "graphic/transform.hh"
 
 #include "audio.hh"
 #include "configuration.hh"
@@ -15,8 +13,6 @@
 #include "util.hh"
 #include "performous-core/src/playlist.rs.h"
 #include "graphic/video_driver.hh"
-
-#include <optional>
 
 ScreenSongs::ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Database& database):
   Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
@@ -40,23 +36,14 @@ void ScreenSongs::enter() {
 }
 
 void ScreenSongs::reloadGL() {
-	theme = std::make_unique<notegraph::SongsTheme>(notegraph::songs_theme(TextRenderer{}));
-	m_popup->reload(TextRenderer{});
-	m_songbg_default = std::make_unique<Texture>(findFile("songs_bg_default.svg"));
-	m_songbg_ground = std::make_unique<Texture>(findFile("songs_bg_ground.svg"));
-	m_covers.reload();
-	m_instrumentList = std::make_unique<Texture>(findFile("instruments.svg"));
+	m_art->reload(TextRenderer{});
 }
 
 void ScreenSongs::exit() {
-	m_covers.clear();
-	m_popup->clear();
-	m_instrumentList.reset();
-	theme.reset();
+	m_art->clear();
 	m_video.reset();
 	m_songbg.reset();
-	m_songbg_default.reset();
-	m_songbg_ground.reset();
+	m_art->clear_backgrounds();
 	m_picker->stop_preview();
 	m_previewSong.reset();
 }
@@ -127,16 +114,9 @@ void ScreenSongs::update() {
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-// These objects borrow the window and the current song list for one call.
-// Restore transforms even if a texture upload or a text draw throws.
-struct ScreenSongs::Painter final: browser::Painter {
+struct ScreenSongs::Host final: browser::Host {
 	ScreenSongs& screen;
-	Window& window;
-	std::optional<Transform> backdropTransform;
-	std::shared_ptr<playlist::Snapshot const> playlist;
-	std::optional<ColorTrans> queueTint;
-
-	explicit Painter(ScreenSongs& s): screen(s), window(s.getGame().getWindow()) {}
+	explicit Host(ScreenSongs& s): screen(s) {}
 
 	browser::Frame frame() const noexcept override {
 		auto& songs = screen.m_songs;
@@ -149,82 +129,25 @@ struct ScreenSongs::Painter final: browser::Painter {
 	void prepare_video(double time) override {
 		if (screen.m_video) screen.m_video->prepare(time);
 	}
-	void begin_media() override { backdropTransform.emplace(window, farTransform()); }
-	void default_layer() override { screen.m_songbg_default->draw(window); }
-	browser::ImageSize image_size() const override {
-		return {screen.m_songbg->width(), screen.m_songbg->dimensions.aspect};
-	}
-	void image(browser::Background const& bg) override {
-		auto& texture = *screen.m_songbg;
-		if (bg.zoom) {
-			Transform sc(window, display::scale(bg.scale, bg.scale, bg.scale));
-			texture.draw(window);
-		} else {
-			texture.draw(window, texture.dimensions, textures::Uv{bg.left, 0.0f, bg.right, 5.0f});
-		}
-	}
-	void video(double time) override { screen.m_video->render(window, time); }
-	void end_media() noexcept override { backdropTransform.reset(); }
-	void ground() override {
-		screen.m_songbg_ground->draw(window);
-		screen.theme->bg->draw(window);
-	}
-	void cover(std::size_t index, display::Matrix const& matrix, float c) override {
-		Texture& s = screen.m_covers.get(*screen.m_songs[index]);
-		Transform trans(window, matrix);
-		ColorTrans tint(window, Color(c, c, c));
-		s.dimensions.middle(0.0f).screen_center(0.0f).bottom_at(0.0f).fit_inside(0.17f, 0.17f);
-		s.draw(window);
-		Transform mirror(window, display::scale(1.0f, -1.0f, 1.0f));
-		ColorTrans reflection(window, Color::alpha(0.4f));
-		s.draw(window);
-	}
-	std::size_t begin_queue(float c) override {
-		playlist = screen.getGame().getCurrentPlayList().snapshot();
-		queueTint.emplace(window, Color(c, c, c));
-		return playlist->items.size();
-	}
-	void queued(std::size_t index, display::Matrix const& matrix) override {
-		Texture& s = screen.m_covers.get(*playlist->items.at(index).song);
-		Transform trans(window, matrix);
-		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
-		s.draw(window);
-	}
-	void end_queue() noexcept override {
-		queueTint.reset();
-		playlist.reset();
-	}
-	bool queue_empty() const override { return screen.getGame().getCurrentPlayList().empty(); }
+	float separation() const override { return getSeparation(); }
+	Texture const& backdrop_image() const override { return *screen.m_songbg; }
+	void video(Window& window, double time) override { screen.m_video->render(window, time); }
+	library::Chart const& at(std::size_t index) const override { return *screen.m_songs[index]; }
+	playlist::Queue const& queue() const noexcept override { return screen.getGame().getCurrentPlayList(); }
 	rust::String scores() const override {
 		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), nativeText(config["game/datetime_format"].selected_option()));
-	}
-	void jukebox_art() override {
-		auto& texture = screen.m_covers.load(chart().cover);
-		if (texture.empty()) return;
-		browser::jukebox_cover(texture.dimensions, screen.theme->song.dimensions, virtH());
-		texture.draw(window);
-	}
-	void title(Text text) override { screen.theme->song.draw_bytes(TextRenderer{}, window, text); }
-	void order_label(Text text) override { screen.theme->order.draw_bytes(TextRenderer{}, window, text); }
-	void instruments(rust::Slice<textures::Vertex const> vertices) override {
-		UseTexture tex(window, *screen.m_instrumentList);
-		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
-	}
-	void high_scores(Text text) override { screen.theme->hiscores.draw_bytes(TextRenderer{}, window, text); }
-	void popup(rust::Slice<rust::String const> titles, std::size_t selected) override {
-		screen.m_popup->titles(TextRenderer{}, window, titles, selected);
 	}
 };
 
 void ScreenSongs::prepare() {
-	Painter painter(*this);
-	try { m_picker->prepare_media(painter); }
+	Host host(*this);
+	try { m_picker->prepare_media(host); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSongs::draw() {
 	update();
-	Painter painter(*this);
-	try { m_picker->paint(painter); }
+	Host host(*this);
+	try { m_picker->paint(host, TextRenderer{}, getGame().getWindow(), *m_art); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

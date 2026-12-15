@@ -448,19 +448,6 @@ pub mod ffi {
             hud: &Hud,
         ) -> Result<()>;
         fn draw_title(self: &mut Stage, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
-        type PlayerScore;
-        fn player_score(
-            painter: &Painter,
-            parts: &mut VocalParts,
-            mode: u32,
-        ) -> Result<Box<PlayerScore>>;
-        fn draw(
-            self: &mut PlayerScore,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            singers: &mut Singers,
-            parts: &VocalParts,
-        ) -> Result<()>;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn finish_stage(host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         #[derive(ExternType)]

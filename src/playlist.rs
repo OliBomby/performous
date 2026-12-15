@@ -142,6 +142,7 @@ pub mod ffi {
         fn apply(self: &mut List, host: Pin<&mut ScreenHost>, selection: Selection) -> Result<()>;
         fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn dispatch(self: &Queue, list: &mut List, button: NavButton, axis: NavMenu) -> Selection;
+        #[derive(ExternType)]
         type Queue;
         fn new_queue() -> Box<Queue>;
         fn push(self: &Queue, song: SharedPtr<Chart>);

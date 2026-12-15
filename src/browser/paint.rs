@@ -1,9 +1,14 @@
 //! Browser media, cover carousel and foreground labels. Keep time reads
 //! separate: opening a cover or uploading video can advance the audio clock.
 use super::{
-    Screen,
-    ffi::{Carousel, Cover, Frame, Matrix, Painter},
+    BrowserArt, Screen,
+    art::Result,
+    ffi::{Carousel, Cover, Frame, Host, Matrix, Painter, Window},
     jukebox_title, queued_cover,
+};
+use crate::{
+    display::{self, ffi::Layer},
+    textures::ffi::Uv,
 };
 use std::pin::Pin;
 
@@ -23,103 +28,171 @@ fn transform(cover: &Cover) -> Matrix {
     crate::display::cover_transform(cover.x, cover.y, cover.z, cover.angle)
 }
 
-fn delayed(painter: &Painter) -> Result<f64, cxx::Exception> {
-    Ok(painter.output().position() - painter.video_delay()?)
+fn delayed(host: &Host) -> Result<f64> {
+    Ok(host.output().position() - host.video_delay()?)
 }
 
 impl Screen {
-    pub fn prepare_media(&self, painter: Pin<&mut Painter>) -> Result<(), cxx::Exception> {
-        let time = delayed(&painter)?;
-        painter.prepare_video(time)
+    pub fn prepare_media(&self, host: Pin<&mut Host>) -> Result<()> {
+        let time = delayed(&host)?;
+        host.prepare_video(time)?;
+        Ok(())
     }
 
-    fn media(&self, frame: &Frame, mut painter: Pin<&mut Painter>) -> Result<(), cxx::Exception> {
+    fn media(
+        &self,
+        frame: &Frame,
+        mut host: Pin<&mut Host>,
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        art: &mut BrowserArt,
+    ) -> Result<()> {
         if frame.total != 0 {
-            painter.as_mut().begin_media()?;
-            let length = painter.output().duration();
-            let time = preview_time(delayed(&painter)?, length);
-            painter.as_mut().default_layer()?;
-            if frame.image && !frame.video {
-                let size = painter.image_size()?;
-                let bg = self.backdrop(size.width, size.aspect);
-                painter.as_mut().image(&bg)?;
-            }
-            if frame.video {
-                painter.as_mut().video(time)?;
-            }
-            painter.as_mut().end_media();
+            let far = display::background(host.separation()?);
+            painter.transformed(
+                window.as_mut(),
+                Layer::Model,
+                &far,
+                |mut window| -> Result<()> {
+                    let length = host.output().duration();
+                    let time = preview_time(delayed(&host)?, length);
+                    painter.image_at(window.as_mut(), &art.default, &painter.area(&art.default))?;
+                    if frame.image && !frame.video {
+                        let image = host.backdrop_image()?;
+                        let area = painter.area(image);
+                        let bg = self.backdrop(painter.pixel_width(image), area.aspect);
+                        if bg.zoom {
+                            let scale = display::scale(bg.scale, bg.scale, bg.scale);
+                            painter.transformed(
+                                window.as_mut(),
+                                Layer::Model,
+                                &scale,
+                                |window| painter.image_at(window, image, &area),
+                            )?;
+                        } else {
+                            // This path uses repeat wrapping with the existing blend mode.
+                            let uv = Uv {
+                                left: bg.left,
+                                top: 0.,
+                                right: bg.right,
+                                bottom: 5.,
+                            };
+                            painter.paint_quad(
+                                window.as_mut(),
+                                image,
+                                &area.quad(frame.height, uv, false, &[]),
+                            )?;
+                        }
+                    }
+                    if frame.video {
+                        host.as_mut().video(window, time)?;
+                    }
+                    Ok(())
+                },
+            )?;
         }
         if self.jukebox() {
             return Ok(());
         }
-        painter.as_mut().ground()?;
+        let theme = art.theme.as_ref().ok_or("Missing browser theme")?;
+        for image in [&art.ground, &theme.bg] {
+            painter.image_at(window.as_mut(), image, &painter.area(image))?;
+        }
         let mut layout = Carousel {
             current: frame.current,
             total: frame.total,
             height: frame.height,
             ..Carousel::default()
         };
-        let beats = if frame.total != 0 && self.follow_beats(painter.chart()?, &mut layout) {
-            layout.seconds = delayed(&painter)?;
-            painter.chart()?.timeline.beats.as_slice()
+        let beats = if frame.total != 0 && self.follow_beats(host.chart()?, &mut layout) {
+            layout.seconds = delayed(&host)?;
+            host.chart()?.timeline.beats.as_slice()
         } else {
             &[]
         };
         let covers = self.carousel(layout, beats);
         for cover in &covers.entries[..covers.count] {
-            painter
-                .as_mut()
-                .cover(cover.index, &transform(cover), cover.brightness)?;
+            art.covers.carousel(
+                painter,
+                window.as_mut(),
+                host.at(cover.index)?,
+                &transform(cover),
+                cover.brightness,
+            )?;
         }
-        let count = painter.as_mut().begin_queue(covers.queue_brightness)?;
-        for index in (0..count).rev() {
-            let item = queued_cover(index, count);
-            painter.as_mut().queued(index, &transform(&item))?;
-        }
-        painter.end_queue();
-        Ok(())
+        let playlist = host.queue().snapshot();
+        let c = covers.queue_brightness;
+        let tint = display::diagonal(c, c, c, 1.);
+        painter.transformed(window, Layer::Color, &tint, |mut window| {
+            let count = playlist.items.len();
+            for (index, entry) in playlist.items.iter().enumerate().rev() {
+                let item = queued_cover(index, count);
+                art.covers
+                    .queued(painter, window.as_mut(), &entry.song, &transform(&item))?;
+            }
+            Ok(())
+        })
     }
 
-    pub fn paint(&mut self, mut painter: Pin<&mut Painter>) -> Result<(), cxx::Exception> {
-        let frame = painter.frame();
+    pub fn paint(
+        &mut self,
+        mut host: Pin<&mut Host>,
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        art: &mut BrowserArt,
+    ) -> Result<()> {
+        let frame = host.frame();
         let empty = frame.total == 0;
-        self.media(&frame, painter.as_mut())?;
+        self.media(&frame, host.as_mut(), painter, window.as_mut(), art)?;
         if empty {
             self.present_empty(frame.kind);
         } else {
-            self.present_song(painter.chart()?, painter.scores()?);
+            self.present_song(host.chart()?, host.scores()?);
         }
+        let theme = art.theme.as_mut().ok_or("Missing browser theme")?;
         if self.jukebox() {
-            let position = painter.output().position();
+            let position = host.output().position();
             if !empty
                 && jukebox_title(
                     position,
-                    painter.output().duration(),
+                    host.output().duration(),
                     frame.image || frame.video,
                 )
             {
-                if !painter.chart()?.cover.bytes.is_empty() {
-                    painter.as_mut().jukebox_art()?;
+                let cover = &host.chart()?.cover.bytes;
+                if !cover.is_empty() {
+                    let image = art.covers.load(painter, cover)?;
+                    if !painter.empty_image(image) {
+                        let mut area = painter.area(image);
+                        super::jukebox_cover(&mut area, &theme.song.dimensions, frame.height);
+                        painter.place_image(window.as_mut(), image, &area)?;
+                    }
                 }
-                painter.as_mut().title(self.caption())?;
+                theme
+                    .song
+                    .draw_bytes(painter, window.as_mut(), self.caption())?;
             }
         } else {
-            painter.as_mut().title(self.caption())?;
-            let queue_empty = self.menu() == 0 && painter.queue_empty()?;
-            painter.as_mut().order_label(self.order_text(
-                empty,
-                frame.kind,
-                frame.order,
-                queue_empty,
-            ))?;
+            theme
+                .song
+                .draw_bytes(painter, window.as_mut(), self.caption())?;
+            let queue_empty = self.menu() == 0 && host.queue().empty();
+            theme.order.draw_bytes(
+                painter,
+                window.as_mut(),
+                self.order_text(empty, frame.kind, frame.order, queue_empty),
+            )?;
             if !empty {
-                self.prepare_instruments(painter.chart()?, frame.height);
-                painter.as_mut().instruments(self.icon_vertices())?;
+                self.prepare_instruments(host.chart()?, frame.height);
+                painter.triangles(window.as_mut(), &art.instruments, self.icon_vertices())?;
             }
-            painter.as_mut().high_scores(self.score_text())?;
+            theme
+                .hiscores
+                .draw_bytes(painter, window.as_mut(), self.score_text())?;
         }
         if self.popup_open() {
-            painter.popup(self.playlist_titles(), self.popup_index())?;
+            art.popup
+                .titles(painter, window, self.playlist_titles(), self.popup_index())?;
         }
         Ok(())
     }

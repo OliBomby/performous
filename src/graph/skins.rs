@@ -120,7 +120,7 @@ impl Label {
     }
 }
 
-pub(super) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exception> {
+pub(crate) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exception> {
     let mut theme = SongsTheme {
         bg: painter.image("songs_bg.svg")?,
         song: painter.themed("songs_song.svg")?,

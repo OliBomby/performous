@@ -8,7 +8,7 @@
 #include "video.hh"
 #include "performous-core/src/playlist.rs.h"
 #include "menu.hh"
-#include "song_covers.hh"
+#include "performous-core/src/browser.rs.h"
 
 namespace devices { struct Session; }
 class Database;
@@ -31,19 +31,16 @@ public:
 	void prepare();
 	void draw();
 private:
-	struct Painter;
+	struct Host;
 	struct Controls;
 	void update();
 
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Database& m_database;
-	std::unique_ptr<Texture> m_songbg, m_songbg_ground, m_songbg_default;
+	std::unique_ptr<Texture> m_songbg;
 	std::unique_ptr<Video> m_video;
-	std::unique_ptr<notegraph::SongsTheme> theme;
 	SongPtr m_previewSong;
-	std::unique_ptr<Texture> m_instrumentList;
-	rust::Box<menus::Popup> m_popup = menus::popup();
-	SongCovers m_covers;
+	rust::Box<browser::BrowserArt> m_art = browser::browser_art();
 	rust::Box<browser::Screen> m_picker = browser::screen();
 };

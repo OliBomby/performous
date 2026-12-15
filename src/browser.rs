@@ -1,5 +1,7 @@
 //! Song list navigation, filtering and ordering. The browser owns a snapshot of
 //! the live songs. The host supplies ICU matching, file times and database scores.
+mod art;
+pub use art::{BrowserArt, CoverCache, browser_art, cover_cache};
 mod controls;
 mod cycle;
 mod input;
@@ -99,6 +101,16 @@ pub mod ffi {
         playlist: [String; 5],
     }
     extern "C++" {
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
+        #[namespace = ""]
+        type Texture = crate::graph::ffi::Texture;
+        include!("performous-core/src/playlist.rs.h");
+        #[namespace = "playlist"]
+        type Queue = crate::playlist::Queue;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
@@ -221,11 +233,6 @@ pub mod ffi {
         kind: u16,
         order: u16,
     }
-    struct ImageSize {
-        width: f32,
-        aspect: f32,
-    }
-
     // SAFETY: Calls run synchronously on the screen thread. Controls
     // pins the preview while its chart is borrowed and never re-enters
     // the borrowed browser or picker during a command.
@@ -251,52 +258,52 @@ pub mod ffi {
         fn start_video(self: Pin<&mut Controls>) -> Result<()>;
     }
 
-    // SAFETY: the desktop holds the browser lock throughout this pass.
-    // The painter never touches the screen state or keeps borrowed titles.
+    // SAFETY: The browser lock pins all songs through the frame.
+    // The host borrows the current media and the queue for one call.
+    // Video rendering does not access the caller's GUI or the picker.
     unsafe extern "C++" {
-        type Painter;
-        fn frame(self: &Painter) -> Frame;
-        fn chart(self: &Painter) -> Result<&Chart>;
-        fn output(self: &Painter) -> &Output;
-        fn video_delay(self: &Painter) -> Result<f64>;
-        fn prepare_video(self: Pin<&mut Painter>, time: f64) -> Result<()>;
-        fn begin_media(self: Pin<&mut Painter>) -> Result<()>;
-        fn default_layer(self: Pin<&mut Painter>) -> Result<()>;
-        fn image_size(self: &Painter) -> Result<ImageSize>;
-        fn image(self: Pin<&mut Painter>, bg: &Background) -> Result<()>;
-        fn video(self: Pin<&mut Painter>, time: f64) -> Result<()>;
-        fn end_media(self: Pin<&mut Painter>);
-        fn ground(self: Pin<&mut Painter>) -> Result<()>;
-        fn cover(
-            self: Pin<&mut Painter>,
-            index: usize,
-            matrix: &Matrix,
-            brightness: f32,
-        ) -> Result<()>;
-        fn begin_queue(self: Pin<&mut Painter>, brightness: f32) -> Result<usize>;
-        fn queued(self: Pin<&mut Painter>, index: usize, matrix: &Matrix) -> Result<()>;
-        fn end_queue(self: Pin<&mut Painter>);
-        fn queue_empty(self: &Painter) -> Result<bool>;
-        fn scores(self: &Painter) -> Result<String>;
-        fn jukebox_art(self: Pin<&mut Painter>) -> Result<()>;
-        fn title(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
-        fn order_label(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
-        fn instruments(self: Pin<&mut Painter>, vertices: &[Vertex]) -> Result<()>;
-        fn high_scores(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
-        fn popup(self: Pin<&mut Painter>, titles: &[String], selected: usize) -> Result<()>;
+        type Host;
+        fn frame(self: &Host) -> Frame;
+        fn chart(self: &Host) -> Result<&Chart>;
+        fn output(self: &Host) -> &Output;
+        fn video_delay(self: &Host) -> Result<f64>;
+        fn prepare_video(self: Pin<&mut Host>, time: f64) -> Result<()>;
+        fn separation(self: &Host) -> Result<f32>;
+        fn backdrop_image(self: &Host) -> Result<&Texture>;
+        fn video(self: Pin<&mut Host>, window: Pin<&mut Window>, time: f64) -> Result<()>;
+        fn at(self: &Host, index: usize) -> Result<&Chart>;
+        fn queue(self: &Host) -> &Queue;
+        fn scores(self: &Host) -> Result<String>;
     }
 
     extern "Rust" {
-        type Artwork;
-        fn artwork() -> Box<Artwork>;
-        fn slot(self: &mut Artwork, file: &[u8]) -> Result<usize>;
-        fn clear(self: &mut Artwork);
+        type CoverCache;
+        fn cover_cache() -> Box<CoverCache>;
+        fn reload(self: &mut CoverCache, painter: &Painter) -> Result<()>;
+        fn queued(
+            self: &mut CoverCache,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            song: &Chart,
+            matrix: &Matrix,
+        ) -> Result<()>;
+        type BrowserArt;
+        fn browser_art() -> Box<BrowserArt>;
+        fn reload(self: &mut BrowserArt, painter: &Painter) -> Result<()>;
+        fn clear(self: &mut BrowserArt);
+        fn clear_backgrounds(self: &mut BrowserArt);
         type Screen;
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
-        fn prepare_media(self: &Screen, painter: Pin<&mut Painter>) -> Result<()>;
-        fn paint(self: &mut Screen, painter: Pin<&mut Painter>) -> Result<()>;
+        fn prepare_media(self: &Screen, host: Pin<&mut Host>) -> Result<()>;
+        fn paint(
+            self: &mut Screen,
+            host: Pin<&mut Host>,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            art: &mut BrowserArt,
+        ) -> Result<()>;
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
@@ -307,8 +314,6 @@ pub mod ffi {
             output: &Output,
             suppress: bool,
         ) -> Result<()>;
-        fn cover_art(chart: &Chart) -> CoverArt;
-        fn jukebox_cover(cover: &mut Layout, label: &Layout, height: f32);
 
         type Browser;
         fn new_browser(order: u16) -> Box<Browser>;
