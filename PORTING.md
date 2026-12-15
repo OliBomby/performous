@@ -3076,3 +3076,37 @@ in that run. Native Windows hardware still needs a playback check.
   resolves the same way on each platform. Eight Rust checks and 15 dance
   engine tests passed. Dance and instrument menu comparisons matched all
   21 frames each and the recorded dance scores matched.
+
+### Instrument lanes, desktop screens and window preferences
+
+* `58481a20` moves the guitar and drum lanes, artwork and fret models to
+  Rust. Eleven focused Rust checks and eight desktop checks passed.
+  The guitar, drum and menu recordings matched all 21 frames per recording
+  and their score records.
+* `433b1a7c` draws the intro and configuration menus in Rust. Three Rust
+  checks and one desktop check passed. All 59 menu frames, selections,
+  menu levels and four settings files matched C++.
+* `c02326c6` moves the song carousel, queue artwork and player portraits
+  into Rust. Two browser unit checks, four browser integration checks,
+  two profile unit checks, one portrait check and one desktop playlist
+  check passed. The song browser matched 38 frames and their states.
+  Profile entry matched 55 frames and the resulting score data.
+* `cfcef1ea` moves the device and folder screens into Rust. Three device
+  checks, one menu check and one launch check passed. Each screen matched
+  12 reference frames, including changes in selection.
+* `2b065f4e` removes the native dialog and frame closures. Four Rust
+  checks and one desktop check passed. Startup time affected four logo
+  frames even between runs of the same binary. Starting both animations
+  with the logo hidden and the clock settled gave 30 identical frames
+  and matching dialog states.
+* `cb9f40d2` moves the keyboard instrument switches, volume adjustments
+  and fullscreen requests into Rust. Six Rust checks and a desktop check
+  passed, including a live preview volume change from 70 to 65.
+* `cacdc799` reads display preferences, evaluates stereo support and
+  handles fullscreen changes in Rust. Nine Rust checks and one desktop
+  check passed. All 59 reference frames and selection states matched
+  across stereo changes and shader reloads on the Linux software display.
+* The Windows 11 x64 package at `cacdc799` matched all 725 staged files.
+  Under Wine the 29 targeted display, menu and instrument checks passed
+  and the packaged game entered singing and exited normally. This run
+  did not exercise physical Windows devices.

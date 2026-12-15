@@ -407,6 +407,13 @@ The most recent completed changes are as follows.
   dance lane rendering to Rust. Preserve animated dimension reads and
   platform ordering for simultaneous dance steps.
 
+* `58481a20` through `cfcef1ea` move guitar and drum lanes, the intro,
+  browser, profile, device and folder screens to Rust. The captured
+  frames and selection or score data matched the C++ reference.
+* `2b065f4e`, `cb9f40d2` and `cacdc799` move overlays, keyboard instrument
+  settings, fullscreen and stereo decisions to Rust. The controlled
+  animation and stereo recordings matched 30 and 59 frames respectively.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
@@ -420,7 +427,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `07620f5f`. All 725 files matched staging. Under Wine, 48 focused
+from `cacdc799`. All 725 files matched staging. Under Wine, 29 focused
 tests passed and the game reached singing and exited normally. The
 `5cd2a665` build with the `35311a38` link fix also reached gameplay with
 a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux
