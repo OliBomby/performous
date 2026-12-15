@@ -120,43 +120,40 @@ public:
 		gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), count));
 	}
 
-	bool perform(desktop::FrameOp op, std::int64_t value) noexcept override {
-		using desktop::FrameOp;
+	// Only runtime errors are recoverable in the native render loop.
+	template<typename Callback>
+	bool guarded(Callback call) noexcept {
 		try {
-			switch (op) {
-				case FrameOp::Draw:
-					window.blank();
-					window.render(gm, desktop::Layer::Screen);
-					break;
-				case FrameOp::Sync:
-					glFinish();
-					break;
-				case FrameOp::Swap:
-					window.swap();
-					break;
-				case FrameOp::Upload:
-					updateTextures();
-					break;
-				case FrameOp::Prepare:
-					gm.prepareScreen();
-					break;
-				case FrameOp::ShowFps:
-					gm.flashMessage(fmt::format("{} FPS", value));
-					break;
-				case FrameOp::WaitUntil:
-					std::this_thread::sleep_until(Time(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(value))));
-					break;
-				case FrameOp::Events: {
-					eventTime = desktop::steady_ticks();
-					gm.controllers->poll(eventTime);
-					break;
-				}
-			}
+			call();
 			return true;
 		} catch (std::runtime_error const& e) {
 			frame_error(e.what());
 			return false;
 		}
+	}
+
+	bool draw() noexcept override {
+		return guarded([&] {
+			window.blank();
+			window.render(gm, desktop::Layer::Screen);
+		});
+	}
+	void sync_gpu() noexcept override { glFinish(); }
+	void swap() noexcept override { window.swap(); }
+	bool upload() noexcept override { return guarded([] { updateTextures(); }); }
+	bool prepare() noexcept override { return guarded([&] { gm.prepareScreen(); }); }
+	bool flash_fps(rust::Str text) noexcept override {
+		return guarded([&] { gm.flashMessage(std::string(text)); });
+	}
+	bool wait_until(std::int64_t deadline) noexcept override {
+		return guarded([&] {
+			auto time = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(deadline));
+			std::this_thread::sleep_until(Time(time));
+		});
+	}
+	bool poll_controllers(std::int64_t time) noexcept override {
+		eventTime = time;
+		return guarded([&] { gm.controllers->poll(eventTime); });
 	}
 
 	void frame_error(rust::Str message) noexcept override {
@@ -180,10 +177,6 @@ public:
 		gm.getCurrentScreen()->manageEvent(action);
 	}
 	void resize() override { window.resize(); }
-
-	void log_profile(rust::Str report) const noexcept override {
-		SpdLogger::debug(LogSystem::PROFILER, std::string(report));
-	}
 };
 
 class JoystickWindow final : public cli::TestWindow {

@@ -104,18 +104,6 @@ pub mod ffi {
         Players,
         Playlist,
     }
-    #[repr(u8)]
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum FrameOp {
-        Draw,
-        Sync,
-        Swap,
-        Upload,
-        Prepare,
-        ShowFps,
-        WaitUntil,
-        Events,
-    }
     // SAFETY: run owns the pinned host on the SDL thread, from startup
     // through the last save. Only that thread accesses the desktop during
     // input, with the browser locked. The runtime borrow ends before any
@@ -141,7 +129,14 @@ pub mod ffi {
         fn save(self: Pin<&mut FrameHost>);
         fn finished(self: &FrameHost) -> bool;
         fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
-        fn perform(self: Pin<&mut FrameHost>, op: FrameOp, value: i64) -> bool;
+        fn draw(self: Pin<&mut FrameHost>) -> bool;
+        fn sync_gpu(self: Pin<&mut FrameHost>);
+        fn swap(self: Pin<&mut FrameHost>);
+        fn upload(self: Pin<&mut FrameHost>) -> bool;
+        fn prepare(self: Pin<&mut FrameHost>) -> bool;
+        fn flash_fps(self: Pin<&mut FrameHost>, text: &str) -> bool;
+        fn wait_until(self: Pin<&mut FrameHost>, deadline: i64) -> bool;
+        fn poll_controllers(self: Pin<&mut FrameHost>, time: i64) -> bool;
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
         fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
@@ -152,7 +147,6 @@ pub mod ffi {
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
         fn frame_error(self: Pin<&mut FrameHost>, message: &str);
-        fn log_profile(self: &FrameHost, report: &str);
     }
 
     impl UniquePtr<FrameHost> {}

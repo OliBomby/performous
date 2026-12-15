@@ -17,7 +17,6 @@ namespace desktop {
 	struct ScreenInput;
 	enum class ScreenKind: std::uint8_t;
 	enum class LoadStep: std::uint8_t;
-	enum class FrameOp: std::uint8_t;
 
 	inline std::int64_t steady_ticks() noexcept {
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
@@ -40,7 +39,14 @@ namespace desktop {
 		virtual library::Progress const& library_progress() const noexcept = 0;
 		virtual void loaded(std::size_t count) noexcept = 0;
 		virtual bool begin_frame() noexcept = 0;
-		virtual bool perform(FrameOp op, std::int64_t value) noexcept = 0;
+		virtual bool draw() noexcept = 0;
+		virtual void sync_gpu() noexcept = 0;
+		virtual void swap() noexcept = 0;
+		virtual bool upload() noexcept = 0;
+		virtual bool prepare() noexcept = 0;
+		virtual bool flash_fps(rust::Str text) noexcept = 0;
+		virtual bool wait_until(std::int64_t deadline) noexcept = 0;
+		virtual bool poll_controllers(std::int64_t time) noexcept = 0;
 		virtual Desktop& runtime() noexcept = 0;
 		virtual PlatformInput poll_input(bool keys_only) = 0;
 		virtual void forward(ScreenInput const&) = 0;
@@ -51,6 +57,5 @@ namespace desktop {
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;
 		virtual void frame_error(rust::Str message) noexcept = 0;
-		virtual void log_profile(rust::Str report) const noexcept = 0;
 	};
 }

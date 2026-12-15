@@ -1,6 +1,6 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
-use super::ffi::{FrameHost, FrameOp, LoadStep, ScreenKind};
+use super::ffi::{FrameHost, LoadStep, ScreenKind};
 use crate::library::Progress;
 use crate::profiler::ffi::Profile;
 use std::pin::Pin;
@@ -59,6 +59,18 @@ fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
     benchmark
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FrameOp {
+    Draw,
+    Sync,
+    Swap,
+    Upload,
+    Prepare,
+    ShowFps(u32),
+    WaitUntil(i64),
+    Events,
+}
+
 struct Timer {
     start: i64,
     count: u32,
@@ -83,7 +95,7 @@ impl Timer {
         benchmark: bool,
         profile: &mut Profile,
         mut ticks: impl FnMut() -> i64,
-        mut perform: impl FnMut(FrameOp, i64) -> bool,
+        mut perform: impl FnMut(FrameOp) -> bool,
     ) {
         if benchmark {
             profile.checkpoint("misc", ticks());
@@ -95,14 +107,14 @@ impl Timer {
         ] {
             // Upload without the browser lock, but charge both steps
             // to the original textures checkpoint.
-            if op == FrameOp::Prepare && !perform(FrameOp::Upload, 0) {
+            if op == FrameOp::Prepare && !perform(FrameOp::Upload) {
                 return;
             }
-            if !perform(op, 0) {
+            if !perform(op) {
                 return;
             }
             if benchmark {
-                if !perform(FrameOp::Sync, 0) {
+                if !perform(FrameOp::Sync) {
                     return;
                 }
                 profile.checkpoint(label, ticks());
@@ -110,17 +122,17 @@ impl Timer {
         }
         if benchmark {
             let fps = self.fps(ticks());
-            if fps != 0 && !perform(FrameOp::ShowFps, i64::from(fps)) {
+            if fps != 0 && !perform(FrameOp::ShowFps(fps)) {
                 return;
             }
             profile.checkpoint("fpsctrl", ticks());
         } else {
-            if !perform(FrameOp::WaitUntil, self.start.saturating_add(10_000_000)) {
+            if !perform(FrameOp::WaitUntil(self.start.saturating_add(10_000_000))) {
                 return;
             }
             *self = Self::new(ticks());
         }
-        if perform(FrameOp::Events, 0) && benchmark {
+        if perform(FrameOp::Events) && benchmark {
             profile.checkpoint("events", ticks());
         }
     }
@@ -178,29 +190,50 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
             benchmark,
             &mut profile,
             super::ffi::steady_ticks,
-            |op, arg| {
-                if op == FrameOp::Swap {
+            |op| match op {
+                FrameOp::Draw => host.as_mut().draw(),
+                FrameOp::Swap => {
                     drawing.take();
+                    host.as_mut().swap();
+                    true
                 }
-                let _access = matches!(op, FrameOp::Prepare | FrameOp::Events)
-                    .then(|| progress.lock_browser());
-                if !host.as_mut().perform(op, arg) {
-                    return false;
+                FrameOp::Sync => {
+                    host.as_mut().sync_gpu();
+                    true
                 }
-                if op == FrameOp::Events
-                    && let Err(error) = super::events::pump(host.as_mut())
-                {
-                    host.as_mut().frame_error(&error.to_string());
-                    return false;
+                FrameOp::Upload => host.as_mut().upload(),
+                FrameOp::Prepare => {
+                    let _access = progress.lock_browser();
+                    host.as_mut().prepare()
                 }
-                true
+                FrameOp::ShowFps(fps) => host.as_mut().flash_fps(&format!("{fps} FPS")),
+                FrameOp::WaitUntil(deadline) => host.as_mut().wait_until(deadline),
+                FrameOp::Events => {
+                    let _access = progress.lock_browser();
+                    if !host.as_mut().poll_controllers(super::ffi::steady_ticks()) {
+                        return false;
+                    }
+                    if let Err(error) = super::events::pump(host.as_mut()) {
+                        host.as_mut().frame_error(&error.to_string());
+                        return false;
+                    }
+                    true
+                }
             },
         );
         // Release the browser before writing profiler output, including
         // after a failed draw, texture update, wait or event.
         drop(drawing);
         if benchmark {
-            host.log_profile(&profile.report("mainloop"));
+            use crate::logging::{
+                ffi::{Level, System},
+                record,
+            };
+            record(
+                System::PROFILER,
+                Level::Debug,
+                profile.report("mainloop").as_bytes(),
+            );
         }
     }
 }
@@ -219,8 +252,8 @@ mod tests {
                 false,
                 &mut profile,
                 || now,
-                |op, value| {
-                    calls.push((op, value));
+                |op| {
+                    calls.push(op);
                     true
                 },
             );
@@ -228,24 +261,41 @@ mod tests {
         assert_eq!(
             calls,
             [
-                (FrameOp::Draw, 0),
-                (FrameOp::Swap, 0),
-                (FrameOp::Upload, 0),
-                (FrameOp::Prepare, 0),
-                (FrameOp::WaitUntil, 10_000_015),
-                (FrameOp::Events, 0),
-                (FrameOp::Draw, 0),
-                (FrameOp::Swap, 0),
-                (FrameOp::Upload, 0),
-                (FrameOp::Prepare, 0),
-                (FrameOp::WaitUntil, 20_000_100),
-                (FrameOp::Events, 0),
+                FrameOp::Draw,
+                FrameOp::Swap,
+                FrameOp::Upload,
+                FrameOp::Prepare,
+                FrameOp::WaitUntil(10_000_015),
+                FrameOp::Events,
+                FrameOp::Draw,
+                FrameOp::Swap,
+                FrameOp::Upload,
+                FrameOp::Prepare,
+                FrameOp::WaitUntil(20_000_100),
+                FrameOp::Events,
             ]
         );
         assert!(profile.checkpoints.is_empty());
         assert_eq!(timer.fps(1_020_000_200), 0);
         assert_eq!(timer.fps(1_020_000_201), 2);
         assert_eq!(timer.fps(2_020_000_201), 1);
+    }
+
+    #[test]
+    fn upload_failure_skips_prepare_wait_and_input_without_advancing_the_deadline() {
+        let mut timer = Timer::new(72);
+        let mut calls = Vec::new();
+        timer.draw(
+            false,
+            &mut Profile::default(),
+            || 900,
+            |op| {
+                calls.push(op);
+                op != FrameOp::Upload
+            },
+        );
+        assert_eq!(calls, [FrameOp::Draw, FrameOp::Swap, FrameOp::Upload]);
+        assert_eq!(timer.start, 72);
     }
 
     #[test]
@@ -258,8 +308,8 @@ mod tests {
                 true,
                 &mut profile,
                 || 1_000_000_001,
-                |op, value| {
-                    calls.push((op, value));
+                |op| {
+                    calls.push(op);
                     !(fail && op == FrameOp::Swap)
                 },
             );
@@ -270,18 +320,18 @@ mod tests {
         assert_eq!(
             calls,
             [
-                (FrameOp::Draw, 0),
-                (FrameOp::Sync, 0),
-                (FrameOp::Swap, 0),
-                (FrameOp::Draw, 0),
-                (FrameOp::Sync, 0),
-                (FrameOp::Swap, 0),
-                (FrameOp::Sync, 0),
-                (FrameOp::Upload, 0),
-                (FrameOp::Prepare, 0),
-                (FrameOp::Sync, 0),
-                (FrameOp::ShowFps, 1),
-                (FrameOp::Events, 0),
+                FrameOp::Draw,
+                FrameOp::Sync,
+                FrameOp::Swap,
+                FrameOp::Draw,
+                FrameOp::Sync,
+                FrameOp::Swap,
+                FrameOp::Sync,
+                FrameOp::Upload,
+                FrameOp::Prepare,
+                FrameOp::Sync,
+                FrameOp::ShowFps(1),
+                FrameOp::Events,
             ]
         );
     }
