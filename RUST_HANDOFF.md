@@ -234,6 +234,13 @@ The most recent completed changes are as follows.
   dance and guitar engine adapters with Rust sessions. The graphs still
   draw, localize, play samples and supply the shared platform RNG.
 
+* `0780f734` filters and sorts song snapshots. `fad5f5ec` and `e369798f`
+  move lyric caching and text style preparation to Rust. `16b7590b`
+  handles instrument overlays and the score animation in Rust.
+* `bfb14b7e` and `8af99420` own live settings and save decisions in Rust.
+  `1edf41b2` keeps stable resource path snapshots for loaders. The native
+  configuration map and the device and translation callbacks remain.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -246,7 +253,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `5f9c2419`. All 725 files matched the staging copy. Linux release
+from `16b7590b`. All 725 files matched the staging copy. Linux release
 passed 241 CTest cases. Windows under Wine passed 240 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current

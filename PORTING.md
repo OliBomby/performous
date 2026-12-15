@@ -2144,3 +2144,88 @@ run with changing video dimensions. The selected Rust suites passed 384
 tests on Linux stable, Rust 1.88 and release. Clippy passed with warnings
 denied. The Windows Rust suites passed 380 tests under Wine. Both slices of the universal macOS Rust archive matched the
 separate builds. Native Mac application and hardware checks remain open.
+
+### Live filtering and text presentation
+
+`0780f734` filters a library snapshot and prepares borrowed metadata
+keys in Rust. Re-sorting starts with the visible order. Refreshing starts
+with directory traversal order. The host still supplies ICU searches,
+file times, score lookups and Windows path comparisons. On the 512-song
+Linux fixture, all 13,365 ordering and selection lines, 10,240 time
+records, both sets of selection states and 76 browser images matched
+the original desktop. All eleven median sort times were below the
+recorded reference medians in a nine-repetition run. The release build
+passed 241 tests and the C++ sanitizer build passed 240 plus playback.
+The Windows package passed 240 desktop tests under Wine. Both supplied
+AVIs appeared in preview and during singing. All 10,212 decoded frames
+were returned in order.
+
+`fad5f5ec` keeps both the text cache and the lyric row positions in Rust.
+The cache key includes the concatenated bytes and number of parts.
+Changing only syllable boundaries preserves the cached textures, while
+their zoom factors change on every frame. Native Pango and Cairo consume
+borrowed slices on a cache miss. `e369798f` removes the duplicate desktop
+style structure. The Rust theme supplies the Pango font settings, Cairo
+line styles, alignment and initial coordinates. The SVG position treats
+the center and middle anchors differently even though Pango centers both.
+
+After each change, all 382 replay images matched the original desktop.
+These cover 66 regular singing frames, 132 in the two karaoke modes with
+progressive highlighting, 52 duet menu frames, 56 frames with a tone or
+silence, 48 forced-score frames and 28 frames with two microphones.
+A pinned CPU comparison with the previous text path used eight alternating
+pairs of runs. Each version had 96 timed batches of 10,000 frames per
+line length. The sum of all text dimensions, centers and zoom factors
+matched exactly. Results in ns per cached line exclude glyph rendering,
+GL drawing and audio.
+
+| Parts | Previous median | Rust median | Previous p95 | Rust p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 18 | 477.5 | 161 | 602 | 214 |
+| 42 | 1,066.5 | 355 | 1,339 | 400 |
+
+### Instrument animation and score presentation
+
+`16b7590b` moved lane centers, widths, neck limits, popup placement and
+timers into the Rust instrument overlay. The score board owns its slide
+animation. The last native AnimValue and PlayEvent headers were removed.
+Both patched autoplay graphs compiled. Temporary tests forced overlapping
+bonus, solo, countdown, streak and stop messages. All 200 guitar and
+dance frames, 114 instrument menu frames and 60 score frames matched the
+original desktop.
+
+Linux passed 241 desktop tests. The C++ ASan/UBSan build passed 240 and
+played through changing video dimensions, two seeks and reload. The
+selected Rust suites passed 393 tests each on stable, 1.88 and release
+and 389 on Windows under Wine. Clippy passed with warnings denied. Both
+macOS Rust archive slices matched the separate builds.
+
+The Windows x64 package passed 240 desktop tests under Wine. All 725 files
+matched staging. Both local AVI samples appeared in the song browser and
+during gameplay and both runs exited normally. The Windows reader returned
+6,309 frames from video.avi in 24.19 s and 3,903 from video2.avi in 7.28 s
+in an unpaced decode under Wine. This measures throughput only.
+
+### Live settings and resource paths
+
+`bfb14b7e` joins schema metadata, ranges, display, edits and the two reset
+layers in the Rust Item. Menu availability no longer copies every choice.
+`8af99420` visits settings in key order and collects the values for XML
+in Rust. Audio backend labels map to PortAudio IDs independently of menu
+indices. Each audio or language change runs before the next setting is
+read. C++ still invokes the devices, localization and shader code.
+
+`1edf41b2` publishes immutable search path snapshots from Rust. Concurrent
+lookups keep the old directories while a new list is published. DATADIR
+expands against the previous snapshot. Windows still locates roaming
+application data through the native known-folder API. The host retains
+weak canonicalization and filesystem comparisons.
+
+After each change, all 236 menu, path, playlist and settings frames and
+their navigation states matched the original. Four saved files around
+the reset shortcut matched byte for byte. The 512-song sort comparison
+matched all 13,365 selection and ordering lines and 10,240 time records.
+Linux passed 241 desktop tests, with 240 and a changing-resolution replay
+passing in the C++ sanitizer build. The selected Rust suites passed 398
+tests on stable, 1.88 and release and 394 under Wine. Clippy passed with
+warnings denied. The universal macOS Rust archive matched both thin builds.
