@@ -400,6 +400,12 @@ The most recent completed changes are as follows.
 * `2b2b4927` and `07620f5f` build themes, lyric highlighting, labels,
   scores and instrument text in Rust. Keep graphics resources on the
   display thread. The desktop still draws through OpenGL and Pango.
+* `7cadc30e` through `50185e90` move playlist transitions, practice,
+  progress bars, results, shared popup menus, singer layouts and stage
+  graphics into Rust. Retain the graphics reload path during play.
+* `ef53a417` and `de2a9bc3` move instrument menus, score displays and
+  dance lane rendering to Rust. Preserve animated dimension reads and
+  platform ordering for simultaneous dance steps.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important

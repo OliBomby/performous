@@ -3035,3 +3035,44 @@ in that run. Native Windows hardware still needs a playback check.
   catalog order and stage drawing. The installed game loaded a song,
   reached the singing screen and quit normally. Real Windows and macOS
   device and frame timing comparisons remain open.
+
+### Playlist, singing and instrument graphics
+
+* `7cadc30e` starts and closes the playlist from Rust. Camera errors
+  follow the singing screen's recovery path. The launch test covers a
+  missing camera, both autoplay choices on an empty queue, the final
+  timestamp refresh, deferred edits and release order around pause.
+* `b0f0137e` removes the native progress bar and practice painters. A
+  known zero progress value draws the sliding end cap. An unknown
+  duration draws only the background. Seven focused tests passed.
+  Linux matched all 79 C++ practice frames with two generated microphone
+  signals and 21 guitar frames including the song timer.
+* `e753e49e` moves the results panel to Rust. Color and model guards
+  restore the previous matrices on error. The award test checks all
+  categories, including the empty board. A three-player fixture matched
+  all 25 frames of the previous panel, including the slide animation.
+* `90b6424a` removes the two native singer and staff classes. A view
+  stores its part index and borrows notes for each draw. Pitch trails
+  share a buffer but retain separate strips. Eight Rust checks and 15
+  desktop checks passed. For the 25-frame visual comparison, both versions
+  received identical freestyle highlight phases. Seeding the global
+  generator alone produced differences between runs of the same binary
+  because the audio clock samples it too. The game still uses the shared
+  platform generator and RAND_MAX.
+* `4bcb9add` moves the popup painter, previous width and graphics lifetime
+  into Rust. The former desktop mock now runs as a Rust test that also
+  checks icon order and bottom margins. Six menu tests and two desktop
+  checks passed. All 52 duet and 38 picker frames matched the reference.
+* `50185e90` keeps the singing graphics, setup of visible tracks and start
+  of scoring with the Rust stage. Eleven Rust and seven desktop tests
+  passed. The previous vocal fixture still matched all 25 frames after
+  two graphics reloads during play. The 52 duet and 21 guitar frames
+  also matched the C++ reference.
+* `ef53a417` moves instrument join and pause menus, countdowns,
+  streaks and live counters into Rust. Nine Rust checks passed. Guitar,
+  guitar menu and dance comparisons matched 21 frames each.
+* `de2a9bc3` moves the dance camera, artwork, chart selection and draw
+  order into Rust. Equal end times still use the platform sort so input
+  resolves the same way on each platform. Eight Rust checks and 15 dance
+  engine tests passed. Dance and instrument menu comparisons matched all
+  21 frames each and the recorded dance scores matched.
