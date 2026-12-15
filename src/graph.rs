@@ -2,7 +2,7 @@
 //! while using double precision song time, just as in the original renderer.
 mod glyphs;
 mod lyrics;
-pub use glyphs::{Text, text};
+pub use glyphs::{MenuLabels, Text, menu_labels, text};
 mod run;
 mod staff;
 pub use staff::{Graph, graph};
@@ -167,6 +167,7 @@ pub mod ffi {
         type Window;
         type TextImage;
         type Painter;
+        fn option_style(self: &Painter, instrument: bool, factor: &mut f32) -> Result<TextTheme>;
         fn render(
             self: &Painter,
             bytes: &[u8],
@@ -332,6 +333,18 @@ pub mod ffi {
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
+        type MenuLabels;
+        fn menu_labels(instrument: bool) -> Box<MenuLabels>;
+        fn draw_option(
+            self: &mut MenuLabels,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            bytes: &[u8],
+            area: &Layout,
+
+            height: f32,
+        ) -> Result<f32>;
+
         type Text;
         fn text(style: TextTheme, factor: f32) -> Box<Text>;
         fn area(self: &mut Text) -> &mut Layout;

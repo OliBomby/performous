@@ -3,13 +3,13 @@
 #include "color.hh"
 #include "performous-core/src/graph.rs.h"
 #include "texture.hh"
-#include "graphic/size.hh"
 #include <memory>
 #include <string>
 #include <vector>
 
 /// Load custom fonts from current theme and data folders
 void loadFonts();
+float drawOption(Window&, notegraph::MenuLabels&, std::string const&, textures::Layout const& area);
 
 /// themed svg texts (simple)
 class SvgTxtThemeSimple {
@@ -37,7 +37,7 @@ public:
 	void draw(Window&, charts::VocalLine const& track, notegraph::Line const& line);
 	/// draw text with alpha
 	void draw(Window&, std::string const& text);
-	Size measure(std::string const& text);
+	notegraph::TextSize measure(std::string const& text);
 	/// sets highlight
 	void setHighlight(fs::path const& themeFile);
 	/// width

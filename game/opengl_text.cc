@@ -1,6 +1,6 @@
 #include "opengl_text.hh"
 
-
+#include "configuration.hh"
 #include "fs.hh"
 #include "assets.hh"
 #include "graphic/text_renderer.hh"
@@ -58,6 +58,15 @@ namespace {
 	}
 }
 
+notegraph::TextTheme TextRenderer::option_style(bool instrument, float& factor) const {
+	factor = config["graphic/text_lod"].f();
+	return parseTheme(findFile(instrument ? "instrumentmenu_option.svg" : "mainmenu_option.svg"));
+}
+
+float drawOption(Window& window, notegraph::MenuLabels& labels, std::string const& name, textures::Layout const& area) {
+	return labels.draw_option(TextRenderer{}, window, assets::bytes(name), area, virtH());
+}
+
 SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor):
   m_text(notegraph::text(parseTheme(themeFile), factor)) {}
 
@@ -86,7 +95,6 @@ void SvgTxtTheme::draw(Window& window, charts::VocalLine const& track, notegraph
 	m_size = m_text->song_line(TextRenderer{}, window, track, line, dimensions, virtH());
 }
 
-Size SvgTxtTheme::measure(std::string const& text) {
-	auto size = m_text->measure(TextRenderer{}, assets::bytes(text));
-	return {size.width, size.height};
+notegraph::TextSize SvgTxtTheme::measure(std::string const& text) {
+	return m_text->measure(TextRenderer{}, assets::bytes(text));
 }

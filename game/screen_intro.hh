@@ -28,7 +28,6 @@ class ScreenIntro : public Screen {
 	menus::IntroItem const& current() const;
 	ConfigItem* setting(menus::IntroItem const& item) const;
 	std::string title(menus::IntroItem const& item) const;
-	SvgTxtTheme& getTextObject(std::string const& txt);
 
 	Audio& m_audio;
 	std::unique_ptr<ThemeIntro> theme;

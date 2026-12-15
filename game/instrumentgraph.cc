@@ -171,15 +171,14 @@ void InstrumentGraph::drawMenu() {
 	float widest = 0.0f;
 	for (auto const& row: m_menu.rows) {
 		auto label = std::string(row.caption.name);
-		auto& text = row.selected ? th.option_selected : th.getCachedOption(label);
 		if (row.selected) {
 			for (auto const& mark: m_menu.marks) {
 				if (mark.key) {
 					std::string key(1, static_cast<char>(mark.key));
-					auto& hint = th.getCachedOption(key);
-					if (mark.kind == instrument::MarkKind::LeftKey) hint.dimensions.left_at(mark.x).center(mark.y);
-					else hint.dimensions.right_at(mark.x).center(mark.y);
-					hint.draw(window, key);
+					auto area = textures::layout(0);
+					if (mark.kind == instrument::MarkKind::LeftKey) area.left_at(mark.x);
+					else area.right_at(mark.x);
+					drawOption(window, *th.options, key, area.center(mark.y));
 				} else {
 					auto& arrow = m_arrows.at(to_underlying(mark.kind));
 					arrow.dimensions.stretch(0.05f, 0.05f).centered(mark.x, mark.y);
@@ -188,9 +187,15 @@ void InstrumentGraph::drawMenu() {
 			}
 		}
 		ColorTrans c(window, Color::alpha(row.alpha));
-		text.dimensions.centered(layout.text, row.y);
-		text.draw(window, label);
-		widest = std::max(widest, text.w());
+		auto area = textures::layout(0);
+		area.centered(layout.text, row.y);
+		if (row.selected) {
+			th.option_selected.dimensions = area;
+			th.option_selected.draw(window, label);
+			widest = std::max(widest, th.option_selected.w());
+		} else {
+			widest = std::max(widest, drawOption(window, *th.options, label, area));
+		}
 	}
 	if (!cur.caption.comment.empty()) {
 		th.comment.dimensions.middle(0.0f).screen_bottom(-0.12f);

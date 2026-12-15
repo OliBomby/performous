@@ -44,7 +44,6 @@ private:
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	std::unique_ptr<ThemePlaylistScreen> theme;
 	std::unique_ptr<Texture> m_background;
-	SvgTxtTheme& getTextObject(std::string const& txt);
 	void draw_menu_options();
 	bool playNext();
 	rust::Box<playlist::List> m_viewer = playlist::list();

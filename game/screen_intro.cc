@@ -110,11 +110,9 @@ void ScreenIntro::draw_menu_options() {
 		// Regular option (not selected)
 		} else {
 			std::string label = _(title(opt));
-			SvgTxtTheme& txt = getTextObject(label);
 			ColorTrans c(window, Color::alpha(active ? 1.0f : 0.5f));
-			txt.dimensions.left_at(list.x).center(row.y);
-			txt.draw(window, label);
-			wcounter = std::max(wcounter, txt.w() + 2.0f * list.margin); // Calculate the widest entry
+			auto width = drawOption(window, *theme->options, label, textures::layout(0).left_at(list.x).center(row.y));
+			wcounter = std::max(wcounter, width + 2.0f * list.margin); // Calculate the widest entry
 		}
 	}
 	m_width = wcounter;
@@ -148,12 +146,6 @@ void ScreenIntro::draw() {
 	draw_webserverNotice();
 }
 
-SvgTxtTheme& ScreenIntro::getTextObject(std::string const& txt) {
-	if (theme->options.find(txt) != theme->options.end()) return (*theme->options.at(txt).get());
-	std::pair<std::string, std::unique_ptr<SvgTxtTheme>> kv = std::make_pair(txt, std::make_unique<SvgTxtTheme>(findFile("mainmenu_option.svg"), config["graphic/text_lod"].f()));
-	theme->options.insert(std::move(kv));
-	return (*theme->options.at(txt).get());
-}
 
 void ScreenIntro::populateMenu() {
 	m_images = {

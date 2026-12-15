@@ -4,7 +4,54 @@ use super::ffi::{
     Window,
 };
 use crate::textures::{layout, rectangle};
+use std::collections::BTreeMap;
 use std::pin::Pin;
+
+/// Each screen retains unselected labels until its theme is dropped.
+/// The animated selection uses a separate texture and style.
+pub struct MenuLabels {
+    instrument: bool,
+    labels: BTreeMap<Vec<u8>, Box<Text>>,
+}
+
+pub fn menu_labels(instrument: bool) -> Box<MenuLabels> {
+    Box::new(MenuLabels {
+        instrument,
+        labels: BTreeMap::new(),
+    })
+}
+
+impl MenuLabels {
+    fn get<E>(
+        &mut self,
+        bytes: &[u8],
+        load: impl FnOnce(bool) -> Result<Box<Text>, E>,
+    ) -> Result<&mut Text, E> {
+        if !self.labels.contains_key(bytes) {
+            self.labels.insert(bytes.to_vec(), load(self.instrument)?);
+        }
+        Ok(self.labels.get_mut(bytes).expect("label was inserted"))
+    }
+
+    pub fn draw_option(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        bytes: &[u8],
+        area: &Layout,
+
+        height: f32,
+    ) -> Result<f32, String> {
+        let label = self.get(bytes, |instrument| {
+            let mut factor = 1.;
+            let style = painter
+                .option_style(instrument, &mut factor)
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(text(style, factor))
+        })?;
+        Ok(label.label(painter, window, bytes, area, height)?.width)
+    }
+}
 
 pub struct Text {
     style: TextTheme,
@@ -234,5 +281,26 @@ mod tests {
             .unwrap();
             assert_eq!(images, [word]);
         }
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    #[test]
+    fn failed_loads_are_retried_and_successes_are_cached_by_displayed_bytes() {
+        let mut menu = menu_labels(true);
+        assert!(menu.get(b"Join", |_| Err("missing")).is_err());
+        let style = include_str!("../../data/themes/default/instrumentmenu_option.svg");
+        let label = menu
+            .get(b"Join", |instrument| {
+                assert!(instrument);
+                Ok::<_, &str>(text(crate::graph::text_theme(style).unwrap(), 1.25))
+            })
+            .unwrap();
+        assert_eq!(label.factor, 1.25);
+        assert_eq!(menu.get(b"Join", |_| Err("changed")).unwrap().factor, 1.25);
+        assert!(menu.get(b"join", |_| Err("different")).is_err());
+        assert!(menu.get(b"Join\0", |_| Err("different")).is_err());
     }
 }

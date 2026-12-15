@@ -2,7 +2,6 @@
 
 #include "opengl_text.hh"
 #include "texture.hh"
-#include <map>
 #include <string>
 
 /// abstract theme class
@@ -84,7 +83,7 @@ public:
 	/// back highlight for selected option
 	Texture back_h;
 	/// menu option texts
-	std::map<std::string, std::unique_ptr<SvgTxtTheme>> options;
+	rust::Box<notegraph::MenuLabels> options;
 	/// selected menu option text
 	SvgTxtTheme option_selected;
 	/// menu comment text
@@ -106,15 +105,11 @@ public:
 	/// back highlight for selected option
 	Texture back_h;
 	/// menu option texts
-	std::map<std::string, std::unique_ptr<SvgTxtTheme>> options;
+	rust::Box<notegraph::MenuLabels> options;
 	/// menu selected option text
 	SvgTxtTheme option_selected;
 	/// menu comment text
 	SvgTxtTheme comment;
-	/// menu comment background
-	//Texture comment_bg;
-	/// get a cached option test
-	SvgTxtTheme& getCachedOption(const std::string& text);
 };
 
 //at the moment just a copy of ThemeSongs
@@ -122,7 +117,7 @@ class ThemePlaylistScreen: public Theme {
 public:
 	ThemePlaylistScreen();
 	/// menu option texts
-	std::map<std::string, std::unique_ptr<SvgTxtTheme>> options;
+	rust::Box<notegraph::MenuLabels> options;
 	/// selected menu option text
 	SvgTxtTheme option_selected;
 	/// menu comment text

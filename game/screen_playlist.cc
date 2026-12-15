@@ -143,18 +143,15 @@ void ScreenPlaylist::draw_menu_options() {
 	for (std::size_t i = 0; i < layout.count; ++i) {
 		auto const& row = layout.rows[i];
 		auto title = std::string(titles.at(row.index));
-		auto& text = row.selected ? theme->option_selected : getTextObject(title);
-		text.dimensions.left_at(layout.x).center(row.y);
-		text.draw(window, title);
+		if (row.selected) {
+			theme->option_selected.dimensions.left_at(layout.x).center(row.y);
+			theme->option_selected.draw(window, title);
+		} else {
+			drawOption(window, *theme->options, title, textures::layout(0).left_at(layout.x).center(row.y));
+		}
 	}
 }
 
-SvgTxtTheme& ScreenPlaylist::getTextObject(std::string const& txt) {
-	if (theme->options.find(txt) != theme->options.end()) return (*theme->options.at(txt).get());
-	std::pair<std::string, std::unique_ptr<SvgTxtTheme>> kv = std::make_pair(txt, std::make_unique<SvgTxtTheme>(findFile("mainmenu_option.svg"), config["graphic/text_lod"].f()));
-	theme->options.insert(std::move(kv));
-	return (*theme->options.at(txt).get());
-}
 
 void ScreenPlaylist::createSongListMenu() {
 	auto currentList = getGame().getCurrentPlayList().snapshot();

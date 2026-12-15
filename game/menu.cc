@@ -48,11 +48,16 @@ void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layou
 	theme.bg.draw(window);
 	for (std::size_t i = 0; i < count; ++i) {
 		auto name = title(i);
-		auto& text = i == selected ? theme.option_selected : theme.getCachedOption(name);
-		text.dimensions.centered(panel.x, panel.y);
-		text.draw(window, name);
+		float width;
+		if (i == selected) {
+			theme.option_selected.dimensions.centered(panel.x, panel.y);
+			theme.option_selected.draw(window, name);
+			width = theme.option_selected.w();
+		} else {
+			width = drawOption(window, *theme.options, name, textures::layout(0).centered(panel.x, panel.y));
+		}
 		if (icon) icon(i, panel.x, panel.y);
-		panel.measure(text.w());
+		panel.measure(width);
 	}
 	if (!comment.empty()) {
 		theme.comment.dimensions.middle(0.0f).screen_bottom(icon ? -0.08f : -0.12f);

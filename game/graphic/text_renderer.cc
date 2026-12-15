@@ -1,6 +1,5 @@
 #include "text_renderer.hh"
 #include "texture.hh"
-#include "size.hh"
 #include "performous-core/src/graph.rs.h"
 #include "rust/cxx.h"
 
@@ -38,7 +37,7 @@ namespace {
 			pango_layout_set_font_description(layout.get(), desc.get());
 		}
 
-		Size extents(std::string_view text) {
+		notegraph::TextSize extents(std::string_view text) {
 			if (text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
 				throw std::length_error("Text exceeds the Pango layout limit");
 			pango_layout_set_text(layout.get(), text.data(), static_cast<int>(text.size()));
