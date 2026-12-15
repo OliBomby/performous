@@ -13,10 +13,12 @@ fn main() {
     build
         .include("game")
         .file("game/logplatform.cc")
+        .file("game/controllerfilter.cc")
         .std("c++17")
         .compile("performous-bridge");
     println!("cargo:rerun-if-changed=game/chrono.hh");
     println!("cargo:rerun-if-changed=game/controllerhost.hh");
+    println!("cargo:rerun-if-changed=game/controllerfilter.cc");
     println!("cargo:rerun-if-changed=game/application.hh");
     println!("cargo:rerun-if-changed=game/streamhost.hh");
     println!("cargo:rerun-if-changed=game/codec.hh");

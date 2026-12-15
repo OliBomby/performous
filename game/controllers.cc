@@ -8,8 +8,6 @@
 
 #include <SDL_keyboard.h>
 
-#include <map>
-#include <regex>
 #include <stdexcept>
 #include <string>
 
@@ -23,7 +21,6 @@ namespace input {
 	struct Controllers::Impl {
 		rust::Box<Bindings> m_bindings = bindings();
 		struct Ports final : ControllerHost {
-			std::map<std::size_t, std::regex> filters;
 			Hardware::ptr joysticks;
 			Hardware::ptr midi;
 
@@ -31,16 +28,13 @@ namespace input {
 				return midi ? midi->read(slot) : MidiRead{};
 			}
 
-			DeviceInfo identify(Source source) const override {
+			rust::Vec<std::uint8_t> device_name(Source source) const override {
 				auto& hw = source.kind == SourceType::MIDI ? midi : joysticks;
 				if (!hw) throw std::runtime_error("Controller backend unavailable");
 				auto name = hw->getName(static_cast<int>(source.device));
-				DeviceInfo result{};
-				result.name.reserve(name.size());
-				for (auto byte : name) result.name.push_back(static_cast<std::uint8_t>(byte));
-				for (auto const& [index, filter]: filters) {
-					if (std::regex_search(name, filter)) result.matches.push_back(index);
-				}
+				rust::Vec<std::uint8_t> result;
+				result.reserve(name.size());
+				for (auto byte : name) result.push_back(static_cast<std::uint8_t>(byte));
 				return result;
 			}
 		} ports;
@@ -59,28 +53,13 @@ namespace input {
 				return;
 			}
 			SpdLogger::info(LogSystem::CONTROLLERS, "Parsing file={}.", file);
+			Profiles profiles;
 			try {
-				auto profiles = parse_profiles(readXmlText(file));
-				for (auto const& warning: profiles.warnings)
-					SpdLogger::warn(LogSystem::CONTROLLERS, "{}", std::string(warning));
-				for (auto& profile: profiles.definitions) {
-					std::string name(profile.name), description(profile.description);
-					auto pattern = profile.pattern;
-					bool hasRegex = profile.has_regex;
-					auto def = m_bindings->define(std::move(profile));
-					if (def.native) {
-						std::regex filter;
-						if (hasRegex) filter = std::string(pattern);
-						ports.filters.insert_or_assign(def.index, std::move(filter));
-					} else if (def.replaced) {
-						ports.filters.erase(def.index);
-					}
-					SpdLogger::info(LogSystem::CONTROLLERS, "{} definition: {}: {}.",
-						def.replaced ? "Overriding" : "Controller", name, description);
-				}
+				profiles = parse_profiles(readXmlText(file));
 			} catch (rust::Error const& e) {
 				throw std::runtime_error(file.string() + ":" + e.what());
 			}
+			m_bindings->install(std::move(profiles));
 		}
 
 		void process(Time now) {

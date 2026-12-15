@@ -187,10 +187,6 @@ pub mod ffi {
         count: usize,
         mapped: bool,
     }
-    struct DeviceInfo {
-        name: Vec<u8>,
-        matches: Vec<usize>,
-    }
     struct MidiRead {
         present: bool,
         device: u32,
@@ -201,7 +197,10 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("controllerhost.hh");
         type ControllerHost;
-        fn identify(self: &ControllerHost, source: Source) -> Result<DeviceInfo>;
+        fn device_name(self: &ControllerHost, source: Source) -> Result<Vec<u8>>;
+        type NativePattern;
+        fn compile_pattern(expression: &str) -> Result<UniquePtr<NativePattern>>;
+        fn matches(self: &NativePattern, name: &[u8]) -> Result<bool>;
         fn read_midi(self: Pin<&mut ControllerHost>, slot: usize) -> MidiRead;
     }
     extern "Rust" {
@@ -211,7 +210,7 @@ pub mod ffi {
         fn parse_profiles(text: &str) -> Result<Profiles>;
         type Bindings;
         fn bindings() -> Box<Bindings>;
-        fn define(self: &mut Bindings, profile: Profile) -> Definition;
+        fn install(self: &mut Bindings, profiles: Profiles) -> Result<()>;
 
         type Router;
         fn router() -> Box<Router>;

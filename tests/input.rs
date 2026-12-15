@@ -308,10 +308,9 @@ fn shipped_joysticks_match_raw_names_in_profile_name_order() {
         .unwrap()
         .definitions
     {
-        let expected_native = profile.source == SourceType::MIDI;
-        let definition = bindings.define(profile);
+        let definition = bindings.define(profile).unwrap();
         assert!(!definition.replaced);
-        assert_eq!(definition.native, expected_native);
+        assert!(!definition.native);
     }
     for (device, (name, expected)) in [
         (&b"USB Joystick USB Gamepad"[..], "DANCEPAD_2TECH"),
@@ -337,7 +336,7 @@ fn shipped_joysticks_match_raw_names_in_profile_name_order() {
             device: device as u32,
             ..SOURCE
         };
-        let assignment = bindings.assign(source, name, &[]);
+        let assignment = bindings.assign(source, name).unwrap();
         assert_eq!(assignment.found, !expected.is_empty());
         assert_eq!(assignment.name, expected);
     }
@@ -357,19 +356,18 @@ fn profile_overrides_retain_filter_priority_and_cache_even_misses() {
     .unwrap()
     .definitions
     .into_iter();
-    bindings.define(profiles.next().unwrap());
-    let first = bindings.define(profiles.next().unwrap());
-    let replacement = bindings.define(profiles.next().unwrap());
+    bindings.define(profiles.next().unwrap()).unwrap();
+    let first = bindings.define(profiles.next().unwrap()).unwrap();
+    let replacement = bindings.define(profiles.next().unwrap()).unwrap();
     assert_eq!(first.index, replacement.index);
     assert!(replacement.native && replacement.replaced);
-    let matches = [replacement.index];
     let mut router = router();
     assert_eq!(
         router.route_device(RAW, &bindings).state,
         SourceState::Unknown
     );
-    assert_eq!(bindings.assign(SOURCE, b"Pad1", &matches).name, "A");
-    assert_eq!(bindings.assign(SOURCE, b"Other", &[]).name, "A");
+    assert_eq!(bindings.assign(SOURCE, b"Pad1").unwrap().name, "A");
+    assert_eq!(bindings.assign(SOURCE, b"Other").unwrap().name, "A");
     let batch = router.route_device(RAW, &bindings);
     assert_eq!(batch.state, SourceState::Assigned);
     assert_eq!(batch.count, 1);
@@ -379,13 +377,13 @@ fn profile_overrides_retain_filter_priority_and_cache_even_misses() {
         device: 41,
         ..SOURCE
     };
-    assert_eq!(bindings.assign(outside, b"Pad1", &matches).name, "Z");
+    assert_eq!(bindings.assign(outside, b"Pad1").unwrap().name, "Z");
     let unknown = Source {
         channel: 1,
         ..SOURCE
     };
-    assert!(!bindings.assign(unknown, b"Other", &[]).found);
-    assert!(!bindings.assign(unknown, b"Pad1", &matches).found);
+    assert!(!bindings.assign(unknown, b"Other").unwrap().found);
+    assert!(!bindings.assign(unknown, b"Pad1").unwrap().found);
     assert_eq!(
         router
             .route_device(
@@ -487,4 +485,47 @@ fn raw_devices_keep_instance_channel_time_and_log_labels() {
         note.describe().unwrap(),
         "(MIDI device 8, channel 2) button hw=42 1"
     );
+}
+
+#[test]
+fn desktop_filters_replace_previous_expressions_and_keep_absent_distinct_from_empty() {
+    let mut bindings = bindings();
+    let install = |bindings: &mut Bindings, filter: &str| {
+        let xml = format!(
+            r#"<controllers><joystick><controller type="dancepad" name="test"><device {filter}/></controller></joystick></controllers>"#
+        );
+        bindings.install(parse_profiles(&xml).unwrap()).unwrap();
+    };
+    install(&mut bindings, "");
+    assert!(!bindings.assign(SOURCE, b"Pad").unwrap().found);
+    install(&mut bindings, r#"regex="""#);
+    assert!(bindings.assign(SOURCE, b"").unwrap().found);
+    install(&mut bindings, r#"regex="^Pad(?=1)|Z-([0-9])\1""#);
+    assert!(bindings.assign(SOURCE, b"Pad1").unwrap().found);
+    assert!(
+        bindings
+            .assign(
+                Source {
+                    device: 43,
+                    ..SOURCE
+                },
+                b"\xffZ-99"
+            )
+            .unwrap()
+            .found
+    );
+    assert!(
+        !bindings
+            .assign(
+                Source {
+                    device: 44,
+                    ..SOURCE
+                },
+                b"Z-10"
+            )
+            .unwrap()
+            .found
+    );
+    install(&mut bindings, r#"regex="Guitar""#);
+    assert!(!bindings.assign(SOURCE, b"Pad1").unwrap().found);
 }

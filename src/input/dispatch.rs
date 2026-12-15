@@ -28,8 +28,8 @@ impl Router {
         host: &ControllerHost,
     ) -> Result<(), String> {
         if !self.dispatch_device(input, bindings)? {
-            let device = host.identify(input.source).map_err(|e| e.to_string())?;
-            self.identify_device(input, bindings, &device.name, &device.matches)?;
+            let name = host.device_name(input.source).map_err(|e| e.to_string())?;
+            self.identify_device(input, bindings, &name)?;
         }
         Ok(())
     }
@@ -111,9 +111,8 @@ impl Router {
         input: InputEvent,
         bindings: &mut Bindings,
         name: &[u8],
-        matches: &[usize],
-    ) -> Result<(), &'static str> {
-        let assigned = bindings.assign(input.source, name, matches);
+    ) -> Result<(), String> {
+        let assigned = bindings.assign(input.source, name)?;
         let id = input.source.key();
         if assigned.found {
             report(
@@ -147,7 +146,7 @@ mod tests {
         let event = joystick_button(12, 3, true, 123);
         assert!(!router.dispatch_device(event, &bindings).unwrap());
         router
-            .identify_device(event, &mut bindings, b"USB \xff", &[])
+            .identify_device(event, &mut bindings, b"USB \xff")
             .unwrap();
         assert!(router.dispatch_device(event, &bindings).unwrap());
         assert!(

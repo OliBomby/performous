@@ -6,8 +6,8 @@ file(GLOB SOURCE_FILES CONFIGURE_DEPENDS
 	"libda/*.cc"
 	"utils/*.cc"
 )
-# Cargo compiles this adapter for both the desktop and standalone Rust tests.
-list(REMOVE_ITEM SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/logplatform.cc")
+# Cargo compiles these adapters for both the desktop and standalone Rust tests.
+list(REMOVE_ITEM SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/logplatform.cc" "${CMAKE_CURRENT_SOURCE_DIR}/controllerfilter.cc")
 file(GLOB HEADER_FILES
 	"*.hh"
 	"graphic/*.hh"
