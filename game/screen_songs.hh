@@ -32,11 +32,8 @@ public:
 	Songs& getSongs() const { return m_songs; }
 	void prepare();
 	void draw();
-	void drawCovers(); ///< draw the cover browser
-	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
 private:
-	void drawInstruments();
-	void drawMultimedia();
+	struct Painter;
 	void update();
 	bool addSong(); ///< Add current song to playlist. Returns true if the playlist was empty.
 	void sing(); ///< Enter singing screen with current playlist.

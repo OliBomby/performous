@@ -17,6 +17,8 @@
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
 
+#include <optional>
+
 ScreenSongs::ScreenSongs(Game& game, Audio& audio, Songs& songs, Database& database):
   Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
 
@@ -140,126 +142,105 @@ void ScreenSongs::sing() {
 	}
 }
 
+// These objects borrow the window and the current song list for one call.
+// Restore transforms even if a texture upload or a text draw throws.
+struct ScreenSongs::Painter final: browser::Painter {
+	ScreenSongs& screen;
+	Window& window;
+	std::optional<Transform> backdropTransform;
+	std::shared_ptr<PlayList::SongList const> playlist;
+	std::optional<ColorTrans> queueTint;
+
+	explicit Painter(ScreenSongs& s): screen(s), window(s.getGame().getWindow()) {}
+
+	browser::Frame frame() const noexcept override {
+		auto& songs = screen.m_songs;
+		return {static_cast<std::size_t>(songs.currentId()), songs.size(), virtH(),
+			bool(screen.m_songbg), bool(screen.m_video), songs.typeNum(), songs.sortNum()};
+	}
+	library::Chart const& chart() const override { return screen.m_songs.current().chart; }
+	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
+	double video_delay() const override { return config["audio/video_delay"].f(); }
+	void prepare_video(double time) override {
+		if (screen.m_video) screen.m_video->prepare(time);
+	}
+	void begin_media() override { backdropTransform.emplace(window, farTransform()); }
+	void default_layer() override { screen.m_songbg_default->draw(window); }
+	browser::ImageSize image_size() const override {
+		return {screen.m_songbg->width(), screen.m_songbg->dimensions.aspect};
+	}
+	void image(browser::Background const& bg) override {
+		auto& texture = *screen.m_songbg;
+		if (bg.zoom) {
+			Transform sc(window, display::scale(bg.scale, bg.scale, bg.scale));
+			texture.draw(window);
+		} else {
+			texture.draw(window, texture.dimensions, textures::Uv{bg.left, 0.0f, bg.right, 5.0f});
+		}
+	}
+	void video(double time) override { screen.m_video->render(window, time); }
+	void end_media() noexcept override { backdropTransform.reset(); }
+	void ground() override {
+		screen.m_songbg_ground->draw(window);
+		screen.theme->bg.draw(window);
+	}
+	void cover(std::size_t index, display::Matrix const& matrix, float c) override {
+		Texture& s = screen.m_covers.get(*screen.m_songs[index]);
+		Transform trans(window, matrix);
+		ColorTrans tint(window, Color(c, c, c));
+		s.dimensions.middle(0.0f).screen_center(0.0f).bottom_at(0.0f).fit_inside(0.17f, 0.17f);
+		s.draw(window);
+		Transform mirror(window, display::scale(1.0f, -1.0f, 1.0f));
+		ColorTrans reflection(window, Color::alpha(0.4f));
+		s.draw(window);
+	}
+	std::size_t begin_queue(float c) override {
+		playlist = screen.getGame().getCurrentPlayList().snapshot();
+		queueTint.emplace(window, Color(c, c, c));
+		return playlist->size();
+	}
+	void queued(std::size_t index, display::Matrix const& matrix) override {
+		Texture& s = screen.m_covers.get(*playlist->at(index));
+		Transform trans(window, matrix);
+		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
+		s.draw(window);
+	}
+	void end_queue() noexcept override {
+		queueTint.reset();
+		playlist.reset();
+	}
+	bool queue_empty() const override { return screen.getGame().getCurrentPlayList().isEmpty(); }
+	rust::String scores() const override {
+		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), config["game/datetime_format"].so());
+	}
+	void jukebox_art() override {
+		auto& texture = screen.m_covers.load(chart().cover);
+		if (texture.empty()) return;
+		browser::jukebox_cover(texture.dimensions, screen.theme->song.dimensions, virtH());
+		texture.draw(window);
+	}
+	void title(Text text) override { screen.theme->song.drawBytes(window, text); }
+	void order_label(Text text) override { screen.theme->order.drawBytes(window, text); }
+	void instruments(rust::Slice<textures::Vertex const> vertices) override {
+		UseTexture tex(window, *screen.m_instrumentList);
+		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
+	}
+	void high_scores(Text text) override { screen.theme->hiscores.drawBytes(window, text); }
+	void popup(rust::Slice<rust::String const> titles, std::size_t selected) override {
+		drawMenuOverlay(window, *screen.m_menuTheme, screen.m_menuDimensions, titles.size(),
+			selected, {}, [&](std::size_t i) { return std::string(titles[i]); });
+	}
+};
+
 void ScreenSongs::prepare() {
-	double time = m_audio.getPosition() - config["audio/video_delay"].f();
-	if (m_video) m_video->prepare(time);
-}
-
-void ScreenSongs::drawJukebox() {
-	auto& window = getGame().getWindow();
-	double pos = m_audio.getPosition();
-	if (!m_songs.empty() && browser::jukebox_title(pos, m_audio.getLength(), m_songbg || m_video)) {
-		Song& song = m_songs.current();
-		// Draw the cover
-		Texture* cover = nullptr;
-		if (!song.chart.cover.bytes.empty()) cover = &m_covers.load(song.chart.cover);
-		if (cover && !cover->empty()) {
-			Texture& s = *cover;
-			browser::jukebox_cover(s.dimensions, theme->song.dimensions, virtH());
-			s.draw(window);
-		}
-		theme->song.drawBytes(window, m_picker->caption());
-	}
-}
-
-void ScreenSongs::drawMultimedia() {
-	auto& window = getGame().getWindow();
-	if (!m_songs.empty()) {
-		Transform ft(window, farTransform());  // 3D effect
-		double length = m_audio.getLength();
-		double time = clamp(m_audio.getPosition() - config["audio/video_delay"].f(), 0.0, length);
-		m_songbg_default->draw(window);   // Default bg
-		if (m_songbg.get() && !m_video.get()) {
-			auto bg = m_picker->backdrop(m_songbg->width(), m_songbg->dimensions.aspect);
-			if (bg.zoom) {
-				Transform sc(window, display::scale(bg.scale, bg.scale, bg.scale));
-				m_songbg->draw(window);
-			} else {
-				m_songbg->draw(window, m_songbg->dimensions, textures::Uv{bg.left, 0.0f, bg.right, 5.0f});
-			}
-		}
-		if (m_video.get()) m_video->render(window, time);
-	}
-	if (!m_picker->jukebox()) {
-		m_songbg_ground->draw(window);
-		theme->bg.draw(window);
-		drawCovers();
-	}
+	Painter painter(*this);
+	try { m_picker->prepare_media(painter); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSongs::draw() {
 	update();
-	drawMultimedia();
-
-	if (m_songs.empty()) {
-		m_picker->present_empty(m_songs.typeNum());
-	} else {
-		Song& song = m_songs.current();
-		m_picker->present_song(song.chart, m_database.scorePanel(m_songs.currentPtr(), config["game/datetime_format"].so()));
-	}
-
-	if (m_picker->jukebox()) drawJukebox();
-	else {
-		auto& window = getGame().getWindow();
-		// Draw song and order texts
-		theme->song.drawBytes(window, m_picker->caption());
-		bool playlistEmpty = m_picker->menu() == 0 && getGame().getCurrentPlayList().isEmpty();
-		theme->order.drawBytes(window, m_picker->order_text(m_songs.empty(), m_songs.typeNum(), m_songs.sortNum(), playlistEmpty));
-		drawInstruments();
-		theme->hiscores.drawBytes(window, m_picker->score_text());
-	}
-	// Menus on top of everything
-	if (m_picker->popup_open()) {
-		auto titles = m_picker->playlist_titles();
-		drawMenuOverlay(getGame().getWindow(), *m_menuTheme, m_menuDimensions, titles.size(),
-			m_picker->popup_index(), {}, [&](std::size_t i) { return std::string(titles[i]); });
-	}
-}
-
-
-void ScreenSongs::drawCovers() {
-	auto& window = getGame().getWindow();
-	browser::Carousel layout{static_cast<std::size_t>(m_songs.currentId()),
-		m_songs.size(), virtH(), 0.0, false, 0.0};
-	rust::Slice<double const> beats;
-	if (auto song = m_songs.currentPtr(); song && m_picker->follow_beats(song->chart, layout)) {
-		layout.seconds = m_audio.getPosition() - config["audio/video_delay"].f();
-		beats = {song->chart.timeline.beats.data(), song->chart.timeline.beats.size()};
-	}
-	auto covers = m_picker->carousel(layout, beats);
-	for (std::size_t i = 0; i < covers.count; ++i) {
-		auto const& cover = covers.entries[i];
-		Texture& s = m_covers.get(*m_songs[cover.index]);
-		float c = cover.brightness;
-		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
-		ColorTrans c1(window, Color(c, c, c));
-		s.dimensions.middle(0.0f).screen_center(0.0f).bottom_at(0.0f).fit_inside(0.17f, 0.17f);
-		// Draw the cover normally
-		s.draw(window);
-		// Draw the reflection
-		Transform transMirror(window, display::scale(1.0f, -1.0f, 1.0f));
-		ColorTrans c2(window, Color::alpha(0.4f));
-		s.draw(window);
-	}
-	// Draw the playlist
-	auto snapshot = getGame().getCurrentPlayList().snapshot();
-	auto const& playlist = *snapshot;
-	float c = covers.queue_brightness;
-	ColorTrans c1(window, Color(c, c, c));
-	for (size_t i = playlist.size() - 1; i < playlist.size(); --i) {
-		Texture& s = m_covers.get(*playlist[i]);
-		auto cover = browser::queued_cover(i, playlist.size());
-		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
-		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
-		s.draw(window);
-	}
-}
-
-void ScreenSongs::drawInstruments() {
-	auto song = m_songs.currentPtr();
-	if (!song) return;
-	m_picker->prepare_instruments(song->chart, virtH());
-	auto vertices = m_picker->icon_vertices();
-	UseTexture tex(getGame().getWindow(), *m_instrumentList);
-	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
+	Painter painter(*this);
+	try { m_picker->paint(painter); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

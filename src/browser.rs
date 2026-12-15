@@ -2,6 +2,7 @@
 //! the live songs. The host supplies ICU matching, file times and database scores.
 mod input;
 mod layout;
+mod paint;
 mod preview;
 mod prompts;
 mod view;
@@ -103,6 +104,9 @@ pub mod ffi {
         include!("performous-core/src/playback.rs.h");
         #[namespace = "playback"]
         type Output = crate::playback::Output;
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Matrix = crate::display::ffi::Matrix;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Music = crate::library::ffi::Music;
@@ -207,6 +211,55 @@ pub mod ffi {
         action: Action,
         amount: i32,
     }
+    struct Frame {
+        current: usize,
+        total: usize,
+        height: f32,
+        image: bool,
+        video: bool,
+        kind: u16,
+        order: u16,
+    }
+    struct ImageSize {
+        width: f32,
+        aspect: f32,
+    }
+
+    // SAFETY: the desktop holds the browser lock throughout this pass.
+    // The painter never touches the screen state or keeps borrowed titles.
+    unsafe extern "C++" {
+        type Painter;
+        fn frame(self: &Painter) -> Frame;
+        fn chart(self: &Painter) -> Result<&Chart>;
+        fn output(self: &Painter) -> &Output;
+        fn video_delay(self: &Painter) -> Result<f64>;
+        fn prepare_video(self: Pin<&mut Painter>, time: f64) -> Result<()>;
+        fn begin_media(self: Pin<&mut Painter>) -> Result<()>;
+        fn default_layer(self: Pin<&mut Painter>) -> Result<()>;
+        fn image_size(self: &Painter) -> Result<ImageSize>;
+        fn image(self: Pin<&mut Painter>, bg: &Background) -> Result<()>;
+        fn video(self: Pin<&mut Painter>, time: f64) -> Result<()>;
+        fn end_media(self: Pin<&mut Painter>);
+        fn ground(self: Pin<&mut Painter>) -> Result<()>;
+        fn cover(
+            self: Pin<&mut Painter>,
+            index: usize,
+            matrix: &Matrix,
+            brightness: f32,
+        ) -> Result<()>;
+        fn begin_queue(self: Pin<&mut Painter>, brightness: f32) -> Result<usize>;
+        fn queued(self: Pin<&mut Painter>, index: usize, matrix: &Matrix) -> Result<()>;
+        fn end_queue(self: Pin<&mut Painter>);
+        fn queue_empty(self: &Painter) -> Result<bool>;
+        fn scores(self: &Painter) -> Result<String>;
+        fn jukebox_art(self: Pin<&mut Painter>) -> Result<()>;
+        fn title(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
+        fn order_label(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
+        fn instruments(self: Pin<&mut Painter>, vertices: &[Vertex]) -> Result<()>;
+        fn high_scores(self: Pin<&mut Painter>, text: &[u8]) -> Result<()>;
+        fn popup(self: Pin<&mut Painter>, titles: &[String], selected: usize) -> Result<()>;
+    }
+
     extern "Rust" {
         type Artwork;
         fn artwork() -> Box<Artwork>;
@@ -216,22 +269,10 @@ pub mod ffi {
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
-        fn menu(self: &Screen) -> u32;
         fn jukebox(self: &Screen) -> bool;
-        fn popup_open(self: &Screen) -> bool;
-        fn popup_index(self: &Screen) -> usize;
         fn playlist_titles(self: &Screen) -> &[String];
-        fn present_song(self: &mut Screen, chart: &Chart, scores: String);
-        fn present_empty(self: &mut Screen, kind: u16);
-        fn caption(self: &Screen) -> &[u8];
-        fn score_text(self: &Screen) -> &[u8];
-        fn order_text(
-            self: &Screen,
-            empty: bool,
-            kind: u16,
-            order: u16,
-            playlist_empty: bool,
-        ) -> &[u8];
+        fn prepare_media(self: &Screen, painter: Pin<&mut Painter>) -> Result<()>;
+        fn paint(self: &mut Screen, painter: Pin<&mut Painter>) -> Result<()>;
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
@@ -242,15 +283,8 @@ pub mod ffi {
             output: &Output,
             suppress: bool,
         ) -> Result<()>;
-        fn follow_beats(self: &Screen, chart: &Chart, layout: &mut Carousel) -> bool;
-        fn backdrop(self: &Screen, width: f32, aspect: f32) -> Background;
         fn cover_art(chart: &Chart) -> CoverArt;
-        fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
-        fn queued_cover(index: usize, count: usize) -> Cover;
-        fn prepare_instruments(self: &mut Screen, chart: &Chart, height: f32);
-        fn icon_vertices(self: &Screen) -> &[Vertex];
         fn jukebox_cover(cover: &mut Layout, label: &Layout, height: f32);
-        fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
 
         type Browser;
         fn new_browser(order: u16) -> Box<Browser>;

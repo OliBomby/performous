@@ -33,3 +33,40 @@ namespace browser {
 #endif
 	};
 }
+
+namespace playback { struct Output; }
+namespace textures { struct Vertex; }
+namespace display { struct Matrix; }
+namespace browser {
+	struct Frame;
+	struct Background;
+	struct ImageSize;
+	struct Painter {
+		using Text = rust::Slice<std::uint8_t const>;
+		virtual ~Painter() = default;
+		virtual Frame frame() const noexcept = 0;
+		virtual library::Chart const& chart() const = 0;
+		virtual playback::Output const& output() const noexcept = 0;
+		virtual double video_delay() const = 0;
+		virtual void prepare_video(double time) = 0;
+		virtual void begin_media() = 0;
+		virtual void default_layer() = 0;
+		virtual ImageSize image_size() const = 0;
+		virtual void image(Background const&) = 0;
+		virtual void video(double time) = 0;
+		virtual void end_media() noexcept = 0;
+		virtual void ground() = 0;
+		virtual void cover(std::size_t index, display::Matrix const&, float brightness) = 0;
+		virtual std::size_t begin_queue(float brightness) = 0;
+		virtual void queued(std::size_t index, display::Matrix const&) = 0;
+		virtual void end_queue() noexcept = 0;
+		virtual bool queue_empty() const = 0;
+		virtual rust::String scores() const = 0;
+		virtual void jukebox_art() = 0;
+		virtual void title(Text) = 0;
+		virtual void order_label(Text) = 0;
+		virtual void instruments(rust::Slice<textures::Vertex const>) = 0;
+		virtual void high_scores(Text) = 0;
+		virtual void popup(rust::Slice<rust::String const>, std::size_t) = 0;
+	};
+}
