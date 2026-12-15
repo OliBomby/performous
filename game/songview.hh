@@ -18,6 +18,8 @@ namespace browser {
 	// References into a song are valid for the lifetime of that live row.
 	struct SongAccess {
 		virtual ~SongAccess() = default;
+		virtual rust::Vec<library::Live> snapshot(bool consume) = 0;
+		virtual void prepare_filter(rust::Str query) = 0;
 		virtual library::Chart const& metadata(Song const&) const noexcept = 0;
 		virtual bool matches(Song const&) = 0;
 		virtual void set_strength() const = 0;

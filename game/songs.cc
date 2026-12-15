@@ -123,77 +123,71 @@ void Songs::setFilter(rust::Str query) {
 	if (m_browser->set_filter(query)) filter_internal();
 }
 
-namespace {
-	struct SongAccess final : browser::SongAccess {
-		explicit SongAccess(Database const& db) : database(db) {}
-		Database const& database;
-		icu::UnicodeString term;
-		icu::ErrorCode error;
+struct Songs::SongAccess final : browser::SongAccess {
+	explicit SongAccess(Songs& collection) : songs(collection) {}
+	Songs& songs;
+	icu::UnicodeString term;
+	icu::ErrorCode error;
 
-		library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
-
-		bool matches(Song const& song) override {
-			auto bytes = song.chart.info.search_text(assets::bytes(formatPath(song.folder())));
-			auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
-			icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
-			return search.first(error) != USEARCH_DONE;
+	rust::Vec<library::Live> snapshot(bool consume) override {
+		if (consume) {
+			std::unique_lock lock(songs.m_mutex);
+			return songs.m_store->read_changes();
 		}
+		std::shared_lock lock(songs.m_mutex);
+		return songs.m_store->snapshot();
+	}
 
-		void set_strength() const override {
-			UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
-		}
+	void prepare_filter(rust::Str query) override {
+		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
+	}
 
-		std::int64_t number(library::Live const& row, browser::Order mode) const override {
-			auto const& song = row.song;
-			if (!song) return 0;
-			if (mode == browser::Order::Score) return database.getHiscore(song);
-			if (mode == browser::Order::MostSung) return static_cast<std::int64_t>(database.scoreCount(song));
-			std::error_code ec;
-			auto time = fs::last_write_time(song->folder(), ec);
-			if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->folder(), ec.message());
-			return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
-		}
+	library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
 
-		void log_times(rust::Slice<library::Live const> rows, rust::Slice<browser::Key const> keys) const override {
-			auto names = assets::log_paths(assets::bytes(PathCache::getBaseDir().u8string()));
-			for (auto const& key: keys) {
-				auto const& song = rows.at(key.index).song;
-				if (!song) continue;
-				auto label = names->folder({song->chart.folder.data(), song->chart.folder.size()});
-				auto name = label.bytes.empty() ? formatPath(song->folder()) : assets::path(label).string();
-				SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
-			}
+	bool matches(Song const& song) override {
+		auto bytes = song.chart.info.search_text(assets::bytes(formatPath(song.folder())));
+		auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
+		icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
+		return search.first(error) != USEARCH_DONE;
+	}
+
+	void set_strength() const override {
+		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
+	}
+
+	std::int64_t number(library::Live const& row, browser::Order mode) const override {
+		auto const& song = row.song;
+		if (!song) return 0;
+		if (mode == browser::Order::Score) return songs.m_database.getHiscore(song);
+		if (mode == browser::Order::MostSung) return static_cast<std::int64_t>(songs.m_database.scoreCount(song));
+		std::error_code ec;
+		auto time = fs::last_write_time(song->folder(), ec);
+		if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->folder(), ec.message());
+		return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
+	}
+
+	void log_times(rust::Slice<library::Live const> rows, rust::Slice<browser::Key const> keys) const override {
+		auto names = assets::log_paths(assets::bytes(PathCache::getBaseDir().u8string()));
+		for (auto const& key: keys) {
+			auto const& song = rows.at(key.index).song;
+			if (!song) continue;
+			auto label = names->folder({song->chart.folder.data(), song->chart.folder.size()});
+			auto name = label.bytes.empty() ? formatPath(song->folder()) : assets::path(label).string();
+			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
 		}
+	}
 
 #ifdef _WIN32
-		std::int32_t compare_paths(library::Live const& a, library::Live const& b) const noexcept override {
-			if (!a.song || !b.song) return int(bool(a.song)) - int(bool(b.song));
-			return a.song->folder().compare(b.song->folder());
-		}
+	std::int32_t compare_paths(library::Live const& a, library::Live const& b) const noexcept override {
+		if (!a.song || !b.song) return int(bool(a.song)) - int(bool(b.song));
+		return a.song->folder().compare(b.song->folder());
+	}
 #endif
-	};
-}
+};
 
 void Songs::filter_internal() {
-	m_browser->begin_filter();
-	View filtered;
-	{
-		std::unique_lock lock(m_mutex);
-		filtered = m_store->read_changes();
-	}
-	SongAccess access(m_database);
-	try {
-		auto query = m_browser->filter();
-		if (!query.empty() || typeNum() != 0) {
-			access.term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
-			m_browser->filter_rows(filtered, access);
-		}
-	} catch (std::exception const&) {
-		std::shared_lock lock(m_mutex);
-		filtered = m_store->snapshot();
-	}
-	m_browser->sort_rows({filtered.data(), filtered.size()}, currentPtr(), access, true, false);
-	m_view = std::move(filtered);
+	SongAccess access(*this);
+	m_browser->refresh(access);
 }
 
 void Songs::typeChange(SortChange diff) {
@@ -220,11 +214,11 @@ void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
 }
 
 void Songs::arrange(bool descending) {
-	m_browser->sort_rows({m_view.data(), m_view.size()}, currentPtr(), SongAccess(m_database), false, descending);
+	m_browser->sort_view(SongAccess(*this), descending);
 }
 
 SongPtr Songs::currentPtr() const {
-	return empty() ? nullptr : (*this)[m_browser->target()];
+	return m_browser->selected();
 }
 
 Song& Songs::current() {

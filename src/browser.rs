@@ -1,5 +1,5 @@
-//! Song list navigation, filtering and ordering. The host retains the song
-//! objects and supplies ICU matching, platform path access and database scores.
+//! Song list navigation, filtering and ordering. The browser owns a snapshot of
+//! the live songs. The host supplies ICU matching, file times and database scores.
 mod input;
 mod layout;
 mod preview;
@@ -122,6 +122,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songview.hh");
         type SongAccess;
+        fn snapshot(self: Pin<&mut SongAccess>, consume: bool) -> Result<Vec<Live>>;
+        fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn metadata<'a>(self: &SongAccess, song: &'a Song) -> &'a Chart;
         fn matches(self: Pin<&mut SongAccess>, song: &Song) -> Result<bool>;
         fn set_strength(self: &SongAccess) -> Result<()>;
@@ -247,29 +249,18 @@ pub mod ffi {
         type Browser;
         fn new_browser(order: u16) -> Box<Browser>;
         fn refresh_due(self: &Browser, changed: bool) -> bool;
-        fn begin_filter(self: &Browser);
         fn first_update(self: &mut Browser) -> bool;
         fn set_filter(self: &mut Browser, filter: &str) -> bool;
-        fn filter(self: &Browser) -> &str;
         fn order(self: &Browser) -> Order;
         fn set_order(self: &mut Browser, order: u16);
         fn change_order(self: &mut Browser, direction: i32);
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
         fn cycle(self: &mut Browser, category: u16);
-        fn filter_rows(
-            self: &Browser,
-            rows: &mut Vec<Live>,
-            access: Pin<&mut SongAccess>,
-        ) -> Result<()>;
-        fn sort_rows(
-            self: &mut Browser,
-            rows: &[Live],
-            selected: &SharedPtr<Song>,
-            access: &SongAccess,
-            refresh: bool,
-            descending: bool,
-        ) -> Result<()>;
+        fn refresh(self: &mut Browser, access: Pin<&mut SongAccess>) -> Result<()>;
+        fn sort_view(self: &mut Browser, access: &SongAccess, descending: bool) -> Result<()>;
+        fn rows(self: &Browser) -> &[Live];
+        fn selected(self: &Browser) -> SharedPtr<Song>;
         fn visible(self: &Browser) -> &[usize];
         fn target(self: &Browser) -> usize;
         fn navigate(self: &mut Browser, amount: i32, relative: bool);
@@ -297,6 +288,7 @@ pub struct Browser {
     filter: String,
     order: Order,
     kind: u16,
+    rows: Vec<ffi::Live>,
     visible: Vec<usize>,
     target: usize,
 }
@@ -308,6 +300,7 @@ pub fn new_browser(order: u16) -> Box<Browser> {
         filter: String::new(),
         order: ORDERS.get(order as usize).copied().unwrap_or(Order::Random),
         kind: 0,
+        rows: Vec::new(),
         visible: Vec::new(),
         target: 0,
     })

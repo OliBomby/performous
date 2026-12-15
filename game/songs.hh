@@ -31,7 +31,7 @@ class Songs {
 	/// reloads songlist
 	void reload();
 	/// array access
-	SongPtr const& operator[](std::size_t pos) const { return m_view.at(m_browser->visible().at(pos)).song; }
+	SongPtr const& operator[](std::size_t pos) const { return m_browser->rows().at(m_browser->visible().at(pos)).song; }
 	/// number of songs
 	size_t size() const { return m_browser->visible().size(); }
 	/// true if empty
@@ -68,7 +68,7 @@ class Songs {
 	std::unique_lock<std::mutex> lockBrowser() { return std::unique_lock<std::mutex>(m_browserMutex); }
 
   private:
-	using View = rust::Vec<library::Live>;
+	struct SongAccess;
 
 	void dumpSongs_internal();
 	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);
@@ -81,7 +81,6 @@ class Songs {
 	// The old view keeps its songs alive throughout a reload.
 	rust::Box<library::Progress> m_progress = library::progress();
 	rust::Box<library::Store> m_store = library::store();
-	View m_view;
 	rust::Box<browser::Browser> m_browser;
 	std::mutex m_browserMutex;
 	Database & m_database;

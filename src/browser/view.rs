@@ -21,7 +21,47 @@ impl Order {
 }
 
 impl Browser {
-    pub fn filter_rows(
+    pub fn rows(&self) -> &[Live] {
+        &self.rows
+    }
+
+    pub fn selected(&self) -> cxx::SharedPtr<Song> {
+        self.visible
+            .get(self.target)
+            .and_then(|&row| self.rows.get(row))
+            .map_or_else(cxx::SharedPtr::null, |live| live.song.clone())
+    }
+
+    pub fn refresh(&mut self, mut access: Pin<&mut SongAccess>) -> Result<(), String> {
+        self.begin_filter();
+        let mut rows = access.as_mut().snapshot(true).map_err(|e| e.to_string())?;
+        if !self.filter.is_empty() || self.kind != 0 {
+            let result = access
+                .as_mut()
+                .prepare_filter(&self.filter)
+                .and_then(|()| self.filter_rows(&mut rows, access.as_mut()));
+            if result.is_err() {
+                // A failed search can leave a partly filtered list. Include
+                // any new publications without acknowledging their change flag.
+                rows = access.as_mut().snapshot(false).map_err(|e| e.to_string())?;
+            }
+        }
+        // Keep the previous rows alive until the new order is committed.
+        // Selection follows the same live song even across duplicate roots.
+        self.sort_rows(&rows, &self.selected(), &access, true, false)?;
+        self.rows = rows;
+        Ok(())
+    }
+
+    pub fn sort_view(&mut self, access: &SongAccess, descending: bool) -> Result<(), String> {
+        let selected = self.selected();
+        let rows = std::mem::take(&mut self.rows);
+        let result = self.sort_rows(&rows, &selected, access, false, descending);
+        self.rows = rows;
+        result
+    }
+
+    fn filter_rows(
         &self,
         rows: &mut Vec<Live>,
         mut access: Pin<&mut SongAccess>,
@@ -68,7 +108,7 @@ impl Browser {
         }
     }
 
-    pub fn sort_rows(
+    fn sort_rows(
         &mut self,
         rows: &[Live],
         selected: &cxx::SharedPtr<Song>,

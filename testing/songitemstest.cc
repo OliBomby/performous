@@ -2,6 +2,7 @@
 #include "game/configuration.hh"
 #include "game/songitems.hh"
 #include "game/unicode.hh"
+#include "performous-core/src/browser.rs.h"
 #include "performous-core/src/library.rs.h"
 #include <gtest/gtest.h>
 
@@ -183,4 +184,61 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 	saved::Records updated;
 	items.save(updated);
 	EXPECT_TRUE(updated.songs.at(0).broken);
+}
+
+TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacement) {
+	struct Access final : browser::SongAccess {
+		rust::Box<library::Store> store = library::store();
+		bool failSort = false;
+		rust::Vec<library::Live> snapshot(bool consume) override {
+			return consume ? store->read_changes() : store->snapshot();
+		}
+		void prepare_filter(rust::Str) override {}
+		library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
+		bool matches(Song const&) override { throw std::runtime_error("search failed"); }
+		void set_strength() const override {
+			if (failSort) throw std::runtime_error("sort failed");
+		}
+		std::int64_t number(library::Live const&, browser::Order) const override { return 0; }
+		void log_times(rust::Slice<library::Live const>, rust::Slice<browser::Key const>) const override {}
+#ifdef _WIN32
+		std::int32_t compare_paths(library::Live const&, library::Live const&) const noexcept override { return 0; }
+#endif
+	} source;
+	auto view = browser::new_browser(1);
+	EXPECT_FALSE(view->selected());
+	EXPECT_TRUE(view->rows().empty());
+	auto first = example();
+	auto second = example();
+	source.store->publish(first);
+	source.store->publish(second);
+	view->refresh(source);
+	view->navigate(1, false);
+	ASSERT_EQ(view->selected(), second);
+
+	// A failed ICU search falls back to a complete, fresh snapshot.
+	source.store->clear();
+	source.store->publish(second);
+	source.store->publish(first);
+	view->set_filter("title");
+	view->refresh(source);
+	ASSERT_EQ(view->visible().size(), 2u);
+	EXPECT_EQ(view->target(), 0u);
+	EXPECT_EQ(view->selected(), second);
+	view->sort_view(source, true);
+	EXPECT_EQ(view->target(), 1u);
+	EXPECT_EQ(view->selected(), second);
+
+	source.store->clear();
+	std::weak_ptr<Song> old = second;
+	second.reset();
+	source.failSort = true;
+	EXPECT_THROW(view->refresh(source), rust::Error);
+	EXPECT_THROW(view->sort_view(source, false), rust::Error);
+	EXPECT_FALSE(old.expired());
+	EXPECT_EQ(view->selected(), old.lock());
+	source.failSort = false;
+	view->refresh(source);
+	EXPECT_TRUE(old.expired());
+	EXPECT_FALSE(view->selected());
 }
