@@ -17,6 +17,18 @@ impl Raster {
     }
 }
 
+/// Black RGB texel with the same four-byte row alignment as decoded JPEGs.
+pub fn placeholder() -> Raster {
+    Raster {
+        format: Format::Rgb,
+        width: 1,
+        height: 1,
+        aspect: 1.0,
+        pixels: vec![0; 4],
+        ..Raster::default()
+    }
+}
+
 pub fn text_raster(width: f64, height: f64) -> Result<Raster, String> {
     let valid = 0.0..f64::from(MAX_DIMENSION + 1);
     if !valid.contains(&width) || !valid.contains(&height) {

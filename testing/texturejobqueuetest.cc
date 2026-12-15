@@ -216,6 +216,24 @@ TEST_F(TextureJobQueueTest, anUploadExceptionDoesNotLoseOtherCompletedTextures) 
 	EXPECT_THAT(applied, ElementsAre("next: b.png"));
 }
 
+TEST_F(TextureJobQueueTest, onlyTheFirstUploadFailureEscapesAfterTheBatch) {
+	int attempts = 0;
+	queue->push("a.png", [&](textures::Raster&) { ++attempts; throw 42; });
+	queue->push("b.png", [&](textures::Raster&) { ++attempts; throw std::runtime_error("second"); });
+	queue->push("c.png", record("last"));
+	queue->push("slow.png", record("slow"));
+	ASSERT_TRUE(gate.waitForArrivals(1));
+	try {
+		queue->apply();
+		FAIL() << "missing upload error";
+	} catch (int error) {
+		EXPECT_EQ(error, 42);
+	}
+	queue->apply();
+	EXPECT_EQ(attempts, 2);
+	EXPECT_THAT(applied, ElementsAre("last: c.png"));
+}
+
 TEST_F(TextureJobQueueTest, applyWithNoJobsDoesNothing) {
 	queue->apply();
 	EXPECT_THAT(applied, IsEmpty());

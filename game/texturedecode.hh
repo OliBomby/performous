@@ -2,10 +2,32 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <exception>
+#include <functional>
 #include <stdexcept>
+#include <utility>
 
 namespace textures {
 	struct Raster;
+	// Keep the original exception (including non-standard exceptions) on
+	// the native side until Rust has finished dispatching the batch.
+	struct Upload {
+		using Apply = std::function<void(Raster&)>;
+		explicit Upload(Apply f): callback(std::move(f)) {}
+		bool invoke(Raster& frame) noexcept {
+			try {
+				callback(frame);
+				return true;
+			} catch (...) {
+				failure = std::current_exception();
+				return false;
+			}
+		}
+		void rethrow() const { std::rethrow_exception(failure); }
+	private:
+		Apply callback;
+		std::exception_ptr failure;
+	};
 	using Bytes = rust::Slice<std::uint8_t const>;
 #ifdef PERFORMOUS_CORE_ONLY
 	inline void render_svg(Bytes, float, Raster&) { throw std::runtime_error("Missing SVG renderer"); }

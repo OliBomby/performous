@@ -48,18 +48,10 @@ std::optional<rust::Box<textures::Prefetch>> TextureLoader::prefetch(rust::Str f
 
 void updateTextures() { gTextureLoader->apply(); }
 
-template <typename T> TextureLoader::Ticket loader(T* target, fs::path const& name) {
-	// Temporarily add 1x1 pixel black texture
-	textures::Raster bitmap{};
-	bitmap.format = pix::Format::RGB;
-	bitmap.resize(1, 1);
-	target->load(bitmap);
-	// Ask the loader to retrieve the image. The callback only runs on the main thread, and ~Texture()
-	// removes the job first, so it never runs for a destroyed Texture.
-	return gTextureLoader->push(name, [target](textures::Raster& bitmap){ target->load(bitmap); });
+Texture::Texture(fs::path const& filename) {
+	load(textures::placeholder());
+	m_loadTicket = gTextureLoader->push(filename, [this](textures::Raster& bitmap) { load(bitmap); });
 }
-
-Texture::Texture(fs::path const& filename) { m_loadTicket = loader(this, filename); }
 Texture::~Texture() { if (m_loadTicket) gTextureLoader->remove(m_loadTicket); }
 
 namespace {

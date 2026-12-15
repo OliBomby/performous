@@ -15,8 +15,8 @@ use ffi::{Format, Load, Raster};
 pub use mesh::load_obj;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-pub use upload::{text_raster, video_levels};
-pub use worker::{Worker, worker};
+pub use upload::{placeholder, text_raster, video_levels};
+pub use worker::{Loader, Worker, loader, worker};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "textures")]
@@ -152,8 +152,12 @@ pub mod ffi {
 
     // SAFETY: the decoder is synchronous and retains neither the path
     // nor the raster. The worker exclusively owns the raster during I/O.
+    // Uploads stay on the desktop thread. The texture unregisters before
+    // destruction, and invoke borrows the frame only for the synchronous call.
     unsafe extern "C++" {
         include!("texturedecode.hh");
+        type Upload;
+        fn invoke(self: Pin<&mut Upload>, frame: &mut Raster) -> bool;
         fn render_svg(path: &[u8], factor: f32, frame: &mut Raster) -> Result<()>;
         fn decode_jpeg(path: &[u8], data: &[u8], frame: &mut Raster) -> Result<()>;
         fn webp_info(data: &[u8], width: &mut i32, height: &mut i32) -> bool;
@@ -209,15 +213,14 @@ pub mod ffi {
         fn take(self: &Camera) -> Raster;
         fn recycle(self: &Camera, pixels: Vec<u8>);
 
-        type Jobs;
-        type Worker;
+        type Loader;
         type Prefetch;
-        fn prefetch(self: &Worker, path: &[u8]) -> Result<Box<Prefetch>>;
-        fn worker() -> Result<Box<Worker>>;
-        fn jobs(self: &Worker) -> &Jobs;
-        fn enqueue(self: &Jobs, path: &[u8]) -> Result<u64>;
-        fn cancel(self: &Jobs, ticket: u64);
-        fn take_ready(self: &Jobs) -> Vec<Raster>;
+        fn loader() -> Result<Box<Loader>>;
+        fn prefetch(self: &Loader, path: &[u8]) -> Result<Box<Prefetch>>;
+        fn push(self: &Loader, path: &[u8], upload: UniquePtr<Upload>) -> Result<u64>;
+        fn remove(self: &Loader, ticket: u64);
+        fn apply(self: &Loader) -> UniquePtr<Upload>;
+        fn placeholder() -> Raster;
         fn resize(self: &mut Raster, width: u32, height: u32) -> Result<()>;
         fn text_raster(width: f64, height: f64) -> Result<Raster>;
     }
