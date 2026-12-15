@@ -46,12 +46,15 @@ pub mod ffi {
 }
 
 pub fn identify(filename: &[u8]) -> Kind {
-    path(filename)
-        .ok()
-        .filter(|p| p.is_file())
-        .and_then(|p| File::open(p).ok())
-        .and_then(|file| detect(file).ok())
-        .unwrap_or(Kind::Unknown)
+    file_kind(filename).unwrap_or(Kind::Unknown)
+}
+
+/// A regular file with a short or unknown header still exists. Keep that
+/// distinction for texture diagnostics without a second filesystem query.
+pub(crate) fn file_kind(filename: &[u8]) -> Option<Kind> {
+    let path = crate::library::native_path(filename).ok()?;
+    path.is_file()
+        .then(|| File::open(path).and_then(detect).unwrap_or(Kind::Unknown))
 }
 
 fn detect(mut file: impl Read) -> io::Result<Kind> {

@@ -6,11 +6,9 @@
 
 #include <stdexcept>
 
-void textures::unsupported_image(Bytes path, Raster&) {
-	auto name = assets::path(path);
-	if (!fs::is_regular_file(name)) throw std::runtime_error("File not found: " + name.string());
-	throw std::runtime_error("Unknown image file format: " + name.string());
-}
+// The desktop has no additional image decoders. The queue tests link a
+// synthetic decoder here so their jobs never depend on an installed theme.
+bool textures::decode_other(Bytes, Raster&) { return false; }
 
 void updateTextures() {
 	if (auto failure = textures::apply_uploads()) failure->rethrow();
@@ -32,8 +30,7 @@ void Texture::load(textures::Raster const& bitmap, bool isText, std::uint8_t lev
 	glutil::GLErrorChecker glerror("Texture::load");
 	// Queued images used the destination texture's straight-alpha mode,
 	// including cached SVGs. Only direct Cairo text is premultiplied.
-	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.format, isText, levels);
-	dimensions = textures::layout(bitmap.aspect).fixed_width(1.0f);
+	auto transfer = m_storage.transfer(bitmap, isText, levels, dimensions);
 
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(type(), id());

@@ -78,6 +78,26 @@ pub fn video_levels(width: u32, screen_width: f32, stereo: bool) -> u8 {
 }
 
 impl Storage {
+    /// Use the decoded dimensions for storage and the source aspect for
+    /// drawing. A padded row must not stretch the image on screen.
+    pub fn transfer(
+        &mut self,
+        frame: &Raster,
+        premultiplied: bool,
+        levels: u8,
+        dimensions: &mut super::ffi::Layout,
+    ) -> Result<Transfer, &'static str> {
+        let transfer = self.upload(
+            frame.width,
+            frame.height,
+            frame.format,
+            premultiplied,
+            levels,
+        )?;
+        *dimensions = *super::layout(frame.aspect).fixed_width(1.);
+        Ok(transfer)
+    }
+
     pub fn upload(
         &mut self,
         width: u32,

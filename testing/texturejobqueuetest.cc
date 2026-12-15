@@ -86,8 +86,9 @@ std::unique_ptr<textures::Svg> textures::open_svg(Bytes path, SvgBounds& bounds)
 	return document;
 }
 
-void textures::unsupported_image(Bytes path, Raster& frame) {
+bool textures::decode_other(Bytes path, Raster& frame) {
 	testDecoder(frame, assets::path(path));
+	return true;
 }
 
 class TextureJobQueueTest : public ::testing::Test {

@@ -157,7 +157,8 @@ fn webp(data: &[u8]) -> Result<Raster, String> {
 }
 
 fn decode(path: &[u8]) -> Result<Raster, String> {
-    match image::identify(path) {
+    let kind = image::file_kind(path);
+    match kind.unwrap_or(Kind::Unknown) {
         Kind::Png => png(path),
         Kind::Webp => webp(&encoded(path, "WEBP")?),
         Kind::Jpeg => {
@@ -174,8 +175,19 @@ fn decode(path: &[u8]) -> Result<Raster, String> {
         }
         _ => {
             let mut frame = Raster::default();
-            ffi::unsupported_image(path, &mut frame).map_err(|e| e.to_string())?;
-            Ok(frame)
+            if ffi::decode_other(path, &mut frame).map_err(|e| e.to_string())? {
+                return Ok(frame);
+            }
+            let reason = if kind.is_some() {
+                "Unknown image file format"
+            } else {
+                "File not found"
+            };
+            let name = assets::narrow(assets::ffi::Name {
+                bytes: path.to_vec(),
+            })
+            .map_err(|e| e.to_string())?;
+            Err(format!("{reason}: {}", String::from_utf8_lossy(&name)))
         }
     }
 }
@@ -194,6 +206,44 @@ pub(super) fn load(path: &[u8]) -> Raster {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn texture_errors_distinguish_unsupported_files_from_missing_images() {
+        for (path, message) in [
+            ("Cargo.toml", "Unknown image file format"),
+            ("src", "File not found"),
+            ("absent-texture-test.png", "File not found"),
+        ] {
+            let error = decode(path.as_bytes()).err().expect("invalid artwork");
+            assert_eq!(error, format!("{message}: {path}"));
+        }
+    }
+
+    #[test]
+    fn texture_transfer_keeps_display_aspect_independent_of_row_padding() {
+        let mut image = ffi::Storage::default();
+        let mut area = crate::textures::layout(1.);
+        let frame = Raster {
+            width: 1276,
+            height: 720,
+            aspect: 1274. / 720.,
+            format: Format::Rgb,
+            ..Raster::default()
+        };
+        let first = image.transfer(&frame, false, 1, &mut area).unwrap();
+        assert!(!first.reuse);
+        assert_eq!((image.width, image.height), (1276, 720));
+        assert_eq!((area.width, area.height), (1., 1. / frame.aspect));
+        let next = image.transfer(&frame, false, 1, &mut area).unwrap();
+        assert!(next.reuse && !next.configure);
+        let invalid = Raster {
+            format: Format { repr: 99 },
+            ..Raster::default()
+        };
+        assert!(image.transfer(&invalid, true, 0, &mut area).is_err());
+        assert_eq!((area.width, area.height), (1., 1. / frame.aspect));
+        assert_eq!(image.width, 1276);
+    }
 
     #[test]
     fn svg_measurement_only_uses_the_viewbox_when_intrinsic_size_is_missing() {

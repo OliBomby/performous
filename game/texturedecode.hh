@@ -37,16 +37,16 @@ namespace textures {
 	};
 	using Bytes = rust::Slice<std::uint8_t const>;
 #ifdef PERFORMOUS_CORE_ONLY
+	inline bool decode_other(Bytes, Raster&) { return false; }
 	inline std::unique_ptr<Svg> open_svg(Bytes, SvgBounds&) { throw std::runtime_error("Missing SVG renderer"); }
 	inline void decode_jpeg(Bytes, Bytes, Raster&) { throw std::runtime_error("Missing JPEG decoder"); }
 	inline bool webp_info(Bytes, int&, int&) { return false; }
 	inline bool webp_rgba(Bytes, rust::Slice<std::uint8_t>, int) { return false; }
-	inline void unsupported_image(Bytes, Raster&) { throw std::runtime_error("Unknown image file format"); }
 #else
+	bool decode_other(Bytes, Raster&);
 	std::unique_ptr<Svg> open_svg(Bytes path, SvgBounds& bounds);
 	void decode_jpeg(Bytes path, Bytes data, Raster& frame);
 	bool webp_info(Bytes data, int& width, int& height);
 	bool webp_rgba(Bytes data, rust::Slice<std::uint8_t> pixels, int stride);
-	void unsupported_image(Bytes path, Raster& frame);
 #endif
 }

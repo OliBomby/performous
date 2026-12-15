@@ -177,19 +177,18 @@ pub mod ffi {
         fn rasterize(self: &Svg, bounds: &SvgBounds, factor: f32, frame: &mut Raster)
         -> Result<()>;
         fn decode_jpeg(path: &[u8], data: &[u8], frame: &mut Raster) -> Result<()>;
+        fn decode_other(path: &[u8], frame: &mut Raster) -> Result<bool>;
         fn webp_info(data: &[u8], width: &mut i32, height: &mut i32) -> bool;
         fn webp_rgba(data: &[u8], pixels: &mut [u8], stride: i32) -> bool;
-        fn unsupported_image(path: &[u8], frame: &mut Raster) -> Result<()>;
     }
 
     extern "Rust" {
-        fn upload(
+        fn transfer(
             self: &mut Storage,
-            width: u32,
-            height: u32,
-            format: Format,
+            frame: &Raster,
             premultiplied: bool,
             levels: u8,
+            dimensions: &mut Layout,
         ) -> Result<Transfer>;
         fn extend_levels(self: &mut Storage, levels: u8) -> bool;
         fn fill(self: &Gauge, value: f32, width: f32, height: f32) -> Result<Fill>;
