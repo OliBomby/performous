@@ -32,8 +32,8 @@ namespace {
 	}
 }
 
-ScreenSing::ScreenSing(Game &game, std::string const& name, Audio& audio, Database& database, Backgrounds& bgs):
-	Screen(game, name), m_audio(audio), m_database(database), m_backgrounds(bgs)
+ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds& bgs):
+	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
 void ScreenSing::enter() {

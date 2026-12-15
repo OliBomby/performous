@@ -12,7 +12,7 @@ namespace {
 		unsigned inputIndex = 0;
 		unsigned actionIndex = 0;
 		unsigned count = 0;
-		bool done = false;
+		unsigned frames = 0;
 	public:
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {}
 		~TestDesktop() override { calls.emplace_back("drop"); }
@@ -22,12 +22,24 @@ namespace {
 		void load_sample(rust::Str name, rust::Str file) noexcept override {
 			if (++count == 1 || count == 12) calls.emplace_back(std::string(name) + " " + std::string(file));
 		}
-		void create_screens() noexcept override { calls.emplace_back("screens " + std::to_string(count)); }
-		void activate(rust::Str name) noexcept override { calls.emplace_back("activate " + std::string(name)); }
-		void update_screen() noexcept override { calls.emplace_back("enter"); }
+		std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {
+			if (kind == desktop::ScreenKind::Intro) calls.emplace_back("screens " + std::to_string(count));
+			calls.emplace_back("create " + std::to_string(static_cast<unsigned>(kind)));
+			return {};
+		}
+		void leave_screen(std::size_t index) noexcept override {
+			calls.emplace_back("leave " + std::to_string(index));
+			if (index == 0) state->activate("Sing");
+		}
+		void enter_screen(std::size_t index) noexcept override {
+			calls.emplace_back("enter " + std::to_string(index));
+			if (index == 0) state->activate("Songs");
+		}
+		void screenshot() override { calls.emplace_back("capture"); }
+		void screenshot_notice(bool saved) noexcept override { calls.emplace_back(saved ? "saved" : "failed"); }
 		void ready() noexcept override { calls.emplace_back("ready"); }
 		void save() noexcept override { calls.emplace_back("save"); }
-		bool finished() const noexcept override { return done; }
+		bool finished() const noexcept override { return frames == 2; }
 		bool begin_frame() noexcept override { calls.emplace_back("begin"); return false; }
 		bool perform(desktop::FrameOp op, std::int64_t) noexcept override {
 			if (op == desktop::FrameOp::Draw) calls.emplace_back("draw");
@@ -58,9 +70,9 @@ namespace {
 		void navigate(input::Action const& action) override {
 			calls.emplace_back(action.button == input::NavButton::START ? "start" : "other");
 		}
-		void resize() override { calls.emplace_back(state->take_screenshot() ? "resize after screenshot" : "resize"); }
+		void resize() override { calls.emplace_back("resize"); }
 		void frame_error(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
-		void end_frame() noexcept override { done = true; calls.emplace_back("end"); }
+		void end_frame() noexcept override { ++frames; calls.emplace_back("end"); }
 		void log_profile(rust::Str) const noexcept override {}
 	};
 
@@ -131,8 +143,10 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out",
 		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
-		"activate Intro", "step 2 80", "enter", "step 3 100", "ready", "begin", "draw",
-		"fullscreen", "ok", "preview -1", "start", "resize after screenshot", "end", "save", "drop"));
+		"create 0", "create 1", "create 2", "create 3", "create 4", "create 5", "create 6", "create 7",
+		"step 2 80", "enter 0", "step 3 100", "ready", "begin", "leave 0", "enter 1", "draw",
+		"fullscreen", "ok", "preview -1", "start", "resize", "end",
+		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "resize", "end", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));

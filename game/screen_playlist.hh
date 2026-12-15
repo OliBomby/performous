@@ -25,7 +25,7 @@ class ThemeInstrumentMenu;
 class ScreenPlaylist : public Screen
 {
 public:
-	ScreenPlaylist(Game &game, std::string const& name, Audio& audio, Songs& songs, Backgrounds& bgs);
+	ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs);
 	void manageEvent(input::Action const& event);
 	void prepare();
 	void draw();

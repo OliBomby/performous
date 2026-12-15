@@ -11,7 +11,7 @@ class ThemeAudioDevices;
 
 class ScreenAudioDevices: public Screen {
   public:
-	ScreenAudioDevices(Game &game, std::string const& name, Audio& m_audio);
+	ScreenAudioDevices(Game& game, Audio& m_audio);
 
 	void enter();
 	void exit();

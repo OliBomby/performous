@@ -10,8 +10,8 @@
 #include "game.hh"
 #include "graphic/color_trans.hh"
 
-ScreenPaths::ScreenPaths(Game &game, std::string const& name, Audio& audio, Songs& songs)
-: Screen(game, name), m_audio(audio), m_songs(songs) {
+ScreenPaths::ScreenPaths(Game& game, Audio& audio, Songs& songs)
+: Screen(game), m_audio(audio), m_songs(songs) {
 }
 
 void ScreenPaths::enter() {

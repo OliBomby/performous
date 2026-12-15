@@ -10,7 +10,7 @@ class Game;
 class Screen {
   public:
 	/// constructor
-	Screen(Game &game, std::string const& name): m_game(game), m_name(name) {}
+	explicit Screen(Game& game): m_game(game) {}
 	virtual ~Screen() {}
 	/// Event handler for navigation events
 	virtual void manageEvent(input::Action const& event) = 0;
@@ -26,12 +26,9 @@ class Screen {
 	virtual void exit() = 0;
 	/// reloads OpenGL textures but avoids restarting music etc.
 	virtual void reloadGL() { exit(); enter(); }
-	/// returns screen name
-	std::string getName() const { return m_name; }
 	/// returns game
 	Game& getGame() const { return m_game; }
 
   private:
 	Game &m_game;
-	std::string m_name;
 };

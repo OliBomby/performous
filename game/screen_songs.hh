@@ -23,7 +23,7 @@ class ThemeInstrumentMenu;
 class ScreenSongs : public Screen {
 public:
 	/// constructor
-	ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database);
+	ScreenSongs(Game& game, Audio& audio, Songs& songs, Database& database);
 	void enter();
 	void exit();
 	void reloadGL();

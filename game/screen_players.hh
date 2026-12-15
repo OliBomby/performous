@@ -16,7 +16,7 @@ class LayoutSinger;
 class ScreenPlayers : public Screen {
   public:
 	/// constructor
-	ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database);
+	ScreenPlayers(Game& game, Audio& audio, Database& database);
 	void enter();
 	void exit();
 	void screenInput(desktop::ScreenInput const& event) override;

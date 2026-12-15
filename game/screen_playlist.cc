@@ -8,8 +8,8 @@
 #include "util.hh"
 #include "i18n.hh"
 
-ScreenPlaylist::ScreenPlaylist(Game &game, std::string const& name,Audio& audio, Songs& songs, Backgrounds& bgs):
-	Screen(game, name), m_audio(audio), m_songs(songs), m_backgrounds(bgs)
+ScreenPlaylist::ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs):
+	Screen(game), m_audio(audio), m_songs(songs), m_backgrounds(bgs)
 {}
 
 void ScreenPlaylist::enter() {

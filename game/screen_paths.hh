@@ -16,7 +16,7 @@ class ThemeAudioDevices;
 class ScreenPaths: public Screen {
   public:
 	/// constructor
-	ScreenPaths(Game &game, std::string const& name, Audio& audio, Songs& songs);
+	ScreenPaths(Game& game, Audio& audio, Songs& songs);
 	void enter();
 	void exit();
 	void screenInput(desktop::ScreenInput const& event) override;

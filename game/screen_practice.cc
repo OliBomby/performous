@@ -9,8 +9,8 @@
 #include "progressbar.hh"
 #include "game.hh"
 
-ScreenPractice::ScreenPractice(Game &game, std::string const& name, Audio& audio):
-  Screen(game, name), m_audio(audio)
+ScreenPractice::ScreenPractice(Game& game, Audio& audio):
+  Screen(game), m_audio(audio)
 {}
 
 void ScreenPractice::enter() {

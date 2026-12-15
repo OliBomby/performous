@@ -1,8 +1,59 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
-use super::ffi::{FrameHost, FrameOp, LoadStep};
+use super::ffi::{FrameHost, FrameOp, LoadStep, ScreenKind};
 use crate::profiler::ffi::Profile;
 use std::pin::Pin;
+
+const SCREENS: [(ScreenKind, &str); 8] = [
+    (ScreenKind::Intro, "Intro"),
+    (ScreenKind::Songs, "Songs"),
+    (ScreenKind::Sing, "Sing"),
+    (ScreenKind::Practice, "Practice"),
+    (ScreenKind::AudioDevices, "AudioDevices"),
+    (ScreenKind::Paths, "Paths"),
+    (ScreenKind::Players, "Players"),
+    (ScreenKind::Playlist, "Playlist"),
+];
+
+fn update_screen(mut host: Pin<&mut FrameHost>) {
+    // Take the request before calling either screen. An exit or enter
+    // callback may queue a different destination for the next frame.
+    let state = host.as_mut().runtime();
+    let next = state.next_screen();
+    if !next.present {
+        return;
+    }
+    let current = state.current();
+    if current.present {
+        host.as_mut().leave_screen(current.index);
+    }
+    host.as_mut().runtime().entered(Default::default());
+    host.as_mut().enter_screen(next.index);
+    host.runtime().entered(next);
+}
+
+fn begin_frame(mut host: Pin<&mut FrameHost>) -> bool {
+    let benchmark = host.as_mut().begin_frame();
+    // A screenshot belongs to the previous frame, even when a navigation
+    // request and the capture key arrived in the same event batch.
+    if host.as_mut().runtime().take_screenshot() {
+        let saved = host.as_mut().screenshot();
+        if let Err(error) = &saved {
+            use crate::logging::{
+                ffi::{Level, System},
+                record,
+            };
+            record(
+                System::IMAGE,
+                Level::Error,
+                format!("Screenshot failed, exception={error}").as_bytes(),
+            );
+        }
+        host.as_mut().screenshot_notice(saved.is_ok());
+    }
+    update_screen(host);
+    benchmark
+}
 
 struct Timer {
     start: i64,
@@ -79,10 +130,18 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
         host.as_mut().load_sample(&sample.name, &sample.filename);
     }
     host.as_mut().loading(LoadStep::Screens, 0.7);
-    host.as_mut().create_screens();
-    host.as_mut().activate("Intro");
+    for (kind, name) in SCREENS {
+        let view = host.as_mut().make_screen(kind);
+        host.as_mut()
+            .runtime()
+            .register_screen(name.to_owned(), view);
+    }
+    host.as_mut()
+        .runtime()
+        .activate("Intro")
+        .expect("registered intro screen");
     host.as_mut().loading(LoadStep::Enter, 0.8);
-    host.as_mut().update_screen();
+    update_screen(host.as_mut());
     host.as_mut().loading(LoadStep::Complete, 1.);
     host.as_mut().ready();
     let start = super::ffi::steady_ticks();
@@ -100,7 +159,7 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
     let mut profile = Profile::default();
     while !host.finished() {
         profile.previous = super::ffi::steady_ticks();
-        let benchmark = host.as_mut().begin_frame();
+        let benchmark = begin_frame(host.as_mut());
         timer.draw(
             benchmark,
             &mut profile,
@@ -201,6 +260,28 @@ mod tests {
                 (FrameOp::Sync, 0),
                 (FrameOp::ShowFps, 1),
                 (FrameOp::Events, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_screen_registry_uses_native_names_in_construction_order() {
+        let mut desktop = crate::game::desktop();
+        for (kind, name) in SCREENS {
+            assert!(desktop.register_screen(name.to_owned(), cxx::UniquePtr::null()));
+            assert_eq!(desktop.find(name).unwrap(), usize::from(kind.repr));
+        }
+        assert_eq!(
+            SCREENS.map(|(_, name)| name),
+            [
+                "Intro",
+                "Songs",
+                "Sing",
+                "Practice",
+                "AudioDevices",
+                "Paths",
+                "Players",
+                "Playlist"
             ]
         );
     }

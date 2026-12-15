@@ -18,13 +18,9 @@ class Game {
   public:
 	Game(Window& window);
 	~Game();
-	/// Adds a screen to the manager
-	void addScreen(std::unique_ptr<Screen> s);
 	desktop::Desktop& runtime() { return *m_state; }
 	/// Switches active screen
 	void activateScreen(std::string const& name);
-	/// Does actual switching of screens (if necessary)
-	void updateScreen();
 	/// Prepare (slow loading operations) of the current screen for rendering
 	void prepareScreen();
 	/// Draws the current screen and possible transition effects

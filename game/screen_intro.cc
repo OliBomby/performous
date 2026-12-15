@@ -11,7 +11,7 @@
 
 #include <SDL_timer.h>
 
-ScreenIntro::ScreenIntro(Game &game, std::string const& name, Audio& audio): Screen(game, name), m_audio(audio) {
+ScreenIntro::ScreenIntro(Game& game, Audio& audio): Screen(game), m_audio(audio) {
 }
 
 void ScreenIntro::enter() {

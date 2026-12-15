@@ -2,6 +2,9 @@
 
 #include "chrono.hh"
 #include "rust/cxx.h"
+#include <memory>
+
+class Screen;
 
 namespace input { struct Action; }
 
@@ -11,6 +14,7 @@ namespace desktop {
 	struct ScreenInput;
 	struct Navigation;
 	struct Volume;
+	enum class ScreenKind: std::uint8_t;
 	enum class LoadStep: std::uint8_t;
 	enum class FrameOp: std::uint8_t;
 
@@ -24,9 +28,11 @@ namespace desktop {
 		virtual ~FrameHost() = default;
 		virtual void loading(LoadStep step, float progress) noexcept = 0;
 		virtual void load_sample(rust::Str name, rust::Str file) noexcept = 0;
-		virtual void create_screens() noexcept = 0;
-		virtual void activate(rust::Str name) noexcept = 0;
-		virtual void update_screen() noexcept = 0;
+		virtual std::unique_ptr<Screen> make_screen(ScreenKind) noexcept = 0;
+		virtual void leave_screen(std::size_t index) noexcept = 0;
+		virtual void enter_screen(std::size_t index) noexcept = 0;
+		virtual void screenshot() = 0;
+		virtual void screenshot_notice(bool saved) noexcept = 0;
 		virtual void ready() noexcept = 0;
 		virtual void save() noexcept = 0;
 		virtual bool finished() const noexcept = 0;

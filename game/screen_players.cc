@@ -13,8 +13,8 @@
 #include "i18n.hh"
 #include "controllers.hh"
 
-ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database):
-  Screen(game, name), m_audio(audio), m_database(database) {}
+ScreenPlayers::ScreenPlayers(Game& game, Audio& audio, Database& database):
+  Screen(game), m_audio(audio), m_database(database) {}
 
 void ScreenPlayers::enter() {
 	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database);

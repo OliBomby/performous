@@ -84,20 +84,28 @@ public:
 		gm.getAudio().loadSample(std::string(name), findFile(std::string(file)));
 	}
 
-	void create_screens() noexcept override {
+	std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {
+		using Kind = desktop::ScreenKind;
 		auto& audio = gm.getAudio();
-		gm.addScreen(std::make_unique<ScreenIntro>(gm, "Intro", audio));
-		gm.addScreen(std::make_unique<ScreenSongs>(gm, "Songs", audio, songs, database));
-		gm.addScreen(std::make_unique<ScreenSing>(gm, "Sing", audio, database, backgrounds));
-		gm.addScreen(std::make_unique<ScreenPractice>(gm, "Practice", audio));
-		gm.addScreen(std::make_unique<ScreenAudioDevices>(gm, "AudioDevices", audio));
-		gm.addScreen(std::make_unique<ScreenPaths>(gm, "Paths", audio, songs));
-		gm.addScreen(std::make_unique<ScreenPlayers>(gm, "Players", audio, database));
-		gm.addScreen(std::make_unique<ScreenPlaylist>(gm, "Playlist", audio, songs, backgrounds));
+		switch (kind) {
+			case Kind::Intro: return std::make_unique<ScreenIntro>(gm, audio);
+			case Kind::Songs: return std::make_unique<ScreenSongs>(gm, audio, songs, database);
+			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, backgrounds);
+			case Kind::Practice: return std::make_unique<ScreenPractice>(gm, audio);
+			case Kind::AudioDevices: return std::make_unique<ScreenAudioDevices>(gm, audio);
+			case Kind::Paths: return std::make_unique<ScreenPaths>(gm, audio, songs);
+			case Kind::Players: return std::make_unique<ScreenPlayers>(gm, audio, database);
+			case Kind::Playlist: return std::make_unique<ScreenPlaylist>(gm, audio, songs, backgrounds);
+		}
+		std::terminate();
 	}
 
-	void activate(rust::Str name) noexcept override { gm.activateScreen(std::string(name)); }
-	void update_screen() noexcept override { gm.updateScreen(); }
+	void leave_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->exit(); }
+	void enter_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->enter(); }
+	void screenshot() override { window.screenshot(); }
+	void screenshot_notice(bool saved) noexcept override {
+		gm.flashMessage(saved ? _("Screenshot taken!") : _("Screenshot failed!"));
+	}
 	void ready() noexcept override { server.emplace(gm, songs); }
 	void save() noexcept override {
 		auto lock = songs.lockBrowser();
@@ -114,16 +122,6 @@ public:
 		if (songs.takeLoadNotice()) {
 			gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), songs.loadedSongs()));
 		}
-		if (gm.runtime().take_screenshot()) {
-			try {
-				window.screenshot();
-				gm.flashMessage(_("Screenshot taken!"));
-			} catch (std::exception& e) {
-				SpdLogger::error(LogSystem::IMAGE, "Screenshot failed, exception={}", e.what());
-				gm.flashMessage(_("Screenshot failed!"));
-			}
-		}
-		gm.updateScreen();  // Failed screen transitions are fatal.
 		return benchmarking;
 	}
 

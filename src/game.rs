@@ -93,6 +93,18 @@ pub mod ffi {
     }
     #[repr(u8)]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum ScreenKind {
+        Intro,
+        Songs,
+        Sing,
+        Practice,
+        AudioDevices,
+        Paths,
+        Players,
+        Playlist,
+    }
+    #[repr(u8)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum FrameOp {
         Draw,
         Sync,
@@ -112,9 +124,11 @@ pub mod ffi {
         fn steady_ticks() -> i64;
         fn loading(self: Pin<&mut FrameHost>, step: LoadStep, progress: f32);
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
-        fn create_screens(self: Pin<&mut FrameHost>);
-        fn activate(self: Pin<&mut FrameHost>, name: &str);
-        fn update_screen(self: Pin<&mut FrameHost>);
+        fn make_screen(self: Pin<&mut FrameHost>, kind: ScreenKind) -> UniquePtr<Screen>;
+        fn leave_screen(self: Pin<&mut FrameHost>, index: usize);
+        fn enter_screen(self: Pin<&mut FrameHost>, index: usize);
+        fn screenshot(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn screenshot_notice(self: Pin<&mut FrameHost>, saved: bool);
         fn ready(self: Pin<&mut FrameHost>);
         fn save(self: Pin<&mut FrameHost>);
         fn finished(self: &FrameHost) -> bool;
@@ -142,13 +156,10 @@ pub mod ffi {
 
         type Desktop;
         fn desktop() -> Box<Desktop>;
-        fn register_screen(self: &mut Desktop, name: String, screen: UniquePtr<Screen>) -> bool;
         fn screen(self: &Desktop, index: usize) -> &UniquePtr<Screen>;
         fn find(self: &Desktop, name: &str) -> Result<usize>;
         fn activate(self: &mut Desktop, name: &str) -> Result<()>;
-        fn next_screen(self: &mut Desktop) -> Slot;
         fn current_screen(self: &Desktop) -> &UniquePtr<Screen>;
-        fn entered(self: &mut Desktop, screen: Slot);
         fn finish(self: &mut Desktop);
         fn finished(self: &Desktop) -> bool;
         fn classify(
@@ -159,7 +170,6 @@ pub mod ffi {
             shortcut: u16,
             event: &mut ScreenInput,
         );
-        fn take_screenshot(self: &mut Desktop) -> bool;
         fn show_logo(self: &mut Desktop, show: bool);
         fn logo_y(self: &Desktop) -> f32;
         fn loading(self: &mut Desktop, message: &str, progress: f32) -> String;

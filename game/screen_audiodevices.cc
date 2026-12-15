@@ -17,8 +17,8 @@ int getBackend() {
 	return PaHostApiNameToHostApiTypeId(selectedBackend);
 }
 
-ScreenAudioDevices::ScreenAudioDevices(Game &game, std::string const& name, Audio& audio):
-  Screen(game, name), m_audio(audio) {
+ScreenAudioDevices::ScreenAudioDevices(Game& game, Audio& audio):
+  Screen(game), m_audio(audio) {
 	m_selector = std::make_unique<Texture>(findFile("device_selector.svg"));
 	m_mic_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
 	m_pdev_icon = std::make_unique<Texture>(findFile("icon_pdev.svg"));

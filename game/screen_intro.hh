@@ -13,7 +13,7 @@ class SvgTxtTheme;
 class ScreenIntro : public Screen {
   public:
 	/// constructor
-	ScreenIntro(Game &game, std::string const& name, Audio& audio);
+	ScreenIntro(Game& game, Audio& audio);
 	void enter();
 	void exit();
 	void reloadGL();

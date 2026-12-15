@@ -22,23 +22,9 @@ Game::Game(Window& window):
 	m_textMessage.dimensions.centered(0.0f, -0.05f);
 }
 
-void Game::addScreen(std::unique_ptr<Screen> screen) {
-	auto name = screen->getName();
-	m_state->register_screen(rust::String(name), std::move(screen));
-}
-
 void Game::activateScreen(std::string const& name) {
 	try { m_state->activate(name); }
 	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
-}
-
-void Game::updateScreen() {
-	auto next = m_state->next_screen();
-	if (!next.present) return;
-	if (auto screen = getCurrentScreen()) screen->exit();
-	m_state->entered({});  // A failed enter must leave no active screen.
-	m_state->screen(next.index)->enter();
-	m_state->entered(next);
 }
 
 Screen* Game::getCurrentScreen() {

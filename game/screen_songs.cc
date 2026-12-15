@@ -17,8 +17,8 @@
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
 
-ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
-  Screen(game, name), m_audio(audio), m_songs(songs), m_database(database) {}
+ScreenSongs::ScreenSongs(Game& game, Audio& audio, Songs& songs, Database& database):
+  Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
 
 void ScreenSongs::enter() {
 	m_songs.setFilter(m_picker->search());
