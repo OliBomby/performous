@@ -413,3 +413,196 @@ fn save_compares_language_to_active_locale_and_uses_factory_for_system_writes() 
     lang.value.current.count = 1337;
     assert_eq!(lang.display().unwrap().bytes, b"Auto");
 }
+
+#[test]
+fn live_controls_reject_cross_type_and_missing_schema_access() {
+    for kind in [
+        "",
+        "bool",
+        "uint",
+        "int",
+        "float",
+        "string",
+        "string_list",
+        "option_list",
+    ] {
+        let mut item = blank_item(kind);
+        item.value.append(b"Test");
+        assert_eq!(item.integer().is_ok(), kind == "int");
+        assert_eq!(item.count().is_ok(), kind == "uint");
+        assert_eq!(item.flag().is_ok(), kind == "bool");
+        assert_eq!(item.decimal().is_ok(), kind == "float");
+        assert_eq!(item.check_list().is_ok(), kind == "string_list");
+        assert_eq!(item.text().is_ok(), kind == "string");
+        assert_eq!(item.selected_option().is_ok(), kind == "option_list");
+    }
+    let mut missing = blank_item("");
+    missing.name = "game/missing".into();
+    assert_eq!(
+        missing.flag().unwrap_err(),
+        "Config item game/missing, requested_type=bool used in C++ but missing from config schema"
+    );
+    missing.kind = "uint".into();
+    assert_eq!(
+        missing.flag().unwrap_err(),
+        "Config item type mismatch: item=game/missing, type=uint, requested=bool"
+    );
+}
+
+#[test]
+fn typed_control_writes_update_the_live_value() {
+    let mut count = blank_item("uint");
+    let mut number = blank_item("int");
+    let mut decimal = blank_item("float");
+    let mut flag = blank_item("bool");
+    for i in [0, 1, 1000] {
+        count.set_count(i).unwrap();
+        number.set_integer(i32::from(i)).unwrap();
+        assert_eq!(count.value.current.count, i);
+        assert_eq!(number.value.current.integer, i32::from(i));
+    }
+    for value in [0., 1.1, 1000.] {
+        decimal.value.current.decimal = value;
+        assert_eq!(decimal.decimal().unwrap(), value);
+    }
+    for value in [false, true] {
+        flag.set_flag(value).unwrap();
+        assert_eq!(flag.value.current.flag, value);
+    }
+    let mut text = blank_item("string");
+    text.value.append(b"");
+    assert_eq!(text.text().unwrap(), b"");
+    text.value.text[0].bytes = b"Test".to_vec();
+    assert_eq!(text.text().unwrap(), b"Test");
+}
+
+#[test]
+fn native_options_clamp_selection_and_preserve_byte_values() {
+    for names in [&[][..], &[b"A".as_slice()], &[b"A".as_slice(), b"B", b"C"]] {
+        let mut options = blank_item("option_list");
+        let mut list = blank_item("string_list");
+        for name in names {
+            options.value.append(name);
+            list.value.append(name);
+        }
+        assert_eq!(options.value.text, list.value.text);
+        for index in [0, 1, 2, 1, 0, 3, 9, u16::MAX] {
+            options.value.select_option(index);
+            if names.is_empty() {
+                assert!(options.selected_option().is_err());
+            } else {
+                assert_eq!(
+                    options.selected_option().unwrap(),
+                    names[usize::from(index).min(names.len() - 1)]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dynamic_enums_keep_insertion_order_and_do_not_change_option_selection() {
+    let mut item = blank_item("uint");
+    assert!(item.name.is_empty() && item.short_desc.is_empty() && item.long_desc.is_empty());
+    item.name = "Test/Item".into();
+    item.short_desc = "Short".into();
+    item.long_desc = "Long".into();
+    assert!(item.value.labels.is_empty());
+    for name in ["C", "A", "B"] {
+        item.add_enum(name);
+    }
+    assert_eq!(item.value.labels, ["C", "A", "B"]);
+    for (step, label) in [
+        (0, "C"),
+        (1, "A"),
+        (1, "B"),
+        (1, "B"),
+        (-1, "A"),
+        (-1, "C"),
+        (-1, "C"),
+    ] {
+        if step != 0 {
+            item.change(step);
+        }
+        assert_eq!(item.enum_name(), label);
+    }
+    item.select_enum("A").unwrap();
+    assert_eq!(item.count().unwrap(), 1);
+    assert_eq!(item.value.selection, 0);
+    assert_eq!(item.name, "Test/Item");
+    assert_eq!(item.short_desc, "Short");
+    assert_eq!(item.long_desc, "Long");
+}
+
+#[test]
+fn live_volume_publishes_changes_and_each_default_level() {
+    let before = music_volume(false);
+    let mut volume = blank_item("uint");
+    volume.name = "audio/music_volume".into();
+    volume.bounds = Bounds {
+        minimum: 0.,
+        maximum: 100.,
+        step: 5.,
+    };
+    volume.value.system = scalar("uint", 80.);
+    volume.value.factory = scalar("uint", 90.);
+    volume.set_number(50.);
+    assert_eq!(music_volume(false), 50);
+    volume.change(1);
+    assert_eq!(music_volume(false), 55);
+    volume.restore(false);
+    assert_eq!(music_volume(false), 80);
+    volume.restore(true);
+    assert_eq!(music_volume(false), 90);
+    publish("audio/music_volume", f64::from(before));
+}
+
+#[test]
+fn system_promotion_keeps_the_factory_label_and_paths() {
+    let mut entry = Entry {
+        kind: "uint".into(),
+        name: "test/selector".into(),
+        step: 1.,
+        maximum: 2.,
+        labels: vec!["Low".into(), "Medium".into(), "High".into()],
+        ..Entry::default()
+    };
+    entry.system.numeric = 1.;
+    entry.current.numeric = 2.;
+    let mut value = item(entry);
+    assert_eq!(value.display().unwrap().bytes, b"High");
+    assert!(!value.at_default(false).unwrap());
+    value.restore(false);
+    assert_eq!(value.display().unwrap().bytes, b"Medium");
+    assert!(value.at_default(false).unwrap());
+    assert!(!value.at_default(true).unwrap());
+    value.change(1);
+    value.value.make_system();
+    value.restore(true);
+    assert_eq!(value.enum_name(), "Low");
+    assert!(value.at_default(true).unwrap());
+    value.restore(false);
+    assert_eq!(value.enum_name(), "High");
+
+    let mut entry = Entry {
+        kind: "string_list".into(),
+        ..Entry::default()
+    };
+    entry.factory.strings.push("base".into());
+    entry.system.strings.push("shared".into());
+    entry.current.strings.push("custom".into());
+    let mut paths = item(entry);
+    assert_eq!(paths.value.text[0].bytes, b"custom");
+    paths.restore(false);
+    assert_eq!(paths.value.text[0].bytes, b"shared");
+    paths.value.append(b"local");
+    paths.value.make_system();
+    paths.restore(true);
+    assert_eq!(paths.value.text[0].bytes, b"base");
+    assert!(!paths.at_default(false).unwrap());
+    paths.restore(false);
+    assert_eq!(paths.value.text.len(), 2);
+    assert_eq!(paths.value.text[0].bytes, b"shared");
+    assert_eq!(paths.value.text[1].bytes, b"local");
+    assert!(paths.at_default(false).unwrap());
+}

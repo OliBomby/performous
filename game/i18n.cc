@@ -27,7 +27,7 @@ TranslationEngine::TranslationEngine() {
 		if (language.key != "None") m_gen(std::string(language.key));
 	}
 	populateLanguages({languages.data(), languages.size()});
-	auto pref = config["game/language"].getEnumName();
+	auto pref = config["game/language"].enum_name();
 	auto key = settings::language_key(pref, pref == "Auto" ? boost::locale::util::get_system_locale(true) : "");
 	SpdLogger::debug(LogSystem::I18N, "Checking if language is set in config... Language={}", std::string(key));
 	setLanguage(std::string(key));

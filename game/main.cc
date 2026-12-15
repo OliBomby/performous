@@ -205,8 +205,8 @@ public:
 
 	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
 	void fullscreen() override {
-		auto& enabled = config["graphic/fullscreen"].b();
-		enabled = !enabled;
+		auto& enabled = config["graphic/fullscreen"];
+		enabled.set_flag(!enabled.b());
 	}
 	input::Router& router() noexcept override { return gm.controllers.router(); }
 	input::Modes keyboard_modes() const override {
@@ -215,8 +215,8 @@ public:
 	}
 	void adjust_volume(desktop::Volume volume) override {
 		auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];
-		if (volume.direction > 0) ++item; else --item;
-		gm.flashMessage(item.getShortDesc() + ": " + item.getValue());
+		item.change(volume.direction > 0 ? 1 : -1);
+		gm.flashMessage(std::string(item.short_desc) + ": " + displayValue(item));
 	}
 	void navigate(input::Action const& action) override {
 		gm.closeDialog();
@@ -395,16 +395,16 @@ public:
 	}
 
 	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {
-		auto& list = config[std::string(name)].listControl();
+		auto& list = stringList(config[std::string(name)]);
 		list.text.clear();
 		list.text.reserve(values.size());
 		for (auto const& value: values) list.append({value.bytes.data(), value.bytes.size()});
 	}
 
 	std::unique_ptr<cli::TestWindow> joystick_test() override {
-		config["graphic/fullscreen"].b() = false;
-		config["graphic/window_width"].i() = 640;
-		config["graphic/window_height"].i() = 360;
+		config["graphic/fullscreen"].set_flag(false);
+		config["graphic/window_width"].set_integer(640);
+		config["graphic/window_height"].set_integer(360);
 		return std::make_unique<JoystickWindow>();
 	}
 	std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept override {

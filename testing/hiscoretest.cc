@@ -14,10 +14,10 @@ namespace {
 		fs::path const path = dir / "database.xml";
 		void SetUp() override {
 			original.swap(config);
-			config.emplace("game/highscore_minimum", ConfigItem(static_cast<unsigned short>(2000)));
-			config.emplace("game/difficulty", ConfigItem(static_cast<unsigned short>(0)));
-			config["game/sorting_ignore"].setType("string_list");
-			config["game/sorting_ignore"].setValue(ConfigItem::StringList{});
+			config["game/highscore_minimum"] = settings::blank_item("uint");
+			config["game/highscore_minimum"].set_count(2000);
+			config["game/difficulty"] = settings::blank_item("uint");
+			config["game/sorting_ignore"] = settings::blank_item("string_list");
 			created = fs::create_directory(dir);
 			ASSERT_TRUE(created);
 		}

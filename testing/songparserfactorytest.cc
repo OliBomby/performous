@@ -214,8 +214,8 @@ namespace {
         void SetUp() override {
             previous.swap(config);
             auto& terms = config["game/sorting_ignore"];
-            terms.setType("string_list");
-            terms.setValue(ConfigItem::StringList{"The"});
+            terms = settings::blank_item("string_list");
+            terms.value.append(assets::bytes("The"));
         }
         void TearDown() override { previous.swap(config); }
     };

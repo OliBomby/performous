@@ -13,13 +13,6 @@
 #endif
 
 namespace {
-	assets::Name nameOf(std::string const& path) {
-		assets::Name name;
-		name.bytes.reserve(path.size());
-		for (auto c: assets::bytes(path)) name.bytes.push_back(c);
-		return name;
-	}
-
 	Paths nativePaths(rust::Vec<assets::Name> const& entries) {
 		Paths paths;
 		for (auto const& entry: entries) paths.push_back(assets::path(entry));
@@ -69,7 +62,7 @@ void PathCache::pathInit() {
 	if (assets::locations().migrated)
 		SpdLogger::info(LogSystem::FILESYSTEM, "Successfully moved configuration files to their new location, path={}", getConfigDir());
 	rust::Vec<assets::Name> extra;
-	for (auto const& dir: config["paths/system"].sl()) extra.push_back(nameOf(dir));
+	for (auto const& dir: stringList(config["paths/system"]).text) extra.push_back({dir.bytes});
 	refreshPaths(std::move(extra), true);
 }
 
@@ -93,7 +86,7 @@ fs::path PathCache::getCacheDir() { return assets::path(assets::locations().cach
 fs::path findFile(fs::path const& filename) {
 	if (filename.empty()) throw std::logic_error("findFile expects a filename.");
 	if (filename.is_absolute()) throw std::logic_error("findFile expects a filename without path.");
-	auto result = assets::installation().lookup(config["game/theme"].getEnumName(), assets::bytes(filename.u8string()));
+	auto result = assets::installation().lookup(config["game/theme"].enum_name(), assets::bytes(filename.u8string()));
 	if (!result.found.bytes.empty()) return assets::path(result.found);
 	std::string logmsg{"Unable to locate data file, tried:"};
 	for (auto const& p: result.tried) fmt::format_to(std::back_inserter(logmsg), "\n{}", assets::path(p));
@@ -103,5 +96,5 @@ fs::path findFile(fs::path const& filename) {
 
 Paths listFiles(fs::path const& dir) {
 	if (dir.is_absolute()) throw std::logic_error("listFiles expects a folder name without path.");
-	return nativePaths(assets::installation().files(config["game/theme"].getEnumName(), assets::bytes(dir.u8string())));
+	return nativePaths(assets::installation().files(config["game/theme"].enum_name(), assets::bytes(dir.u8string())));
 }

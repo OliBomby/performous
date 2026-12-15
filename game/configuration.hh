@@ -1,18 +1,23 @@
 #pragma once
 
-#include "configitem.hh"
 #include "performous-core/src/settings.rs.h"
 
-#include <cstdint>
 #include <map>
 #include <string>
-#include <vector>
-#include <list>
 
+using Config = std::map<std::string, settings::Item>;
+extern Config config;
 
+inline settings::Control& stringList(settings::Item& item) {
+	item.check_list();
+	return item.value;
+}
 
-using Config = ConfigItemMap;
-extern Config config; ///< A global variable that contains all config items
+inline std::string nativeText(rust::Slice<std::uint8_t const> bytes) {
+	return {bytes.begin(), bytes.end()};
+}
+
+std::string displayValue(settings::Item const& item);
 
 /** Read config schema and configuration from XML files **/
 void readConfig();

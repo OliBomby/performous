@@ -4,7 +4,6 @@ include(GoogleTest)
 set(SOURCE_FILES
 	"cameratest.cc"
 	"colortest.cc"
-	"configitemtest.cc"
 	"cycletest.cc"
 	"danceenginetest.cc"
 	"decoderreadertest.cc"
@@ -35,7 +34,6 @@ set(SOURCE_FILES
 set(GAME_SOURCES
 	"../game/tempo.cc"
 	"../game/color.cc"
-	"../game/configitem.cc"
 	"../game/database.cc"
 	"../game/ffmpeg.cc"
 	"../game/fs.cc"

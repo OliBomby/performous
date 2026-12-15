@@ -16,7 +16,6 @@ const unsigned AUDIO_MAX_ANALYZERS = 11;
 int PaHostApiNameToHostApiTypeId (const std::string& name);
 
 extern int getBackend();
-class ConfigItem;
 
 /** @short High level audio playback API **/
 class Audio {
@@ -25,7 +24,7 @@ class Audio {
 	friend class ScreenSongs;
   public:
 	using Files = library::Music;
-	static ConfigItem& backendConfig();
+	static settings::Item& backendConfig();
 	Audio();
 	~Audio();
 	void restart();

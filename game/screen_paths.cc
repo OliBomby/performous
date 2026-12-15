@@ -43,9 +43,9 @@ struct ScreenPaths::Host final: menus::FolderHost {
 		else
 			SpdLogger::warn(LogSystem::FILESYSTEM, "Cannot list folders in {}: {}", assets::path(path), std::string(message));
 	}
-	settings::Control& folders() override { return config["paths/songs"].listControl(); }
+	settings::Control& folders() override { return stringList(config["paths/songs"]); }
 	bool hidden() const override { return config["paths/showhiddenfolders"].b(); }
-	void show_hidden(bool enabled) override { config["paths/showhiddenfolders"].b() = enabled; }
+	void show_hidden(bool enabled) override { config["paths/showhiddenfolders"].set_flag(enabled); }
 	void pause() override { screen.m_audio.togglePause(); }
 	void intro() override { screen.getGame().activateScreen("Intro"); }
 	void selected(rust::Str name) const override {

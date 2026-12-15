@@ -90,8 +90,8 @@ private:
 };
 
 void Songs::reload() {
-	auto const& system = config["paths/system-songs"].listControl().text;
-	auto const& user = config["paths/songs"].listControl().text;
+	auto const& system = stringList(config["paths/system-songs"]).text;
+	auto const& user = stringList(config["paths/songs"]).text;
 	auto request = m_progress->begin({system.data(), system.size()}, {user.data(), user.size()});
 	if (!request->accepted()) return;
 	if (m_thread.joinable()) m_thread.join();
@@ -111,7 +111,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 	icu::UnicodeString term;
 	icu::ErrorCode error;
 
-	void store_order(std::uint16_t order) override { config["songs/sort-order"].ui() = order; }
+	void store_order(std::uint16_t order) override { config["songs/sort-order"].set_count(order); }
 	void reload() override { songs.reload(); }
 
 	bool changed() const override {

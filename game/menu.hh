@@ -16,8 +16,8 @@ class Audio;
 struct MenuSettings final: menus::Preferences {
 	Game& game;
 	Audio& audio;
-	std::vector<ConfigItem*> const* bindings;
-	MenuSettings(Game& g, Audio& a, std::vector<ConfigItem*> const* values = nullptr):
+	std::vector<settings::Item*> const* bindings;
+	MenuSettings(Game& g, Audio& a, std::vector<settings::Item*> const* values = nullptr):
 		game(g), audio(a), bindings(values) {}
 
 	settings::Item& item(std::size_t binding) override;
@@ -30,7 +30,7 @@ struct MenuSettings final: menus::Preferences {
 	void activate(rust::Str name) override;
 	void finish() override;
 private:
-	ConfigItem& setting(std::size_t binding) const;
+	settings::Item& setting(std::size_t binding) const;
 };
 
 void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,

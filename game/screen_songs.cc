@@ -196,7 +196,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 	}
 	bool queue_empty() const override { return screen.getGame().getCurrentPlayList().isEmpty(); }
 	rust::String scores() const override {
-		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), config["game/datetime_format"].so());
+		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), nativeText(config["game/datetime_format"].selected_option()));
 	}
 	void jukebox_art() override {
 		auto& texture = screen.m_covers.load(chart().cover);

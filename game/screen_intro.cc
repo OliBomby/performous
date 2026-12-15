@@ -36,15 +36,15 @@ void ScreenIntro::exit() {
 	theme.reset();
 }
 
-ConfigItem* ScreenIntro::setting(menus::IntroItem const& item) const {
+settings::Item* ScreenIntro::setting(menus::IntroItem const& item) const {
 	return item.kind == menus::ItemKind::Setting ? m_values.at(item.binding) : nullptr;
 }
 
 std::string ScreenIntro::title(menus::IntroItem const& item) const {
 	auto* value = setting(item);
 	if (!value) return std::string(item.caption.name);
-	auto desc = value->getShortDesc();
-	if (desc.empty()) return value->getValue();
+	auto desc = std::string(value->short_desc);
+	if (desc.empty()) return displayValue(*value);
 	return desc;
 }
 
@@ -78,7 +78,7 @@ struct ScreenIntro::Painter final: menus::IntroPainter {
 		theme.comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
 		theme.comment_bg.draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
-		theme.comment.draw(window, _(value ? value->getLongDesc() : std::string(item.caption.comment)));
+		theme.comment.draw(window, _(value ? std::string(value->long_desc) : std::string(item.caption.comment)));
 	}
 	void help() override {
 		theme.short_comment_bg.dimensions.stretch(theme.short_comment.w() + 0.065f, 0.025f);
@@ -109,7 +109,7 @@ struct ScreenIntro::Painter final: menus::IntroPainter {
 	}
 	void value(std::size_t binding, float x, float y) override {
 		theme.option_selected.dimensions.left_at(x).center(y);
-		theme.option_selected.draw(window, "<  " + _(screen.m_values.at(binding)->getValue()) + "  >");
+		theme.option_selected.draw(window, "<  " + _(displayValue(*screen.m_values.at(binding))) + "  >");
 	}
 	void end_row() noexcept override { fade.reset(); }
 };

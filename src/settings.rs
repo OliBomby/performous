@@ -1,4 +1,5 @@
 //! Schema, system defaults and user overrides in order of precedence.
+mod access;
 mod choices;
 mod control;
 mod item;
@@ -190,12 +191,24 @@ pub mod ffi {
         fn blank_item(kind: &str) -> Item;
         fn item(entry: Entry) -> Item;
         fn change(self: &mut Item, direction: i32);
-        fn edit(self: &mut Item, edit: &Edit);
-        fn set_number(self: &mut Item, number: f64);
+        #[cxx_name = "i"]
+        fn integer(self: &Item) -> Result<i32>;
+        #[cxx_name = "ui"]
+        fn count(self: &Item) -> Result<u16>;
+        #[cxx_name = "f"]
+        fn decimal(self: &Item) -> Result<f32>;
+        #[cxx_name = "b"]
+        fn flag(self: &Item) -> Result<bool>;
+        fn set_integer(self: &mut Item, value: i32) -> Result<()>;
+        fn set_count(self: &mut Item, value: u16) -> Result<()>;
+        fn set_flag(self: &mut Item, value: bool) -> Result<()>;
+        fn check_list(self: &Item) -> Result<()>;
+        fn text(self: &Item) -> Result<&[u8]>;
+        fn selected_option(self: &Item) -> Result<&[u8]>;
+        fn apply(self: &mut Item, edit: &Edit) -> Result<()>;
         fn restore(self: &mut Item, factory: bool);
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
-        fn add_enum(self: &mut Item, label: &str);
         fn install_themes(self: &mut Item) -> Result<()>;
         fn install_languages(self: &mut Item, languages: &[Language]) -> Result<()>;
         fn add_backends(self: &mut Item, names: &[String]);
@@ -204,14 +217,10 @@ pub mod ffi {
         fn backend_label(self: &BackendChoice, index: i32, available: bool, name: &str) -> String;
         fn enum_name(self: &Item) -> &str;
         fn display(self: &Item) -> Result<DisplayValue>;
-        fn scalar(kind: &str, value: f64) -> Scalar;
-        fn kind(self: &Edit) -> &'static str;
         fn make_system(self: &mut Control);
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
-        fn select_enum(self: &mut Item, label: &str) -> Result<()>;
-        fn select_option(self: &mut Control, index: u16);
         fn languages() -> Vec<Language>;
         fn language_key(name: &str, system: &str) -> String;
         fn select_language(value: &str, from_settings: bool, system: &str) -> Language;

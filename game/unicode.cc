@@ -152,7 +152,7 @@ std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist
 	// rules alive for any readers during a language or configuration change.
 	static std::shared_ptr<SortWords const> cache;
 	auto rules = std::atomic_load(&cache);
-	auto const& terms = config["game/sorting_ignore"].listControl();
+	auto const& terms = stringList(config["game/sorting_ignore"]);
 	std::locale current;
 	if (!rules || rules->locale != current || !terms.matches_list({rules->terms.data(), rules->terms.size()})) {
 		rules = std::make_shared<SortWords>(current, terms.text);

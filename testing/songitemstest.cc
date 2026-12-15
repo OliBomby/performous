@@ -15,8 +15,8 @@ namespace {
 		void SetUp() override {
 			original.swap(config);
 			auto& terms = config["game/sorting_ignore"];
-			terms.setType("string_list");
-			terms.setValue(ConfigItem::StringList{"The"});
+			terms = settings::blank_item("string_list");
+			terms.value.append(assets::bytes("The"));
 		}
 		void TearDown() override { original.swap(config); }
 
@@ -153,19 +153,23 @@ TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 	auto original = keys();
 	EXPECT_EQ("Band,The", original.first);
 	EXPECT_EQ("LA Song", original.second);
-	terms.setValue(ConfigItem::StringList{"La"});
+	terms.value.text.clear();
+	terms.value.append(assets::bytes("La"));
 	auto changed = keys();
 	EXPECT_EQ("The Band", changed.first);
 	EXPECT_EQ("Song,LA", changed.second);
-	terms.setValue(ConfigItem::StringList{"T.e", "L[Aa]"});
+	terms.value.text.clear();
+	terms.value.append(assets::bytes("T.e"));
+	terms.value.append(assets::bytes("L[Aa]"));
 	auto expression = keys();
 	EXPECT_EQ("Band,The", expression.first);
 	EXPECT_EQ("Song,LA", expression.second);
-	terms.setValue(ConfigItem::StringList{});
+	terms.value.text.clear();
 	auto unchanged = keys();
 	EXPECT_EQ("The Band", unchanged.first);
 	EXPECT_EQ("LA Song", unchanged.second);
-	terms.setValue(ConfigItem::StringList{"The"});
+	terms.value.text.clear();
+	terms.value.append(assets::bytes("The"));
 	EXPECT_EQ(original, keys());
 }
 

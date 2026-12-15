@@ -12,7 +12,7 @@
 #include <unordered_set>
 
 int getBackend() {
-	static std::string selectedBackend = Audio::backendConfig().getValue();
+	static std::string selectedBackend = displayValue(Audio::backendConfig());
 	return PaHostApiNameToHostApiTypeId(selectedBackend);
 }
 
@@ -41,9 +41,9 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	}
 	void intro() override { game.activateScreen("Intro"); }
 	void pause() override { screen.m_audio.togglePause(); }
-	bool defaults() const override { return config["audio/devices"].isDefault(); }
-	settings::Control& preferences() override { return config["audio/devices"].listControl(); }
-	void reset(bool system) override { config["audio/devices"].reset(system); }
+	bool defaults() const override { return config["audio/devices"].at_default(false); }
+	settings::Control& preferences() override { return stringList(config["audio/devices"]); }
+	void reset(bool system) override { config["audio/devices"].restore(system); }
 	void write() override { writeConfig(game, false); }
 	void restart() override { screen.m_audio.restart(); }
 	void music() override { screen.m_audio.playMusic(game, findFile("menu.ogg"), true); }

@@ -75,9 +75,9 @@ namespace {
 	};
 
 	auto openDevices() {
-		auto selected = Audio::backendConfig().getValue();
+		auto selected = displayValue(Audio::backendConfig());
 		SpdLogger::info(LogSystem::AUDIO, portaudio::backendReport());
-		auto const& rules = config["audio/devices"].listControl().text;
+		auto const& rules = stringList(config["audio/devices"]).text;
 		StreamFactory factory;
 		return ::devices::start_streams(factory, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
 	}
@@ -90,8 +90,8 @@ Audio::Audio() {
 
 Audio::~Audio() = default;
 
-ConfigItem& Audio::backendConfig() {
-	static ConfigItem& backend = config["audio/backend"];
+settings::Item& Audio::backendConfig() {
+	static settings::Item& backend = config["audio/backend"];
 	return backend;
 }
 

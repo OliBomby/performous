@@ -5,22 +5,22 @@
 #include "texture.hh"
 #include "theme.hh"
 
-ConfigItem& MenuSettings::setting(std::size_t binding) const {
+settings::Item& MenuSettings::setting(std::size_t binding) const {
 	if (!bindings) throw std::logic_error("No configuration page selected");
 	return *bindings->at(binding);
 }
 
-settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding).live(); }
-rust::String MenuSettings::display(std::size_t binding) const { return setting(binding).getValue(); }
-void MenuSettings::language(std::size_t binding) { TranslationEngine::setLanguage(setting(binding).getValue(), true); }
+settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding); }
+rust::String MenuSettings::display(std::size_t binding) const { return displayValue(setting(binding)); }
+void MenuSettings::language(std::size_t binding) { TranslationEngine::setLanguage(displayValue(setting(binding)), true); }
 void MenuSettings::reset_shaders() { game.getWindow().resetShaders(); }
 void MenuSettings::save(bool system) {
 	writeConfig(game, system);
 	game.flashMessage(system ? _("Settings saved as system defaults.") : _("Settings saved."));
 }
 void MenuSettings::reset_paths(bool system) {
-	config["paths/songs"].reset(system);
-	config["paths/system"].reset(system);
+	config["paths/songs"].restore(system);
+	config["paths/system"].restore(system);
 }
 void MenuSettings::pause() { audio.togglePause(); }
 void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }

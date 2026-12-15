@@ -38,7 +38,7 @@ namespace input {
 	public:
 		Midi() {
 			Ports ports;
-			open_midi(ports, config["game/midi_input"].s());
+			open_midi(ports, nativeText(config["game/midi_input"].text()));
 			// Preserve this platform's original PortMidi poll order.
 			for (auto& [id, stream] : ports.streams) m_streams.emplace_back(id, std::move(stream));
 		}

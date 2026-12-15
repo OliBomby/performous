@@ -120,8 +120,8 @@ struct Window::Backend final: display::Surface {
 		else SDL_DisableScreenSaver();
 	}
 	void save_size(int w, int h) const override {
-		config["graphic/window_width"].i() = w;
-		config["graphic/window_height"].i() = h;
+		config["graphic/window_width"].set_integer(w);
+		config["graphic/window_height"].set_integer(h);
 	}
 	void native_size(int& w, int& h) const noexcept override {
 		auto size = nativeSize(handle());
@@ -161,9 +161,10 @@ Window::~Window() {
 }
 
 void Window::createShaders() {
-	auto& stereo = config["graphic/stereo3d"].b();
+	auto stereo = config["graphic/stereo3d"].b();
 	if (stereo && !epoxy_has_gl_extension("GL_ARB_viewport_array")) {
 		SpdLogger::warning(LogSystem::OPENGL, "Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.");
+		config["graphic/stereo3d"].set_flag(false);
 		stereo = false;
 	}
 	try {
@@ -344,11 +345,11 @@ void Window::event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data
 	using display::WindowAction;
 	switch (m_state.event(eventID, Platform::defaults().macos)) {
 		case WindowAction::SavePosition:
-			config["graphic/window_pos_x"].i() = data1;
-			config["graphic/window_pos_y"].i() = data2;
+			config["graphic/window_pos_x"].set_integer(data1);
+			config["graphic/window_pos_y"].set_integer(data2);
 			break;
-		case WindowAction::Maximize: config["graphic/fullscreen"].b() = true; break;
-		case WindowAction::Restore: config["graphic/fullscreen"].b() = false; break;
+		case WindowAction::Maximize: config["graphic/fullscreen"].set_flag(true); break;
+		case WindowAction::Restore: config["graphic/fullscreen"].set_flag(false); break;
 		case WindowAction::Ignore: break;
 	}
 }
