@@ -2585,3 +2585,41 @@ in that run. Native Windows hardware still needs a playback check.
   in the Windows package matched staging. Under Wine, 214 desktop
   tests passed. Separate startup checks also passed with locked
   logs and a Unicode song directory.
+
+### Display setup, text and vocal rendering
+
+* Window setup, attribute checks, resize and fullscreen transitions run
+  in `display::surface`. The desktop backend owns the SDL handles. Keep
+  the order of context creation, attribute queries and surface refresh.
+  Seventeen recorded window operations matched the previous host, including
+  oversize correction and two fullscreen transitions.
+* Rust owns the shader stage and program lifetimes. Detach linked
+  stages before releasing them, keep locations with their program, and
+  rebuild the handles when toggling stereo. Tests cover failed compile
+  and link, cleanup, binding and reset. The Mesa stereo replay matched
+  59 of 59 frames even with eight additional shader resets.
+* The text renderer keeps the uploaded textures and the last phrase
+  together. Identical bytes retain the existing syllable boundaries.
+  After a failed upload the next draw retries the entire run. The same
+  cache is used for score labels and lyrics. Selected menu labels stay
+  separate from the per-theme option cache. Native Pango and Cairo still
+  measure and rasterize glyphs.
+* Rust owns the live singer views in track selection order. Capture
+  pause state before the instrument pass and determine layout after
+  that pass. Skipping considers each singer's next unqueued phrase.
+  Clearing views before dropping song notes keeps the borrowed track
+  references valid. Seeking resets the lyric cursors.
+* Linux replays matched 367 menu, setting, path, playlist, input and
+  player selection frames, 114 instrument menu frames and 60 results
+  frames after the text cache change. After moving the singer views,
+  all 441 staff, duet, audio device, microphone, score and karaoke
+  frames matched, including both karaoke modes and five staff positions.
+* For `2271a35f`, Linux passed 218 desktop tests. Rust passed 458
+  local tests on stable, 1.88 and release, plus 453 under Wine.
+  The Linux sanitizer build passed 217 desktop tests and playback
+  with seeks and reload. The macOS universal Rust archive matched
+  the two thin builds. The Windows build passed 217 desktop tests
+  under Wine, including a separate launch check with locked logs
+  and a song directory with Unicode names. All 725 packaged files
+  matched staging. Both desktop readers decoded 6,309 and 3,903
+  frames from the supplied AVI files.

@@ -301,6 +301,17 @@ The most recent completed changes are as follows.
   for a cold and stale scan, and /tmp/hdrport/twice for overlapping
   folders with valid file times. Both take a unique tag and executable
   path and run under /tmp/withdisplay.
+* `72b88ff6` and `852a1eb5` move SDL window setup and shader program
+  lifetimes to Rust. The temporary backends in `surfacehost.hh` and
+  `shaderhost.hh` perform individual SDL and OpenGL operations.
+* `37757caa` and `c42be64c` move lyric textures, highlights and menu
+  label caches to Rust. Keep keyboard hints anchored on their original
+  edge and use the instrument theme for those labels.
+* `2271a35f` owns the singer views and their lyric cursors in Rust.
+  The staff replay used a temporary copy in /tmp/voiceroute. Apply
+  /tmp/voiceviews/probe.py after inject.py there and use
+  /tmp/voiceviews/staffcompare for the five staff positions.
+  The duet and microphone replays use their existing clocks.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -314,8 +325,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `824c138b`. All 725 files matched the staging copy. Linux release
-passed 215 CTest cases. Windows under Wine passed 214 GoogleTests. Desktop
+from `2271a35f`. All 725 files matched the staging copy. Linux release
+passed 218 CTest cases. Windows under Wine passed 217 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
