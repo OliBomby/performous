@@ -1,6 +1,7 @@
 #include "players.hh"
 #include "configuration.hh"
 #include "fs.hh"
+#include "i18n.hh"
 #include "log.hh"
 #include "unicode.hh"
 #include "util.hh"
@@ -41,6 +42,10 @@ namespace {
 
 		std::uint32_t minimum_score() const override {
 			return config["game/highscore_minimum"].ui();
+		}
+
+		rust::String points(std::uint32_t score) const override {
+			return rust::String(fmt::format(_("You reached {0} points!"), score));
 		}
 
 		rust::String number(std::uint32_t score) const override {

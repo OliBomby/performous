@@ -11,12 +11,15 @@ pub mod ffi {
     // owns its term and is used exclusively on the calling thread.
     unsafe extern "C++" {
         include!("scorehost.hh");
+        #[namespace = "highscores"]
+        type Board = crate::scores::Board;
         type Resources;
         type NameSearch;
         fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
         fn matches(self: Pin<&mut NameSearch>, name: &str) -> Result<bool>;
         fn image(self: &Resources, name: &str, id: u32, picture: &str) -> Result<Vec<u8>>;
         fn minimum_score(self: &Resources) -> Result<u32>;
+        fn points(self: &Resources, score: u32) -> Result<String>;
         fn number(self: &Resources, score: u32) -> Result<String>;
         fn date(self: &Resources, timestamp: i64, format: &str) -> Result<String>;
     }
@@ -60,6 +63,17 @@ pub mod ffi {
         NoScore,
         Player,
     }
+    #[derive(Default)]
+    struct Labels {
+        empty: String,
+        hint: String,
+        create: String,
+        no_score: String,
+        change: String,
+        name: String,
+        type_hint: String,
+        query: String,
+    }
     #[derive(Copy, Clone, Default, Debug)]
     struct Avatar {
         index: isize,
@@ -73,11 +87,25 @@ pub mod ffi {
         count: usize,
         items: [Avatar; 7],
     }
+    #[derive(Default)]
+    struct EntryView {
+        song: String,
+        order: String,
+        avatars: Avatars,
+    }
 
     extern "Rust" {
         #[derive(ExternType)]
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
+        fn entry_view(self: &ScoreEntry) -> &EntryView;
+        fn prepare_entry(
+            self: &mut ScoreEntry,
+            players: &Profiles,
+            board: &Board,
+            resources: &Resources,
+        ) -> Result<()>;
+        fn localize(self: &mut ScoreEntry, labels: Labels);
         fn start(self: &mut ScoreEntry, timeout: u32, players: &mut Profiles);
         fn expired(self: &ScoreEntry) -> bool;
         fn type_name(
@@ -87,8 +115,6 @@ pub mod ffi {
             text: &[u8],
             backspace: bool,
         );
-        fn search(self: &ScoreEntry) -> &str;
-        fn prompt(self: &ScoreEntry, empty: bool, score: bool) -> Prompt;
         fn control(
             self: &mut ScoreEntry,
             button: NavButton,
@@ -98,7 +124,6 @@ pub mod ffi {
         ) -> Action;
         fn place(self: &Avatar, image: &mut Layout);
         fn reflect(self: &Avatar, image: &mut Layout) -> Uv;
-        fn avatars(self: &Profiles) -> Avatars;
         fn selected_id(self: &Profiles) -> Lookup;
         fn current_name(self: &Profiles) -> &str;
         fn picture(self: &Profiles, position: isize) -> &[u8];
@@ -324,6 +349,9 @@ impl Profiles {
 /// Entering a score starts one countdown. Any event, even one that does
 /// not edit the text, cancels automatic dismissal for the rest of the screen.
 pub struct ScoreEntry {
+    labels: ffi::Labels,
+    view: ffi::EntryView,
+    dirty: bool,
     search: String,
     timeout: Animation,
     interacted: bool,
@@ -331,6 +359,9 @@ pub struct ScoreEntry {
 
 pub fn score_entry() -> Box<ScoreEntry> {
     Box::new(ScoreEntry {
+        labels: ffi::Labels::default(),
+        view: ffi::EntryView::default(),
+        dirty: true,
         search: String::new(),
         timeout: Animation::new(0.0, 1.0),
         interacted: false,
@@ -338,6 +369,75 @@ pub fn score_entry() -> Box<ScoreEntry> {
 }
 
 impl ScoreEntry {
+    pub fn localize(&mut self, labels: ffi::Labels) {
+        self.labels = labels;
+        self.dirty = true;
+    }
+
+    pub fn entry_view(&self) -> &ffi::EntryView {
+        &self.view
+    }
+
+    pub fn prepare_entry(
+        &mut self,
+        players: &Profiles,
+        board: &ffi::Board,
+        resources: &ffi::Resources,
+    ) -> Result<(), cxx::Exception> {
+        self.view(players, board.rows().first(), |score| {
+            resources.points(score)
+        })
+        .map(|_| ())
+    }
+
+    // The prompts, score and portraits are static between input events.
+    // Keep localized strings until navigation, editing or a new result.
+    fn view<E>(
+        &mut self,
+        players: &Profiles,
+        row: Option<&crate::scores::ffi::Placement>,
+        points: impl FnOnce(u32) -> Result<String, E>,
+    ) -> Result<&ffi::EntryView, E> {
+        if !self.dirty {
+            return Ok(&self.view);
+        }
+
+        let labels = &self.labels;
+        let mut view = ffi::EntryView::default();
+        match (self.prompt(players.count() == 0, row.is_some()), row) {
+            (Prompt::Empty, _) => {
+                view.song.clone_from(&labels.empty);
+                view.order.clone_from(&labels.hint);
+            }
+            (Prompt::NewPlayer, _) => {
+                view.song.clone_from(&labels.create);
+                view.order = format!("{}\n", self.search);
+            }
+            (Prompt::Player, Some(score)) => {
+                view.song = format!("{}\n{}", score.track, points(score.score)?);
+                view.order = format!(
+                    "{}\n{} {}\n\n",
+                    labels.change,
+                    labels.name,
+                    players.current_name()
+                );
+                if self.search.is_empty() {
+                    view.order.push_str(&labels.type_hint);
+                } else {
+                    view.order.push_str(&labels.query);
+                    view.order.push(' ');
+                    view.order.push_str(&self.search);
+                    view.order.push('\n');
+                }
+                view.avatars = players.avatars();
+            }
+            _ => view.song.clone_from(&labels.no_score),
+        }
+        self.view = view;
+        self.dirty = false;
+        Ok(&self.view)
+    }
+
     fn clear_filter(&mut self, players: &mut Profiles) {
         if !self.search.is_empty() {
             self.search.clear();
@@ -346,6 +446,7 @@ impl ScoreEntry {
     }
 
     pub fn start(&mut self, timeout: u32, players: &mut Profiles) {
+        self.dirty = true;
         self.clear_filter(players);
         self.interacted = false;
         self.timeout.value.set(f64::from(timeout));
@@ -386,6 +487,7 @@ impl ScoreEntry {
     }
 
     pub fn edit(&mut self, text: &[u8], backspace: bool) -> bool {
+        self.dirty = true;
         self.interacted = true;
         if backspace {
             self.search.pop().is_some()
@@ -407,6 +509,7 @@ impl ScoreEntry {
     }
 
     pub fn navigate(&mut self, button: NavButton, players: &mut Profiles, score: bool) -> Action {
+        self.dirty = true;
         use NavButton as B;
         self.interacted = true;
         let empty = players.count() == 0;
@@ -436,6 +539,7 @@ impl ScoreEntry {
     }
 
     pub fn next_score(&mut self, qualifies: bool, players: &mut Profiles) -> bool {
+        self.dirty = true;
         if qualifies {
             self.clear_filter(players);
         }
@@ -493,6 +597,56 @@ mod tests {
     use super::*;
     use crate::animation::WALL;
     use NavButton as B;
+
+    #[test]
+    fn player_view_preserves_spacing_and_updates_after_search_and_score_changes() {
+        let mut entry = score_entry();
+        let mut players = new_profiles();
+        entry.localize(ffi::Labels {
+            empty: "Empty".into(),
+            hint: "Enter name".into(),
+            create: "Create".into(),
+            no_score: "Done".into(),
+            change: "Change".into(),
+            name: "Name:".into(),
+            type_hint: "Type".into(),
+            query: "Search:".into(),
+        });
+        let mut board = crate::scores::board();
+        board.instrument(
+            4500,
+            crate::input::ffi::DevType::GUITAR,
+            "Bass Hard".into(),
+            "Bass",
+        );
+        let row = board.rows().first();
+        let points = |n| Ok::<_, ()>(format!("{n} pts"));
+        let view = entry.view(&players, row, points).unwrap();
+        assert_eq!(
+            (&*view.song, &*view.order, view.avatars.count),
+            ("Empty", "Enter name", 0)
+        );
+        entry.edit("Zoë".as_bytes(), false);
+        let view = entry.view(&players, row, points).unwrap();
+        assert_eq!((&*view.song, &*view.order), ("Create", "Zoë\n"));
+        assert_eq!(entry.navigate(B::START, &mut players, true), Action::Create);
+        players.show_all();
+        assert!(entry.view(&players, row, |_| Err(())).is_err());
+        let view = entry.view(&players, row, points).unwrap();
+        assert_eq!(view.song, "Bass Hard\n4500 pts");
+        assert_eq!(view.order, "Change\nName: Zoë\n\nSearch: Zoë\n");
+        assert_eq!(view.avatars.count, 1);
+        assert!(entry.view(&players, row, |_| Err(())).is_ok());
+        entry.next_score(true, &mut players);
+        let view = entry.view(&players, row, points).unwrap();
+        assert_eq!(view.order, "Change\nName: Zoë\n\nType");
+        entry.next_score(false, &mut players);
+        let view = entry.view(&players, None, points).unwrap();
+        assert_eq!(
+            (&*view.song, &*view.order, view.avatars.count),
+            ("Done", "", 0)
+        );
+    }
 
     #[test]
     fn score_entry_filters_one_unicode_scalar_at_a_time() {

@@ -13,8 +13,6 @@
 #include "i18n.hh"
 #include "controllers.hh"
 
-#include <fmt/format.h>
-
 ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database):
   Screen(game, name), m_audio(audio), m_database(database) {}
 
@@ -23,6 +21,12 @@ void ScreenPlayers::enter() {
 	theme = std::make_unique<ThemeSongs>();
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
 	m_audio.fadeout(getGame());
+	m_entry->localize({
+		_("No Players found!"), _("Enter a name to create a new player."),
+		_("Press enter to create player!"), _("No players worth mentioning!"),
+		_("Change player with arrow keys."), _("Name:"),
+		_("Type text to filter or create a new player."), _("Search Text:")
+	});
 	m_entry->start(config["game/highscore_timeout"].ui(), m_database.m_book->players());
 	if (!m_database.reachedHiscore(m_song)) {
 		getGame().activateScreen("Playlist");
@@ -67,44 +71,20 @@ void ScreenPlayers::draw() {
 	auto& players = m_database.m_book->players();
 	auto& window = getGame().getWindow();
 	theme->bg.draw(window);
-	std::string song, order;
-	using Prompt = profiles::Prompt;
-	auto rows = m_database.scores->rows();
-	switch (m_entry->prompt(players.count() == 0, !rows.empty())) {
-		case Prompt::Empty:
-			song = _("No Players found!");
-			order = _("Enter a name to create a new player.");
-			break;
-		case Prompt::NewPlayer:
-			song = _("Press enter to create player!");
-			order = std::string(m_entry->search()) + "\n";
-			break;
-		case Prompt::NoScore:
-			song = _("No players worth mentioning!");
-			break;
-		case Prompt::Player: {
-			auto const& score = rows.front();
-			song = fmt::format("{}\n{}", std::string(score.track), fmt::format(_("You reached {0} points!"), score.score));
-			order = fmt::format("{}\n{} {}\n\n", _("Change player with arrow keys."), _("Name:"), std::string(players.current_name()));
-			if (m_entry->search().empty()) order += _("Type text to filter or create a new player.");
-			else order += fmt::format("{} {}\n", _("Search Text:"), std::string(m_entry->search()));
-
-			auto list = players.avatars();
-			for (std::size_t i = 0; i < list.count; ++i) {
-				auto const& avatar = list.items[i];
-				auto& image = cover(assets::path(players.picture(avatar.index)));
-				avatar.place(image.dimensions);
-				image.draw(window);
-				image.tex = avatar.reflect(image.dimensions);
-				ColorTrans reflection(window, Color::alpha(0.4f));
-				image.draw(window);
-				image.tex = fullTexture;
-			}
-			break;
-		}
+	m_entry->prepare_entry(players, *m_database.scores, profiles::resources());
+	auto const& view = m_entry->entry_view();
+	for (std::size_t i = 0; i < view.avatars.count; ++i) {
+		auto const& avatar = view.avatars.items[i];
+		auto& image = cover(assets::path(players.picture(avatar.index)));
+		avatar.place(image.dimensions);
+		image.draw(window);
+		image.tex = avatar.reflect(image.dimensions);
+		ColorTrans reflection(window, Color::alpha(0.4f));
+		image.draw(window);
+		image.tex = fullTexture;
 	}
-	theme->song.draw(window, song);
-	theme->order.draw(window, order);
+	theme->song.draw(window, std::string(view.song));
+	theme->order.draw(window, std::string(view.order));
 	if (m_entry->expired()) {
 		getGame().activateScreen("Playlist");
 		return;

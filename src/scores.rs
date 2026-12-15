@@ -138,6 +138,7 @@ pub mod ffi {
         fn place_bar(self: &Bar, target: &mut Layout);
         fn place_score(self: &Bar, target: &mut Layout);
         fn place_label(self: &Bar, target: &mut Layout);
+        #[derive(ExternType)]
         type Board;
         fn board() -> Box<Board>;
         fn start_vocals(

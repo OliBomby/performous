@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <memory>
 
+namespace highscores { struct Board; }
+
 namespace profiles {
 	struct NameSearch {
 		virtual ~NameSearch() = default;
@@ -16,6 +18,7 @@ namespace profiles {
 		virtual std::unique_ptr<NameSearch> search(rust::Str text) const = 0;
 		virtual rust::Vec<std::uint8_t> image(rust::Str name, std::uint32_t id, rust::Str picture) const = 0;
 		virtual std::uint32_t minimum_score() const = 0;
+		virtual rust::String points(std::uint32_t score) const = 0;
 		virtual rust::String number(std::uint32_t score) const = 0;
 		virtual rust::String date(std::int64_t timestamp, rust::Str format) const = 0;
 	};
