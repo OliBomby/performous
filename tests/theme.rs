@@ -89,3 +89,71 @@ fn tab_stops_measure_only_nonempty_fields_within_the_original_limits() {
     assert_eq!((font.alignment, font.weight, font.style), (1, 800, 2));
     assert_eq!((font.absolute_size, font.border), (92160.0, 2.25));
 }
+
+fn sung(words: &[&str]) -> performous_core::charts::ffi::VocalLine {
+    use performous_core::charts::ffi::{Syllable, VocalLine};
+    let mut track = VocalLine::default();
+    for word in words {
+        track.append(Syllable {
+            text: (*word).to_owned(),
+            ..Default::default()
+        });
+    }
+    track
+}
+
+#[test]
+fn lyric_cache_reuses_measured_syllables_and_updates_zoom_on_every_frame() {
+    use performous_core::graph::ffi::{Line, TextRun};
+    let mut run = TextRun::default();
+    let track = sung(&["ignored", "dé", "", "jà", "vu"]);
+    let mut line = Line {
+        start: 1,
+        zoom: vec![1.0, 1.0, 1.0],
+        ..Default::default()
+    };
+    assert!(run.update_lyrics(&track, &line));
+    assert_eq!(run.bytes, "déjà".as_bytes());
+    assert_eq!(
+        run.glyphs.iter().map(|g| g.end).collect::<Vec<_>>(),
+        [3, 3, 6]
+    );
+    for g in &mut run.glyphs {
+        g.width = 12.;
+        g.height = 9.;
+    }
+    run.place_text(-0.2, 1, 800.);
+    let before = run.parts[2].center;
+    let allocation = run.parts.as_ptr();
+    line.zoom[0] = 1.1;
+    assert!(!run.update_lyrics(&track, &line));
+    run.place_text(-0.2, 1, 800.);
+    assert_eq!(run.parts[0].factor, 1.1);
+    assert_eq!(run.parts[2].center, before);
+    assert_eq!(run.parts.as_ptr(), allocation);
+    assert_eq!(run.glyphs[0].width, 12.);
+    line.start = 2;
+    assert!(run.update_lyrics(&track, &line));
+    assert_eq!(run.bytes, "jàvu".as_bytes());
+}
+
+#[test]
+fn cache_identity_includes_part_count_and_concatenated_bytes() {
+    use performous_core::graph::ffi::{Line, TextRun};
+    let mut run = TextRun::default();
+    let line = Line {
+        zoom: vec![1., 1.],
+        ..Default::default()
+    };
+    assert!(run.update_lyrics(&sung(&["abc", "d"]), &line));
+    assert!(!run.update_lyrics(&sung(&["ab", "cd"]), &line));
+    assert_eq!(run.glyphs[0].end, 3);
+    assert!(run.update_label(b"abcd"));
+    assert!(!run.update_label(b"abcd"));
+    assert!(run.update_label(b"\xff\0"));
+    assert_eq!(run.bytes, [255, 0]);
+    assert!(run.update_label(b""));
+    assert!(!run.update_label(b""));
+    assert!(run.update_lyrics(&sung(&[]), &Line::default()));
+    assert!(run.glyphs.is_empty());
+}

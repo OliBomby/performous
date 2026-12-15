@@ -1,5 +1,5 @@
 //! Karaoke row selection, scrolling and syllable animation. Text stays in
-//! the host's track so the font renderer can use the original UTF-8 bytes.
+//! the packed track until a visible row changes.
 use super::ffi::{Line, LyricLayout, Rank, ScoreLayout, SingerPosition};
 use crate::animation::Animation;
 use crate::charts::ffi::SungNote as Note;
@@ -97,6 +97,27 @@ impl Lyrics {
                 .extend(words.iter().map(|note| zoom(note, time, progressive)));
             line.alpha = row.fade.get() as f32;
             self.count += 1;
+        }
+    }
+
+    pub fn prepare_lines(
+        &mut self,
+        notes: &[Note],
+        time: f64,
+        position: SingerPosition,
+        karaoke: u32,
+        progressive: bool,
+    ) {
+        self.advance(notes, time);
+        let layout = layout(position, karaoke);
+        self.lines(notes, time, layout.spacing, progressive);
+        let mut y = layout.y;
+        for (i, line) in self.display[..self.count].iter_mut().enumerate() {
+            y += line.offset;
+            line.y = y;
+            line.current = i == 0;
+            line.bottom = layout.bottom;
+            y += layout.spacing;
         }
     }
 

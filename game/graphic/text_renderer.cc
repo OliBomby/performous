@@ -42,14 +42,14 @@ namespace {
 			return {static_cast<float>(rect.width) + font.border, static_cast<float>(rect.height) + font.border};
 		}
 
-		void tabs(std::string const& text, TextStyle const& style) {
-			if (text.find('\t') == std::string::npos) return;
+		void tabs(std::string_view text, TextStyle const& style) {
+			if (text.find('\t') == std::string_view::npos) return;
 			// Column measurement historically applies the quality multiplier twice.
 			// Use a single measurement layout for all the cells and the spacer.
 			Layout measurement(style, font.scale);
 			auto cells = notegraph::cells({reinterpret_cast<std::uint8_t const*>(text.data()), text.size()});
 			for (auto& cell: cells) {
-				auto part = std::string_view(text).substr(cell.start, cell.len);
+				auto part = text.substr(cell.start, cell.len);
 				cell.width = measurement.extents(part).width / measurement.font.scale;
 			}
 			auto spacer = measurement.extents("WWWW").width / measurement.font.scale;
@@ -63,7 +63,7 @@ namespace {
 	};
 }
 
-OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style, float m) {
+OpenGLText TextRenderer::render(std::string_view text, TextStyle const& style, float m) {
 	Layout shaped(style, m);
 	shaped.tabs(text, style);
 	auto& layout = shaped.layout;
@@ -113,7 +113,7 @@ OpenGLText TextRenderer::render(std::string const& text, TextStyle const& style,
 	texture->load(bitmap, true);
 
 	// We don't want text quality multiplier m to affect rendering size...
-	return OpenGLText(text, texture, width / shaped.font.scale, height / shaped.font.scale);
+	return OpenGLText(std::move(texture), width / shaped.font.scale, height / shaped.font.scale);
 }
 
 Size TextRenderer::measure(std::string const& text, TextStyle const& style, float m) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "color.hh"
+#include "performous-core/src/graph.rs.h"
 #include "texture.hh"
 #include "unicode.hh"
 #include "graphic/size.hh"
@@ -10,16 +11,6 @@
 
 /// Load custom fonts from current theme and data folders
 void loadFonts();
-
-/// zoomed text
-struct TZoomText {
-	/// text
-	std::string string;
-	/// zoomfactor
-	float factor;
-	/// constructor
-	TZoomText(std::string const& str = std::string()): string(str), factor(1.0f) {}
-};
 
 /// Special theme for creating opengl themed surfaces
 /** this structure does not include:
@@ -58,10 +49,7 @@ struct TextStyle {
  */
 class OpenGLText {
 public:
-	OpenGLText(std::string const& text, std::unique_ptr<Texture>&, float width, float height);
-	OpenGLText(OpenGLText&&);
-
-	OpenGLText& operator=(OpenGLText&&);
+	OpenGLText(std::unique_ptr<Texture> texture, float width, float height);
 
 	/// draws area
 	void draw(Window&, Dimensions &_dim, TexCoords &_tex);
@@ -73,7 +61,6 @@ public:
 	Dimensions& dimensions() { return m_texture->dimensions; }
 
 private:
-	std::string m_text;
 	std::unique_ptr<Texture> m_texture;
 	float m_width;
 	float m_height;
@@ -144,9 +131,9 @@ public:
 
 	SvgTxtTheme(fs::path const& themeFile, float factor = 1.0f);
 	/// draws text with alpha
-	void draw(Window&, std::vector<TZoomText>& _text, bool lyrics = false);
+	void draw(Window&, charts::VocalLine const& track, notegraph::Line const& line);
 	/// draw text with alpha
-	void draw(Window&, std::string _text);
+	void draw(Window&, std::string const& text);
 	Size measure(std::string const& text);
 	/// sets highlight
 	void setHighlight(fs::path const& themeFile);
@@ -160,7 +147,9 @@ public:
 	void setAlign(Align align) { m_align = align; }
 
 private:
-	std::vector<std::unique_ptr<OpenGLText>> m_opengl_text;
+	void drawRun(Window&, bool changed);
+	notegraph::TextRun m_run{};
+	std::vector<OpenGLText> m_opengl_text;
 	Align m_align;
 	float m_x;
 	float m_y;
@@ -169,7 +158,6 @@ private:
 	float m_factor;
 	float m_texture_width;
 	float m_texture_height;
-	std::string m_cache_text;
 	TextStyle m_textstyle;
 	TextStyle m_textstyle_highlight;
 };

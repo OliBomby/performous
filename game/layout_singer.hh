@@ -6,8 +6,6 @@
 #include "configuration.hh"
 #include "graphic/color_trans.hh"
 
-#include <vector>
-
 class Database;
 
 class LayoutSinger {
@@ -26,7 +24,6 @@ class LayoutSinger {
 	VocalTrack& m_vocal;
 	NoteGraph m_noteGraph;
 	rust::Box<notegraph::Lyrics> m_lyrics;
-	std::vector<TZoomText> m_sentence;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<SvgTxtThemeSimple> m_score_text[4];
 	std::unique_ptr<SvgTxtThemeSimple> m_line_rank_text[4];

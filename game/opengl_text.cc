@@ -15,7 +15,6 @@
 
 #include <cstdint>
 #include <cmath>
-#include <array>
 #include <string_view>
 
 void loadFonts() {
@@ -46,25 +45,8 @@ void loadFonts() {
 	}
 }
 
-OpenGLText::OpenGLText(std::string const& text, std::unique_ptr<Texture>& texture, float width, float height)
-: m_text(text), m_texture(std::move(texture)), m_width(width), m_height(height) {
-}
-
-OpenGLText::OpenGLText(OpenGLText&& other)
-: m_text(std::move(other.m_text)), m_texture(std::move(other.m_texture)), m_width(other.m_width), m_height(other.m_height) {
-	other.m_width = other.m_height = 0.f;
-}
-
-OpenGLText& OpenGLText::operator=(OpenGLText&& other) {
-	m_text = std::move(other.m_text);
-	m_texture = std::move(other.m_texture);
-	m_width = other.m_width;
-	m_height = other.m_height;
-
-	other.m_width = other.m_height = 0.f;
-
-	return *this;
-}
+OpenGLText::OpenGLText(std::unique_ptr<Texture> texture, float width, float height)
+: m_texture(std::move(texture)), m_width(width), m_height(height) {}
 
 void OpenGLText::draw(Window& window) {
 	m_texture->draw(window);
@@ -138,61 +120,43 @@ void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
 	parseTheme(themeFile, m_textstyle_highlight, a, b, c, d, e);
 }
 
-void SvgTxtTheme::draw(Window& window, std::string _text) {
-	std::vector<TZoomText> tmp;
-	TZoomText t;
-	t.string = std::move(_text);
-	t.factor = 1.0f;
-	tmp.push_back(std::move(t));
-	draw(window, tmp);
+void SvgTxtTheme::draw(Window& window, std::string const& text) {
+	drawRun(window, m_run.update_label({reinterpret_cast<std::uint8_t const*>(text.data()), text.size()}));
 }
 
-void SvgTxtTheme::draw(Window& window, std::vector<TZoomText>& _text, bool lyrics) {
-	// Match the existing concatenated text cache without allocating a joined
-	// string on each animation frame.
-	std::string_view remaining(m_cache_text);
-	bool cached = m_opengl_text.size() == _text.size();
-	if (cached) {
-		for (auto const& part: _text) {
-			if (remaining.substr(0, part.string.size()) != part.string) {
-				cached = false;
-				break;
-			}
-			remaining.remove_prefix(part.string.size());
-		}
-	}
-	if (!cached || !remaining.empty()) {
-		m_cache_text.clear();
-		m_opengl_text.clear();
-		m_opengl_text.reserve(_text.size());
-		TextRenderer renderer;
-		for (auto const& part: _text) {
-			m_cache_text += part.string;
-			m_opengl_text.emplace_back(std::make_unique<OpenGLText>(renderer.render(part.string, m_textstyle, m_factor)));
-		}
-	}
+void SvgTxtTheme::draw(Window& window, charts::VocalLine const& track, notegraph::Line const& line) {
+	drawRun(window, m_run.update_lyrics(track, line));
+}
 
-	std::array<notegraph::TextPart, 24> local;
-	std::vector<notegraph::TextPart> extended;
-	if (_text.size() > local.size()) extended.resize(_text.size());
-	auto parts = extended.empty() ? local.data() : extended.data();
-	for (std::size_t i = 0; i < _text.size(); ++i)
-		parts[i] = {m_opengl_text[i]->getWidth(), m_opengl_text[i]->getHeight(), _text[i].factor, 0.0f};
-	auto size = notegraph::text_layout({parts, _text.size()}, dimensions.x1(),
-		static_cast<std::uint8_t>(m_align), lyrics, Constant::targetWidth);
+void SvgTxtTheme::drawRun(Window& window, bool changed) {
+	// Retry a partial upload if an earlier render failed.
+	if (changed || m_opengl_text.size() != m_run.glyphs.size()) {
+		m_opengl_text.clear();
+		m_opengl_text.reserve(m_run.glyphs.size());
+		TextRenderer renderer;
+		std::string_view text(m_run.bytes.empty() ? "" : reinterpret_cast<char const*>(m_run.bytes.data()), m_run.bytes.size());
+		std::size_t start = 0;
+		for (auto& glyph: m_run.glyphs) {
+			auto& texture = m_opengl_text.emplace_back(renderer.render(text.substr(start, glyph.end - start), m_textstyle, m_factor));
+			glyph.width = texture.getWidth();
+			glyph.height = texture.getHeight();
+			start = glyph.end;
+		}
+	}
+	auto size = m_run.place_text(dimensions.x1(), static_cast<std::uint8_t>(m_align), Constant::targetWidth);
 	m_texture_width = size.width;
 	m_texture_height = size.height;
-	for (std::size_t i = 0; i < _text.size(); ++i) {
-		auto const& part = parts[i];
+	for (std::size_t i = 0; i < m_run.parts.size(); ++i) {
+		auto const& part = m_run.parts[i];
 		if (part.width == 0.0f || part.height == 0.0f) continue;
 		Dimensions dim;
 		dim.stretch(part.width, part.height).middle(part.center).center(dimensions.y1());
 		TexCoords tex;
 		if (part.factor > 1.0f) {
 			LyricColorTrans lc(window, m_textstyle.fill_col, m_textstyle.stroke_col, m_textstyle_highlight.fill_col, m_textstyle_highlight.stroke_col);
-			m_opengl_text[i]->draw(window, dim, tex);
+			m_opengl_text[i].draw(window, dim, tex);
 		} else {
-			m_opengl_text[i]->draw(window, dim, tex);
+			m_opengl_text[i].draw(window, dim, tex);
 		}
 	}
 }
@@ -201,7 +165,7 @@ Size SvgTxtTheme::measure(std::string const& text) {
 	auto width = 0.0f;
 
 	for (auto&& t : m_opengl_text)
-		width += t->getWidth();
+		width += t.getWidth();
 	return TextRenderer().measure(text, m_textstyle, m_factor) / width;
 }
 

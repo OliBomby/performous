@@ -8,14 +8,10 @@
 
 LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme):
   m_vocal(vocal), m_noteGraph(vocal), m_lyrics(notegraph::lyrics()), m_database(database), m_theme(theme), m_hideLyrics() {
-	m_score_text[0] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_score_text[1] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_score_text[2] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_score_text[3] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_line_rank_text[0] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_line_rank_text[1] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_line_rank_text[2] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
-	m_line_rank_text[3] = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
+	for (auto& score: m_score_text)
+		score = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
+	for (auto& rank: m_line_rank_text)
+		rank = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
 }
 
@@ -76,39 +72,28 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 }
 
 void LayoutSinger::draw(Window& window, double time, PositionMode position) {
-	// Draw notes and pitch waves (only when not in karaoke mode)
-	if (!config["game/karaoke_mode"].ui()) m_noteGraph.draw(window, time, m_database, position);
+	auto karaoke = config["game/karaoke_mode"].ui();
+	if (!karaoke) m_noteGraph.draw(window, time, m_database, position);
 
 	if (!m_hideLyrics) {
 		auto chart = m_noteGraph.chart();
-		m_lyrics->advance(chart, time);
 		if (m_theme) {
-			auto layout = notegraph::layout(position, config["game/karaoke_mode"].ui());
-			Dimensions pos;
-			if (layout.bottom) pos.screenBottom(layout.y);
-			else pos.center(layout.y);
-			m_lyrics->lines(chart, time, layout.spacing, config["game/Textstyle"].ui() != 0);
-			bool current = true;
+			m_lyrics->prepare_lines(chart, time, position, karaoke, config["game/Textstyle"].ui() != 0);
 			for (auto const& line: m_lyrics->visible()) {
-				pos.move(0.0f, line.offset);
-				m_sentence.clear();
-				m_sentence.reserve(line.zoom.size());
-				auto index = line.start;
-				for (float zoom: line.zoom) {
-					m_sentence.emplace_back(std::string(m_vocal.line.syllable(index++)));
-					m_sentence.back().factor = zoom;
-				}
-				auto& text = current ? m_theme->lyrics_now : m_theme->lyrics_next;
+				auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
 				ColorTrans c(window, Color::alpha(line.alpha));
+				Dimensions pos;
+				if (line.bottom) pos.screenBottom(line.y);
+				else pos.center(line.y);
 				text.dimensions = pos;
-				text.draw(window, m_sentence, true);
-				current = false;
-				pos.move(0.0f, layout.spacing);
+				text.draw(window, m_vocal.line, line);
 			}
+		} else {
+			m_lyrics->advance(chart, time);
 		}
 	}
 
-	if (!config["game/karaoke_mode"].ui()) drawScore(window, position);
+	if (!karaoke) drawScore(window, position);
 }
 
 double LayoutSinger::lyrics_begin() const {

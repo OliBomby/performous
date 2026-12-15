@@ -1,6 +1,7 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
 mod lyrics;
+mod run;
 mod staff;
 pub use staff::{Graph, graph};
 mod text;
@@ -44,6 +45,21 @@ pub mod ffi {
         factor: f32,
         center: f32,
     }
+    #[derive(Debug, Default)]
+    struct Glyph {
+        end: usize,
+        width: f32,
+        height: f32,
+        factor: f32,
+    }
+    #[derive(Default)]
+    struct TextRun {
+        bytes: Vec<u8>,
+        glyphs: Vec<Glyph>,
+        parts: Vec<TextPart>,
+        lyrics: bool,
+    }
+
     #[derive(Debug, Default)]
     struct TextSize {
         width: f32,
@@ -220,6 +236,9 @@ pub mod ffi {
     #[derive(Default)]
     struct Line {
         start: usize,
+        current: bool,
+        bottom: bool,
+        y: f32,
         alpha: f32,
         offset: f32,
         zoom: Vec<f32>,
@@ -231,6 +250,8 @@ pub mod ffi {
         type SungNote = crate::charts::ffi::SungNote;
         #[namespace = "charts"]
         type VocalPart = crate::charts::ffi::VocalPart;
+        #[namespace = "charts"]
+        type VocalLine = crate::charts::ffi::VocalLine;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
@@ -241,8 +262,14 @@ pub mod ffi {
         fn reset(self: &mut Lyrics);
         fn next_begin(self: &Lyrics, notes: &[SungNote]) -> f64;
         fn advance(self: &mut Lyrics, notes: &[SungNote], time: f64);
-        fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout;
-        fn lines(self: &mut Lyrics, notes: &[SungNote], time: f64, spacing: f32, progressive: bool);
+        fn prepare_lines(
+            self: &mut Lyrics,
+            notes: &[SungNote],
+            time: f64,
+            position: SingerPosition,
+            karaoke: u32,
+            progressive: bool,
+        );
         fn visible(self: &Lyrics) -> &[Line];
         fn font(
             anchor: &str,
@@ -254,13 +281,9 @@ pub mod ffi {
         ) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
-        fn text_layout(
-            parts: &mut [TextPart],
-            left: f32,
-            alignment: u8,
-            lyrics: bool,
-            target_width: f32,
-        ) -> TextSize;
+        fn update_label(self: &mut TextRun, text: &[u8]) -> bool;
+        fn update_lyrics(self: &mut TextRun, track: &VocalLine, line: &Line) -> bool;
+        fn place_text(self: &mut TextRun, left: f32, alignment: u8, target_width: f32) -> TextSize;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         type Graph;
