@@ -211,7 +211,7 @@ The most recent completed changes are as follows.
 * `cbb1d80f` caches translated stage tracks and shares their command
   names with the output queue. `39411e11` handles timing-track selection,
   pause and duet actions, section navigation and guide tones in Rust.
-  `bash /tmp/audioroute/mix` compares the guide using the new shortcut handler.
+  `bash /tmp/mixbank/mix` compares the guide using the new shortcut handler.
   `bash /tmp/stageduetverify` uses input actions in duet and pause menus.
 * `ab22c848` keeps scan events, timestamp decisions and asset discovery
   messages in Rust. `2fb2ee15` reads the chart directly for instrument
@@ -313,6 +313,21 @@ The most recent completed changes are as follows.
   /tmp/voiceviews/staffcompare for the five staff positions.
   The duet and microphone replays use their existing clocks.
 
+* `10deffe0` and `b756b1e9` own encoding selection, resource paths and
+  display names. Keep the platform callbacks for ICU and CompactEncDet.
+* `35031af6` and `b0faad82` handle screen registration, deferred capture,
+  transitions and the logo, loading and dialog layers in Rust.
+* `b17aeca9` opens music stems and effects in Rust. Keep the native
+  floating point addition order. Use `bash /tmp/mixbank/mix` for the
+  idle audio comparison. It understands single-file and multitrack calls.
+* `22761202` moves texture dispatch and SVG cache recovery to Rust.
+  Leave the C++ test decoder in testing/texturejobqueuetest.cc separate
+  from the renderer. The tests inject pending, failed and cancelled jobs.
+* `b8080ac9`, `a73b0c9e` and `06260e63` run stage entry, progress and
+  timer text, and shortcut actions in Rust. Never keep a mutable stage
+  borrow through a callback that can draw, take input or replace the
+  chart. The stack adapter in game/stagehost.hh is temporary.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -325,8 +340,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `2271a35f`. All 725 files matched the staging copy. Linux release
-passed 218 CTest cases. Windows under Wine passed 217 GoogleTests. Desktop
+from `06260e63`. All 725 files matched the staging copy. Linux release
+passed 225 CTest cases. Windows under Wine passed 224 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
@@ -401,7 +416,7 @@ before use and adapt them to changed interfaces.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
   `bash /tmp/voiceroute/playtest`, `bash /tmp/multicmp`, `bash /tmp/duetverify`
-  and `bash /tmp/audioroute/mix` compare other singing frames and the mix
+  and `bash /tmp/mixbank/mix` compare other singing frames and the mix
   with guide tones and rests. Recreate the temporary desktop Rust build
   under /tmp/voiceroute using a fresh copy of the core and its inject.py
   script for the deterministic pitch tests. Keep all injections out of

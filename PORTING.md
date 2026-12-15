@@ -2623,3 +2623,61 @@ in that run. Native Windows hardware still needs a playback check.
   and a song directory with Unicode names. All 725 packaged files
   matched staging. Both desktop readers decoded 6,309 and 3,903
   frames from the supplied AVI files.
+
+### Song loading, audio and stage controls
+
+* `10deffe0` moves encoding choice, byte order marks and preservation of
+  already-valid bytes into Rust. ICU and CompactEncDet still supply the
+  conversions and detection. The desktop comparison covered embedded NUL,
+  malformed text, case expansions, right-to-left text and concurrent reads.
+* `b756b1e9` resolves resource roots, missing path tails and display names
+  in Rust. On Linux and Windows under Wine, 33 resolution cases and 44
+  display names matched the filesystem reference. The early-startup case
+  also matched on Linux. Cold and cached scans retained the same records.
+* `35031af6` moves screen registration, deferred screenshot requests and
+  transitions into the desktop runtime. Take the pending screen before
+  calling exit or enter. Both callbacks can queue the next request.
+  `b0faad82` moves the logo, flash, dialog and loading layers to Rust.
+  All 59 dialog frames and the corresponding timing records matched.
+* `b17aeca9` opens music stems and effects, starts previews and handles
+  fades in Rust. Open in file order, then mix in the original platform's
+  hash iteration order. A small native ordering adapter still supplies
+  those indices. On Linux all 317,440 samples matched the C++ mix across
+  620 blocks with crossfades, pause, guide tones, effects and separate
+  track levels. Median processing time in one idle run went from 40.4
+  to 6.8 microseconds per block. This measures the mixer only.
+* `22761202` moves artwork dispatch, file reads, PNG decoding and the
+  premultiplied SVG cache to the Rust worker. A damaged entry falls
+  back to rendering and is replaced. JPEG, WebP and SVG still use the
+  desktop codec libraries. The pixel test compares the original RGB
+  padding and RGBA channels. All 367 menu and input frames, 59 dialog
+  frames and 59 stereo frames matched after this change.
+* `b8080ac9` drives song startup through short borrows of the live stage.
+  Progress can dispatch input. Keep input blocked until the last progress
+  update. Choose the countdown after loading the full chart. Report
+  broken tracks even when the song is being abandoned. The desktop test
+  simulates a camera error, chart failure and a subsequent successful
+  start with instrument tracks.
+* `a73b0c9e` positions the stage labels and progress bar and reuses the
+  clock and song title buffers. The status timer advances only when
+  its prompt is visible. The 441 singing, microphone and device frames
+  matched after startup and again after the label changes.
+* `06260e63` executes shortcuts and reloads in Rust. Apply changes before
+  displaying their resulting value. A camera failure leaves its option
+  unchanged. Releasing a key cancels the duet timeout without executing
+  the shortcut again. Reload waits 500 ms before seeking back to the
+  previous position. Restart leaves the new countdown alone.
+* Through `06260e63`, 225 Linux desktop tests passed. The local Rust
+  suites passed 470 tests each on stable, 1.88 and release, plus 464
+  under Wine. Clippy passed with warnings denied. The C++ sanitizer
+  build passed 224 desktop tests and a playback, seek and reload run.
+  The macOS universal Rust archive matched both individual architectures.
+  Native Windows and macOS hardware runs remain outstanding.
+* The Windows 11 x64 desktop build of `06260e63` passed 224 tests
+  under Wine. Launch checks covered both log files locked, ordinary
+  rotation and Unicode song paths. All 725 portable files matched
+  staging. The Windows reader delivered 6,309 frames from video.avi
+  and 3,903 from video2.avi. Neither clip is in the package.
+  With no parallel builds, both instrumented Wine runs showed all 75
+  consecutive pictures in the three-second preview sample and all 150
+  in gameplay seconds 1–7. Forward and backward seeks resumed playback.
