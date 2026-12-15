@@ -14,6 +14,10 @@ use crate::input::ffi::DevType;
 use ffi::{Menu, Participation, Popup};
 pub use tracks::{Tracks, level_name, tracks};
 
+fn band_settings(registry: &crate::settings::Registry) -> Result<ffi::Settings, String> {
+    registry.band_settings()
+}
+
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
 pub mod ffi {
@@ -26,6 +30,8 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         #[namespace = ""]
         type Texture = crate::graph::ffi::Texture;
         #[namespace = ""]
@@ -363,9 +369,19 @@ pub mod ffi {
         fn rejoin(self: &mut BandSession);
         fn displayed_score(self: &BandSession) -> u32;
         fn panel() -> Panel;
-        fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
-        fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
-        fn refresh(self: &mut Panel, track: String, level: String, lefty: String);
+        fn setup_join(
+            self: &mut Panel,
+            painter: &Painter,
+            tracks: &Tracks,
+            level: i32,
+        ) -> Result<bool>;
+        fn setup_pause(self: &mut Panel, painter: &Painter, report: bool) -> Result<()>;
+        fn refresh_join(
+            self: &mut Panel,
+            painter: &Painter,
+            tracks: &Tracks,
+            level: i32,
+        ) -> Result<()>;
         fn adjust(self: &mut Tracks, panel: &Panel, current: i32) -> Change;
 
         #[derive(ExternType)]
@@ -379,7 +395,7 @@ pub mod ffi {
         fn levels(self: &Tracks) -> &[i32];
         fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
-        fn level_name(device: DevType, level: i32) -> &'static str;
+        fn band_settings(registry: &Registry) -> Result<Settings>;
         fn participate(time: f64) -> Participation;
         fn dead(self: &Participation) -> bool;
         fn joining(self: &Participation, time: f64) -> bool;

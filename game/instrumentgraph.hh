@@ -37,9 +37,7 @@ public:
 	// Interface functions
 	virtual void draw(double time) override = 0;
 	virtual void engine() override = 0;
-	std::string getTrack() const;
-	std::string getDifficultyString() const;
-	rust::String trackLabel() const override { return getTrack(); }
+	rust::String trackLabel() const override;
 	rust::String modeTitle() const override;
 	void changeTrack(int dir = 1);
 	void changeDifficulty(int dir = 1);
@@ -81,7 +79,6 @@ public:
 	void setTrack(std::string const& name);
 	bool selectDifficulty(instrument::Search search, int delta = 0);
 	void setupJoinMenu();
-	std::string leftyComment() const;
 	void updateJoinMenu() override;
 	void activate(rust::Str screen) override;
 	instrument::Change adjustment() override;

@@ -22,12 +22,8 @@ InstrumentGraph::InstrumentGraph(Game &game, devices::Session& audio, Song const
 
 InstrumentGraph::~InstrumentGraph() = default;  // For destruction of unique_ptrs (only forward-declared in header)
 
-std::string InstrumentGraph::getTrack() const {
+rust::String InstrumentGraph::trackLabel() const {
 	return _(std::string(m_tracks->current()));
-}
-
-std::string InstrumentGraph::getDifficultyString() const {
-	return _(std::string(instrument::level_name(getGraphType(), currentLevel())));
 }
 
 rust::String InstrumentGraph::modeTitle() const {
@@ -53,23 +49,21 @@ void InstrumentGraph::changeDifficulty(int dir) {
 	selectDifficulty(instrument::Search::Step, dir);
 }
 
-std::string InstrumentGraph::leftyComment() const {
-	if (getGraphType() == input::DevType::DANCEPAD) return {};
-	return _("Toggle lefty-mode") + "\n (" + (m_menu.lefty ? _("ON") : _("OFF")) + ")";
-}
+#if 0 // Translation keys selected by the Rust instrument menus.
+_("Ready!") _("Start performing!") _("Select track") _("Select difficulty")
+_("Lefty-mode") _("Toggle lefty-mode") _("ON") _("OFF")
+_("Quit") _("Exit to song browser") _("Resume") _("Back to performing!")
+_("Save for a bug report") _("Save this game so that it\ncan be attached to a bug report")
+_("Rejoin") _("Change selections") _("Restart") _("Start the song\nfrom the beginning")
+#endif
 
 void InstrumentGraph::setupJoinMenu() {
-	if (!m_menu.join(*m_tracks, currentLevel(), {
-		{_("Ready!"), _("Start performing!")},
-		{getTrack(), _("Select track")},
-		{getDifficultyString(), _("Select difficulty")},
-		{_("Lefty-mode"), leftyComment()},
-		{_("Quit"), _("Exit to song browser")}
-	})) throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
+	if (!m_menu.setup_join(TextRenderer{}, *m_tracks, currentLevel()))
+		throw std::runtime_error("No difficulty levels found for track " + std::string(m_tracks->current()));
 }
 
 void InstrumentGraph::updateJoinMenu() {
-	m_menu.refresh(getTrack(), getDifficultyString(), leftyComment());
+	m_menu.refresh_join(TextRenderer{}, *m_tracks, currentLevel());
 }
 
 void InstrumentGraph::activate(rust::Str screen) {
@@ -88,13 +82,7 @@ void InstrumentGraph::rejoin() {
 }
 
 void InstrumentGraph::setupPauseMenu() {
-	m_menu.pause(canSaveReport(), {
-		{_("Resume"), _("Back to performing!")},
-		{_("Save for a bug report"), _("Save this game so that it\ncan be attached to a bug report")},
-		{_("Rejoin"), _("Change selections")},
-		{_("Restart"), _("Start the song\nfrom the beginning")},
-		{_("Quit"), _("Exit to song browser")}
-	});
+	m_menu.setup_pause(TextRenderer{}, canSaveReport());
 }
 
 void InstrumentGraph::doUpdates() {

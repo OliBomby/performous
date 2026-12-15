@@ -62,18 +62,6 @@ GuitarGraph::GuitarGraph(Game &game, devices::Session& audio, Song const& song, 
 	finalizeTrackChange();
 }
 
-namespace {
-	instrument::Settings readSettings() {
-		return {config["game/instrument_miss_penalty"].b(), {
-			config["audio/miss_volume_kids"].ui(),
-			config["audio/miss_volume_easy"].ui(),
-			config["audio/miss_volume_medium"].ui(),
-			config["audio/miss_volume_hard"].ui(),
-			config["audio/miss_volume_expert"].ui()
-		}};
-	}
-}
-
 void GuitarGraph::finalizeTrackChange() {
 	auto search = m_neck->has_skin() ? instrument::Search::Keep : instrument::Search::Initial;
 	if (!selectDifficulty(search))
@@ -109,7 +97,7 @@ void GuitarGraph::engine() {
 	double time = m_audio.output().position();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	double const notesBegin = m_session->start_frame(time, readSettings());
+	double const notesBegin = m_session->start_frame(time, instrument::band_settings(*config.live));
 	handleCountdown(time, notesBegin);
 	BandSignals signals(m_audio);
 	auto batch = m_session->events(m_dev, m_ui.player, m_menu, *m_tracks, *m_overlay, signals);
@@ -125,7 +113,7 @@ void GuitarGraph::engine() {
 void GuitarGraph::saveReport() {
 	recording::Options options{};
 	options.instrument = m_drums ? recording::Instrument::Drums : recording::Instrument::Guitar;
-	options.settings = readSettings();
+	options.settings = instrument::band_settings(*config.live);
 	options.lefty = m_menu.lefty;
 	options.pro = m_session->game().pro_mode();
 	options.bre = m_song.has_bre;

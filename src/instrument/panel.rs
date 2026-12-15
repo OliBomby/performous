@@ -8,6 +8,13 @@ use crate::{
 use crate::{input::ffi::DevType, menu, settings::step_option, textures::layout};
 use std::pin::Pin;
 
+fn translated(painter: &Painter, name: &str, comment: &str) -> Result<Caption, cxx::Exception> {
+    Ok(Caption {
+        name: painter.translate(name)?,
+        comment: painter.translate(comment)?,
+    })
+}
+
 pub fn panel() -> Panel {
     Panel {
         nav: menu::state(),
@@ -208,6 +215,70 @@ impl Panel {
         self.rows.clear();
         // Rebuilding a panel preserves whether the player has it open.
         self.nav.reset();
+    }
+
+    fn lefty_comment(&self, painter: &Painter, tracks: &Tracks) -> Result<String, cxx::Exception> {
+        if tracks.device() == DevType::DANCEPAD {
+            return Ok(String::new());
+        }
+        let title = painter.translate("Toggle lefty-mode")?;
+        let state = painter.translate(if self.lefty { "ON" } else { "OFF" })?;
+        Ok(format!("{title}\n ({state})"))
+    }
+
+    pub fn setup_join(
+        &mut self,
+        painter: &Painter,
+        tracks: &Tracks,
+        level: i32,
+    ) -> Result<bool, cxx::Exception> {
+        let caption = |name, comment| translated(painter, name, comment);
+        let labels = JoinLabels {
+            ready: caption("Ready!", "Start performing!")?,
+            track: caption(tracks.current(), "Select track")?,
+            level: caption(
+                super::level_name(tracks.device(), level),
+                "Select difficulty",
+            )?,
+            lefty: Caption {
+                name: painter.translate("Lefty-mode")?,
+                comment: self.lefty_comment(painter, tracks)?,
+            },
+            quit: caption("Quit", "Exit to song browser")?,
+        };
+        Ok(self.join(tracks, level, labels))
+    }
+
+    pub fn refresh_join(
+        &mut self,
+        painter: &Painter,
+        tracks: &Tracks,
+        level: i32,
+    ) -> Result<(), cxx::Exception> {
+        self.refresh(
+            painter.translate(tracks.current())?,
+            painter.translate(super::level_name(tracks.device(), level))?,
+            self.lefty_comment(painter, tracks)?,
+        );
+        Ok(())
+    }
+
+    pub fn setup_pause(&mut self, painter: &Painter, report: bool) -> Result<(), cxx::Exception> {
+        let caption = |name, comment| translated(painter, name, comment);
+        self.pause(
+            report,
+            PauseLabels {
+                resume: caption("Resume", "Back to performing!")?,
+                report: caption(
+                    "Save for a bug report",
+                    "Save this game so that it\ncan be attached to a bug report",
+                )?,
+                rejoin: caption("Rejoin", "Change selections")?,
+                restart: caption("Restart", "Start the song\nfrom the beginning")?,
+                quit: caption("Quit", "Exit to song browser")?,
+            },
+        );
+        Ok(())
     }
 
     pub fn join(&mut self, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool {

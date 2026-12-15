@@ -52,6 +52,27 @@ impl Registry {
         access(&self.setting(key))
     }
 
+    pub(crate) fn band_settings(&self) -> Result<crate::guitar::ffi::Settings, String> {
+        let items = self.items.read().unwrap_or_else(|e| e.into_inner());
+        let fallback = std::cell::OnceCell::new();
+        let read = |key: &str| {
+            items
+                .get(key)
+                .map(|p| &**p)
+                .unwrap_or_else(|| fallback.get_or_init(Item::default))
+        };
+        Ok(crate::guitar::ffi::Settings {
+            miss_penalty: read("game/instrument_miss_penalty").flag()?,
+            miss_volume_percent: [
+                read("audio/miss_volume_kids").count()?.into(),
+                read("audio/miss_volume_easy").count()?.into(),
+                read("audio/miss_volume_medium").count()?.into(),
+                read("audio/miss_volume_hard").count()?.into(),
+                read("audio/miss_volume_expert").count()?.into(),
+            ],
+        })
+    }
+
     /// Sample all four instrument switches when the keyboard is idle.
     /// No handles need to outlive this read or be cloned for each key.
     pub(crate) fn keyboard_modes(&self) -> Result<crate::input::ffi::Modes, String> {
@@ -145,6 +166,48 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn band_settings_follow_difficulty_order_and_live_penalty() {
+        let mut config = Registry::default();
+        assert!(config.band_settings().is_err());
+        let keys = [
+            ("hard", 93),
+            ("easy", 30),
+            ("medium", 41),
+            ("kids", 8),
+            ("expert", 72),
+        ];
+        for penalty in [true, false] {
+            config.install(DocumentData {
+                items: keys
+                    .iter()
+                    .map(|(name, value)| Entry {
+                        name: format!("audio/miss_volume_{name}"),
+                        kind: "uint".into(),
+                        current: Value {
+                            numeric: f64::from(*value),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .chain([Entry {
+                        name: "game/instrument_miss_penalty".into(),
+                        kind: "bool".into(),
+                        current: Value {
+                            numeric: f64::from(penalty),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }])
+                    .collect(),
+                ..Default::default()
+            });
+            let settings = config.band_settings().unwrap();
+            assert_eq!(settings.miss_penalty, penalty);
+            assert_eq!(settings.miss_volume_percent, [8, 30, 41, 93, 72]);
+        }
+    }
 
     #[test]
     fn keyboard_modes_follow_each_instrument_and_validate_the_settings() {
