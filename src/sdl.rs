@@ -1,7 +1,7 @@
 //! SDL and its window belong to the display thread. Drop the OpenGL context
 //! before the native window, then release the subsystem references.
 mod events;
-use crate::display::ffi::{Extent, Viewports, WindowState};
+use crate::display::ffi::{Viewports, WindowState};
 use crate::logging::{
     ffi::{Level, System as Log},
     record,
@@ -26,8 +26,6 @@ mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
-        #[namespace = "display"]
-        type Extent = crate::display::ffi::Extent;
         #[namespace = "display"]
         type Viewports = crate::display::ffi::Viewports;
         include!("performous-core/src/cli.rs.h");
@@ -68,7 +66,7 @@ mod ffi {
         fn fullscreen(self: &System) -> bool;
         fn ready(self: &System) -> bool;
         fn swap(self: &System);
-        fn viewports(self: &System, canvas: Extent, split: bool) -> Viewports;
+        fn viewports(self: &System, split: bool) -> Viewports;
         fn screenshot(self: &System, surface: &Surface) -> Result<()>;
     }
 }
@@ -129,7 +127,7 @@ impl System {
                 .build(enabled, surface.uniform_blocks(), assets, theme.enum_name())?;
         // Compute the loading viewport here. The native GL calls must not
         // borrow this System again while a shader reset is in progress.
-        let views = self.viewports(surface.canvas(), false);
+        let views = self.viewports(false);
         surface.initialize_view(&views, handles.color)?;
         Ok(())
     }
@@ -163,9 +161,9 @@ impl System {
         (size.0 as i32, size.1 as i32)
     }
 
-    fn viewports(&self, canvas: Extent, split: bool) -> Viewports {
+    fn viewports(&self, split: bool) -> Viewports {
         let (width, height) = self.native_size();
-        crate::display::viewports(width, height, canvas, split)
+        crate::display::select_viewports(width, height, split)
     }
 
     fn screenshot(&self, surface: &ffi::Surface) -> Result<(), Box<dyn std::error::Error>> {

@@ -19,7 +19,6 @@ namespace display {
 	// binding until both eyes have been drawn or drawing unwinds.
 	struct RenderTarget {
 		virtual ~RenderTarget() = default;
-		virtual float screen_height() const noexcept = 0;
 		virtual Transforms& layers() noexcept = 0;
 		virtual void sync_layers(bool colorOnly) noexcept = 0;
 		virtual void release_texture() noexcept = 0;
@@ -28,7 +27,7 @@ namespace display {
 		virtual void direct(bool split) = 0;
 		virtual void draw_screen() = 0;
 		virtual void draw_banners(desktop::Layer layer) = 0;
-		virtual Extent bind_buffer() = 0;
+		virtual Extent bind_buffer(Extent size) = 0;
 		virtual void render_buffer(Extent eye) = 0;
 		virtual void unbind_buffer() noexcept = 0;
 		virtual Extent composite() = 0;
@@ -47,10 +46,9 @@ namespace display {
 		virtual std::int32_t gl_version() const noexcept = 0;
 		virtual void init_buffers(VertexLayout const&) const = 0;
 		virtual Uniforms const& uniform_blocks() const noexcept = 0;
-		virtual Extent canvas() const noexcept = 0;
 		virtual void initialize_view(Viewports const&, std::uint32_t program) const = 0;
 		virtual rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const = 0;
 		virtual void read_rgb(images::Screenshot& frame) const noexcept = 0;
-		virtual void set_canvas(Extent extent) const = 0;
+		virtual void resize_buffer(Extent size) const = 0;
 	};
 }

@@ -20,8 +20,6 @@ GLuint Window::m_vao = 0;
 GLuint Window::m_vbo = 0;
 
 namespace {
-	float s_width;
-	float s_height;
 
 	// Check the SDL2 constants used in display::context and window_placement.
 	static_assert(SDL_GL_ACCELERATED_VISUAL == 15 && SDL_GL_CONTEXT_MAJOR_VERSION == 17 && SDL_GL_CONTEXT_MINOR_VERSION == 18);
@@ -35,9 +33,6 @@ namespace {
 	static_assert(GL_VENDOR == 0x1f00 && GL_RENDERER == 0x1f01 && GL_VERSION == 0x1f02);
 
 }
-
-float screenW() { return s_width; }
-float screenH() { return s_height; }
 
 Window::Window(): m_system(desktop_sdl::initialize(shaderDriver())) {}
 
@@ -78,7 +73,6 @@ struct Window::Backend final: display::Surface {
 		}
 	}
 	display::Uniforms const& uniform_blocks() const noexcept override { return glutil::uniforms(); }
-	display::Extent canvas() const noexcept override { return {s_width, s_height}; }
 	void initialize_view(display::Viewports const& views, std::uint32_t program) const override {
 		owner.updateTransforms();
 		owner.clearLyricHighlight();
@@ -94,10 +88,8 @@ struct Window::Backend final: display::Surface {
 		auto size = frame.size();
 		glReadPixels(0, 0, size.width, size.height, GL_RGB, GL_UNSIGNED_BYTE, frame.pixels().data());
 	}
-	void set_canvas(display::Extent canvas) const override {
-		s_width = canvas.width;
-		s_height = canvas.height;
-		if (owner.m_fbo) owner.m_fbo->resize(owner, canvas.stereo_buffer());
+	void resize_buffer(display::Extent size) const override {
+		if (owner.m_fbo) owner.m_fbo->resize(owner, size);
 	}
 };
 
@@ -169,7 +161,6 @@ struct Window::Painter final: display::RenderTarget {
 	Painter(Window& w, Game& g, glutil::GLErrorChecker& e):
 	  window(w), game(g), glerror(e) {}
 
-	float screen_height() const noexcept override { return virtH(); }
 	display::Transforms& layers() noexcept override { return window.m_transforms; }
 	void sync_layers(bool colorOnly) noexcept override {
 		if (colorOnly) window.updateColor();
@@ -189,10 +180,9 @@ struct Window::Painter final: display::RenderTarget {
 	void draw_screen() override { game.getCurrentScreen()->draw(); }
 	void draw_banners(desktop::Layer layer) override { game.banners().draw(TextRenderer{}, window, layer); }
 
-	display::Extent bind_buffer() override {
+	display::Extent bind_buffer(display::Extent size) override {
 		glerror.check("FBO");
 		if (!window.m_fbo) {
-			auto size = display::Extent{s_width, s_height}.stereo_buffer();
 			window.m_fbo = std::make_unique<FBO>(window, size);
 		}
 		window.m_fbo->bind();
@@ -239,7 +229,7 @@ void Window::render(Game& game, desktop::Layer layer) {
 }
 
 void Window::view(bool split) {
-	applyView(m_system->viewports({s_width, s_height}, split), split, m_handles.color);
+	applyView(m_system->viewports(split), split, m_handles.color);
 }
 
 void Window::applyView(display::Viewports const& views, bool split, GLuint program) {
@@ -253,8 +243,6 @@ void Window::applyView(display::Viewports const& views, bool split, GLuint progr
 	if (GL_EXT_framebuffer_sRGB) glEnable(GL_FRAMEBUFFER_SRGB);
 	glerror.check("setup");
 	bindShader(program);
-	s_width = views.canvas.width;
-	s_height = views.canvas.height;
 	if (!split) {
 		glViewport(static_cast<GLint>(views.x), static_cast<GLint>(views.y),
 			static_cast<GLint>(views.eye.width), static_cast<GLint>(views.eye.height));

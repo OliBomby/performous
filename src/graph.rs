@@ -240,7 +240,6 @@ pub mod ffi {
             levels: u8,
         ) -> Result<()>;
         fn ensure_levels(self: &Painter, image: &SharedPtr<Texture>, levels: u8) -> Result<()>;
-        fn screen_width(self: &Painter) -> f32;
         fn settings(self: &Painter) -> &Registry;
         fn pixel_width(self: &Painter, image: &Texture) -> f32;
         fn empty_image(self: &Painter, image: &Texture) -> bool;
@@ -280,7 +279,6 @@ pub mod ffi {
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;
         fn title_case(self: &Painter, key: &str) -> Result<String>;
-        fn screen_height(self: &Painter) -> f32;
         fn text_layout(self: &Painter) -> Result<UniquePtr<TextLayout>>;
         fn upload_text(self: &Painter, bitmap: &Raster) -> Result<SharedPtr<Texture>>;
         // Pango copies the family, text and stops. Cairo releases its surface

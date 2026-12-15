@@ -2,6 +2,9 @@
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
 mod context;
 mod render;
+pub(crate) use render::canvas;
+#[cfg(feature = "desktop-sdl")]
+pub(crate) use render::select_viewports;
 #[cfg(any(feature = "desktop-sdl", test))]
 mod surface;
 pub use context::{composite_eye, context, window_placement};
@@ -50,7 +53,6 @@ pub mod ffi {
         type RenderTarget;
         // Only borrow the stack for one push or pop. A draw callback may
         // render another frame on the same window and transform stack.
-        fn screen_height(self: &RenderTarget) -> f32;
         fn layers(self: Pin<&mut RenderTarget>) -> &mut Transforms;
         fn sync_layers(self: Pin<&mut RenderTarget>, color_only: bool);
         fn release_texture(self: Pin<&mut RenderTarget>);
@@ -59,7 +61,7 @@ pub mod ffi {
         fn direct(self: Pin<&mut RenderTarget>, split: bool) -> Result<()>;
         fn draw_screen(self: Pin<&mut RenderTarget>) -> Result<()>;
         fn draw_banners(self: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<()>;
-        fn bind_buffer(self: Pin<&mut RenderTarget>) -> Result<Extent>;
+        fn bind_buffer(self: Pin<&mut RenderTarget>, size: Extent) -> Result<Extent>;
         fn render_buffer(self: Pin<&mut RenderTarget>, eye: Extent) -> Result<()>;
         fn unbind_buffer(self: Pin<&mut RenderTarget>);
         fn composite(self: Pin<&mut RenderTarget>) -> Result<Extent>;
@@ -74,11 +76,10 @@ pub mod ffi {
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface, layout: &VertexLayout) -> Result<()>;
         fn uniform_blocks(self: &Surface) -> &Uniforms;
-        fn canvas(self: &Surface) -> Extent;
         fn initialize_view(self: &Surface, views: &Viewports, program: u32) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
         fn read_rgb(self: &Surface, frame: &mut Screenshot);
-        fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
+        fn resize_buffer(self: &Surface, extent: Extent) -> Result<()>;
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -231,7 +232,6 @@ pub mod ffi {
         fn transforms() -> Transforms;
         fn uniforms(alignment: u32) -> Uniforms;
         fn stereo_params(separation: f32) -> StereoParams;
-        fn stereo_buffer(self: &Extent) -> Extent;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn report_gl(action: Diagnostic, label: &str, error: u32);
         fn render(

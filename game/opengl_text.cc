@@ -37,7 +37,6 @@ void TextRenderer::upload_image(std::shared_ptr<Texture> const& image, textures:
 void TextRenderer::ensure_levels(std::shared_ptr<Texture> const& image, std::uint8_t levels) const {
 	image->ensureLevels(levels);
 }
-float TextRenderer::screen_width() const noexcept { return screenW(); }
 settings::Registry const& TextRenderer::settings() const noexcept { return *config.live; }
 float TextRenderer::pixel_width(Texture const& image) const noexcept { return image.width(); }
 bool TextRenderer::empty_image(Texture const& image) const noexcept { return image.empty(); }
@@ -94,7 +93,6 @@ void TextRenderer::sprites(Window& window, Texture const& texture, rust::Slice<d
 	if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
 }
 
-
 display::Transforms& TextRenderer::layers(Window& window) const noexcept { return window.m_transforms; }
 void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {
 	if (colorOnly) window.updateColor();
@@ -102,5 +100,3 @@ void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {
 }
 rust::String TextRenderer::title_case(rust::Str key) const { return UnicodeUtil::toTitle(std::string(key)); }
 rust::String TextRenderer::translate(rust::Str key) const { return _(std::string(key)); }
-
-float TextRenderer::screen_height() const noexcept { return virtH(); }

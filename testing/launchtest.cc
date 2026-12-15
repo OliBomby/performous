@@ -551,7 +551,6 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		unsigned released = 0;
 		bool bound = false;
 		bool failBuffer = false;
-		float screen_height() const noexcept override { return 0.75f; }
 		display::Transforms& layers() noexcept override { return stack; }
 		void sync_layers(bool) noexcept override {}
 		void release_texture() noexcept override {
@@ -569,10 +568,10 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		void draw_banners(desktop::Layer layer) override {
 			steps.emplace_back(layer == desktop::Layer::Loading ? "loading" : "banners");
 		}
-		display::Extent bind_buffer() override {
+		display::Extent bind_buffer(display::Extent) override {
 			EXPECT_FALSE(bound);
 			bound = true;
-			return display::Extent{800, 600}.stereo_buffer();
+			return display::Extent{800, 1200};
 		}
 		void unbind_buffer() noexcept override {
 			EXPECT_TRUE(bound);

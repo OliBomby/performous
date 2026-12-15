@@ -44,7 +44,6 @@ namespace notegraph {
 		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;
 		virtual void upload_image(std::shared_ptr<Texture> const&, textures::Raster const&, std::uint8_t) const = 0;
 		virtual void ensure_levels(std::shared_ptr<Texture> const&, std::uint8_t) const = 0;
-		virtual float screen_width() const noexcept = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual float pixel_width(Texture const&) const noexcept = 0;
 		virtual bool empty_image(Texture const&) const noexcept = 0;
@@ -60,7 +59,6 @@ namespace notegraph {
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual rust::String title_case(rust::Str) const = 0;
-		virtual float screen_height() const noexcept = 0;
 		virtual void lyric_colors(Window&, display::LyricColors const&) const noexcept = 0;
 		virtual std::unique_ptr<TextLayout> text_layout() const = 0;
 		virtual std::shared_ptr<Texture> upload_text(textures::Raster const&) const = 0;

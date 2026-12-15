@@ -11,10 +11,6 @@ namespace desktop { enum class Layer: std::uint8_t; }
 class FBO;
 class Game;
 
-float screenW();
-float screenH();
-static inline float virtH() { return float(screenH()) / screenW(); }
-
 /// handles the window
 class Window {
 

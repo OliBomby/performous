@@ -255,7 +255,8 @@ impl crate::sdl::System {
         let (nw, nh) = self.native_size();
         let canvas = drawable(nw, nh);
         log(Level::Info, dimensions((width, height), (nw, nh), canvas));
-        surface.set_canvas(canvas)?;
+        super::render::set_canvas(canvas);
+        surface.resize_buffer(canvas.stereo_buffer())?;
         Ok(())
     }
 }

@@ -76,7 +76,7 @@ pub fn render(
     thread_local! {
         static WARNED: Cell<bool> = const { Cell::new(false) };
     }
-    let projection = super::projection(target.screen_height(), 0., 0., 1.);
+    let projection = super::projection(canvas().virtual_height(), 0., 0., 1.);
     let mut frame = Scope::push(target, Layer::Frustum, &projection);
     let mut target = frame.target.as_mut();
     // A loading callback can draw another frame. Publish the warning
@@ -99,7 +99,7 @@ pub fn render(
         target.as_mut().direct(pass.enabled)?;
         return draw_scene(target, layer);
     }
-    let mut eye = target.as_mut().bind_buffer()?;
+    let mut eye = target.as_mut().bind_buffer(canvas().stereo_buffer())?;
     frame.binding = Binding::Framebuffer;
     eye.height *= 0.5;
     target.as_mut().render_buffer(eye)?;
@@ -177,4 +177,51 @@ fn disabling_unsupported_stereo_updates_the_saved_flag_once() {
     assert!(!check_stereo(&mut option, || false).unwrap());
     assert!(!option.flag().unwrap());
     assert!(!check_stereo(&mut option, || panic!("disabled stereo queried the driver")).unwrap());
+}
+
+// The active GL context and its nested loading frames share one canvas on
+// the render thread. Copy the extent so a draw never holds a borrow across
+// a screen callback, resize or shader reset.
+thread_local! {
+    static CANVAS: Cell<Extent> = const { Cell::new(Extent { width: 0., height: 0. }) };
+}
+
+pub(crate) fn canvas() -> Extent {
+    CANVAS.get()
+}
+
+#[cfg(any(feature = "desktop-sdl", test))]
+pub(super) fn set_canvas(extent: Extent) {
+    CANVAS.set(extent);
+}
+
+#[cfg(any(feature = "desktop-sdl", test))]
+pub(crate) fn select_viewports(width: i32, height: i32, split: bool) -> super::Viewports {
+    let views = super::viewports(width, height, canvas(), split);
+    set_canvas(views.canvas);
+    views
+}
+
+impl Extent {
+    pub(crate) fn virtual_height(self) -> f32 {
+        self.height / self.width
+    }
+}
+
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+    #[test]
+    fn frame_packing_changes_the_active_canvas_until_resize() {
+        set_canvas(super::super::drawable(1280, 1470));
+        let packed = select_viewports(1280, 1470, true);
+        assert_eq!(canvas(), packed.eye);
+        assert_eq!(canvas().virtual_height(), 720. / 1280.);
+        assert_eq!(select_viewports(1280, 1470, false).eye, packed.eye);
+        set_canvas(super::super::drawable(800, 600));
+        let split = select_viewports(800, 600, true);
+        assert_eq!(split.eye.height, 300.);
+        assert_eq!(canvas().virtual_height(), 0.75);
+        assert_eq!(canvas().stereo_buffer().height, 1200.);
+    }
 }

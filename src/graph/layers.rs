@@ -20,6 +20,14 @@ impl Drop for Scope<'_> {
 }
 
 impl Painter {
+    pub(crate) fn screen_width(&self) -> f32 {
+        crate::display::canvas().width
+    }
+
+    pub(crate) fn screen_height(&self) -> f32 {
+        crate::display::canvas().virtual_height()
+    }
+
     // A placed sprite also updates its saved rectangle. Drawing a label or
     // transient image at a supplied rectangle leaves that state untouched.
     pub(crate) fn place_image(
