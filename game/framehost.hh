@@ -6,14 +6,13 @@
 
 class Screen;
 
-namespace input { struct Action; }
+namespace input { struct Action; struct Router; struct Modes; }
 namespace playback { struct Output; }
 
 namespace desktop {
 	struct Desktop;
 	struct PlatformInput;
 	struct ScreenInput;
-	struct Navigation;
 	struct Volume;
 	enum class ScreenKind: std::uint8_t;
 	enum class LoadStep: std::uint8_t;
@@ -43,7 +42,8 @@ namespace desktop {
 		virtual PlatformInput poll_input(bool keys_only) = 0;
 		virtual void forward(ScreenInput const&) = 0;
 		virtual void fullscreen() = 0;
-		virtual Navigation next_action() noexcept = 0;
+		virtual input::Router& router() noexcept = 0;
+		virtual input::Modes keyboard_modes() const = 0;
 		virtual void adjust_volume(Volume) = 0;
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;

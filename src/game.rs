@@ -20,6 +20,8 @@ pub mod ffi {
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Router = crate::input::Router;
+        #[namespace = "input"]
+        type Modes = crate::input::ffi::Modes;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -40,10 +42,7 @@ pub mod ffi {
         modifiers: u16,
         shortcut: u16,
         text: [u8; 32],
-    }
-    struct Navigation {
-        present: bool,
-        action: Action,
+        time: i64,
     }
     /// The text borrows the current input buffer only during screen dispatch.
     #[derive(Debug)]
@@ -140,7 +139,8 @@ pub mod ffi {
         fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
         fn fullscreen(self: Pin<&mut FrameHost>) -> Result<()>;
-        fn next_action(self: Pin<&mut FrameHost>) -> Navigation;
+        fn router(self: Pin<&mut FrameHost>) -> &mut Router;
+        fn keyboard_modes(self: &FrameHost) -> Result<Modes>;
         fn adjust_volume(self: Pin<&mut FrameHost>, volume: Volume) -> Result<()>;
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;

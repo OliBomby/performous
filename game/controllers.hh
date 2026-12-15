@@ -30,15 +30,12 @@ namespace input {
   		const Controllers& operator=(const Controllers&) = delete;
 		Controllers();
 		~Controllers();
-		/// Return true and a nav event if there are any in queue. Otherwise return false.
-		bool getNav(Action& ev);
 		/// Enable or disable instrument delivery. Queued events are preserved.
 		void enableEvents(bool state);
 		Router& router() { return m_controls->router(); }
 		/// Internally poll for new events. The current time is passed for reference.
 		void process(Time now);
-		/// Push an SDL event for processing. Returns true if the event was taken (recognized and accepted).
-		bool pushEvent(SDL_Event const& sdlEv, Time now);
+		void joystick(JoyEvent event, Time now);
 	private:
 		struct Ports;
 		rust::Box<ControllerState> m_controls;

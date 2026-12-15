@@ -4,9 +4,25 @@ use super::{
     Desktop,
     ffi::{FrameHost, Key, PlatformInput, ScreenInput},
 };
+use crate::input::ffi::KeyPress;
 use std::pin::Pin;
 
 impl PlatformInput {
+    fn key_press(&self) -> Option<KeyPress> {
+        let down = match self.kind {
+            0x300 => true,
+            0x301 => false,
+            _ => return None,
+        };
+        Some(KeyPress {
+            scancode: self.code,
+            down,
+            modifiers: self.modifiers,
+            shortcut: self.shortcut,
+            time: self.time,
+        })
+    }
+
     fn classify<'a>(&'a self, state: &mut Desktop) -> ScreenInput<'a> {
         let text = if self.kind == 0x303 {
             self.text.split(|&b| b == 0).next().unwrap_or_default()
@@ -30,12 +46,25 @@ impl Desktop {
     }
 }
 
-pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), cxx::Exception> {
+pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::error::Error>> {
     let keys_only = host.as_mut().runtime().keys_only();
     loop {
         let raw = host.as_mut().poll_input(keys_only)?;
         if !raw.present {
             break;
+        }
+        if let Some(key) = raw.key_press() {
+            // Only read the preferences at the start of a chord. Releases
+            // reach the keyboard even when a screen ignores key-up events.
+            let modes = if host.as_mut().router().needs_modes() {
+                host.keyboard_modes()?
+            } else {
+                Default::default()
+            };
+            host.as_mut().router().dispatch_key(key, modes)?;
+            if keys_only && !key.down {
+                continue;
+            }
         }
         let input = raw.classify(host.as_mut().runtime());
         match input.action {
@@ -45,20 +74,19 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), cxx::Exception> 
         }
     }
 
-    loop {
-        let next = host.as_mut().next_action();
-        if !next.present {
-            break;
-        }
-        let volume = host.as_mut().runtime().volume(next.action.button);
+    // Drop the queue borrow before calling a screen. A callback can
+    // change the active screen and queue more actions in the same frame.
+    while let Some(action) = host.as_mut().router().pop_action() {
+        let volume = host.as_mut().runtime().volume(action.button);
         if volume.direction != 0 {
             host.as_mut().adjust_volume(volume)?;
         } else {
-            host.as_mut().navigate(&next.action)?;
+            host.as_mut().navigate(&action)?;
         }
     }
 
-    host.resize()
+    host.resize()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -100,4 +128,30 @@ mod tests {
         assert!(key.text.is_empty());
         assert!(state.take_screenshot());
     }
+}
+
+#[test]
+fn the_controller_sees_releases_and_the_platform_timestamp_before_screen_filtering() {
+    let mut event = PlatformInput {
+        present: true,
+        kind: 0x300,
+        code: 81,
+        modifiers: 0x40,
+        shortcut: 0x40,
+        time: 23_000_001,
+        ..Default::default()
+    };
+    let mut router = crate::input::router();
+    for kind in [0x300, 0x300, 0x301] {
+        event.kind = kind;
+        let key = event.key_press().unwrap();
+        assert_eq!(key.down, kind == 0x300);
+        router.dispatch_key(key, Default::default()).unwrap();
+    }
+    let nav = router.pop_action().unwrap();
+    assert_eq!(nav.button, crate::input::ffi::NavButton::VOLUME_DOWN);
+    assert_eq!(nav.time, event.time);
+    assert!(router.pop_action().is_none());
+    event.kind = 0x303;
+    assert!(event.key_press().is_none());
 }

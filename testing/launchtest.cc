@@ -12,7 +12,7 @@ namespace {
 		std::vector<std::string>& calls;
 		rust::Box<desktop::Desktop> state = desktop::desktop();
 		unsigned inputIndex = 0;
-		unsigned actionIndex = 0;
+		rust::Box<input::Router> controls = input::empty_router();
 		unsigned count = 0;
 		unsigned frames = 0;
 	public:
@@ -50,26 +50,28 @@ namespace {
 		desktop::Desktop& runtime() noexcept override { return *state; }
 		desktop::PlatformInput poll_input(bool) override {
 			switch (inputIndex++) {
-				case 0: return {true, 0x300, 68, 0, 0, {}};
-				case 1: return {true, 0x300, 70, 0, 0, {}};
-				case 2: return {true, 0x303, 0, 0, 0, {'o', 'k'}};
+				case 0: return {true, 0x300, 68, 0, 0x40, {}, 123};
+				case 1: return {true, 0x301, 68, 0, 0x40, {}, 123};
+				case 2: return {true, 0x300, 70, 0, 0x40, {}, 123};
+				case 3: return {true, 0x301, 70, 0, 0x40, {}, 123};
+				case 4: return {true, 0x303, 0, 0, 0, {'o', 'k'}, 123};
+				case 5: return {true, 0x300, 81, 0x40, 0x40, {}, 123};
+				case 6: return {true, 0x301, 81, 0, 0x40, {}, 123};
+				case 7: return {true, 0x300, 40, 0, 0x40, {}, 123};
 				default: return {};
 			}
 		}
 		void forward(desktop::ScreenInput const& event) override {
-			calls.emplace_back(event.text.begin(), event.text.end());
+			if (event.typed) calls.emplace_back(event.text.begin(), event.text.end());
 		}
 		void fullscreen() override { calls.emplace_back("fullscreen"); }
-		desktop::Navigation next_action() noexcept override {
-			desktop::Navigation next{};
-			next.present = actionIndex < 2;
-			next.action.button = actionIndex++ == 0 ? input::NavButton::VOLUME_DOWN : input::NavButton::START;
-			return next;
-		}
+		input::Router& router() noexcept override { return *controls; }
+		input::Modes keyboard_modes() const override { return {}; }
 		void adjust_volume(desktop::Volume volume) override {
 			calls.emplace_back(std::string(volume.music ? "music " : "preview ") + std::to_string(volume.direction));
 		}
 		void navigate(input::Action const& action) override {
+			EXPECT_EQ(action.time, 123);
 			calls.emplace_back(action.button == input::NavButton::START ? "start" : "other");
 		}
 		void resize() override { calls.emplace_back("resize"); }

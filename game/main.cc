@@ -174,21 +174,23 @@ public:
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
 
 	desktop::PlatformInput poll_input(bool keysOnly) override {
-		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_TEXTINPUT == 0x303);
+		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_KEYUP == 0x301 && SDL_TEXTINPUT == 0x303);
 		static_assert(SDL_SCANCODE_BACKSPACE == 42 && KMOD_ALT == 0x300 && KMOD_SHIFT == 3);
 		SDL_Event event;
-		do {
+		while (true) {
 			if (SDL_PollEvent(&event) != 1) return {};
-			if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP ||
-				(event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP))
-				gm.controllers.pushEvent(event, eventTime);
+			if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) break;
+			if (event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP)
+				gm.controllers.joystick(input::joystickEvent(event), eventTime);
 			if (event.type == SDL_WINDOWEVENT)
 				window.event(event.window.event, event.window.data1, event.window.data2);
-		} while (keysOnly && event.type != SDL_KEYDOWN && event.type != SDL_QUIT);
+			if (!keysOnly || event.type == SDL_QUIT) break;
+		}
 		desktop::PlatformInput input{};
 		input.present = true;
 		input.kind = event.type;
-		if (event.type == SDL_KEYDOWN) {
+		if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+			input.time = std::chrono::duration_cast<std::chrono::nanoseconds>(eventTime.time_since_epoch()).count();
 			input.code = event.key.keysym.scancode;
 			input.modifiers = event.key.keysym.mod;
 			input.shortcut = Platform::defaults().modifier;
@@ -205,10 +207,10 @@ public:
 		auto& enabled = config["graphic/fullscreen"].b();
 		enabled = !enabled;
 	}
-	desktop::Navigation next_action() noexcept override {
-		desktop::Navigation next{};
-		next.present = gm.controllers.getNav(next.action);
-		return next;
+	input::Router& router() noexcept override { return gm.controllers.router(); }
+	input::Modes keyboard_modes() const override {
+		return {true, config["game/keyboard_guitar"].b(), config["game/keyboard_keytar"].b(),
+			config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
 	}
 	void adjust_volume(desktop::Volume volume) override {
 		auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];

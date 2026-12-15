@@ -238,9 +238,6 @@ pub mod ffi {
             now: i64,
             host: &ControllerHost,
         ) -> Result<bool>;
-        fn needs_modes(self: &Router) -> bool;
-        fn dispatch_key(self: &mut Router, key: KeyPress, modes: Modes) -> Result<bool>;
-        fn next_action(self: &mut Router, action: &mut Action) -> bool;
         fn enable_devices(self: &mut Router, enabled: bool);
         #[cxx_name = "empty_router"]
         fn router() -> Box<Router>;
@@ -414,8 +411,12 @@ impl Router {
         }
     }
 
+    pub fn pop_action(&mut self) -> Option<Action> {
+        self.actions.pop_front()
+    }
+
     pub fn next_action(&mut self, action: &mut Action) -> bool {
-        let Some(next) = self.actions.pop_front() else {
+        let Some(next) = self.pop_action() else {
             return false;
         };
         *action = next;

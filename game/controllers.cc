@@ -1,11 +1,8 @@
 #include "controllers.hh"
 
 #include "chrono.hh"
-#include "platform.hh"
 #include "xmlreader.hh"
 #include "rust/cxx.h"
-
-#include <SDL_keyboard.h>
 
 #include <stdexcept>
 #include <string>
@@ -42,22 +39,10 @@ namespace input {
 	}
 	Controllers::~Controllers() = default;
 
-	bool Controllers::pushEvent(SDL_Event const& sdlEv, Time t) {
-		if (sdlEv.type == SDL_KEYDOWN || sdlEv.type == SDL_KEYUP) {
-			auto& router = m_controls->router();
-			Modes modes{};
-			if (router.needs_modes()) {
-				modes = {true, config["game/keyboard_guitar"].b(), config["game/keyboard_keytar"].b(),
-					config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
-			}
-			auto const& sym = sdlEv.key.keysym;
-			return router.dispatch_key({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
-				sym.mod, Platform::defaults().modifier, ticks(t)}, modes);
-		}
-		return m_controls->joystick(joystickEvent(sdlEv), ticks(t), *m_ports);
+	void Controllers::joystick(JoyEvent event, Time now) {
+		m_controls->joystick(event, ticks(now), *m_ports);
 	}
 
-	bool Controllers::getNav(Action& ev) { return m_controls->router().next_action(ev); }
 	void Controllers::enableEvents(bool state) { m_controls->router().enable_devices(state); }
 	void Controllers::process(Time now) { m_controls->poll(ticks(now), *m_ports); }
 }

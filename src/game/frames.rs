@@ -171,7 +171,7 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
                 if op == FrameOp::Events
                     && let Err(error) = super::events::pump(host.as_mut())
                 {
-                    host.as_mut().frame_error(error.what());
+                    host.as_mut().frame_error(&error.to_string());
                     return false;
                 }
                 true
