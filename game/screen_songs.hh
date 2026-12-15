@@ -6,7 +6,7 @@
 #include "song.hh"
 #include "songs.hh"
 #include "video.hh"
-#include "playlist.hh"
+#include "performous-core/src/playlist.rs.h"
 #include "menu.hh"
 #include "song_covers.hh"
 

@@ -8,7 +8,7 @@
 #include "opengl_text.hh"
 #include "graphic/window.hh"
 #include "dialog.hh"
-#include "playlist.hh"
+#include "performous-core/src/playlist.rs.h"
 #include "fbo.hh"
 #include "audio.hh"
 #include "screen.hh"
@@ -56,7 +56,7 @@ class Game {
 	/// Show performous logo
 	void showLogo(bool show = true) { m_banners->show_logo(show); }
 	///global playlist access
-	PlayList& getCurrentPlayList() { return currentPlaylist; }
+	playlist::Queue const& getCurrentPlayList() const { return *currentPlaylist; }
 #ifdef USE_WEBSERVER
 	void notificationFromWebserver(std::string message) { m_webserverMessage = message; }
 	std::string subscribeWebserverMessages() { return m_webserverMessage; }
@@ -74,7 +74,7 @@ public:
 
 private:
 	rust::Box<desktop::Desktop> m_state = desktop::desktop();
-	PlayList currentPlaylist;
+	rust::Box<playlist::Queue> currentPlaylist = playlist::new_queue();
 	rust::Box<desktop::Banners> m_banners;
 #ifdef USE_WEBSERVER
 	std::string m_webserverMessage = "Trying to connect to webserver";

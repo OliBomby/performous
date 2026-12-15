@@ -2,11 +2,19 @@
 
 #include "rust/cxx.h"
 #include "song_fwd.hh"
+#include <algorithm>
 #include <memory>
+#include <random>
 
 namespace menus { struct Caption; struct Row; }
 namespace display { struct Matrix; }
 namespace playlist {
+	// Keep the platform's shuffle algorithm and random engine. Rust lends
+	// the queue exclusively while the permutation is applied.
+	template<class Entry> void shuffle_entries(rust::Slice<Entry> entries) {
+		std::shuffle(entries.data(), entries.data() + entries.size(), std::mt19937(std::random_device()()));
+	}
+
 	struct TrackInfo;
 	// Each adapter holds its own view of the queue. An edit during
 	// drawing never invalidates the track labels or cover being drawn.

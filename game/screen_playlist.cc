@@ -3,7 +3,7 @@
 #include "graphic/transform.hh"
 #include "menu.hh"
 #include "screen_sing.hh"
-#include "playlist.hh"
+#include "performous-core/src/playlist.rs.h"
 #include "theme.hh"
 #include "util.hh"
 #include "i18n.hh"
@@ -28,15 +28,15 @@ _("View more options")
 struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	ScreenPlaylist& screen;
 	Game& game;
-	PlayList& queue;
-	std::shared_ptr<PlayList::SongList const> songs;
+	playlist::Queue const& queue;
+	std::shared_ptr<playlist::Snapshot const> songs;
 	explicit Host(ScreenPlaylist& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
 	std::size_t snapshot() override {
 		songs = queue.snapshot();
-		return songs->size();
+		return songs->items.size();
 	}
 	playlist::TrackInfo track(std::size_t index) override {
-		auto& song = *songs->at(index);
+		auto& song = *songs->items.at(index).song;
 		auto duration = song.duration_seconds();
 		return {song.info.artist, song.info.title, duration};
 	}
@@ -45,7 +45,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void toggle_pause() override { screen.m_audio.toggle_pause(); }
 	void shuffle() override { queue.shuffle(); }
 	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
-	SongPtr take_next() override { return queue.getNext(); }
+	SongPtr take_next() override { return queue.take(0); }
 	std::size_t reset_filter() override {
 		screen.m_songs.setFilter("");
 		return screen.m_songs.size();
@@ -79,10 +79,10 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 		drawMenuOverlay(game.getWindow(), *screen.m_menuTheme, screen.m_menuDimensions, captions.size(), selected,
 			std::string(captions.at(selected).comment), [&](std::size_t i) { return std::string(captions.at(i).name); });
 	}
-	bool edited() noexcept override { return queue.takeRemoteEdit(); }
+	bool edited() noexcept override { return queue.take_edit(); }
 	void cover(std::size_t index, display::Matrix const& matrix) override {
 		auto& window = game.getWindow();
-		Texture& image = screen.m_covers.get(*songs->at(index));
+		Texture& image = screen.m_covers.get(*songs->items.at(index).song);
 		Transform trans(window, matrix);
 		image.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
 		image.draw(window);
@@ -105,7 +105,7 @@ void ScreenPlaylist::enter() {
 	}
 	m_audio.toggle_pause();
 	if (m_viewer->enter(config["game/playlist_screen_timeout"].ui(), config["game/autoplay"].b(),
-			getGame().getCurrentPlayList().isEmpty())) {
+			getGame().getCurrentPlayList().empty())) {
 		getGame().activateScreen("Songs");
 	}
 	getGame().loading(_("Loading song timestamps..."), 0.2f);
@@ -132,7 +132,7 @@ void ScreenPlaylist::exit() {
 
 void ScreenPlaylist::manageEvent(input::Action const& event) {
 	Host host(*this);
-	auto selection = host.queue.dispatch(*m_viewer, event);
+	auto selection = host.queue.dispatch(*m_viewer, event.button, event.menu);
 	m_viewer->apply(host, std::move(selection));
 }
 

@@ -184,7 +184,7 @@ void ScreenSing::setupVocals() {
 }
 
 void ScreenSing::createPauseMenu() {
-	bool skip = !getGame().getCurrentPlayList().isEmpty() || config["game/autoplay"].b();
+	bool skip = !getGame().getCurrentPlayList().empty() || config["game/autoplay"].b();
 	m_stage->pause_options(skip, {
 		{_("Resume"), _("Back to performing!")},
 		{_("Restart"), _("Start the song\nfrom the beginning")},

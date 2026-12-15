@@ -44,8 +44,9 @@ rust::Vec<remote::Song> WebServer::browse(rust::Str query, bool refresh, browser
 rust::Vec<remote::Song> WebServer::playlist() const {
 	auto queue = m_game.getCurrentPlayList().snapshot();
 	rust::Vec<remote::Song> items;
-	items.reserve(queue->size());
-	for (auto const& song: *queue) {
+	items.reserve(queue->items.size());
+	for (auto const& row: queue->items) {
+		auto const& song = row.song;
 		auto lock = m_songs.lockBrowser();
 		items.push_back(snapshot(*song, song->duration_seconds()));
 	}
@@ -64,22 +65,22 @@ remote::Added WebServer::add(remote::Song const& wanted) const {
 		if (!wanted.matches(song->info)) continue;
 		if (song->status == library::LoadStatus::ParserError) return remote::Added::Broken;
 		SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->info.artist, song->info.title);
-		m_game.getCurrentPlayList().addSong(song);
+		m_game.getCurrentPlayList().push(song);
 		return remote::Added::Queued;
 	}
 	return remote::Added::Missing;
 }
 
 bool WebServer::remove_song(std::uint32_t index) const {
-	return m_game.getCurrentPlayList().removeSong(index);
+	return m_game.getCurrentPlayList().remove(index);
 }
 
 void WebServer::move_song(std::uint32_t index, std::uint32_t position) const {
-	m_game.getCurrentPlayList().move(index, position);
+	m_game.getCurrentPlayList().move_song(index, position);
 }
 
 void WebServer::edited() const {
-	m_game.getCurrentPlayList().notifyRemoteEdit();
+	m_game.getCurrentPlayList().notify_edit();
 }
 
 rust::Vec<remote::Translation> WebServer::language() const {

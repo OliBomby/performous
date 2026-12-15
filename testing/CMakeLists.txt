@@ -15,7 +15,6 @@ set(SOURCE_FILES
 	"streamhosttest.cc"
 	"midifiletest.cc"
 	"notegraphscalerfactorytest.cc"
-	"playlisttest.cc"
 	"playerstest.cc"
 	"songitemstest.cc"
 	"songparserfactorytest.cc"
@@ -39,7 +38,6 @@ set(GAME_SOURCES
 	"../game/image.cc"
 	"../game/log.cc"
 	"../game/platform.cc"
-	"../game/playlist.cc"
 	"../game/players.cc"
 	"../game/util.cc"
 

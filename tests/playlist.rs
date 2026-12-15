@@ -157,7 +157,7 @@ fn stale_play_requests_keep_the_popup_until_the_player_backs_out() {
         playlist::{ffi::Update, list, new_queue},
     };
     let mut list = list();
-    let mut queue = new_queue();
+    let queue = new_queue();
     list.rebuild(vec!["First".into(), "Options".into()]);
     assert_eq!(
         queue.dispatch(&mut list, B::START, M::NONE).update,
@@ -173,4 +173,152 @@ fn stale_play_requests_keep_the_popup_until_the_player_backs_out() {
         Update::Idle
     );
     assert!(list.choices().is_empty());
+}
+
+mod queue {
+    use cxx::SharedPtr;
+    use performous_core::{
+        input::ffi::{NavButton as B, NavMenu as M},
+        library::empty_chart,
+        playlist::{Queue, ffi::Update, list, new_queue},
+    };
+
+    fn filled(size: i32) -> Box<Queue> {
+        let queue = new_queue();
+        for index in 0..size {
+            queue.push(SharedPtr::new(empty_chart(index)));
+        }
+        queue
+    }
+
+    #[test]
+    fn out_of_range_indices_are_ignored() {
+        let queue = filled(2);
+        assert!(!queue.remove(4_000_000_000));
+        assert!(!queue.remove(2));
+        queue.swap(0, 7);
+        queue.move_song(9, 0);
+        queue.move_song(0, 9);
+        assert!(queue.take(2).is_null());
+        assert_eq!(queue.size(), 2);
+    }
+
+    #[test]
+    fn valid_indices_swap_remove_and_take_the_same_live_chart() {
+        let queue = filled(3);
+        let old = queue.snapshot();
+        queue.swap(0, 2);
+        let new = queue.snapshot();
+        assert_eq!(new.items[0].song.as_ptr(), old.items[2].song.as_ptr());
+        assert_eq!(new.items[2].song.as_ptr(), old.items[0].song.as_ptr());
+        assert!(queue.remove(1));
+        assert_eq!(queue.size(), 2);
+        assert_eq!(queue.take(0).as_ptr(), old.items[2].song.as_ptr());
+        assert_eq!(queue.size(), 1);
+    }
+
+    #[test]
+    fn concurrent_edits_leave_the_current_frame_intact() {
+        let queue = filled(4);
+        let frame = queue.snapshot();
+        assert_eq!(queue.snapshot().as_ptr(), frame.as_ptr());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                queue.move_song(3, 0);
+                assert_eq!(queue.take(0).as_ptr(), frame.items[3].song.as_ptr());
+                queue.move_song(0, 2);
+                assert_eq!(queue.take(0).as_ptr(), frame.items[1].song.as_ptr());
+                queue.clear();
+                queue.notify_edit();
+            });
+            assert_eq!(frame.items.len(), 4);
+        });
+        assert!(queue.take_edit());
+        assert!(!queue.take_edit());
+        assert!(queue.empty());
+        assert!(queue.take(0).is_null());
+        assert_eq!(frame.items.len(), 4);
+        assert!(!frame.items[0].song.is_null());
+    }
+
+    #[test]
+    fn popup_moves_removes_and_plays_from_the_live_queue() {
+        let queue = filled(2);
+        let mut viewer = list();
+        let rebuild = |viewer: &mut performous_core::playlist::List| {
+            let frame = queue.snapshot();
+            let mut rows: Vec<_> = frame
+                .items
+                .iter()
+                .map(|row| row.song.info.title.clone())
+                .collect();
+            rows.push("More".into());
+            viewer.rebuild(rows);
+        };
+        let original = queue.snapshot();
+        rebuild(&mut viewer);
+        assert_eq!(
+            queue.dispatch(&mut viewer, B::START, M::NONE).update,
+            Update::Show
+        );
+        for _ in 0..2 {
+            queue.dispatch(&mut viewer, B::NONE, M::A_NEXT);
+        }
+        assert_eq!(queue.snapshot().as_ptr(), original.as_ptr());
+        assert_eq!(
+            queue.dispatch(&mut viewer, B::START, M::NONE).update,
+            Update::Rebuild
+        );
+        let moved = queue.snapshot();
+        assert_eq!(
+            moved.items[0].song.as_ptr(),
+            original.items[1].song.as_ptr()
+        );
+        assert_eq!(
+            moved.items[1].song.as_ptr(),
+            original.items[0].song.as_ptr()
+        );
+        rebuild(&mut viewer);
+        assert_eq!(
+            queue.dispatch(&mut viewer, B::START, M::NONE).update,
+            Update::Show
+        );
+        queue.dispatch(&mut viewer, B::NONE, M::A_NEXT);
+        assert_eq!(
+            queue.dispatch(&mut viewer, B::START, M::NONE).update,
+            Update::Rebuild
+        );
+        assert_eq!(queue.snapshot().items.len(), 1);
+        assert_eq!(
+            queue.snapshot().items[0].song.as_ptr(),
+            original.items[0].song.as_ptr()
+        );
+        rebuild(&mut viewer);
+        assert_eq!(
+            queue.dispatch(&mut viewer, B::START, M::NONE).update,
+            Update::Show
+        );
+        let play = queue.dispatch(&mut viewer, B::START, M::NONE);
+        assert_eq!(play.update, Update::Play);
+        assert_eq!(play.song.as_ptr(), original.items[0].song.as_ptr());
+        assert!(queue.empty());
+        assert_eq!(original.items.len(), 2);
+        assert_eq!(moved.items.len(), 2);
+    }
+
+    #[test]
+    fn shuffle_preserves_live_charts_and_invalidates_only_the_cached_view() {
+        let queue = filled(64);
+        let before = queue.snapshot();
+        queue.shuffle().unwrap();
+        let after = queue.snapshot();
+        assert_ne!(before.as_ptr(), after.as_ptr());
+        let mut indices: Vec<_> = after
+            .items
+            .iter()
+            .map(|row| row.song.random_index)
+            .collect();
+        indices.sort_unstable();
+        assert!(indices.into_iter().eq(0..64));
+    }
 }

@@ -13,7 +13,7 @@
 #include "songs.hh"
 #include "theme.hh"
 #include "util.hh"
-#include "playlist.hh"
+#include "performous-core/src/playlist.rs.h"
 #include "graphic/video_driver.hh"
 
 #include <optional>
@@ -64,15 +64,15 @@ void ScreenSongs::exit() {
 struct ScreenSongs::Controls final: browser::Controls {
 	ScreenSongs& screen;
 	Game& game;
-	PlayList& queue;
+	playlist::Queue const& queue;
 
 	explicit Controls(ScreenSongs& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
 	std::size_t queue_size() const override { return queue.size(); }
-	void append(SongPtr song) override { queue.addSong(std::move(song)); }
+	void append(SongPtr song) override { queue.push(std::move(song)); }
 	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
 	void start_queue() override {
 		auto& stage = dynamic_cast<ScreenSing&>(*game.getScreen("Sing"));
-		if (auto next = queue.getNext()) {
+		if (auto next = queue.take(0)) {
 			stage.setSong(next);
 			game.activateScreen("Sing");
 		}
@@ -133,7 +133,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 	ScreenSongs& screen;
 	Window& window;
 	std::optional<Transform> backdropTransform;
-	std::shared_ptr<PlayList::SongList const> playlist;
+	std::shared_ptr<playlist::Snapshot const> playlist;
 	std::optional<ColorTrans> queueTint;
 
 	explicit Painter(ScreenSongs& s): screen(s), window(s.getGame().getWindow()) {}
@@ -182,10 +182,10 @@ struct ScreenSongs::Painter final: browser::Painter {
 	std::size_t begin_queue(float c) override {
 		playlist = screen.getGame().getCurrentPlayList().snapshot();
 		queueTint.emplace(window, Color(c, c, c));
-		return playlist->size();
+		return playlist->items.size();
 	}
 	void queued(std::size_t index, display::Matrix const& matrix) override {
-		Texture& s = screen.m_covers.get(*playlist->at(index));
+		Texture& s = screen.m_covers.get(*playlist->items.at(index).song);
 		Transform trans(window, matrix);
 		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
 		s.draw(window);
@@ -194,7 +194,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 		queueTint.reset();
 		playlist.reset();
 	}
-	bool queue_empty() const override { return screen.getGame().getCurrentPlayList().isEmpty(); }
+	bool queue_empty() const override { return screen.getGame().getCurrentPlayList().empty(); }
 	rust::String scores() const override {
 		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), nativeText(config["game/datetime_format"].selected_option()));
 	}

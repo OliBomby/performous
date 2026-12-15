@@ -4,7 +4,7 @@
 #include "screen.hh"
 #include "menu.hh"
 #include "song.hh"
-#include "playlist.hh"
+#include "performous-core/src/playlist.rs.h"
 #include "controllers.hh"
 #include "songs.hh"
 #include "texture.hh"

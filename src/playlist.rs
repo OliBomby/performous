@@ -1,6 +1,8 @@
 //! Queue operations from the song browser, playlist menu and web server.
-//! The host locks the queue and keeps song objects opaque to Rust.
+//! Frames keep a shared snapshot until all titles and covers have been drawn.
 
+mod queue;
+pub use queue::{Queue, new_queue};
 mod screen;
 mod view;
 pub use view::{List, list};
@@ -29,6 +31,11 @@ pub mod ffi {
         type Chart = crate::library::ffi::Chart;
     }
 
+    struct Snapshot {
+        items: Vec<Entry>,
+    }
+
+    #[derive(Clone)]
     struct Entry {
         song: SharedPtr<Chart>,
     }
@@ -97,6 +104,7 @@ pub mod ffi {
     // before the next host call. The adapter does not touch the List.
     unsafe extern "C++" {
         include!("playlisthost.hh");
+        fn shuffle_entries(songs: &mut [Entry]) -> Result<()>;
         type ScreenHost;
         fn snapshot(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn track<'a>(self: Pin<&'a mut ScreenHost>, index: usize) -> Result<TrackInfo<'a>>;
@@ -128,28 +136,26 @@ pub mod ffi {
         fn refresh(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn apply(self: &mut List, host: Pin<&mut ScreenHost>, selection: Selection) -> Result<()>;
         fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
-        fn dispatch(
-            self: &mut Queue,
-            list: &mut List,
-            button: NavButton,
-            axis: NavMenu,
-        ) -> Selection;
+        fn dispatch(self: &Queue, list: &mut List, button: NavButton, axis: NavMenu) -> Selection;
         type Queue;
         fn new_queue() -> Box<Queue>;
-        fn push(self: &mut Queue, song: SharedPtr<Chart>);
-        fn entries(self: &Queue) -> &[Entry];
-        fn shuffle_range(self: &mut Queue) -> &mut [Entry];
-        fn take(self: &mut Queue, index: usize) -> SharedPtr<Chart>;
-        fn remove(self: &mut Queue, index: usize) -> bool;
-        fn swap(self: &mut Queue, from: usize, to: usize);
-        fn move_song(self: &mut Queue, from: usize, to: usize);
-        fn clear(self: &mut Queue);
+        fn push(self: &Queue, song: SharedPtr<Chart>);
+        fn size(self: &Queue) -> usize;
+        fn empty(self: &Queue) -> bool;
+        fn snapshot(self: &Queue) -> SharedPtr<Snapshot>;
+        fn shuffle(self: &Queue) -> Result<()>;
+        fn notify_edit(self: &Queue);
+        fn take_edit(self: &Queue) -> bool;
+        fn take(self: &Queue, index: usize) -> SharedPtr<Chart>;
+        fn remove(self: &Queue, index: usize) -> bool;
+        fn swap(self: &Queue, from: usize, to: usize);
+        fn move_song(self: &Queue, from: usize, to: usize);
+        fn clear(self: &Queue);
     }
 }
 
 use crate::input::ffi::{NavButton, NavMenu};
-use cxx::SharedPtr;
-use ffi::{Action, Chart, Covers, Entry, Schedule, Viewer};
+use ffi::{Action, Covers, Schedule, Viewer};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -169,121 +175,6 @@ pub struct Command {
     pub effect: Effect,
     pub index: u32,
     pub other: u32,
-}
-pub struct Queue {
-    songs: Vec<Entry>,
-    current: SharedPtr<Chart>,
-}
-
-pub fn new_queue() -> Box<Queue> {
-    Box::new(Queue {
-        songs: Vec::new(),
-        current: SharedPtr::null(),
-    })
-}
-
-impl Queue {
-    /// Resolve a popup against the current queue under the same lock as
-    /// its edit. The popup can still name an entry that has disappeared.
-    pub fn dispatch(
-        &mut self,
-        list: &mut List,
-        button: NavButton,
-        axis: NavMenu,
-    ) -> ffi::Selection {
-        use ffi::Update;
-        let command = list.navigate(button, axis, self.songs.len());
-        let index = command.index as usize;
-        let mut song = SharedPtr::null();
-        let mut changed = false;
-        let update = match command.effect {
-            Effect::Idle => Update::Idle,
-            Effect::Pause => Update::Pause,
-            Effect::Show => Update::Show,
-            Effect::PlayNext => Update::PlayNext,
-            Effect::Shuffle => Update::Shuffle,
-            Effect::Browse => Update::Browse,
-            Effect::Play => {
-                song = self.take(index);
-                changed = !song.is_null();
-                if changed { Update::Play } else { Update::Idle }
-            }
-            Effect::Swap => {
-                self.swap(index, command.other as usize);
-                changed = true;
-                Update::Rebuild
-            }
-            Effect::Remove => {
-                changed = self.remove(index);
-                if self.songs.is_empty() {
-                    Update::Browse
-                } else {
-                    Update::Rebuild
-                }
-            }
-            Effect::Clear => {
-                self.clear();
-                changed = true;
-                Update::Browse
-            }
-        };
-        ffi::Selection {
-            update,
-            changed,
-            song,
-        }
-    }
-
-    pub fn push(&mut self, song: SharedPtr<Chart>) {
-        if !song.is_null() {
-            self.songs.push(Entry { song });
-        }
-    }
-
-    pub fn entries(&self) -> &[Entry] {
-        &self.songs
-    }
-
-    // Shuffle uses the same standard library implementation and RNG as the host.
-    pub fn shuffle_range(&mut self) -> &mut [Entry] {
-        &mut self.songs
-    }
-
-    pub fn take(&mut self, index: usize) -> SharedPtr<Chart> {
-        if index >= self.songs.len() {
-            return SharedPtr::null();
-        }
-        self.current = self.songs.remove(index).song;
-        self.current.clone()
-    }
-
-    pub fn remove(&mut self, index: usize) -> bool {
-        if index >= self.songs.len() {
-            return false;
-        }
-        self.songs.remove(index);
-        true
-    }
-
-    pub fn clear(&mut self) {
-        self.songs.clear();
-    }
-
-    pub fn swap(&mut self, from: usize, to: usize) {
-        if from.max(to) < self.songs.len() {
-            self.songs.swap(from, to);
-        }
-    }
-
-    pub fn move_song(&mut self, from: usize, to: usize) {
-        if let Some(range) = self.songs.get_mut(from.min(to)..=from.max(to)) {
-            if from < to {
-                range.rotate_left(1);
-            } else if from > to {
-                range.rotate_right(1);
-            }
-        }
-    }
 }
 
 impl Viewer {
