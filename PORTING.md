@@ -3311,8 +3311,8 @@ in that run. Native Windows hardware still needs a playback check.
   The three Rust checks and the queued artwork test passed.
 * `a6bf6842` unifies the practice, audio device and song folder screens.
   Four checks passed and the device and folder replays each matched all
-  12 frames. Practice loaded music and artwork and exited normally. This
-  is the current Windows 11 x64 package. Its 725 files matched the staging
+  12 frames. Practice loaded music and artwork and exited normally. The
+  725 files of this Windows 11 x64 package matched the staging
   directory. Under Wine, 13 focused tests passed and the packaged game
   entered singing with a local song and exited normally.
 * `c5a4370f` moves player selection into the same Rust screen enum.
@@ -3367,3 +3367,20 @@ in that run. Native Windows hardware still needs a playback check.
   three desktop shader tests passed. All 59 stereo frames matched the C++
   reference while cycling three display modes and resetting shaders every
   37 frames.
+* `ed5c2e7c` handles song load failures and warnings in Rust for the stage
+  and previews. Sixteen checks passed. `d986899b` applies extra data paths
+  before choosing the theme. The path and two launch checks passed and the
+  desktop exported a screenshot using an extra data directory.
+* `5922444e` selects screens and checks for shutdown in Rust. One Rust and
+  three desktop tests passed. `22222dd8` retains ICU converters per thread.
+  Six checks covered concurrent decoding, mixed encodings and recovery.
+* `4b75af77` shares collation key selection between charts and cached
+  headers. `10656dbf` reuses UTF-8 bytes after any signature and preserves
+  raw XML bytes. The two changes passed 24 and 20 focused tests respectively.
+  The cache JSON and song list XML matched C++ byte for byte on a 32-song
+  cold scan, a warm scan and a scan with the root repeated.
+* `3a23a1be` allocates the text bitmap in Rust, sets the fill and outline
+  parameters and uploads pixels after Cairo releases its borrow. Six text
+  tests passed and all 52 microphone duet frames matched C++. This Windows
+  11 x64 package matched all 725 staged files. Under Wine, 18 focused tests
+  passed and the packaged game entered singing and exited normally.

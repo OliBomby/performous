@@ -486,6 +486,12 @@ The most recent completed changes are as follows.
   Rust. The GL adapter receives the viewport and program directly so
   it does not reborrow the SDL system during initialization.
 
+* `ed5c2e7c`, `d986899b` and `5922444e` give Rust the song load
+  diagnostics, desktop theme selection, screen routing and exit decision.
+  `22222dd8`, `4b75af77` and `10656dbf` cache converters per thread,
+  build collation keys and reuse UTF-8 input. `3a23a1be` owns text bitmap
+  allocation and paint parameters. Pango and Cairo still measure and draw.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
@@ -499,7 +505,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `a6bf68420`. All 725 files matched staging. Under Wine, 13 focused
+from `3a23a1be1`. All 725 files matched staging. Under Wine, 18 focused
 tests passed and the game reached singing and exited normally. The
 `5cd2a665` build with the `35311a38` link fix also reached gameplay with
 a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux
