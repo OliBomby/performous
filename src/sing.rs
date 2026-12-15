@@ -2,6 +2,7 @@
 //! clock, renders widgets and invokes the requested playback operations.
 mod controls;
 mod frame;
+mod load;
 pub use controls::{join_attempt, shortcut_edit};
 mod menu;
 mod mix;
@@ -45,6 +46,23 @@ pub mod ffi {
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Claim = crate::input::ffi::Claim;
+    }
+
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Loading {
+        Camera,
+        Video,
+        Notes,
+        Music,
+        Menu,
+        Complete,
+        Done,
+    }
+    struct Load {
+        step: Loading,
+        progress: f32,
+        delay: f64,
+        translate_stems: bool,
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -270,7 +288,10 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn setup_delay(controllers: bool) -> f64;
+        fn next_load(self: &mut Stage, chart: &Chart) -> Load;
+        fn abort_load(self: &mut Stage);
+        fn ready(self: &Stage) -> bool;
+        fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
         fn singer_position(index: usize, count: usize, instruments: bool) -> SingerPosition;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
@@ -333,6 +354,7 @@ use ffi::*;
 
 #[derive(Default)]
 pub struct Stage {
+    loading: Option<ffi::Loading>,
     menu: menu::StageMenu,
     timers: Timers,
     interacted: bool,
@@ -350,6 +372,7 @@ pub fn stage() -> Box<Stage> {
 
 impl Stage {
     pub fn reset(&mut self) {
+        self.loading = None;
         self.menu = menu::StageMenu::default();
         self.fading = false;
         self.notes = None;

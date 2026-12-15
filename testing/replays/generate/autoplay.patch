@@ -238,7 +238,7 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 @@ -470,6 +471,25 @@
  
  void ScreenSing::prepare() {
- 	if (!m_ready) return;
+ 	if (!m_stage->ready()) return;
 +	if (static bool autoCreated = false; !autoCreated && autoplaySpec()) {
 +		autoCreated = true;
 +		unsigned n = 0;
@@ -259,5 +259,5 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +		}
 +	}
  	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
- 	getGame().controllers.enableEvents(m_song->hasControllers() && !m_stage->menu_open() && !m_score_window.get());
+ 	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
  	double time = m_audio.getPosition();

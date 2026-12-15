@@ -37,50 +37,56 @@ ScreenSing::ScreenSing(Game &game, std::string const& name, Audio& audio, Databa
 {}
 
 void ScreenSing::enter() {
-	m_ready = false;
+	using Step = sing::Loading;
+	auto& game = getGame();
 	m_stage->start();
-	// Initialize webcam
-	getGame().loading(_("Initializing webcam..."), 0.1f);
-	if (config["graphic/webcam"].b() && Webcam::enabled()) {
-		try {
-			m_cam = std::make_unique<Webcam>(getGame().getWindow(), config["graphic/webcamid"].ui());
+	for (;;) {
+		auto load = m_stage->next_load(m_song->chart);
+		switch (load.step) {
+			case Step::Camera:
+				game.loading(_("Initializing webcam..."), load.progress);
+				if (config["graphic/webcam"].b() && Webcam::enabled()) {
+					try { m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui()); }
+					catch (std::exception const& e) { SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what()); }
+				}
+				break;
+			case Step::Video:
+				game.loading(_("Loading video..."), load.progress);
+				if (!m_song->chart.video.bytes.empty() && config["graphic/video"].b())
+					m_video = std::make_unique<Video>(m_song->chart);
+				reloadGL();
+				break;
+			case Step::Notes:
+				game.loading(_("Loading song..."), load.progress);
+				try { m_song->loadNotes(false); }
+				catch (std::exception const& e) {
+					m_stage->abort_load();
+					SpdLogger::warning(LogSystem::SINGING, "Aborting Song: {}", e.what());
+					game.activateScreen("Songs");
+				}
+				if (!m_song->chart.warnings.empty())
+					game.dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
+				break;
+			case Step::Music:
+				if (load.translate_stems) {
+					for (auto const& stem: m_song->chart.music.stems)
+						m_stage->translate_stem(stem.name, _(std::string(stem.name)));
+					m_stage->translate_stem("Instrumental", _("Instrumental"));
+				}
+				m_audio.pause();
+				m_audio.playMusic(game, m_song->chart.music, false, 0.0, load.delay);
+				break;
+			case Step::Menu:
+				game.loading(_("Loading menu..."), load.progress);
+				prepareVoicesMenu();
+				game.showLogo(false);
+				break;
+			case Step::Complete:
+				game.loading(_("Loading complete"), load.progress);
+				return;
+			case Step::Done: return;
 		}
-		catch (std::exception& e) {
-			SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
-		};
 	}
-	// Load video
-	getGame().loading(_("Loading video..."), 0.2f);
-	if (!m_song->chart.video.bytes.empty() && config["graphic/video"].b()) {
-		m_video = std::make_unique<Video>(m_song->chart);
-	}
-	reloadGL();
-	// Load song notes
-	getGame().loading(_("Loading song..."), 0.4f);
-	try { m_song->loadNotes(false /* don't ignore errors */); }
-	catch (std::exception const& e) {
-		SpdLogger::warning(LogSystem::SINGING, "Aborting Song: {}", e.what());
-		getGame().activateScreen("Songs");
-		if (!m_song->chart.warnings.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
-		return;
-	}
-	if (!m_song->chart.warnings.empty()) getGame().dialog(_("Song contains broken tracks!") + std::string("\n\n") + std::string(m_song->chart.warnings));
-	// A language change requires leaving the stage. Resolve the labels
-	// once, including the empty Instrumental key inserted on first mix.
-	if (m_song->hasControllers()) {
-		for (auto const& stem: m_song->chart.music.stems)
-			m_stage->translate_stem(stem.name, _(std::string(stem.name)));
-		m_stage->translate_stem("Instrumental", _("Instrumental"));
-	}
-	// Startup delay for instruments is longer than for singing only
-	double setup_delay = sing::setup_delay(m_song->hasControllers());
-	m_audio.pause();
-	m_audio.playMusic(getGame(), m_song->chart.music, false, 0.0, setup_delay);
-	getGame().loading(_("Loading menu..."), 0.7f);
-	prepareVoicesMenu();
-	getGame().showLogo(false);
-	m_ready = true;
-	getGame().loading(_("Loading complete"), 1.0f);
 }
 
 void ScreenSing::prepareVoicesMenu() {
@@ -159,7 +165,6 @@ void ScreenSing::exit() {
 	m_song->dropNotes();
 	m_menuTheme.reset();
 	theme.reset();
-	m_ready = false;
 	m_stage->reset();
 	m_audio.fadeout(getGame(), 0);
 	if (m_audio.isPaused()) m_audio.togglePause();
@@ -246,7 +251,7 @@ void ScreenSing::tryJoin(input::Source source) {
 }
 
 void ScreenSing::manageEvent(input::Action const& event) {
-	if (!m_ready) return;
+	if (!m_stage->ready()) return;
 	auto state = playback(m_audio.getPosition());
 	auto control = m_stage->control(m_song->chart, state, event, config["game/results_timeout"].ui());
 	if (control.try_join) tryJoin(event.source);
@@ -279,7 +284,7 @@ void ScreenSing::manageEvent(input::Action const& event) {
 }
 
 void ScreenSing::screenInput(desktop::ScreenInput const& event) {
-	if (!m_ready) return;
+	if (!m_stage->ready()) return;
 	sing::StageKey input{};
 	if (event.pressed) {
 		input.code = event.code;
@@ -321,7 +326,7 @@ void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 		m_song->reload();
 		m_database.setBroken(m_song, m_song->chart.broken);
 		enter();
-		if (m_ready && cmd == Key::Reload) {
+		if (m_stage->ready() && cmd == Key::Reload) {
 			m_audio.pause();
 			std::this_thread::sleep_for(500ms);
 			m_audio.seekPos(time);
@@ -342,9 +347,9 @@ namespace {
 }
 
 void ScreenSing::prepare() {
-	if (!m_ready) return;
+	if (!m_stage->ready()) return;
 	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
-	getGame().controllers.enableEvents(m_song->hasControllers() && !m_stage->menu_open() && !m_score_window.get());
+	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
 	double time = m_audio.getPosition();
 	if (m_video) m_video->prepare(time);
 	// Menu mangling
@@ -358,7 +363,7 @@ void ScreenSing::prepare() {
 }
 
 void ScreenSing::draw() {
-	if (!m_ready) return;
+	if (!m_stage->ready()) return;
 	auto& window = getGame().getWindow();
 	// Get the time in the song
 	double length = m_audio.getLength();

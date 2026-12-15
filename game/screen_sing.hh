@@ -81,6 +81,5 @@ class ScreenSing: public Screen {
 	Instruments m_instruments;
 	std::shared_ptr<ThemeSing> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
-	bool m_ready = false;
 };
 
