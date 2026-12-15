@@ -1,7 +1,7 @@
 //! Version-one game reports. Record raw engine calls in their original order.
 //! No names, paths, lyrics or audio are included in the exported data.
 use crate::{charts, guitar, library::path, output::numbered};
-use ffi::{Instrument, Options, Selection, SourceType};
+use crate::{guitar::ffi::Settings, input::ffi::SourceType};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -10,70 +10,26 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::Instant;
 
-#[allow(unsafe_code)]
-#[cxx::bridge(namespace = "recording")]
-pub mod ffi {
-    extern "C++" {
-        include!("performous-core/src/input.rs.h");
-        #[namespace = "input"]
-        type SourceType = crate::input::ffi::SourceType;
-        include!("performous-core/src/guitar.rs.h");
-        #[namespace = "instrument"]
-        type Settings = crate::guitar::ffi::Settings;
-        include!("performous-core/src/charts.rs.h");
-        #[namespace = "charts"]
-        type DanceTracks = crate::charts::ffi::DanceTracks;
-        #[namespace = "instrument"]
-        type Band = crate::guitar::ffi::Band;
-    }
-    #[derive(PartialEq, Eq)]
-    enum Instrument {
-        Guitar,
-        Drums,
-        Dance,
-    }
-    struct Options {
-        instrument: Instrument,
-        source: SourceType,
-        delay: f64,
-        settings: Settings,
-        lefty: bool,
-        pro: bool,
-        bre: bool,
-    }
-    struct Selection {
-        track: String,
-        level: u32,
-    }
-    extern "Rust" {
-        #[derive(ExternType)]
-        type Recorder;
-        fn recorder() -> Box<Recorder>;
-        fn frame(self: &mut Recorder, time: f64);
-        fn pressed(self: &mut Recorder, num: u32, down: bool);
-        fn input(self: &mut Recorder, button: u32, value: f64, whammy: f64);
-        fn draw(self: &mut Recorder, time: f64);
-        fn state(self: &mut Recorder, score: f64, streak: i32, longest: i32, meter: f64);
-        fn chart(self: &mut Recorder, track: &str, level: u32);
-        fn rejoin(self: &mut Recorder);
-        fn charts(self: &Recorder) -> &[Selection];
-        fn save_band(
-            self: &Recorder,
-            root: &[u8],
-            notes: &[u8],
-            version: &str,
-            options: Options,
-            band: &Band,
-        ) -> Result<Vec<u8>>;
-        fn save_dance(
-            self: &Recorder,
-            root: &[u8],
-            notes: &[u8],
-            version: &str,
-            options: Options,
-            dance: &DanceTracks,
-        ) -> Result<Vec<u8>>;
-    }
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Instrument {
+    Guitar,
+    Drums,
+    Dance,
+}
+
+pub struct Options {
+    pub instrument: Instrument,
+    pub source: SourceType,
+    pub delay: f64,
+    pub settings: Settings,
+    pub lefty: bool,
+    pub pro: bool,
+    pub bre: bool,
+}
+
+pub struct Selection {
+    pub track: String,
+    pub level: u32,
 }
 
 enum Event {
@@ -112,13 +68,13 @@ pub struct Recorder {
     last: (f64, i32, i32, f64),
 }
 
-pub fn recorder() -> Box<Recorder> {
-    Box::new(Recorder {
+pub fn recorder() -> Recorder {
+    Recorder {
         start: Instant::now(),
         events: Vec::with_capacity(100_000),
         charts: Vec::new(),
         last: (0.0, 0, 0, 0.0),
-    })
+    }
 }
 
 impl Recorder {
@@ -380,7 +336,6 @@ impl Recorder {
                 Instrument::Guitar => "guitar",
                 Instrument::Drums => "drums",
                 Instrument::Dance => "dance",
-                _ => return Err(io::Error::other("Unknown instrument")),
             },
             lefty: (!dance).then_some(options.lefty),
             pro: (!dance).then_some(options.pro),

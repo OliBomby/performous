@@ -52,7 +52,7 @@ impl Feedback for BandFrame<'_> {
 pub struct BandSession {
     game: Box<Guitar>,
     effects: Box<Effects>,
-    recorder: Box<Recorder>,
+    recorder: Recorder,
     counters: [Counter; 2],
     buffers: neck::Buffers,
     time: f64,

@@ -19,7 +19,7 @@ pub struct Session {
     view: Box<View>,
     pub(super) scene: Scene,
     pub(super) cursor: f32,
-    recorder: Box<Recorder>,
+    recorder: Recorder,
     counters: [Counter; 2],
     level: u32,
     time: f64,

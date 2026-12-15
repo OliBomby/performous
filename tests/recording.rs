@@ -3,12 +3,9 @@ use performous_core::{
         dance_tracks,
         ffi::{Arrow, Steps, Stop},
     },
-    guitar::ffi::Settings,
+    guitar::ffi::{Band, Settings},
     input::ffi::SourceType,
-    recording::{
-        ffi::{Instrument, Options},
-        recorder,
-    },
+    recording::{Instrument, Options, Recorder, recorder},
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -175,4 +172,142 @@ fn band_reports_borrow_only_the_selected_difficulty_and_special_lanes() {
             .is_err()
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+struct Reports(std::path::PathBuf);
+
+impl Reports {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "performous-recording-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn save(&self, rec: &Recorder, source: &std::path::Path, band: &Band) -> Value {
+        let options = Options {
+            instrument: Instrument::Guitar,
+            source: SourceType::NONE,
+            delay: 0.,
+            settings: Settings::default(),
+            lefty: false,
+            pro: false,
+            bre: false,
+        };
+        let name = rec
+            .save_band(
+                self.0.as_os_str().as_encoded_bytes(),
+                source.as_os_str().as_encoded_bytes(),
+                "test",
+                options,
+                band,
+            )
+            .unwrap();
+        let data = fs::read(std::str::from_utf8(&name).unwrap()).unwrap();
+        serde_json::from_slice(&data).unwrap()
+    }
+}
+
+impl Drop for Reports {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn events(rec: &Recorder) -> Vec<Value> {
+    let mut band = Band::default();
+    for selection in rec.charts() {
+        band.add_header(&selection.track);
+    }
+    let report = Reports::new().save(rec, std::path::Path::new(""), &band);
+    report["players"][0]["events"].as_array().unwrap().clone()
+}
+
+#[test]
+fn engine_calls_keep_their_order_and_monotonic_wall_clock() {
+    let mut rec = recorder();
+    rec.chart("Guitar", 4);
+    rec.frame(1.5);
+    rec.pressed(1, true);
+    rec.input(11, 1., 0.);
+    rec.state(50., 1, 1, 50.);
+    rec.draw(1.52);
+    let e = events(&rec);
+    assert_eq!(e.len(), 6);
+    assert_eq!(e[0], json!(["c", 0]));
+    assert_eq!(e[1][0], "f");
+    assert_eq!(e[1][1], 1.5);
+    assert_eq!(e[2], json!(["p", 1, true]));
+    assert_eq!(e[3], json!(["i", 11, 1., 0.]));
+    assert_eq!(e[4], json!(["s", 50., 1, 1, 50.]));
+    assert_eq!(e[5][0], "d");
+    assert_eq!(e[5][1], 1.52);
+    assert!(e[5][2].as_f64().unwrap() >= e[1][2].as_f64().unwrap());
+}
+
+#[test]
+fn initial_and_repeated_states_are_omitted() {
+    let mut rec = recorder();
+    rec.state(0., 0, 0, 0.);
+    rec.state(30., 1, 1, 30.);
+    rec.state(30., 1, 1, 30.);
+    assert_eq!(events(&rec), [json!(["s", 30., 1, 1, 30.])]);
+}
+
+#[test]
+fn returning_to_a_chart_reuses_its_first_index() {
+    let mut rec = recorder();
+    rec.chart("Guitar", 4);
+    rec.chart("Bass", 3);
+    rec.chart("Guitar", 4);
+    assert_eq!(rec.charts().len(), 2);
+    assert_eq!(events(&rec)[2], json!(["c", 0]));
+}
+
+#[test]
+fn expert_chart_keeps_solos_and_excludes_hard_notes() {
+    use performous_core::guitar::{cached_band, ffi::Span};
+    let mut rec = recorder();
+    rec.chart("Guitar", 4);
+    let mut band = cached_band(false, false, true);
+    for pitch in [96, 84, 103] {
+        let note = if pitch == 103 {
+            Span {
+                begin: 0.,
+                end: 10.,
+            }
+        } else {
+            Span {
+                begin: 1.,
+                end: 1.5,
+            }
+        };
+        band.parts[0].lane_mut(pitch).notes.push(note);
+    }
+    let report = Reports::new().save(&rec, std::path::Path::new(""), &band);
+    assert_eq!(
+        report["players"][0]["charts"][0]["notes"],
+        json!({"96":[[1.,1.5]],"103":[[0.,10.]]})
+    );
+}
+
+#[test]
+fn matching_note_contents_get_the_same_fingerprint_and_separate_reports() {
+    let reports = Reports::new();
+    let rec = recorder();
+    let band = Band::default();
+    let save = |name: &str| {
+        let path = reports.0.join(name);
+        fs::write(&path, b"a").unwrap();
+        reports.save(&rec, &path, &band)
+    };
+    let first = save("performous_fingerprint_a.txt");
+    let second = save("performous_fingerprint_b.txt");
+    assert_eq!(first["song"]["fingerprint"], "fnv1a64:af63dc4c8601ec8c");
+    assert_eq!(first["song"], second["song"]);
+    assert!(!first.to_string().contains("performous_fingerprint"));
+    assert!(reports.0.join("reports/performous-report-2.json").is_file());
 }

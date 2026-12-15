@@ -17,13 +17,6 @@ mod native {
         begin: f64,
         end: f64,
     }
-    #[derive(Clone, Copy, Default)]
-    struct Settings {
-        #[cxx_name = "missPenalty"]
-        miss_penalty: bool,
-        #[cxx_name = "missVolumePercent"]
-        miss_volume_percent: [u32; 5],
-    }
     #[derive(Clone, Default)]
     struct Band {
         parts: Vec<Part>,
@@ -40,16 +33,20 @@ mod native {
     }
 
     extern "Rust" {
-        fn cached_band(keyboard: bool, drums: bool, guitars: bool) -> Band;
-        fn add_header(self: &mut Band, name: &str);
         fn has(self: &Band, name: &str) -> bool;
         fn has_guitars(self: &Band) -> bool;
-        fn lane_mut(self: &mut Part, pitch: u32) -> &mut Lane;
     }
 }
 
 pub mod ffi {
-    pub use super::native::{Band, Lane, Part, Settings, Span};
+    pub use super::native::{Band, Lane, Part, Span};
+
+    #[derive(Clone, Copy, Default)]
+    pub struct Settings {
+        pub miss_penalty: bool,
+        pub miss_volume_percent: [u32; 5],
+    }
+
     pub use crate::textures::ffi::Vertex;
     #[derive(Default)]
     pub struct Chord {

@@ -13,7 +13,7 @@ use crate::{
         ffi::{Level, System},
         record,
     },
-    recording::ffi::{Instrument, Options},
+    recording::{Instrument, Options},
     settings::ffi::Item as Setting,
     sing::ffi::BandFrame,
 };

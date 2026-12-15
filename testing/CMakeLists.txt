@@ -5,7 +5,6 @@ set(SOURCE_FILES
 	"cameratest.cc"
 	"decoderreadertest.cc"
 	"fixednotegraphscalertest.cc"
-	"gamerecordertest.cc"
 	"hiscoretest.cc"
 	"launchtest.cc"
 	"shaderhosttest.cc"
