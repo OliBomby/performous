@@ -184,6 +184,13 @@ TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) 
     check(missing, 0, "Could not open song file");
 }
 
+TEST(UnitTest_SongParserFactory, removes_signature_but_preserves_the_complete_chart) {
+    auto song = makeSong("signed.txt", "\xef\xbb\xbf" + TXT_CONTENT);
+    auto source = readChart(song);
+    ASSERT_EQ(source.format, charts::Format::Txt);
+    EXPECT_EQ(std::string(source.bytes.begin(), source.bytes.end()), TXT_CONTENT);
+}
+
 TEST(UnitTest_SongParserFactory, invalid_utf8_after_signature_is_a_binary_song_warning) {
     auto song = makeSong("invalid.txt", "\xef\xbb\xbf" + TXT_CONTENT + "\xff");
     EXPECT_THROW(song.load_song(chartLocale(), library::LoadPass::Parse, false), rust::Error);

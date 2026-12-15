@@ -6,39 +6,27 @@ use super::{
     ffi::{Chart, ChartText, Format, LoadPass, LoadStatus, ParseReport, Source, song_random_index},
     native_path,
 };
-use crate::{charts, midi};
+use crate::{charts, encoding, midi};
+use std::borrow::Cow;
 
 fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
 impl ChartText {
-    fn decode(&self, bytes: &[u8], filename: &[u8]) -> Result<String, String> {
-        self.convert(bytes, filename, crate::encoding::ffi::Mapping::Keep)
-    }
-
-    fn convert(
-        &self,
-        bytes: &[u8],
-        filename: &[u8],
-        mapping: crate::encoding::ffi::Mapping,
-    ) -> Result<String, String> {
+    fn section_title(&self, bytes: &[u8]) -> Result<String, String> {
         cxx::let_cxx_string!(out = "");
-        crate::encoding::convert(
+        encoding::convert(
             self.locale().codecs(),
             bytes,
-            filename,
-            mapping,
+            &[],
+            encoding::ffi::Mapping::Title,
             out.as_mut(),
         )
         .map_err(message)?;
-        out.to_str().map(str::to_owned).map_err(|_| {
-            if filename.is_empty() {
-                "data for rust::String is not utf-8".into()
-            } else {
-                "Does not look like a song file (binary)".into()
-            }
-        })
+        out.to_str()
+            .map(|name| name.replace('_', " "))
+            .map_err(|_| "data for rust::String is not utf-8".into())
     }
 }
 
@@ -73,7 +61,6 @@ impl Chart {
         self.load_chart(host, report)?;
         self.refresh_keys(host)
             .inspect_err(|_| report.platform_error = true)
-            .map_err(message)
     }
 
     /// Browsing tolerates failed note loads. Entering the stage reports
@@ -112,7 +99,6 @@ impl Chart {
                 self.load_chart(host, report)?;
                 self.refresh_keys(host)
                     .inspect_err(|_| report.platform_error = true)
-                    .map_err(message)
             }
             _ => Err("Invalid song load pass".into()),
         }
@@ -134,20 +120,26 @@ impl Chart {
             warn: true,
         };
         let filename = &self.filename;
-        let bytes = charts::read_chart(filename).inspect_err(|&why| {
+        let mut bytes = charts::read_chart(filename).inspect_err(|&why| {
             if why == charts::OPEN_ERROR {
                 report.line = 0;
             }
         })?;
-        let text = host.decode(&bytes, filename)?;
+        let text = encoding::decode(host.locale().codecs(), &bytes, filename)?;
         let format = self.detect(&bytes, &text)?;
         // XML declares its own encoding. Preserve the original bytes until
         // we have inspected the declaration, including on the notes pass.
-        let bytes = if format == Format::Xml {
-            bytes
-        } else {
-            text.into_bytes()
-        };
+        if format != Format::Xml {
+            match text {
+                Cow::Borrowed(suffix) => {
+                    let skip = bytes.len() - suffix.len();
+                    if skip != 0 {
+                        bytes.drain(..skip);
+                    }
+                }
+                Cow::Owned(converted) => bytes = converted.into_bytes(),
+            }
+        }
         Ok(Source { format, bytes })
     }
 
@@ -273,11 +265,12 @@ impl Chart {
 
     fn midi_pass(&mut self, host: &ChartText, report: &mut Diagnostics) -> Result<(), String> {
         let mut notes = midi::read_notes(self)?;
+        let codecs = host.locale().codecs();
         for track in &notes.file.tracks {
             let text = track
                 .lyrics
                 .iter()
-                .map(|line| host.decode(&line.text, &[]))
+                .map(|line| encoding::decode(codecs, &line.text, &[]).map(Cow::into_owned))
                 .collect::<Result<Vec<_>, _>>()?;
             let mut voice = notes
                 .file
@@ -297,9 +290,7 @@ impl Chart {
         }
         report.reversed = notes.finish_instruments(self);
         for section in notes.file.sections {
-            let name = host
-                .convert(&section.name, &[], crate::encoding::ffi::Mapping::Title)?
-                .replace('_', " ");
+            let name = host.section_title(&section.name)?;
             self.timeline.sections.push(charts::ffi::Section {
                 begin: section.begin,
                 name,

@@ -9,7 +9,7 @@ mod sort;
 use cxx::SharedPtr;
 use ffi::{Codecs, Mapping};
 pub(crate) use sort::sort_keys;
-use std::{cell::RefCell, collections::HashMap, pin::Pin};
+use std::{borrow::Cow, cell::RefCell, collections::HashMap, pin::Pin};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "encoding")]
@@ -100,7 +100,7 @@ fn sample(bytes: &[u8]) -> &[u8] {
 fn detect(
     bytes: &[u8],
     guess: impl FnOnce(&[u8]) -> Result<(String, bool), cxx::Exception>,
-) -> Result<(&[u8], String), cxx::Exception> {
+) -> Result<(&[u8], Cow<'static, str>), cxx::Exception> {
     if let Some(text) = bytes.strip_prefix(BOM) {
         return Ok((text, "UTF-8".into()));
     }
@@ -111,10 +111,13 @@ fn detect(
         msg.extend_from_slice(b"' not reliable.");
         record(System::I18N, Level::Info, &msg);
     }
-    Ok((bytes, charset))
+    Ok((bytes, Cow::Owned(charset)))
 }
 
-fn source<'a>(host: &Codecs, bytes: &'a [u8]) -> Result<(&'a [u8], String), cxx::Exception> {
+fn source<'a>(
+    host: &Codecs,
+    bytes: &'a [u8],
+) -> Result<(&'a [u8], Cow<'static, str>), cxx::Exception> {
     detect(bytes, |text| {
         let mut reliable = false;
         let charset = host.guess(text, &mut reliable)?;
@@ -153,6 +156,42 @@ pub(crate) fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<Strin
     host.decode(bytes, &source)
 }
 
+fn log_charset(filename: &[u8], charset: &str) {
+    if !filename.is_empty() {
+        let mut msg = b"Filename=".to_vec();
+        msg.extend_from_slice(filename);
+        msg.extend_from_slice(
+            format!(" does not seem to be UTF-8. Detected encoding={charset}").as_bytes(),
+        );
+        record(System::I18N, Level::Info, &msg);
+    }
+}
+
+/// A borrowed result is the input itself or its suffix after the signature.
+/// Only legacy encodings need a separate UTF-8 allocation.
+pub(crate) fn decode<'a>(
+    host: &Codecs,
+    bytes: &'a [u8],
+    filename: &[u8],
+) -> Result<Cow<'a, str>, String> {
+    let (text, charset) = source(host, bytes).map_err(|e| e.to_string())?;
+    if charset == "UTF-8" {
+        return std::str::from_utf8(text).map(Cow::Borrowed).map_err(|_| {
+            if filename.is_empty() {
+                "data for rust::String is not utf-8".into()
+            } else {
+                "Does not look like a song file (binary)".into()
+            }
+        });
+    }
+    log_charset(filename, &charset);
+    let mut decoded = transcode(host, text, &charset).map_err(|e| e.to_string())?;
+    if decoded.as_bytes().starts_with(BOM) {
+        decoded.drain(..BOM.len());
+    }
+    Ok(Cow::Owned(decoded))
+}
+
 pub(crate) fn convert(
     host: &Codecs,
     bytes: &[u8],
@@ -167,13 +206,8 @@ pub(crate) fn convert(
             out.push_bytes(text);
             return Ok(());
         }
-    } else if !filename.is_empty() {
-        let mut msg = b"Filename=".to_vec();
-        msg.extend_from_slice(filename);
-        msg.extend_from_slice(
-            format!(" does not seem to be UTF-8. Detected encoding={charset}").as_bytes(),
-        );
-        record(System::I18N, Level::Info, &msg);
+    } else {
+        log_charset(filename, &charset);
     }
     host.mapped(text, &decoder(host, &charset)?, mapping, out.as_mut())?;
     // A legacy decoder may emit its own leading signature.
