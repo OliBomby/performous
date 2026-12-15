@@ -3,15 +3,12 @@
 #include "audio.hh"
 #include "configuration.hh"
 #include "controllers.hh"
-#include "log.hh"
 #include "opengl_text.hh"
 #include "i18n.hh"
 #include "game.hh"
 
-#include <unordered_set>
-
 ScreenAudioDevices::ScreenAudioDevices(Game& game, devices::Session& audio):
-  Screen(game), m_audio(audio), m_art(devices::panel_art(TextRenderer{})) {}
+  Screen(game), m_audio(audio), m_view(devices::device_screen(TextRenderer{})) {}
 
 struct ScreenAudioDevices::Panel final: devices::Panel {
 	ScreenAudioDevices& screen;
@@ -29,9 +26,7 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	}
 	void intro() override { game.activateScreen("Intro"); }
 	void pause() override { screen.m_audio.toggle_pause(); }
-	bool defaults() const override { return config["audio/devices"].at_default(false); }
-	settings::Control& preferences() override { return stringList(config["audio/devices"]); }
-	void reset(bool system) override { config["audio/devices"].restore(system); }
+	settings::Item& preferences() override { return config["audio/devices"]; }
 	void write() override { writeConfig(game, false); }
 	void restart() override { restartAudio(screen.m_audio); }
 	void music() override { screen.m_audio.menu_music(*config.live); }
@@ -44,45 +39,28 @@ _("For advanced device configuration, use command line parameter --audio (use --
 #endif
 
 void ScreenAudioDevices::enter() {
-	// This panel keeps the backend selected on its first visit.
-	static auto const selected = displayValue(config["audio/backend"]);
-	int bend;
-	try { bend = devices::backend(selected); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	SpdLogger::debug(LogSystem::AUDIO, "Entering Audio Devices... detected backend={}", bend);
-	m_art->load_theme(TextRenderer{});
-	auto detected = devices::detect(portaudio::apis(), bend);
-	// The native hash iteration order determines the columns on this platform.
-	std::unordered_set<std::string> order;
-	for (auto const& name: microphone::mic_names()) order.emplace(std::string(name));
-	rust::Vec<rust::String> colors;
-	for (auto const& name: order) colors.emplace_back(name);
-	m_assignment = devices::assignment(std::move(detected), std::move(colors));
 	Panel panel(*this);
-	try {
-		m_assignment->enter(panel);
-		m_art->size_icons(TextRenderer{}, *m_assignment);
-	}
+	try { m_view->open(TextRenderer{}, panel, portaudio::apis(), configLabels()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenAudioDevices::exit() {
-	m_art->clear();
+	m_view->clear();
 }
 
 void ScreenAudioDevices::manageEvent(input::Action const& event) {
 	Panel panel(*this);
-	try { m_assignment->dispatch(panel, event.button); }
+	try { m_view->active().dispatch(panel, event.button); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenAudioDevices::screenInput(desktop::ScreenInput const& event) {
 	Panel panel(*this);
-	try { m_assignment->key(panel, event); }
+	try { m_view->active().key(panel, event); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenAudioDevices::draw() {
-	try { m_art->paint(TextRenderer{}, getGame().getWindow(), *m_assignment); }
+	try { m_view->paint(TextRenderer{}, getGame().getWindow()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

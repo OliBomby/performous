@@ -3,7 +3,7 @@
 mod art;
 mod backends;
 mod panel;
-pub use art::{PanelArt, panel_art};
+pub use art::{DeviceScreen, device_screen};
 use backends::{detect, discover_names, discover_report};
 mod startup;
 use crate::input::ffi::NavButton;
@@ -51,7 +51,9 @@ pub mod ffi {
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
         #[namespace = "settings"]
-        type Control = crate::settings::ffi::Control;
+        type Item = crate::settings::ffi::Item;
+        #[namespace = "settings"]
+        type Labels = crate::settings::ffi::Labels;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -79,9 +81,7 @@ pub mod ffi {
         fn notice(self: Pin<&mut Panel>, message: Notice) -> Result<()>;
         fn intro(self: Pin<&mut Panel>) -> Result<()>;
         fn pause(self: Pin<&mut Panel>) -> Result<()>;
-        fn defaults(self: &Panel) -> Result<bool>;
-        fn preferences(self: Pin<&mut Panel>) -> Result<&mut Control>;
-        fn reset(self: Pin<&mut Panel>, system: bool) -> Result<()>;
+        fn preferences(self: Pin<&mut Panel>) -> Result<&mut Item>;
         fn write(self: Pin<&mut Panel>) -> Result<()>;
         fn restart(self: Pin<&mut Panel>) -> Result<()>;
         fn music(self: Pin<&mut Panel>) -> Result<()>;
@@ -160,7 +160,6 @@ pub mod ffi {
         mics: Vec<Mic>,
     }
     extern "Rust" {
-        fn backend(name: &str) -> Result<i32>;
         fn detect(host: &Discovery, backend: i32) -> Result<Vec<Device>>;
         fn discover_names(host: &Discovery) -> Result<Vec<String>>;
         fn discover_report(host: &Discovery) -> Result<String>;
@@ -204,16 +203,21 @@ pub mod ffi {
         fn dispatch(self: &mut Assignment, panel: Pin<&mut Panel>, button: NavButton)
         -> Result<()>;
         fn key(self: &mut Assignment, panel: Pin<&mut Panel>, event: &ScreenInput) -> Result<()>;
-        type PanelArt;
-        fn panel_art(painter: &Painter) -> Result<Box<PanelArt>>;
-        fn load_theme(self: &mut PanelArt, painter: &Painter) -> Result<()>;
-        fn clear(self: &mut PanelArt);
-        fn size_icons(self: &PanelArt, painter: &Painter, assignment: &Assignment) -> Result<()>;
+        type DeviceScreen;
+        fn device_screen(painter: &Painter) -> Result<Box<DeviceScreen>>;
+        fn open(
+            self: &mut DeviceScreen,
+            painter: &Painter,
+            panel: Pin<&mut Panel>,
+            discovery: &Discovery,
+            labels: &Labels,
+        ) -> Result<()>;
+        fn active(self: &mut DeviceScreen) -> &mut Assignment;
+        fn clear(self: &mut DeviceScreen);
         fn paint(
-            self: &mut PanelArt,
+            self: &mut DeviceScreen,
             painter: &Painter,
             window: Pin<&mut Window>,
-            assignment: &Assignment,
         ) -> Result<()>;
     }
 }

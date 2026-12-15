@@ -26,7 +26,7 @@ const PALETTE: [(&str, [f32; 3]); 11] = [
     ("black", [3. / 255.; 3]),
 ];
 
-pub(super) fn mic_names() -> Vec<String> {
+pub(crate) fn mic_names() -> Vec<String> {
     PALETTE.iter().map(|(name, _)| (*name).into()).collect()
 }
 

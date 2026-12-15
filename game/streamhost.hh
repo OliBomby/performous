@@ -39,7 +39,7 @@ namespace devices {
 	};
 }
 
-namespace settings { struct Control; }
+namespace settings { struct Item; }
 
 namespace devices {
 	struct Route;
@@ -51,9 +51,7 @@ namespace devices {
 		virtual void notice(Notice) = 0;
 		virtual void intro() = 0;
 		virtual void pause() = 0;
-		virtual bool defaults() const = 0;
-		virtual settings::Control& preferences() = 0;
-		virtual void reset(bool system) = 0;
+		virtual settings::Item& preferences() = 0;
 		virtual void write() = 0;
 		virtual void restart() = 0;
 		virtual void music() = 0;

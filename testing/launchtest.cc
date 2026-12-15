@@ -603,7 +603,8 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 
 TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 	struct Panel final : devices::Panel {
-		settings::Control config{};
+		settings::Item routesSetting = settings::blank_item("string_list");
+		settings::Control& config = routesSetting.value;
 		mutable std::string calls;
 		std::vector<devices::Route> opened;
 		void notice(devices::Notice message) override {
@@ -612,16 +613,7 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 		}
 		void intro() override { calls += "intro "; }
 		void pause() override { calls += "pause "; }
-		bool defaults() const override { return true; }
-		settings::Control& preferences() override { return config; }
-		void reset(bool system) override {
-			EXPECT_TRUE(system);
-			config.text.clear();
-			settings::Field field{};
-			field.bytes.push_back(65);
-			config.text.push_back(std::move(field));
-			calls += "reset ";
-		}
+		settings::Item& preferences() override { return routesSetting; }
 		void write() override { calls += "write "; }
 		void restart() override { calls += "restart "; }
 		void music() override { calls += "music "; }
@@ -635,6 +627,10 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 	auto view = devices::assignment(std::move(devices), {});
 	panel.opened.push_back({17, rust::String("OUT")});
 	view->enter(panel);
+	panel.config.factory_text.push_back({});
+	panel.config.factory_text[0].bytes.push_back('F');
+	panel.config.system_text.push_back({});
+	panel.config.system_text[0].bytes.push_back('S');
 	panel.opened.clear();
 	panel.calls.clear();
 	view->dispatch(panel, input::NavButton::START);
@@ -648,9 +644,15 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 	key.pressed = key.modified = key.alt = true;
 	key.code = 21;
 	view->key(panel, key);
-	EXPECT_EQ(panel.calls, "reset write restart music routes ");
+	EXPECT_EQ(panel.calls, "write restart music routes ");
 	ASSERT_EQ(panel.config.text.size(), 1u);
-	EXPECT_EQ(panel.config.text[0].bytes.size(), 1u);
+	ASSERT_EQ(panel.config.text[0].bytes.size(), 1u);
+	EXPECT_EQ(panel.config.text[0].bytes[0], 'F');
+	key.alt = false;
+	view->key(panel, key);
+	ASSERT_EQ(panel.config.text.size(), 1u);
+	ASSERT_EQ(panel.config.text[0].bytes.size(), 1u);
+	EXPECT_EQ(panel.config.text[0].bytes[0], 'S');
 	panel.calls.clear();
 	view->dispatch(panel, input::NavButton::START);
 	EXPECT_EQ(panel.calls, "write restart music routes intro ");

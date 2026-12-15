@@ -2,12 +2,13 @@
 //! the requested routes with the streams that actually opened.
 use super::{
     Assignment,
-    ffi::{Action, Control, Field, NavButton, Notice, Panel, ScreenInput},
+    ffi::{Action, Field, NavButton, Notice, Panel, ScreenInput},
 };
 use crate::menu::{
     ffi::{Shortcut, Style},
     settings_key,
 };
+use crate::settings::ffi::Control;
 use std::pin::Pin;
 
 fn set_lines(control: &mut Control, lines: Vec<String>) {
@@ -24,10 +25,11 @@ impl Assignment {
             panel.intro()?;
             return Ok(());
         }
-        if !panel.defaults()? {
-            let lines = panel
-                .as_mut()
-                .preferences()?
+        let item = panel.as_mut().preferences()?;
+        if !item.at_default(false)? {
+            item.check_list()?;
+            let lines = item
+                .value
                 .text
                 .iter()
                 .map(|field| std::str::from_utf8(&field.bytes).map(str::to_owned))
@@ -55,12 +57,14 @@ impl Assignment {
         &mut self,
         mut panel: Pin<&mut Panel>,
         button: NavButton,
-    ) -> Result<(), cxx::Exception> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         match self.navigate(button) {
             Action::Cancel => panel.intro()?,
             Action::Pause => panel.pause()?,
             Action::Save => {
-                set_lines(panel.as_mut().preferences()?, self.config());
+                let item = panel.as_mut().preferences()?;
+                item.check_list()?;
+                set_lines(&mut item.value, self.config());
                 if self.reopen(panel.as_mut())? {
                     panel.intro()?;
                 }
@@ -79,7 +83,7 @@ impl Assignment {
             let cmd = settings_key(Style::Audio, 0, event);
             if cmd.action == Shortcut::Reset {
                 // Restart using the defaults without copying the UI over them.
-                panel.as_mut().reset(cmd.system)?;
+                panel.as_mut().preferences()?.restore(cmd.system);
                 self.reopen(panel)?;
             }
         }

@@ -16,7 +16,7 @@ mod stems;
 mod tempo;
 use queue::{Music, Queue, music, queue};
 pub(crate) use singers::mic_color;
-use singers::mic_names;
+pub(crate) use singers::mic_names;
 pub use singers::{Singers, singers};
 use stems::open_audio;
 pub(crate) use stems::read_music;
@@ -208,7 +208,6 @@ pub mod ffi {
         fn routes(self: &Inputs) -> &[Route];
         fn name(self: &Inputs, index: usize) -> &str;
 
-        fn mic_names() -> Vec<String>;
         fn mic_color(name: &str) -> StarColor;
     }
     // SAFETY: noexcept, accepts and returns only a scalar. The legacy game
@@ -222,6 +221,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("mixorder.hh");
         type SampleOrder;
+        #[Self = "SampleOrder"]
+        fn columns(keys: &[String]) -> Result<Vec<String>>;
         fn native_order(files: &SongFiles) -> Result<Vec<usize>>;
         fn sample_order() -> Result<UniquePtr<SampleOrder>>;
         fn insert(self: Pin<&mut SampleOrder>, name: &str) -> Result<Vec<String>>;

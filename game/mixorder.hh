@@ -22,13 +22,21 @@ namespace playback {
 
 	class SampleOrder {
 		std::unordered_set<std::string> names;
-	public:
-		rust::Vec<rust::String> insert(rust::Str name) {
+		rust::Vec<rust::String> order_names() const {
 			rust::Vec<rust::String> order;
-			if (!names.emplace(name.data(), name.size()).second) return order;
 			order.reserve(names.size());
 			for (auto const& key: names) order.emplace_back(key);
 			return order;
+		}
+	public:
+		static rust::Vec<rust::String> columns(rust::Slice<rust::String const> keys) {
+			SampleOrder order;
+			for (auto const& key: keys) order.names.emplace(std::string(key));
+			return order.order_names();
+		}
+		rust::Vec<rust::String> insert(rust::Str name) {
+			if (!names.emplace(name.data(), name.size()).second) return {};
+			return order_names();
 		}
 		void erase(rust::Str name) { names.erase(std::string(name)); }
 	};

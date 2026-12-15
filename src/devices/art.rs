@@ -2,7 +2,7 @@
 //! text are rebuilt on every visit, before enumerating available devices.
 use super::{
     Assignment,
-    ffi::{Painter, Window},
+    ffi::{Discovery, Labels, Painter, Panel, Window},
 };
 use crate::graph::{
     self,
@@ -13,34 +13,72 @@ use std::pin::Pin;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub struct PanelArt {
+pub struct DeviceScreen {
     output: SharedPtr<Texture>,
     mic: SharedPtr<Texture>,
     selector: SharedPtr<Texture>,
     theme: Option<AudioDevicesTheme>,
+    assignment: Box<Assignment>,
 }
 
-pub fn panel_art(painter: &Painter) -> Result<Box<PanelArt>> {
-    Ok(Box::new(PanelArt {
+pub fn device_screen(painter: &Painter) -> Result<Box<DeviceScreen>> {
+    Ok(Box::new(DeviceScreen {
         selector: painter.image("device_selector.svg")?,
         mic: painter.image("sing_pbox.svg")?,
         output: painter.image("icon_pdev.svg")?,
         theme: None,
+        assignment: super::assignment(Vec::new(), Vec::new()),
     }))
 }
 
-impl PanelArt {
-    pub fn load_theme(&mut self, painter: &Painter) -> Result<()> {
+impl DeviceScreen {
+    pub fn open(
+        &mut self,
+        painter: &Painter,
+        mut panel: Pin<&mut Panel>,
+        discovery: &Discovery,
+        labels: &Labels,
+    ) -> Result<()> {
+        use crate::logging::{
+            ffi::{Level, System},
+            record,
+        };
+        use crate::playback::{ffi::SampleOrder, mic_names};
+        // The original screen remembers the label from its first visit.
+        static SELECTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let name = match SELECTED.get() {
+            Some(name) => name,
+            None => {
+                let bytes = painter.settings().setting("audio/backend").label(labels)?;
+                let name = String::from_utf8(bytes)?;
+                SELECTED.get_or_init(|| name)
+            }
+        };
+        let backend = super::backend(name)?;
+        record(
+            System::AUDIO,
+            Level::Debug,
+            format!("Entering Audio Devices... detected backend={backend}").as_bytes(),
+        );
         self.theme = Some(graph::audio_devices_theme(painter)?);
-        Ok(())
+        let devices = super::detect(discovery, backend)?;
+        // Native hash iteration order determines the microphone columns.
+        let colors = SampleOrder::columns(&mic_names())?;
+        self.assignment = super::assignment(devices, colors);
+        self.assignment.enter(panel.as_mut())?;
+        self.size_icons(painter)
+    }
+
+    pub fn active(&mut self) -> &mut Assignment {
+        &mut self.assignment
     }
 
     pub fn clear(&mut self) {
         self.theme = None;
     }
 
-    pub fn size_icons(&self, painter: &Painter, assignment: &Assignment) -> Result<()> {
-        let grid = &assignment.grid;
+    fn size_icons(&self, painter: &Painter) -> Result<()> {
+        let grid = &self.assignment.grid;
         if !grid.rows.is_empty() {
             let mut mic = painter.area(&self.mic);
             let mut output = painter.area(&self.output);
@@ -51,16 +89,11 @@ impl PanelArt {
         Ok(())
     }
 
-    pub fn paint(
-        &mut self,
-        painter: &Painter,
-        mut window: Pin<&mut Window>,
-        assignment: &Assignment,
-    ) -> Result<()> {
+    pub fn paint(&mut self, painter: &Painter, mut window: Pin<&mut Window>) -> Result<()> {
         let theme = self.theme.as_mut().ok_or("Missing device theme")?;
         let height = painter.screen_height();
         painter.image_at(window.as_mut(), &theme.bg, &painter.area(&theme.bg))?;
-        let grid = &assignment.grid;
+        let grid = &self.assignment.grid;
         let mut mic = painter.area(&self.mic);
         let mut output = painter.area(&self.output);
         let mut background = painter.area(&theme.device_bg);

@@ -1,10 +1,7 @@
 #pragma once
 
 #include "screen.hh"
-#include "graphic/glutil.hh"
 #include "performous-core/src/devices.rs.h"
-#include "opengl_text.hh"
-
 
 namespace devices { struct Session; }
 
@@ -22,6 +19,5 @@ class ScreenAudioDevices: public Screen {
 	struct Panel;
 
 	devices::Session& m_audio;
-	rust::Box<devices::Assignment> m_assignment = devices::assignment({}, {});
-	rust::Box<devices::PanelArt> m_art;
+	rust::Box<devices::DeviceScreen> m_view;
 };
