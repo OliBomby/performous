@@ -1,10 +1,8 @@
 #include "configuration.hh"
 
 #include "audio.hh"
-#include "assets.hh"
 #include "game.hh"
 #include "i18n.hh"
-#include "xmlreader.hh"
 #include "performous-core/src/settings.rs.h"
 
 #include <fmt/format.h>
@@ -54,12 +52,4 @@ void writeConfig(Game& game, bool system) {
 	} host(game);
 	try { config.live->store(system, host); }
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
-}
-
-void readConfig() {
-	config.live->load(IcuXmlDecoder{});
-	assets::installation().configure(*config.live);
-	auto& theme = config["game/theme"];
-	theme.ui();
-	theme.install_themes();
 }

@@ -44,11 +44,6 @@ pub mod ffi {
         cache: Name,
         migrated: bool,
     }
-    extern "C++" {
-        include!("performous-core/src/settings.rs.h");
-        #[namespace = "settings"]
-        type Registry = crate::settings::Registry;
-    }
     // SAFETY: the desktop owns this slice exclusively during the shuffle.
     // The host permutes the entries in place without retaining any names.
     unsafe extern "C++" {
@@ -65,7 +60,6 @@ pub mod ffi {
         type Installation;
         fn open_installation(paths: SystemPaths) -> Result<Box<Installation>>;
         fn installation() -> Result<&'static Installation>;
-        fn configure(self: &Installation, settings: &Registry) -> Result<()>;
         fn resource(self: &Installation, theme: &str, file: &[u8]) -> Result<Name>;
 
         #[derive(ExternType)]

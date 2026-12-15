@@ -242,7 +242,6 @@ pub mod ffi {
         fn restore(self: &mut Item, factory: bool);
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
-        fn install_themes(self: &mut Item) -> Result<()>;
         fn enum_name(self: &Item) -> &str;
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
@@ -279,7 +278,7 @@ fn config_file(
     Ok(crate::library::native_path(&dir.bytes)?.join("config.xml"))
 }
 
-fn load_settings(decoder: &Decoder) -> Result<DocumentData, String> {
+fn load_settings(decoder: &Decoder) -> Result<Settings, String> {
     use crate::logging::{
         ffi::{Level, System},
         record,
@@ -303,7 +302,7 @@ fn load_settings(decoder: &Decoder) -> Result<DocumentData, String> {
             }
         }
     }
-    Ok(loader.finish())
+    Ok(loader)
 }
 
 fn attr<'a>(node: Node<'a, '_>, key: &str) -> Result<&'a str, String> {

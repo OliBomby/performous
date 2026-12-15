@@ -1,7 +1,7 @@
 //! Settings whose choices depend on installed resources and audio devices.
 use super::{ffi::*, language_value};
 use crate::{
-    assets::{ffi::Name, installation},
+    assets::ffi::Name,
     devices::backend,
     logging::{
         ffi::{Level, System},
@@ -10,14 +10,7 @@ use crate::{
 };
 
 impl Item {
-    pub fn install_themes(&mut self) -> Result<(), String> {
-        let themes = installation()
-            .and_then(|assets| assets.themes())
-            .map_err(|e| e.to_string())?;
-        self.theme_choices(themes)
-    }
-
-    fn theme_choices(&mut self, themes: Vec<Name>) -> Result<(), String> {
+    pub(super) fn theme_choices(&mut self, themes: Vec<Name>) -> Result<(), String> {
         for theme in themes {
             self.add_enum(std::str::from_utf8(&theme.bytes).map_err(|e| e.to_string())?);
         }

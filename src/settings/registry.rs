@@ -22,8 +22,27 @@ pub fn registry() -> Box<Registry> {
 }
 
 impl Registry {
-    pub fn load(&mut self, decoder: &Decoder) -> Result<(), String> {
-        self.install(load_settings(decoder)?);
+    pub fn load(&mut self, decoder: &Decoder) -> Result<(), Box<dyn std::error::Error>> {
+        self.install_desktop(load_settings(decoder)?, crate::assets::installation()?)
+    }
+
+    fn install_desktop(
+        &mut self,
+        mut settings: super::Settings,
+        assets: &crate::assets::Installation,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // Publish paths/system first. Keep the theme private until the
+        // new search paths have supplied all of its choices.
+        const THEME: &str = "game/theme";
+        let mut theme = settings.items.remove(THEME).map(item).unwrap_or_default();
+        self.install(settings.finish());
+        assets.configure(self)?;
+        theme.count()?;
+        theme.theme_choices(assets.themes()?)?;
+        self.items
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(THEME.into(), SharedPtr::new(theme));
         Ok(())
     }
 
@@ -170,6 +189,50 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_roots_are_active_before_binding_the_default_theme() {
+        let assets = crate::assets::open_installation(Default::default()).unwrap();
+        let mut settings = crate::settings::Settings::default();
+        for (key, kind, value) in [
+            (
+                "paths/system",
+                "string_list",
+                Value {
+                    strings: vec!["data".into()],
+                    ..Value::default()
+                },
+            ),
+            (
+                "game/theme",
+                "uint",
+                Value {
+                    numeric: 1337.,
+                    ..Value::default()
+                },
+            ),
+        ] {
+            settings.items.insert(
+                key.into(),
+                Entry {
+                    name: key.into(),
+                    kind: kind.into(),
+                    current: value,
+                    ..Entry::default()
+                },
+            );
+        }
+        let mut config = Registry::default();
+        config.install_desktop(settings, &assets).unwrap();
+        let theme = config.setting("game/theme");
+        assert_eq!(theme.enum_name(), "default");
+        assert_ne!(theme.value.current.count, 1337);
+        assert!(
+            assets
+                .theme_path(theme.enum_name(), "sing_score_text.svg")
+                .is_ok()
+        );
+    }
 
     #[test]
     fn band_settings_follow_difficulty_order_and_live_penalty() {
