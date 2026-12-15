@@ -45,7 +45,6 @@ fn main() {
     println!("cargo:rerun-if-changed=game/instruments.hh");
     println!("cargo:rerun-if-changed=game/songview.hh");
     println!("cargo:rerun-if-changed=game/webhost.hh");
-    println!("cargo:rerun-if-changed=game/screen.hh");
     println!("cargo:rerun-if-changed=game/song_fwd.hh");
     for path in bridges {
         println!("cargo:rerun-if-changed={path}");

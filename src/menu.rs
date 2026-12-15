@@ -3,7 +3,7 @@
 //! the host's resizable vector of translated options.
 mod folders;
 mod screens;
-use screens::{PanelScreen, panel_screen};
+pub(crate) use screens::{PanelScreen, panel_screen};
 mod intro;
 mod paint;
 mod popup;
@@ -56,12 +56,28 @@ pub mod ffi {
     }
 
     struct PracticeAccess<'a> {
-        desktop: &'a mut Desktop,
+        desktop: &'a Desktop,
         router: &'a mut Router,
         audio: &'a Session,
     }
 
-    // SAFETY: PanelHost lends the disjoint desktop, input and audio state
+    struct PanelSetup<'a> {
+        host: Pin<&'a mut PanelHost>,
+        painter: &'a Painter,
+        discovery: &'a Discovery,
+        labels: &'a Labels,
+    }
+    struct PanelFrame<'a> {
+        host: Pin<&'a mut PanelHost>,
+        painter: &'a Painter,
+        window: Pin<&'a mut Window>,
+        backgrounds: &'a mut Backgrounds,
+    }
+    impl UniquePtr<PanelHost> {}
+
+    // SAFETY: The stateless painter and window, backgrounds, discovery and
+    // labels outlive each call and are separate from the panel adapter.
+    // PanelHost lends the disjoint desktop, input and audio state
     // only for a practice call. The other panels request fresh settings or
     // device access for each operation. A binding addresses one live item. Its
     // mutable borrow ends before any operation that can reload settings.
@@ -77,6 +93,9 @@ pub mod ffi {
         #[namespace = "browser"]
         type PickerHost = crate::browser::ffi::PickerHost;
         type PanelHost;
+        fn painter(self: &PanelHost) -> &Painter;
+        fn panel_setup(self: Pin<&mut PanelHost>) -> PanelSetup<'_>;
+        fn panel_frame(self: Pin<&mut PanelHost>) -> PanelFrame<'_>;
         fn picker_host(self: Pin<&mut PanelHost>) -> Pin<&mut PickerHost>;
         fn playlist_host(self: Pin<&mut PanelHost>) -> Pin<&mut PlaylistHost>;
         fn entry_host(self: Pin<&mut PanelHost>) -> Pin<&mut EntryHost>;
@@ -198,36 +217,6 @@ pub mod ffi {
 
     extern "Rust" {
         type Intro;
-        type PanelScreen;
-        fn panel_screen(kind: ScreenKind, painter: &Painter) -> Result<Box<PanelScreen>>;
-        fn enter(
-            self: &mut PanelScreen,
-            host: Pin<&mut PanelHost>,
-            painter: &Painter,
-            discovery: &Discovery,
-            labels: &Labels,
-            reload: bool,
-        ) -> Result<()>;
-        fn leave(self: &mut PanelScreen, host: Pin<&mut PanelHost>) -> Result<()>;
-        fn key(
-            self: &mut PanelScreen,
-            host: Pin<&mut PanelHost>,
-            event: &ScreenInput,
-        ) -> Result<()>;
-        fn navigate(
-            self: &mut PanelScreen,
-            host: Pin<&mut PanelHost>,
-            event: &Navigation,
-        ) -> Result<()>;
-        fn prepare(self: &mut PanelScreen, audio: &Session, painter: &Painter) -> Result<()>;
-        fn is_intro(self: &PanelScreen) -> bool;
-        fn draw(
-            self: &mut PanelScreen,
-            host: Pin<&mut PanelHost>,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            backgrounds: &mut Backgrounds,
-        ) -> Result<()>;
         fn intro() -> Box<Intro>;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;

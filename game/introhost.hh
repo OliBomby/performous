@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace notegraph { struct Painter; }
 namespace browser { struct PickerHost; }
 namespace assets { struct Backgrounds; }
 namespace playlist { struct ScreenHost; }
@@ -15,10 +16,15 @@ namespace settings { struct Item; struct Labels; }
 
 namespace menus {
 	struct PracticeAccess;
+	struct PanelSetup;
+	struct PanelFrame;
 	struct Preferences;
 
 	struct PanelHost {
 		virtual ~PanelHost() = default;
+		virtual notegraph::Painter const& painter() const noexcept = 0;
+		virtual PanelSetup panel_setup() noexcept = 0;
+		virtual PanelFrame panel_frame() noexcept = 0;
 		virtual browser::PickerHost& picker_host() noexcept = 0;
 		virtual playlist::ScreenHost& playlist_host() noexcept = 0;
 		virtual Preferences& options() noexcept = 0;

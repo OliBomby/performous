@@ -49,11 +49,11 @@ namespace {
 		void load_sample(rust::Str name, rust::Str file) noexcept override {
 			if (++count == 1 || count == 12) calls.emplace_back(std::string(name) + " " + std::string(file));
 		}
-		std::unique_ptr<Screen> make_stage() noexcept override {
+		std::unique_ptr<sing::StageHost> make_stage() noexcept override {
 			calls.emplace_back("create stage");
 			return {};
 		}
-		std::unique_ptr<Screen> make_panel(desktop::ScreenKind kind) noexcept override {
+		std::unique_ptr<menus::PanelHost> make_panel(desktop::ScreenKind kind) noexcept override {
 			if (kind == desktop::ScreenKind::Intro) calls.emplace_back("screens " + std::to_string(count));
 			calls.emplace_back("create " + std::to_string(static_cast<unsigned>(kind)));
 			return {};

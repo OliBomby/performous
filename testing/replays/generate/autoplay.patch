@@ -84,26 +84,25 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +#include "autoplay.hh"
  
  #include "game.hh"
- #include "graphic/text_renderer.hh"
-@@ -223,6 +224,18 @@
- }
- 
- void ScreenSing::prepare() {
-+	if (!m_stage->ready()) return;
-+	if (static bool created = false; !created && autoplaySpec()) {
-+		created = true;
-+		unsigned channel = 0;
-+		for (auto const& p: (*autoplaySpec())["players"]) {
-+			auto kind = p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK;
-+			auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
-+				p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
-+			m_stage->instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
-+			++g_autoplayPending;
+ #include "performous-core/src/sing.rs.h"
+@@ -51,6 +52,17 @@
+ 	settings::Registry const& settings() const noexcept override { return *config.live; }
+ 	sing::Stage const& state() const noexcept override { return *m_stage; }
+ 	void update(sing::StageUpdate const& request) override {
++		if (static bool created = false; !created && request.operation() == "prepare" && autoplaySpec()) {
++			created = true;
++			unsigned channel = 0;
++			for (auto const& p: (*autoplaySpec())["players"]) {
++				auto kind = p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK;
++				auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
++					p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
++				m_stage->instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
++				++g_autoplayPending;
++			}
 +		}
-+	}
- 	Host host(*this);
- 	try { sing::prepare_stage(host); }
- 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
+ 		request.apply({runtime(), TextRenderer{}, *song(), m_audio,
+ 		               m_database, game.getCurrentPlayList(), game.banners()});
+ 	}
 diff --git a/game/instrument_render.cc b/game/instrument_render.cc
 --- a/game/instrument_render.cc
 +++ b/game/instrument_render.cc

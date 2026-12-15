@@ -177,7 +177,11 @@ struct Window::Painter final: display::RenderTarget {
 	}
 
 	void direct(bool split) override { window.view(split); }
-	void draw_screen() override { game.getCurrentScreen()->draw(); }
+	void draw_screen() override {
+		std::optional<glutil::GLErrorChecker> check;
+		if (game.runtime().is_intro()) check.emplace("ScreenIntro::draw()");
+		game.runtime().draw();
+	}
 	void draw_banners(desktop::Layer layer) override { game.banners().draw(TextRenderer{}, window, layer); }
 
 	display::StereoBuffer& buffer() noexcept override { return window.m_buffer; }

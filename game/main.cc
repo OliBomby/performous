@@ -12,7 +12,6 @@
 #include "i18n.hh"
 #include "log.hh"
 #include "platform.hh"
-#include "screen.hh"
 #include "songs.hh"
 #include "graphic/window.hh"
 #include "webcam.hh"
@@ -78,16 +77,16 @@ public:
 		gm.getAudio().load_theme_effect(*config.live, name, file);
 	}
 
-	std::unique_ptr<Screen> make_stage() noexcept override {
-		return std::make_unique<ScreenSing>(gm, gm.getAudio(), *database, *backgrounds);
+	std::unique_ptr<sing::StageHost> make_stage() noexcept override {
+		return makeStage(gm, *database, *backgrounds);
 	}
 
-	std::unique_ptr<Screen> make_panel(desktop::ScreenKind kind) noexcept override {
-		return makePanel(gm, songs, *database, *backgrounds, kind);
+	std::unique_ptr<menus::PanelHost> make_panel(desktop::ScreenKind) noexcept override {
+		return makePanel(gm, songs, *database, *backgrounds);
 	}
 
-	void leave_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->exit(); }
-	void enter_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->enter(); }
+	void leave_screen(std::size_t index) noexcept override { gm.runtime().leave_screen(index); }
+	void enter_screen(std::size_t index) noexcept override { gm.runtime().enter_screen(index); }
 	void screenshot() override { window.screenshot(); }
 	void screenshot_notice(rust::Str message) noexcept override {
 		gm.banners().notice(assets::bytes(_(std::string(message))));
@@ -108,6 +107,7 @@ public:
 	template<typename Callback>
 	static void guarded(Callback call) {
 		try { call(); }
+		catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 		catch (std::runtime_error const&) { throw; }
 		catch (...) { std::terminate(); }
 	}
@@ -120,7 +120,7 @@ public:
 	}
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }
-	void prepare() override { guarded([&] { gm.getCurrentScreen()->prepare(); }); }
+	void prepare() override { guarded([&] { gm.runtime().prepare(); }); }
 	void flash(rust::Str text) override {
 		guarded([&] { gm.banners().notice_text(text); });
 	}
@@ -131,13 +131,13 @@ public:
 		return window.pollInput(*gm.controllers, time, keysOnly);
 	}
 
-	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
+	void forward(desktop::ScreenInput const& input) override { gm.runtime().input(input); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
 	void navigate(input::Action const& action) override {
 		gm.banners().close_dialog();
-		gm.getCurrentScreen()->manageEvent(action);
+		gm.runtime().navigate(action);
 	}
 	void resize() override { window.resize(); }
 };

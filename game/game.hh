@@ -10,7 +10,6 @@
 #include "performous-core/src/playlist.rs.h"
 #include "fbo.hh"
 #include "audio.hh"
-#include "screen.hh"
 #include "i18n.hh"
 
 class Game {
@@ -21,9 +20,7 @@ class Game {
 	/// Switches active screen
 	void activateScreen(rust::Str name);
 	/// Reload OpenGL resources (after fullscreen toggle etc)
-	void reloadGL() { if (auto screen = getCurrentScreen()) screen->reloadGL(); }
-	/// Returns pointer to current Screen
-	Screen* getCurrentScreen();
+	void reloadGL() { m_state->reload_screen(); }
 
 	/// Draw a loading progress indication
 	void loading(rust::Str message, float progress);
@@ -33,7 +30,6 @@ class Game {
 
 	/// Show performous logo
 	desktop::Banners& banners() noexcept { return *m_banners; }
-	void showLogo(bool show = true) { m_banners->show_logo(show); }
 	///global playlist access
 	playlist::NowPlaying& playing() noexcept { return *m_playing; }
 	playlist::Queue const& getCurrentPlayList() const { return *currentPlaylist; }

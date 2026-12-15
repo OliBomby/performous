@@ -10,6 +10,5 @@ namespace assets { struct Backgrounds; }
 namespace highscores { struct Store; }
 class Game;
 class Songs;
-class Screen;
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images, desktop::ScreenKind kind);
+std::unique_ptr<menus::PanelHost> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images);

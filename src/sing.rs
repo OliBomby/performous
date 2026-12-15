@@ -27,12 +27,13 @@ mod controls;
 mod frame;
 mod pass;
 pub use frame::{Outcome, finish_stage, place_hud, prepare_stage, render_stage, stage_event};
-use pass::{StagePass, StageUpdate};
+use pass::StagePass;
+pub(crate) use pass::StageUpdate;
 mod load;
 mod screen;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
-use screen::load_stage;
+pub(crate) use screen::load_stage;
 mod menu;
 mod navigation;
 pub use navigation::{advance, select_menu, stage_action};
@@ -54,6 +55,7 @@ pub use views::{PlayerScore, VocalViews, player_score};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "sing")]
 pub mod ffi {
+    impl UniquePtr<StageHost> {}
     extern "C++" {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
@@ -448,7 +450,7 @@ pub mod ffi {
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
-        fn load_stage(host: Pin<&mut StageHost>, painter: &Painter) -> Result<()>;
+        fn load_stage(host: Pin<&mut StageHost>) -> Result<()>;
         fn empty_results(self: &Stage, board: &Board) -> bool;
         fn reload_screen(self: &mut Stage, painter: &Painter, chart: &Chart) -> Result<()>;
         fn leave_song(

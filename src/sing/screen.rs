@@ -6,15 +6,15 @@ use std::pin::Pin;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub(super) fn load_stage(host: Pin<&mut StageHost>, painter: &Painter) -> Result<()> {
+pub(crate) fn load_stage(host: Pin<&mut StageHost>) -> Result<()> {
     let labels = LoadText {
-        camera: painter.translate("Initializing webcam...")?,
-        video: painter.translate("Loading video...")?,
-        notes: painter.translate("Loading song...")?,
-        menu: painter.translate("Loading menu...")?,
-        complete: painter.translate("Loading complete")?,
-        broken: painter.translate("Song contains broken tracks!")?,
-        instrumental: painter.translate("Instrumental")?,
+        camera: host.label("Initializing webcam...")?,
+        video: host.label("Loading video...")?,
+        notes: host.label("Loading song...")?,
+        menu: host.label("Loading menu...")?,
+        complete: host.label("Loading complete")?,
+        broken: host.label("Song contains broken tracks!")?,
+        instrumental: host.label("Instrumental")?,
     };
     enter(host, &labels)
 }

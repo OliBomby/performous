@@ -12,7 +12,6 @@
 #include "webcam.hh"
 #include "performous-core/src/playlist.rs.h"
 #include <SDL_timer.h>
-#include <optional>
 
 #if 0 // Translation keys used in the Rust panels
 _("Settings saved as system defaults.") _("Settings saved.")
@@ -66,7 +65,7 @@ _("sort by most sung") _("sort by file time") _("sorted by creator")
 _("Play") _("Shuffle") _("View playlist") _("Clear playlist") _("Back")
 #endif
 
-class ScreenPanels final: public Screen, private menus::PanelHost, private menus::Preferences,
+class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
                           private devices::Panel,
                           private profiles::EntryHost, private playlist::ScreenHost,
                           private browser::PickerHost, private browser::Controls {
@@ -74,9 +73,14 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	Songs& songs;
 	highscores::Store& database;
 	assets::Backgrounds& backgrounds;
-	TextRenderer renderer;
+	inline static TextRenderer const renderer{};
 	std::unique_ptr<browser::SongAccess> access;
-	rust::Box<menus::PanelScreen> view;
+	menus::PanelSetup panel_setup() noexcept override {
+		return {*this, renderer, portaudio::apis(), configLabels()};
+	}
+	menus::PanelFrame panel_frame() noexcept override {
+		return {*this, renderer, game.getWindow(), backgrounds};
+	}
 
 	menus::Preferences& options() noexcept override { return *this; }
 	settings::Item& item(rust::Str binding) override { return config[binding]; }
@@ -110,9 +114,9 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 		if (!access) access = songs.makeAccess();
 		return {songs.editable(), *access, *this, game.getAudio(), chartLocale(), profiles::resources()};
 	}
-	notegraph::Painter const& painter() const override { return renderer; }
+	notegraph::Painter const& painter() const noexcept override { return renderer; }
 	void notice(rust::Str message) override { game.dialog(_(std::string(message))); }
-	void logo(bool show) override { game.showLogo(show); }
+	void logo(bool show) override { game.banners().show_logo(show); }
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
 		song->load_song(chartLocale(), library::LoadPass::Notes, true);
@@ -150,39 +154,11 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	void music() override { game.getAudio().menu_music(*config.live); }
 	rust::Slice<devices::Route const> routes() const override { return game.getAudio().inputs().routes(); }
 
-	void open(bool reload) {
-		try { view->enter(*this, renderer, portaudio::apis(), configLabels(), reload); }
-		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	}
-
 public:
-	ScreenPanels(Game& owner, Songs& library, highscores::Store& scores, assets::Backgrounds& images, desktop::ScreenKind kind):
-	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images),
-	  view(menus::panel_screen(kind, TextRenderer{})) {}
-
-	void enter() override { open(false); }
-	void reloadGL() override { open(true); }
-	void exit() override { view->leave(*this); }
-	void screenInput(desktop::ScreenInput const& event) override {
-		try { view->key(*this, event); }
-		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	}
-	void manageEvent(input::Action const& event) override {
-		try { view->navigate(*this, event); }
-		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	}
-	void prepare() override {
-		try { view->prepare(game.getAudio(), renderer); }
-		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	}
-	void draw() override {
-		std::optional<glutil::GLErrorChecker> check;
-		if (view->is_intro()) check.emplace("ScreenIntro::draw()");
-		try { view->draw(*this, renderer, game.getWindow(), backgrounds); }
-		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-	}
+	ScreenPanels(Game& owner, Songs& library, highscores::Store& scores, assets::Backgrounds& images):
+	  game(owner), songs(library), database(scores), backgrounds(images) {}
 };
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images, desktop::ScreenKind kind) {
-	return std::make_unique<ScreenPanels>(game, songs, database, images, kind);
+std::unique_ptr<menus::PanelHost> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images) {
+	return std::make_unique<ScreenPanels>(game, songs, database, images);
 }

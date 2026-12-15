@@ -20,8 +20,7 @@ namespace sing {
 	struct MixInputs;
 	struct Stage;
 
-	// Each call gets a distinct stack adapter. Progress can dispatch input and
-	// draw the current screen before returning to the loader.
+	// The desktop owns the stage adapter. A loading pass only draws banners.
 	struct StageHost {
 		virtual ~StageHost() = default;
 		virtual settings::Registry const& settings() const noexcept = 0;

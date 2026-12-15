@@ -111,7 +111,7 @@ mod tests {
         let mut state = desktop();
         assert!(!state.keys_only());
         for name in ["Intro", "Players", "Sing", "Songs", "Paths", "Other"] {
-            state.register_screen(name.to_owned(), cxx::UniquePtr::null());
+            state.register_screen(name.to_owned(), None);
             state.activate(name).unwrap();
             let slot = state.next_screen();
             state.entered(slot);

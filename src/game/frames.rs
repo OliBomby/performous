@@ -172,7 +172,7 @@ impl Timer {
 
 /// Keep the entire native session alive across callbacks. Dropping it after
 /// the save releases screens and audio before their window and library.
-pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
+pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) -> crate::graph::AssetResult<()> {
     use crate::logging::{
         self,
         ffi::{Level, System},
@@ -184,10 +184,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
     }
     host.as_mut().loading("Creating screens...", 0.7);
     for (kind, name) in SCREENS {
-        let view = match kind {
-            ScreenKind::Sing => host.as_mut().make_stage(),
-            panel => host.as_mut().make_panel(panel),
-        };
+        let view = super::View::create(host.as_mut(), kind)?;
         host.as_mut()
             .runtime()
             .register_screen(name.to_owned(), view);
@@ -212,6 +209,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
     run_frames(host.as_mut(), start, &progress);
     let _saving = progress.lock_browser();
     host.save();
+    Ok(())
 }
 
 fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
@@ -372,7 +370,7 @@ mod tests {
     fn the_screen_registry_uses_native_names_in_construction_order() {
         let mut desktop = crate::game::desktop();
         for (kind, name) in SCREENS {
-            assert!(desktop.register_screen(name.to_owned(), cxx::UniquePtr::null()));
+            assert!(desktop.register_screen(name.to_owned(), None));
             assert_eq!(desktop.find(name).unwrap(), usize::from(kind.repr));
         }
         assert_eq!(

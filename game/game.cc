@@ -4,7 +4,6 @@
 #include "configuration.hh"
 #include "assets.hh"
 #include "log.hh"
-#include "screen.hh"
 #include "rust/cxx.h"
 
 #include <stdexcept>
@@ -19,10 +18,6 @@ Game::Game(Window& window):
 void Game::activateScreen(rust::Str name) {
 	try { m_state->activate(name); }
 	catch (rust::Error const& e) { throw std::invalid_argument(e.what()); }
-}
-
-Screen* Game::getCurrentScreen() {
-	return m_state->current_screen().get();
 }
 
 void Game::loading(rust::Str message, float progress) {
@@ -41,5 +36,5 @@ void Game::dialog(std::string const& text) {
 }
 
 Game::~Game() {
-	if (auto screen = getCurrentScreen()) screen->exit();
+	m_state->close_screen();
 }
