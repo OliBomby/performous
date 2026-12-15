@@ -2,7 +2,6 @@
 
 #include "performous-core/src/display.rs.h"
 #include "window.hh"
-#include <algorithm>
 #include <stdexcept>
 
 namespace {
@@ -31,20 +30,19 @@ namespace {
 			glGetProgramiv(id, GL_LINK_STATUS, &status);
 			return status == GL_TRUE;
 		}
-		rust::Vec<std::uint8_t> info(GLuint id) const override {
+		GLint info_size(GLuint id, bool stage) const noexcept override {
 			GLint capacity = 0;
-			if (glIsShader(id)) glGetShaderiv(id, GL_INFO_LOG_LENGTH, &capacity);
+			if (stage) glGetShaderiv(id, GL_INFO_LOG_LENGTH, &capacity);
 			else glGetProgramiv(id, GL_INFO_LOG_LENGTH, &capacity);
-			if (capacity <= 0) return {};
-			rust::Vec<std::uint8_t> bytes;
-			bytes.reserve(static_cast<std::size_t>(capacity));
-			for (GLint i = 0; i < capacity; ++i) bytes.push_back(0);
-			GLsizei length = 0;
+			return capacity;
+		}
+		GLsizei read_info(GLuint id, bool stage, rust::Slice<std::uint8_t> bytes) const noexcept override {
 			auto out = reinterpret_cast<GLchar*>(bytes.data());
-			if (glIsShader(id)) glGetShaderInfoLog(id, capacity, &length, out);
-			else glGetProgramInfoLog(id, capacity, &length, out);
-			bytes.truncate(static_cast<std::size_t>(std::clamp(length, 0, capacity)));
-			return bytes;
+			auto size = static_cast<GLsizei>(bytes.size());
+			GLsizei length = 0;
+			if (stage) glGetShaderInfoLog(id, size, &length, out);
+			else glGetProgramInfoLog(id, size, &length, out);
+			return length;
 		}
 		void activate(GLuint program, bool blocks) const noexcept override {
 			glUseProgram(program);

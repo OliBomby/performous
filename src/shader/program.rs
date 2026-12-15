@@ -46,6 +46,13 @@ fn error(message: String) {
     }
 }
 
+// Compilation and linking already know the GL object kind, so neither
+// log operation needs to ask the driver to identify the handle again.
+enum Object {
+    Stage(u32),
+    Program(u32),
+}
+
 struct Check<'a>(&'a Driver);
 impl<'a> Check<'a> {
     fn enter(driver: &'a Driver, label: &str) -> Self {
@@ -63,9 +70,22 @@ impl<'a> Check<'a> {
             self.0.error(),
         ));
     }
-    fn report(&self, name: &str, id: u32) -> Result<(), String> {
-        let log = self.0.info(id).map_err(|e| e.to_string())?;
-        error(diagnostic(name, &log, "             └---"));
+    fn report(&self, name: &str, object: Object) -> Result<(), String> {
+        let (id, stage) = match object {
+            Object::Stage(id) => (id, true),
+            Object::Program(id) => (id, false),
+        };
+        let capacity = self.0.info_size(id, stage);
+        if capacity <= 0 {
+            return Ok(());
+        }
+        let mut log = Vec::new();
+        log.try_reserve_exact(capacity as usize)
+            .map_err(|e| e.to_string())?;
+        log.resize(capacity as usize, 0);
+        let length = self.0.read_info(id, stage, &mut log);
+        let text = &log[..length.clamp(0, capacity) as usize];
+        error(diagnostic(name, text, "             └---"));
         Ok(())
     }
 }
@@ -109,7 +129,7 @@ impl Program {
         driver.compile(id);
         check.at("glCompileShader");
         let ok = driver.compiled(id);
-        check.report(&source.program, id)?;
+        check.report(&source.program, Object::Stage(id))?;
         if !ok {
             return Err(format!("{file}: Shader compile error."));
         }
@@ -136,7 +156,7 @@ impl Program {
             driver.detach(self.id, stage);
         }
         let ok = driver.linked(self.id);
-        check.report(name, self.id)?;
+        check.report(name, Object::Program(self.id))?;
         if !ok {
             return Err("Something went wrong linking the shader program.".into());
         }

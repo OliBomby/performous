@@ -17,6 +17,7 @@ namespace {
 	}
 
 	struct Calls {
+		std::vector<unsigned> logs;
 		bool compile = true;
 		bool link = true;
 		unsigned stage = 0, program = 100, queries = 0;
@@ -42,7 +43,19 @@ namespace {
 		void link(unsigned) const noexcept override {}
 		void detach(unsigned, unsigned stage) const noexcept override { calls.detached.push_back(stage); }
 		bool linked(unsigned) const noexcept override { return calls.link; }
-		rust::Vec<std::uint8_t> info(unsigned) const override { return {}; }
+		int info_size(unsigned id, bool stage) const noexcept override {
+			EXPECT_EQ(id < 100, stage);
+			return stage ? (calls.compile ? 0 : -1) : 11;
+		}
+		int read_info(unsigned id, bool stage, rust::Slice<std::uint8_t> bytes) const noexcept override {
+			calls.logs.push_back(id);
+			EXPECT_FALSE(stage);
+			EXPECT_EQ(bytes.size(), 11u);
+			for (auto value : bytes) EXPECT_EQ(value, 0);
+			unsigned at = 0;
+			for (char ch : std::string("Vertex")) bytes.at(at++) = ch;
+			return 6;
+		}
 		void activate(unsigned, bool) const noexcept override {}
 		void bind_block(unsigned, rust::Str, unsigned slot, std::size_t offset, std::size_t size) const override {
 			calls.bindings.push_back(slot);
@@ -67,6 +80,7 @@ TEST(ShaderPrograms, FailedCompileReleasesTheRejectedStage) {
 	}
 	EXPECT_EQ(calls.stages, std::vector<unsigned>{1});
 	EXPECT_TRUE(calls.programs.empty());
+	EXPECT_TRUE(calls.logs.empty());
 }
 
 TEST(ShaderPrograms, FailedLinkDetachesEveryStageBeforeCleanup) {
@@ -79,6 +93,7 @@ TEST(ShaderPrograms, FailedLinkDetachesEveryStageBeforeCleanup) {
 	programs->reset();
 	EXPECT_EQ(calls.stages, calls.attached);
 	EXPECT_EQ(calls.programs, std::vector<unsigned>{101});
+	EXPECT_EQ(calls.logs, calls.programs);
 }
 
 TEST(ShaderPrograms, StereoResetRebuildsProgramsAndDropsCachedLocations) {
@@ -92,6 +107,7 @@ TEST(ShaderPrograms, StereoResetRebuildsProgramsAndDropsCachedLocations) {
 	EXPECT_EQ(calls.attached, (std::vector<unsigned>{1,5,6,2,7,8,3,9,10,4,11,12}));
 	EXPECT_EQ(calls.detached, calls.attached);
 	EXPECT_EQ(calls.bindings.size(), 16u);
+	EXPECT_EQ(calls.logs, (std::vector<unsigned>{101, 102, 103, 104}));
 	EXPECT_EQ(programs->uniform("texture", "test"), 7);
 	EXPECT_EQ(programs->uniform("texture", "test"), 7);
 	EXPECT_EQ(calls.queries, 1u);

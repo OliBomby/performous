@@ -49,7 +49,8 @@ pub mod ffi {
         fn link(self: &Driver, program: u32);
         fn detach(self: &Driver, program: u32, stage: u32);
         fn linked(self: &Driver, id: u32) -> bool;
-        fn info(self: &Driver, id: u32) -> Result<Vec<u8>>;
+        fn info_size(self: &Driver, id: u32, stage: bool) -> i32;
+        fn read_info(self: &Driver, id: u32, stage: bool, bytes: &mut [u8]) -> i32;
         fn activate(self: &Driver, program: u32, blocks: bool);
         fn bind_block(
             self: &Driver,
