@@ -57,11 +57,9 @@ void writeConfig(Game& game, bool system) {
 	std::vector<settings::Output> values;
 	for (auto& elem : config) {
 		ConfigItem& item = elem.second;
-		auto const name = elem.first;
+		auto const& name = elem.first;
 
-		if (item.isDefault(system) && name != "audio/backend" && name != "graphic/stereo3d") {
-			continue; // No need to save settings with default values
-		}
+		if (!item.shouldSave(name, system)) continue;
 
 		auto entry = item.storedValue(name);
 		if (name == "audio/backend") {

@@ -47,7 +47,9 @@ ConfigItem* ScreenIntro::setting(menus::IntroItem const& item) const {
 std::string ScreenIntro::title(menus::IntroItem const& item) const {
 	auto* value = setting(item);
 	if (!value) return std::string(item.caption.name);
-	return value->getShortDesc().empty() ? value->getValue() : value->getShortDesc();
+	auto desc = value->getShortDesc();
+	if (desc.empty()) return value->getValue();
+	return desc;
 }
 
 void ScreenIntro::manageEvent(input::Action const& event) {
@@ -87,7 +89,7 @@ void ScreenIntro::draw_menu_options() {
 		auto const& row = list.rows[i];
 		auto const& opt = opts.at(row.index);
 		auto* value = setting(opt);
-		bool active = opt.enabled && (!value || value->getType() != "option_list" || value->ol().size() > 1);
+		bool active = opt.enabled && (!value || value->adjustable());
 		ColorTrans fade(window, Color::alpha(list.alpha));
 		if (row.selected) {
 			theme->back_h.dimensions.left(list.x - list.margin).center(list.highlight);

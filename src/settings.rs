@@ -1,11 +1,13 @@
 //! Schema, system defaults and user overrides in order of precedence.
 mod control;
+mod item;
 mod language;
 mod live;
 use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
 pub use control::{control, scalar};
+pub use item::{blank_item, item};
 pub use language::{
     language_id, language_key, language_setting, language_value, languages, select_language,
 };
@@ -109,6 +111,31 @@ pub mod ffi {
         labels: Vec<String>,
         selection: u16,
     }
+    #[derive(Debug)]
+    struct Item {
+        name: String,
+        kind: String,
+        short_desc: String,
+        long_desc: String,
+        unit: String,
+        multiplier: f64,
+        bounds: Bounds,
+        value: Control,
+        previous: String,
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum DisplayMode {
+        Literal,
+        Number,
+        Enabled,
+        Disabled,
+        Count,
+    }
+    #[derive(Debug)]
+    struct DisplayValue {
+        mode: DisplayMode,
+        bytes: Vec<u8>,
+    }
     #[derive(Debug, PartialEq, Eq)]
     struct Language {
         key: String,
@@ -135,24 +162,27 @@ pub mod ffi {
         fn apply(self: &mut Settings, xml: &str, layer: Layer) -> Result<Vec<String>>;
         fn finish(self: &mut Settings) -> DocumentData;
         fn save(path: &[u8], entries: &[Output]) -> Result<()>;
-        fn control(entry: &mut Entry) -> Control;
+        fn blank_item(kind: &str) -> Item;
+        fn item(entry: Entry) -> Item;
+        fn change(self: &mut Item, direction: i32);
+        fn edit(self: &mut Item, edit: &Edit);
+        fn set_number(self: &mut Item, number: f64);
+        fn restore(self: &mut Item, factory: bool);
+        fn at_default(self: &Item, factory: bool) -> Result<bool>;
+        fn adjustable(self: &Item) -> bool;
+        fn should_save(self: &Item, key: &str, system: bool) -> Result<bool>;
+        fn add_enum(self: &mut Item, label: &str);
+        fn enum_name(self: &Item) -> &str;
+        fn display(self: &Item) -> Result<DisplayValue>;
         fn scalar(kind: &str, value: f64) -> Scalar;
-        fn number(self: &Scalar, kind: &str) -> f64;
-        fn notify(self: &Control, name: &str, kind: &str);
         fn kind(self: &Edit) -> &'static str;
-        fn adjust(self: &mut Control, edit: &Edit, bounds: Bounds);
-        fn advance(self: &mut Control, kind: &str, direction: i32, bounds: Bounds);
-        fn is_default(self: &Control, factory: bool) -> bool;
-        fn reset(self: &mut Control, factory: bool);
         fn make_system(self: &mut Control);
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
         fn stored_value(self: &Control, name: &str, kind: &str) -> Result<Output>;
-        fn add_label(self: &mut Control, label: &str) -> u16;
         fn select_label(self: &mut Control, label: &str) -> bool;
         fn select_option(self: &mut Control, index: u16);
-        fn format_number(value: f64, multiplier: f64, step: f64) -> String;
         fn languages() -> Vec<Language>;
         fn language_key(name: &str, system: &str) -> String;
         fn language_value(name: &str) -> &str;

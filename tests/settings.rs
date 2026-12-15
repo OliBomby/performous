@@ -269,3 +269,69 @@ fn live_schema_values_retain_text_selection_and_numeric_types_on_save() {
         assert_eq!(stored.selection, usize::from(live.selection));
     }
 }
+
+#[test]
+fn live_settings_preserve_names_ranges_and_the_two_default_layers() {
+    let mut entry = Entry {
+        name: "test/offset".into(),
+        kind: "float".into(),
+        unit: " ms".into(),
+        multiplier: 1000.,
+        minimum: -0.5,
+        maximum: 0.5,
+        step: 0.005,
+        ..Default::default()
+    };
+    entry.factory.numeric = 0.025;
+    entry.system.numeric = 0.05;
+    entry.current.numeric = 0.05;
+    let mut option = item(entry);
+    assert_eq!(option.unit, " ms");
+    assert_eq!(option.name, "test/offset");
+    assert!(option.at_default(false).unwrap());
+    assert!(!option.at_default(true).unwrap());
+    option.change(1);
+    assert_eq!(option.display().unwrap().bytes, b"55");
+    assert_eq!(option.display().unwrap().mode, DisplayMode::Number);
+    option.restore(true);
+    assert_eq!(option.display().unwrap().bytes, b"25");
+    option.restore(false);
+    assert_eq!(option.display().unwrap().bytes, b"50");
+}
+
+#[test]
+fn menu_display_uses_enum_labels_and_retains_native_path_bytes() {
+    let mut number = blank_item("uint");
+    number.add_enum("Low");
+    number.add_enum("High");
+    number.add_enum("Low");
+    number.change(1);
+    assert_eq!(number.bounds.maximum, 1.);
+    assert_eq!(number.display().unwrap().bytes, b"High");
+    assert_eq!(number.display().unwrap().mode, DisplayMode::Literal);
+    number.value.current.count = 145;
+    assert_eq!(number.display().unwrap().bytes, b"145");
+    let mut list = blank_item("string_list");
+    assert_eq!(list.display().unwrap().mode, DisplayMode::Count);
+    list.value.append(b"a\xff");
+    assert_eq!(list.display().unwrap().bytes, b"{a\xff}");
+    list.value.append(b"b");
+    assert_eq!(list.display().unwrap().mode, DisplayMode::Count);
+    let mut options = blank_item("option_list");
+    assert!(!options.at_default(false).unwrap());
+    assert!(!options.adjustable());
+    options.value.append(b"first");
+    assert!(!options.adjustable());
+    options.value.append(b"second");
+    assert!(options.adjustable());
+    options.change(1);
+    assert_eq!(options.display().unwrap().bytes, b"second");
+    let mut flag = blank_item("bool");
+    assert!(flag.adjustable());
+    assert!(flag.should_save("audio/backend", false).unwrap());
+    assert!(flag.should_save("graphic/stereo3d", true).unwrap());
+    assert!(!flag.should_save("other", false).unwrap());
+    assert_eq!(flag.display().unwrap().mode, DisplayMode::Disabled);
+    flag.change(-1);
+    assert_eq!(flag.display().unwrap().mode, DisplayMode::Enabled);
+}

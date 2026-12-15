@@ -344,9 +344,7 @@ TEST(UnitTest_ConfigItem, publishesVolumeChangesAndResets) {
     auto before = settings::music_volume(false);
     ConfigItem volume(static_cast<unsigned short>(0));
     volume.setName("audio/music_volume");
-    volume.m_step = static_cast<unsigned short>(5);
-    volume.m_min = static_cast<unsigned short>(0);
-    volume.m_max = static_cast<unsigned short>(100);
+    volume.setBounds({0, 100, 5});
     volume.setDefaultValue(static_cast<unsigned short>(80));
     volume.setFactoryDefaultValue(static_cast<unsigned short>(90));
     volume.setValue(static_cast<unsigned short>(50));
