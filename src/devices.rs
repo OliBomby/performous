@@ -6,19 +6,26 @@ mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
 use startup::start_streams;
+pub use startup::{Callback, Session};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "devices")]
 pub mod ffi {
-    // SAFETY: the desktop keeps the host pinned during setup, consumes
-    // borrowed requests synchronously and reports all exceptions via Result.
+    // SAFETY: the factory borrows requests synchronously. Each returned
+    // stream is owned by the session and stays pinned. PortAudio receives
+    // only shared access to its callback until the stream is closed.
     unsafe extern "C++" {
         include!("streamhost.hh");
         type StreamHost;
         fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
-        fn open_stream(self: Pin<&mut StreamHost>, request: &Request, index: i32) -> Result<()>;
-        fn connect(self: Pin<&mut StreamHost>, routing: &Routing) -> Result<()>;
-        fn start_stream(self: Pin<&mut StreamHost>) -> Result<()>;
+        fn open_stream(
+            self: Pin<&mut StreamHost>,
+            request: &Request,
+            index: i32,
+        ) -> Result<UniquePtr<NativeStream>>;
+        type NativeStream;
+        fn start_stream(self: Pin<&mut NativeStream>, callback: Box<Callback>) -> Result<()>;
+        fn stop_stream(self: Pin<&mut NativeStream>) -> Result<()>;
     }
 
     extern "C++" {
@@ -106,7 +113,18 @@ pub mod ffi {
         fn enumerate(devices: Vec<Device>) -> Vec<Device>;
         fn backend_names(backends: Vec<Backend>) -> Vec<String>;
         fn backend_report(backends: &[Backend]) -> String;
-        fn start_streams(host: Pin<&mut StreamHost>, selected: &str, rules: &[Field], limit: usize);
+        #[derive(ExternType)]
+        type Session;
+        fn start_streams(
+            host: Pin<&mut StreamHost>,
+            selected: &str,
+            rules: &[Field],
+            limit: usize,
+        ) -> Box<Session>;
+        fn is_open(self: &Session) -> bool;
+        type Callback;
+        fn receive(self: &Callback, input: &[f32]);
+        fn render(self: &Callback, output: &mut [f32]) -> bool;
 
         type Assignment;
         fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment>;

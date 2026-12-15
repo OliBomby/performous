@@ -12,7 +12,7 @@
 #include "util.hh"
 
 #include <algorithm>
-#include <deque>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -53,93 +53,74 @@ namespace {
 }
 
 namespace {
-	struct Device {
-		const std::size_t channels;
-		const double rate;
-		const PaDeviceIndex dev;
-		rust::Box<microphone::Capture> capture;
-		playback::Output const* outptr = nullptr;
-		// Close PortAudio before destroying the capture routes.
-		portaudio::Stream stream;
+	struct Device final: ::devices::NativeStream {
+		Device(Device const&) = delete;
+		Device& operator=(Device const&) = delete;
+		double rate;
+		std::size_t inputs;
+		std::size_t outputs;
+		std::optional<rust::Box<::devices::Callback>> callback;
+		PaStream* stream = nullptr;
 
-		Device(int in, int out, double rate, PaDeviceIndex dev);
-		void start();
-		void stop();
-		int operator()(float const* input, float* output, std::ptrdiff_t frames);
+		Device(::devices::Request const& request, PaDeviceIndex index):
+		  rate(request.rate), inputs(static_cast<std::size_t>(request.inputs)), outputs(static_cast<std::size_t>(request.outputs)) {
+			auto latency = config["audio/latency"].f();
+			PaStreamParameters in{index, request.inputs, paFloat32, latency, nullptr};
+			PaStreamParameters out{index, request.outputs, paFloat32, latency, nullptr};
+			PORTAUDIO_CHECKED(Pa_OpenStream, (&stream, request.inputs > 0 ? &in : nullptr,
+				request.outputs > 0 ? &out : nullptr, rate, paFramesPerBufferUnspecified,
+				request.outputs > 0 ? paPrimeOutputBuffersUsingStreamCallback : paNoFlag, process, this));
+		}
+
+		~Device() override {
+			try { PORTAUDIO_CHECKED(Pa_CloseStream, (stream)); }
+			catch (std::exception const& e) {
+				SpdLogger::error(LogSystem::AUDIO, "Stream id={} failed to close. Exception={}", fmt::ptr(stream), e.what());
+			}
+		}
+
+		void start_stream(rust::Box<::devices::Callback> state) override {
+			callback.emplace(std::move(state));
+			PaError err = Pa_StartStream(stream);
+			if (err != paNoError) throw std::runtime_error(std::string("Pa_StartStream: ") + Pa_GetErrorText(err));
+		}
+		void stop_stream() override { PORTAUDIO_CHECKED(Pa_AbortStream, (stream)); }
+
+		static int process(void const* inbuf, void* outbuf, unsigned long frames, PaStreamCallbackTimeInfo const*,
+			PaStreamCallbackFlags, void* context) {
+			auto const& device = *static_cast<Device const*>(context);
+			if (!frames) return paContinue;
+			if (!device.callback) return paAbort;
+			// End the capture borrow before lending out the output buffer.
+			auto const& callback = **device.callback;
+			if (inbuf) callback.receive({static_cast<float const*>(inbuf), frames * device.inputs});
+			if (outbuf) callback.render({static_cast<float*>(outbuf), frames * device.outputs});
+			return paContinue;
+		}
 	};
-}
 
-Device::Device(int in, int out, double rate, PaDeviceIndex dev):
-  channels(static_cast<std::size_t>(in)), rate(rate), dev(dev), capture(microphone::capture(channels)),
-  stream(*this,
-  portaudio::Params().channelCount(in).device(dev).suggestedLatency(config["audio/latency"].f()),
-  portaudio::Params().channelCount(out).device(dev).suggestedLatency(config["audio/latency"].f()), rate)
-{}
+	struct StreamFactory final: ::devices::StreamHost {
+		rust::Vec<::devices::Device> available(std::int32_t backend) override {
+			return portaudio::AudioDevices(PaHostApiTypeId(backend)).devices;
+		}
+		std::unique_ptr<::devices::NativeStream> open_stream(::devices::Request const& request, std::int32_t index) override {
+			return std::make_unique<Device>(request, index);
+		}
+	};
 
-void Device::start() {
-	PaError err = Pa_StartStream(stream);
-	if (err != paNoError) throw std::runtime_error(std::string("Pa_StartStream: ") + Pa_GetErrorText(err));
-}
-
-void Device::stop() {
-	PORTAUDIO_CHECKED(Pa_AbortStream, (stream));
-}
-
-int Device::operator()(float const* inbuf, float* outbuf, std::ptrdiff_t frames) try {
-	if (frames <= 0) return paContinue;
-	auto count = static_cast<std::size_t>(frames);
-	if (inbuf) capture->receive({inbuf, count * channels});
-	if (outptr && outbuf) outptr->render_block({outbuf, count * 2}, rate);
-	return paContinue;
-} catch (std::exception& e) {
-
-	SpdLogger::error(LogSystem::AUDIO, "Exception={}, in audio callback.", e.what());
-	return paAbort;
-}
-
-struct Audio::Impl final : ::devices::StreamHost {
-	// Preserve native hash iteration order for sample mixing.
-	std::unordered_set<std::string> sampleOrder;
-	rust::Box<playback::Output> bus = playback::output();
-	rust::Box<microphone::Inputs> inputs = microphone::inputs();
-	std::deque<Device> devices;
-
-	rust::Vec<::devices::Device> available(std::int32_t backend) override {
-		return portaudio::AudioDevices(PaHostApiTypeId(backend)).devices;
-	}
-
-	void open_stream(::devices::Request const& request, std::int32_t index) override {
-		devices.emplace_back(request.inputs, request.outputs, request.rate, index);
-	}
-
-	void connect(::devices::Routing const& routing) override {
-		auto& device = devices.back();
-		inputs->connect(*device.capture, device.dev, device.rate, routing);
-		if (routing.playback) device.outptr = &*bus;
-	}
-
-	// Keep an opened device until teardown even if Pa_StartStream fails.
-	// Closing such a stream immediately can hang in Pa_CloseStream.
-	void start_stream() override { devices.back().start(); }
-
-	Impl() {
+	auto openDevices() {
 		auto selected = Audio::backendConfig().getValue();
 		SpdLogger::info(LogSystem::AUDIO, portaudio::backendReport());
 		auto const& rules = config["audio/devices"].listControl().text;
-		::devices::start_streams(*this, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
-		inputs->activate(*bus);
+		StreamFactory factory;
+		return ::devices::start_streams(factory, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
 	}
-	~Impl() {
-		// Stop all callbacks before releasing any of their resources.
-		for (auto& device: devices) {
-			try {
-				device.stop();
-			}
-			catch (const std::exception &e) {
-				SpdLogger::error(LogSystem::AUDIO, "Error stopping audio device={}, exception={}", device.dev, e.what());
-			}
-		}
-	}
+}
+
+struct Audio::Impl {
+	// Preserve native hash iteration order for sample mixing.
+	std::unordered_set<std::string> sampleOrder;
+	rust::Box<::devices::Session> session = openDevices();
 };
 
 Audio::Audio() {
@@ -166,11 +147,11 @@ void Audio::close() {
 }
 
 bool Audio::isOpen() const {
-	return !self->devices.empty();
+	return self->session->is_open();
 }
 
 bool Audio::hasPlayback() const {
-	return self->inputs->playback();
+	return inputs().playback();
 }
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
@@ -180,15 +161,15 @@ void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
 	rust::Vec<rust::String> order;
 	order.reserve(orderSet.size());
 	for (auto const& name: orderSet) order.push_back(rust::String(name));
-	self->bus->load_sample(rust::String(streamId), std::move(reader), std::move(order));
+	output().load_sample(rust::String(streamId), std::move(reader), std::move(order));
 }
 
 void Audio::playSample(std::string const& streamId) {
-	self->bus->trigger(rust::String(streamId));
+	output().trigger(rust::String(streamId));
 }
 
 void Audio::unloadSample(std::string const& streamId) {
-	self->bus->remove_sample(streamId);
+	output().remove_sample(streamId);
 	self->sampleOrder.erase(streamId);
 }
 
@@ -218,20 +199,20 @@ void Audio::stopMusic(Game& game) {
 
 void Audio::fadeout(Game& game, double fadeTime) {
 	playMusic(game, Audio::Files(), false, fadeTime);
-	self->bus->stop_synth();
+	output().stop_synth();
 }
 
 void Audio::fadeoutCurrent(double fadeTime) {
-	self->bus->fade_out(getSR(), fadeTime);
+	output().fade_out(getSR(), fadeTime);
 }
 
-playback::Output const& Audio::output() const { return *self->bus; }
+playback::Output const& Audio::output() const { return playback::stream_output(*self->session); }
 double Audio::getPosition() const { return output().position(); }
-double Audio::getLength() const { return self->bus->duration(); }
-bool Audio::isPlaying() const { return self->bus->playing(); }
-void Audio::seek(double offset) { self->bus->seek_all(offset, true); }
-void Audio::seekPos(double pos) { self->bus->seek_all(pos, false); }
-void Audio::pause(bool state) { self->bus->pause(state); }
-bool Audio::isPaused() const { return self->bus->paused(); }
+double Audio::getLength() const { return output().duration(); }
+bool Audio::isPlaying() const { return output().playing(); }
+void Audio::seek(double offset) { output().seek_all(offset, true); }
+void Audio::seekPos(double pos) { output().seek_all(pos, false); }
+void Audio::pause(bool state) { output().pause(state); }
+bool Audio::isPaused() const { return output().paused(); }
 
-microphone::Inputs const& Audio::inputs() const { return *self->inputs; }
+microphone::Inputs const& Audio::inputs() const { return microphone::stream_inputs(*self->session); }

@@ -1,8 +1,9 @@
 use super::{
     Streams, backend,
-    ffi::{Device, Routing, StreamHost},
+    ffi::{Device, NativeStream, Routing, StreamHost},
     parse,
 };
+use crate::playback::{Capture, Inputs, Output, capture};
 use crate::{
     logging::{
         ffi::{Level, System},
@@ -10,7 +11,59 @@ use crate::{
     },
     settings::ffi::Field,
 };
-use std::pin::Pin;
+use std::{pin::Pin, sync::Arc};
+
+#[derive(Default)]
+pub struct Session {
+    devices: Vec<(i32, cxx::UniquePtr<NativeStream>)>,
+    pub(crate) inputs: Inputs,
+    pub(crate) output: Arc<Output>,
+}
+
+impl Session {
+    pub fn is_open(&self) -> bool {
+        !self.devices.is_empty()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Abort every device before closing any. Even an unsuccessful
+        // start leaves a live PortAudio handle until this point.
+        for (index, stream) in &mut self.devices {
+            if let Err(e) = stream.pin_mut().stop_stream() {
+                report(
+                    Level::Error,
+                    format!("Error stopping audio device={index}, exception={e}"),
+                );
+            }
+        }
+    }
+}
+
+pub struct Callback {
+    rate: f64,
+    capture: Capture,
+    output: Option<Arc<Output>>,
+}
+
+impl Callback {
+    // All allocations, including the output reference, precede stream start.
+    pub fn receive(&self, input: &[f32]) {
+        self.capture.receive(input);
+    }
+
+    pub fn render(&self, output: &mut [f32]) -> bool {
+        let Some(bus) = &self.output else {
+            return false;
+        };
+        if output.is_empty() {
+            return false;
+        }
+        bus.render_block(output, self.rate);
+        true
+    }
+}
 
 fn report(level: Level, message: String) {
     record(System::AUDIO, level, message.as_bytes());
@@ -36,6 +89,7 @@ fn assignment_report(device: &Device, routing: &Routing, outputs: i32) -> String
 fn start_one(
     mut host: Pin<&mut StreamHost>,
     streams: &mut Streams,
+    session: &mut Session,
     selected: &str,
     rule: &str,
     limit: usize,
@@ -82,16 +136,34 @@ fn start_one(
     }
     // A failed open allows a later rule to claim these channels. Once open,
     // the stream and its assignments survive even if PortAudio fails to start.
-    host.as_mut()
+    let stream = host
+        .as_mut()
         .open_stream(&request, device.index)
         .map_err(|e| e.to_string())?;
+    if stream.is_null() {
+        return Err("Audio stream unavailable".into());
+    }
+    session.devices.push((device.index, stream));
     let routing = streams.route(&request, limit);
-    host.as_mut().connect(&routing).map_err(|e| e.to_string())?;
+    let rate = f64::from(request.rate);
+    let mut capture = capture(request.inputs as usize);
+    session
+        .inputs
+        .connect(&mut capture, device.index, rate, &routing)?;
+    let callback = Box::new(Callback {
+        rate,
+        capture: *capture,
+        output: routing.playback.then(|| Arc::clone(&session.output)),
+    });
     report(
         Level::Info,
         assignment_report(device, &routing, request.outputs),
     );
-    host.start_stream().map_err(|e| e.to_string())
+    let (_, stream) = session.devices.last_mut().expect("opened stream");
+    stream
+        .pin_mut()
+        .start_stream(callback)
+        .map_err(|e| e.to_string())
 }
 
 pub(super) fn start_streams(
@@ -99,12 +171,22 @@ pub(super) fn start_streams(
     selected: &str,
     rules: &[Field],
     limit: usize,
-) {
+) -> Box<Session> {
+    let mut session = Box::<Session>::default();
     let mut streams = Streams::default();
     for field in rules {
         let result = std::str::from_utf8(&field.bytes)
             .map_err(|e| e.to_string())
-            .and_then(|line| start_one(host.as_mut(), &mut streams, selected, line, limit));
+            .and_then(|line| {
+                start_one(
+                    host.as_mut(),
+                    &mut streams,
+                    &mut session,
+                    selected,
+                    line,
+                    limit,
+                )
+            });
         if let Err(error) = result {
             let rule = String::from_utf8_lossy(&field.bytes);
             report(
@@ -113,6 +195,8 @@ pub(super) fn start_streams(
             );
         }
     }
+    session.inputs.activate(&session.output);
+    session
 }
 
 #[cfg(test)]
@@ -148,5 +232,35 @@ mod tests {
             assignment_report(&device, &routing, 0),
             "Using audio device: USB (3 in, 2 out); channels assigned: input=1"
         );
+    }
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use super::*;
+    use crate::playback::{Output, capture};
+    use std::sync::Arc;
+
+    #[test]
+    fn only_the_assigned_stream_renders_and_it_holds_output_until_close() {
+        fn check_shared<T: Send + Sync>() {}
+        check_shared::<Callback>();
+        let output = Arc::new(Output::default());
+        let observer = Arc::downgrade(&output);
+        let mut callback = Callback {
+            rate: 48000.,
+            capture: *capture(0),
+            output: None,
+        };
+        let mut samples = [0.375; 512];
+        assert!(!callback.render(&mut samples));
+        assert_eq!(samples, [0.375; 512]);
+        callback.output = Some(output);
+        assert!(observer.upgrade().is_some());
+        assert!(!callback.render(&mut []));
+        assert!(callback.render(&mut samples));
+        assert_eq!(samples, [0.; 512]);
+        drop(callback);
+        assert!(observer.upgrade().is_none());
     }
 }

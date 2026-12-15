@@ -2,19 +2,24 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
 
 namespace devices {
 	struct Device;
 	struct Request;
-	struct Routing;
+	struct Callback;
 
-	// Each successful open appends a stream. Connect and start always
-	// operate on that stream, with the device kept alive until shutdown.
+	// Each successful open transfers ownership to the session. The callback
+	// stays in the stream until PortAudio has closed the device.
+	struct NativeStream {
+		virtual ~NativeStream() = default;
+		virtual void start_stream(rust::Box<Callback>) = 0;
+		virtual void stop_stream() = 0;
+	};
+
 	struct StreamHost {
 		virtual ~StreamHost() = default;
 		virtual rust::Vec<Device> available(std::int32_t backend) = 0;
-		virtual void open_stream(Request const& request, std::int32_t index) = 0;
-		virtual void connect(Routing const& routing) = 0;
-		virtual void start_stream() = 0;
+		virtual std::unique_ptr<NativeStream> open_stream(Request const& request, std::int32_t index) = 0;
 	};
 }

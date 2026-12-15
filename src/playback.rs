@@ -176,7 +176,7 @@ pub mod ffi {
         type Practice = crate::audio::ffi::Practice;
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
-        type Routing = crate::devices::ffi::Routing;
+        type Session = crate::devices::Session;
         #[namespace = "devices"]
         type Route = crate::devices::ffi::Route;
         include!("performous-core/src/vocals.rs.h");
@@ -221,25 +221,14 @@ pub mod ffi {
     }
     #[namespace = "microphone"]
     extern "Rust" {
-        type Capture;
-        fn capture(channels: usize) -> Box<Capture>;
-        fn receive(self: &Capture, samples: &[f32]);
         #[derive(ExternType)]
         type Inputs;
-        fn inputs() -> Box<Inputs>;
-        fn connect(
-            self: &mut Inputs,
-            stream: &mut Capture,
-            index: i32,
-            rate: f64,
-            routing: &Routing,
-        ) -> Result<()>;
+        fn stream_inputs(session: &Session) -> &Inputs;
         fn playback(self: &Inputs) -> bool;
         fn count(self: &Inputs) -> usize;
         fn routes(self: &Inputs) -> &[Route];
         fn name(self: &Inputs, index: usize) -> &str;
         fn mic(self: &Inputs, index: usize) -> &Microphone;
-        fn activate(self: &Inputs, output: &Output);
 
         type Microphone;
         fn practice(self: &Microphone, index: usize, frame: &mut Practice);
@@ -276,6 +265,7 @@ pub mod ffi {
         #[derive(ExternType)]
         type Output;
         fn output() -> Box<Output>;
+        fn stream_output(session: &Session) -> &Output;
         type Music;
         fn music(rate: u32, preview: bool, suppress: bool, fade: f64, start: f64) -> Box<Music>;
         fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
@@ -319,6 +309,14 @@ pub mod ffi {
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
     }
 }
+fn stream_output(session: &crate::devices::Session) -> &Output {
+    &session.output
+}
+
+fn stream_inputs(session: &crate::devices::Session) -> &Inputs {
+    &session.inputs
+}
+
 use ffi::{Action, Guide, Request};
 
 struct Buffer {
