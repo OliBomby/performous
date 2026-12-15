@@ -15,8 +15,6 @@
 
 #include <fmt/format.h>
 
-#include <cstring>
-
 ScreenPlayers::ScreenPlayers(Game &game, std::string const& name, Audio& audio, Database& database):
   Screen(game, name), m_audio(audio), m_database(database), m_players(*database.m_players) {}
 
@@ -59,10 +57,8 @@ void ScreenPlayers::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenPlayers::manageEvent(SDL_Event event) {
-	auto text = event.type == SDL_TEXTINPUT ? event.text.text : "";
-	bool backspace = event.type == SDL_KEYDOWN && event.key.keysym.scancode == SDL_SCANCODE_BACKSPACE;
-	if (m_entry->edit({reinterpret_cast<std::uint8_t const*>(text), std::strlen(text)}, backspace))
+void ScreenPlayers::screenInput(desktop::ScreenInput const& event) {
+	if (m_entry->edit(event.text, event.backspace))
 		profiles::filter(m_players, m_entry->search());
 }
 

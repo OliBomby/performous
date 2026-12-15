@@ -2,7 +2,7 @@
 
 #include <string>
 
-union SDL_Event;
+namespace desktop { struct ScreenInput; }
 namespace input { struct Action; }
 class Game;
 
@@ -14,8 +14,8 @@ class Screen {
 	virtual ~Screen() {}
 	/// Event handler for navigation events
 	virtual void manageEvent(input::Action const& event) = 0;
-	/// Event handler for SDL events
-	virtual void manageEvent(SDL_Event) = 0;
+	/// All platform activity that passes the global shortcuts.
+	virtual void screenInput(desktop::ScreenInput const&) {}
 	/// prepare screen for drawing
 	virtual void prepare() {}
 	/// draws screen

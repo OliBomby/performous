@@ -18,7 +18,6 @@ class ScreenPractice : public Screen {
 	void exit();
 	void reloadGL();
 	void manageEvent(input::Action const& event);
-	void manageEvent(SDL_Event) override {}
 	void draw();
 
 	/// draw analyzers

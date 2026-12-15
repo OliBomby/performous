@@ -115,13 +115,18 @@ fn no_devices_and_reset_shortcuts() {
     assert_eq!(ui.navigate(B::START), Action::Idle);
     assert_eq!(ui.navigate(B::CANCEL), Action::Cancel);
     assert_eq!(ui.navigate(B::PAUSE), Action::Pause);
-    let reset = settings_key(Style::Audio, 0, 21, 0x240, 0xc0);
+    let mut game = performous_core::game::desktop();
+    let mut key = |code, mods| {
+        settings_key(
+            Style::Audio,
+            0,
+            &game.screen_input(0x300, code, mods, 0xc0, &[]),
+        )
+    };
+    let reset = key(21, 0x240);
     assert_eq!(reset.action, Shortcut::Reset);
     assert!(reset.system);
-    assert_eq!(
-        settings_key(Style::Audio, 0, 22, 0x40, 0xc0).action,
-        Shortcut::Ignore
-    );
+    assert_eq!(key(22, 0x40).action, Shortcut::Ignore);
 }
 
 #[test]

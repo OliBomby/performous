@@ -24,7 +24,7 @@ void ScreenPaths::exit() {
 	m_songs.reload();
 }
 
-void ScreenPaths::manageEvent(SDL_Event event) {
+void ScreenPaths::screenInput(desktop::ScreenInput const& event) {
 	menuSettingsKey(getGame(), menus::Style::Paths, event);
 }
 

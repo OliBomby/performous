@@ -10,9 +10,8 @@ class Dimensions;
 class Game;
 class ThemeInstrumentMenu;
 class Window;
-union SDL_Event;
 
-void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, unsigned depth = 0, ConfigItem* value = nullptr);
+void menuSettingsKey(Game& game, menus::Style style, desktop::ScreenInput const& event, unsigned depth = 0, ConfigItem* value = nullptr);
 void changeMenuValue(Game& game, ConfigItem& value, int direction);
 
 void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, Dimensions& dimensions,

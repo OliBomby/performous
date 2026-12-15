@@ -33,7 +33,7 @@ class ScreenSing: public Screen {
 	void enter();
 	void exit();
 	void reloadGL();
-	void manageEvent(SDL_Event event);
+	void screenInput(desktop::ScreenInput const& event) override;
 	void manageEvent(input::Action const& event);
 	void prepare();
 	void draw();

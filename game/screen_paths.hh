@@ -19,7 +19,7 @@ class ScreenPaths: public Screen {
 	ScreenPaths(Game &game, std::string const& name, Audio& audio, Songs& songs);
 	void enter();
 	void exit();
-	void manageEvent(SDL_Event event);
+	void screenInput(desktop::ScreenInput const& event) override;
 	void manageEvent(input::Action const& event);
 	void draw();
 	void generateMenuFromPath(fs::path path);

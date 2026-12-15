@@ -6,7 +6,6 @@
 #include "database.hh"
 #include "i18n.hh"
 #include "log.hh"
-#include "platform.hh"
 #include "screen_sing.hh"
 #include "screen_playlist.hh"
 #include "songs.hh"
@@ -14,8 +13,6 @@
 #include "util.hh"
 #include "playlist.hh"
 #include "graphic/video_driver.hh"
-
-#include <cstring>
 
 ScreenSongs::ScreenSongs(Game &game, std::string const& name, Audio& audio, Songs& songs, Database& database):
   Screen(game, name), m_audio(audio), m_songs(songs), m_database(database) {}
@@ -98,16 +95,15 @@ void ScreenSongs::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenSongs::manageEvent(SDL_Event event) {
+void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
 	// Handle less common, keyboard only keys
-	if (event.type == SDL_TEXTINPUT) {
-		m_picker->edit({reinterpret_cast<std::uint8_t const*>(event.text.text), std::strlen(event.text.text)});
+	if (event.typed) {
+		m_picker->edit(event.text);
 		m_songs.setFilter(m_picker->search());
 	}
-	else if (event.type == SDL_KEYDOWN) {
-		auto const& key = event.key.keysym;
+	else if (event.pressed) {
 		using browser::Shortcut;
-		switch (m_picker->shortcut(key.scancode, key.mod & Platform::defaults().modifier)) {
+		switch (m_picker->shortcut(event.code, event.modified)) {
 			case Shortcut::Ignore: break;
 			case Shortcut::Backspace: m_songs.setFilter(m_picker->search()); break;
 			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_picker->search()); break;

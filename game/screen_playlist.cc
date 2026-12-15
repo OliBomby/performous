@@ -71,10 +71,6 @@ void ScreenPlaylist::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenPlaylist::manageEvent(SDL_Event) {
-	return;
-}
-
 bool ScreenPlaylist::playNext() {
 	auto* screen = dynamic_cast<ScreenSing*>(getGame().getScreen("Sing"));
 	if (!screen) return false;

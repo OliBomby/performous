@@ -31,6 +31,19 @@ pub mod ffi {
         Fullscreen,
         Handled,
     }
+    /// Valid until the next platform poll reuses the event buffer.
+    #[derive(Debug)]
+    struct ScreenInput<'a> {
+        action: Key,
+        pressed: bool,
+        typed: bool,
+        code: u32,
+        modified: bool,
+        alt: bool,
+        shift: bool,
+        backspace: bool,
+        text: &'a [u8],
+    }
     #[derive(Debug, Default)]
     struct Volume {
         direction: i32,
@@ -114,7 +127,14 @@ pub mod ffi {
         fn entered(self: &mut Desktop, screen: Slot);
         fn finish(self: &mut Desktop);
         fn finished(self: &Desktop) -> bool;
-        fn key(self: &mut Desktop, code: u32, modifiers: u16, shortcut: u16) -> Key;
+        fn classify(
+            self: &mut Desktop,
+            kind: u32,
+            code: u32,
+            modifiers: u16,
+            shortcut: u16,
+            event: &mut ScreenInput,
+        );
         fn take_screenshot(self: &mut Desktop) -> bool;
         fn volume(self: &Desktop, button: NavButton) -> Volume;
         fn show_logo(self: &mut Desktop, show: bool);
@@ -285,7 +305,53 @@ impl Desktop {
         self.finished
     }
 
-    pub fn key(&mut self, code: u32, modifiers: u16, shortcut: u16) -> Key {
+    fn classify(
+        &mut self,
+        kind: u32,
+        code: u32,
+        modifiers: u16,
+        shortcut: u16,
+        event: &mut ScreenInput<'_>,
+    ) {
+        *event = self.screen_input(kind, code, modifiers, shortcut, event.text);
+    }
+
+    /// Controllers see every event first. Screens still receive releases,
+    /// pointer motion and quit events so any activity can cancel auto-join.
+    pub fn screen_input<'a>(
+        &mut self,
+        kind: u32,
+        code: u32,
+        modifiers: u16,
+        shortcut: u16,
+        text: &'a [u8],
+    ) -> ScreenInput<'a> {
+        const QUIT: u32 = 0x100;
+        const KEY_DOWN: u32 = 0x300;
+        const TEXT_INPUT: u32 = 0x303;
+        if kind == QUIT {
+            self.finish();
+        }
+        let pressed = kind == KEY_DOWN;
+        let typed = kind == TEXT_INPUT;
+        ScreenInput {
+            action: if pressed {
+                self.key(code, modifiers, shortcut)
+            } else {
+                Key::Forward
+            },
+            pressed,
+            typed,
+            code: if pressed { code } else { 0 },
+            modified: pressed && modifiers & shortcut != 0,
+            alt: pressed && modifiers & 0x300 != 0,
+            shift: pressed && modifiers & 3 != 0,
+            backspace: pressed && code == 42,
+            text: if typed { text } else { &[] },
+        }
+    }
+
+    fn key(&mut self, code: u32, modifiers: u16, shortcut: u16) -> Key {
         const CTRL: u16 = 0xc0;
         const ALT: u16 = 0x300;
         const GUI: u16 = 0xc00;
@@ -644,5 +710,33 @@ mod tests {
         assert_eq!(bar.centers[0], -0.3);
         assert_eq!(bar.alpha, 1.0);
         assert_eq!(samples().len(), 12);
+    }
+    #[test]
+    fn screen_input_borrows_typed_bytes_and_separates_global_shortcuts() {
+        let mut game = desktop();
+        let text = "歌é".as_bytes();
+        let typed = game.screen_input(0x303, 42, 0xffff, 0xC0, text);
+        assert!(typed.typed);
+        assert!(!typed.pressed && !typed.backspace && !typed.modified);
+        assert_eq!(typed.text.as_ptr(), text.as_ptr());
+        assert_eq!(typed.text, text);
+        let back = game.screen_input(0x300, 42, 0x903, 0xc00, text);
+        assert!(back.pressed && back.backspace && back.shift && back.modified && back.alt);
+        assert_eq!(back.action, Key::Forward);
+        assert!(back.text.is_empty() && !back.typed);
+        let release = game.screen_input(0x301, 42, 0x903, 0xc00, text);
+        assert!(!release.pressed && !release.backspace && !release.typed);
+        assert_eq!(release.action, Key::Forward);
+        assert_eq!(
+            game.screen_input(0x300, 40, 0x100, 0xc0, &[]).action,
+            Key::Fullscreen
+        );
+        assert_eq!(
+            game.screen_input(0x300, 69, 0x80, 0xc0, &[]).action,
+            Key::Handled
+        );
+        assert!(game.take_screenshot());
+        assert_eq!(game.screen_input(0x100, 0, 0, 0, &[]).action, Key::Forward);
+        assert!(game.finished());
     }
 }

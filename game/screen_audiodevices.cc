@@ -4,7 +4,6 @@
 #include "configuration.hh"
 #include "controllers.hh"
 #include "log.hh"
-#include "platform.hh"
 #include "theme.hh"
 #include "i18n.hh"
 #include "game.hh"
@@ -17,7 +16,6 @@ int getBackend() {
 	static std::string selectedBackend = Audio::backendConfig().getValue();
 	return PaHostApiNameToHostApiTypeId(selectedBackend);
 }
-
 
 ScreenAudioDevices::ScreenAudioDevices(Game &game, std::string const& name, Audio& audio):
   Screen(game, name), m_audio(audio) {
@@ -71,10 +69,9 @@ void ScreenAudioDevices::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenAudioDevices::manageEvent(SDL_Event event) {
-	if (event.type != SDL_KEYDOWN || m_assignment->grid().rows.empty()) return;
-	auto const& key = event.key.keysym;
-	auto cmd = menus::settings_key(menus::Style::Audio, 0, key.scancode, key.mod, Platform::defaults().modifier);
+void ScreenAudioDevices::screenInput(desktop::ScreenInput const& event) {
+	if (!event.pressed || m_assignment->grid().rows.empty()) return;
+	auto cmd = menus::settings_key(menus::Style::Audio, 0, event);
 	if (cmd.action == menus::Shortcut::Reset) {
 		config["audio/devices"].reset(cmd.system);
 		save(true);

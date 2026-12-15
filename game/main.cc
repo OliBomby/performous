@@ -49,19 +49,22 @@ static void checkEvents(Game& gm, Time eventTime) {
 		gm.controllers.pushEvent(event, eventTime);
 		auto type = event.type;
 		if (type == SDL_WINDOWEVENT) window.event(event.window.event, event.window.data1, event.window.data2);
-		if (type == SDL_QUIT) gm.finished();
-		if (type == SDL_KEYDOWN) {
-			auto const& sym = event.key.keysym;
-			switch (gm.runtime().key(sym.scancode, sym.mod, Platform::defaults().modifier)) {
-				case desktop::Key::Fullscreen:
-					config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
-					continue;
-				case desktop::Key::Handled: continue;
-				case desktop::Key::Forward: break;
-			}
+		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_TEXTINPUT == 0x303);
+		static_assert(SDL_SCANCODE_BACKSPACE == 42 && KMOD_ALT == 0x300 && KMOD_SHIFT == 3);
+		desktop::ScreenInput input{};
+		if (type == SDL_TEXTINPUT) {
+			auto text = event.text.text;
+			input.text = {reinterpret_cast<std::uint8_t const*>(text), std::strlen(text)};
 		}
-		// Screens always receive SDL events that were not already handled here
-		gm.getCurrentScreen()->manageEvent(event);
+		auto key = type == SDL_KEYDOWN ? event.key.keysym : SDL_Keysym{};
+		gm.runtime().classify(type, key.scancode, key.mod, Platform::defaults().modifier, input);
+		switch (input.action) {
+			case desktop::Key::Fullscreen:
+				config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
+				continue;
+			case desktop::Key::Handled: continue;
+			case desktop::Key::Forward: gm.getCurrentScreen()->screenInput(input); break;
+		}
 	}
 	for (input::Action event; gm.controllers.getNav(event); ) {
 		auto volume = gm.runtime().volume(event.button);

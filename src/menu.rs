@@ -7,6 +7,9 @@ mod intro;
 #[cxx::bridge(namespace = "menus")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/game.rs.h");
+        #[namespace = "desktop"]
+        type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -126,13 +129,7 @@ pub mod ffi {
         fn rotation(ticks: u32) -> f32;
         fn practice_action(button: NavButton) -> Action;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
-        fn settings_key(
-            style: Style,
-            depth: u32,
-            code: u32,
-            modifiers: u16,
-            shortcut: u16,
-        ) -> SettingsKey;
+        fn settings_key(style: Style, depth: u32, event: &ScreenInput) -> SettingsKey;
 
         fn state() -> State;
         fn reset(self: &mut State);
@@ -153,7 +150,7 @@ pub mod ffi {
 }
 
 use crate::{animation::Animation, input::ffi::NavButton};
-use ffi::{Action, Layout, Row, SettingsKey, Shortcut, State, Style};
+use ffi::{Action, Layout, Row, ScreenInput, SettingsKey, Shortcut, State, Style};
 
 pub struct Intro {
     nav: State,
@@ -220,24 +217,18 @@ pub fn practice_action(button: NavButton) -> Action {
     }
 }
 
-pub fn settings_key(
-    style: Style,
-    depth: u32,
-    code: u32,
-    modifiers: u16,
-    shortcut: u16,
-) -> SettingsKey {
+pub fn settings_key(style: Style, depth: u32, event: &ScreenInput<'_>) -> SettingsKey {
     let enabled =
         matches!(style, Style::Paths | Style::Audio) || (style == Style::Intro && depth > 0);
-    let action = match code {
-        _ if !enabled || modifiers & shortcut == 0 => Shortcut::Ignore,
+    let action = match event.code {
+        _ if !enabled || !event.modified => Shortcut::Ignore,
         21 => Shortcut::Reset,                         // SDL_SCANCODE_R
         22 if style != Style::Audio => Shortcut::Save, // SDL_SCANCODE_S
         _ => Shortcut::Ignore,
     };
     SettingsKey {
         action,
-        system: modifiers & 0x300 != 0,
+        system: event.alt,
     }
 }
 
@@ -442,20 +433,16 @@ mod tests {
     #[test]
     fn reset_and_save_require_a_platform_shortcut_in_settings() {
         let ctrl = 0xc0;
+        let mut game = crate::game::desktop();
+        let mut key = |style, depth, code, mods, mask| {
+            let press = game.screen_input(0x300, code, mods, mask, &[]);
+            settings_key(style, depth, &press)
+        };
         let gui = 0xc00;
-        assert_eq!(
-            settings_key(Style::Intro, 0, 21, 64, ctrl).action,
-            Shortcut::Ignore
-        );
-        assert_eq!(
-            settings_key(Style::Intro, 1, 21, 64, ctrl).action,
-            Shortcut::Reset
-        );
-        assert_eq!(
-            settings_key(Style::Paths, 0, 22, 64, gui).action,
-            Shortcut::Ignore
-        );
-        let cmd = settings_key(Style::Paths, 0, 22, 0x900, gui);
+        assert_eq!(key(Style::Intro, 0, 21, 64, ctrl).action, Shortcut::Ignore);
+        assert_eq!(key(Style::Intro, 1, 21, 64, ctrl).action, Shortcut::Reset);
+        assert_eq!(key(Style::Paths, 0, 22, 64, gui).action, Shortcut::Ignore);
+        let cmd = key(Style::Paths, 0, 22, 0x900, gui);
         assert_eq!(cmd.action, Shortcut::Save);
         assert!(cmd.system);
     }

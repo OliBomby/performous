@@ -1,15 +1,13 @@
 #include "menu.hh"
 
-#include "platform.hh"
 #include "game.hh"
 #include "log.hh"
 #include "texture.hh"
 #include "theme.hh"
 
-void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, unsigned depth, ConfigItem* value) {
-	if (event.type != SDL_KEYDOWN) return;
-	auto const& key = event.key.keysym;
-	auto cmd = menus::settings_key(style, depth, key.scancode, key.mod, Platform::defaults().modifier);
+void menuSettingsKey(Game& game, menus::Style style, desktop::ScreenInput const& event, unsigned depth, ConfigItem* value) {
+	if (!event.pressed) return;
+	auto cmd = menus::settings_key(style, depth, event);
 	switch (cmd.action) {
 		case menus::Shortcut::Ignore: break;
 		case menus::Shortcut::Reset:

@@ -10,7 +10,6 @@
 #include "i18n.hh"
 #include "layout_singer.hh"
 #include "menu.hh"
-#include "platform.hh"
 #include "screen_players.hh"
 #include "util.hh"
 #include "video.hh"
@@ -279,14 +278,13 @@ void ScreenSing::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenSing::manageEvent(SDL_Event event) {
+void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 	if (!m_ready) return;
 	sing::StageKey input{};
-	if (event.type == SDL_KEYDOWN) {
-		auto const& key = event.key.keysym;
-		input.code = key.scancode;
-		input.modified = key.mod & Platform::defaults().modifier;
-		input.shift = key.mod & KMOD_SHIFT;
+	if (event.pressed) {
+		input.code = event.code;
+		input.modified = event.modified;
+		input.shift = event.shift;
 		input.results = bool(m_score_window);
 		input.dance = m_song->hasDance();
 		input.playing_instrument = std::any_of(m_instruments.begin(), m_instruments.end(),

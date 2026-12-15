@@ -74,7 +74,7 @@ void ScreenIntro::manageEvent(input::Action const& event) {
 	}
 }
 
-void ScreenIntro::manageEvent(SDL_Event event) {
+void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
 	menuSettingsKey(getGame(), menus::Style::Intro, event, m_intro->level(), setting(current()));
 }
 
