@@ -2753,3 +2753,38 @@ in that run. Native Windows hardware still needs a playback check.
   pictures at preview seconds 31–34 and all 150 at gameplay seconds
   1–7 for each AVI. Both resumed after forward and backward seeks.
   Neither run logged an audio underrun or an FFmpeg error.
+
+### Stereo passes, song export and instrument event queues
+
+* `44e55a46` selects the stereo render path and submits the eyes in
+  Rust. For anaglyph output, composite the left eye first and add the
+  right. The OpenGL adapter restores blend and view state. All 485 replay
+  images and 17 window and shader records matched the reference.
+  In six alternating pairs on software Mesa, with 60 warmup and 360
+  measured intro frames per run, median frame time changed from 6.135
+  to 5.317 ms, p95 from 6.520 to 5.665 ms and p99 from 7.080 to
+  5.985 ms. These timings cover the intro only.
+* `378c9bac` exports a snapshot using a validated permutation in Rust.
+  Release the catalog lock before creating artist sort keys. Keep the
+  native collator and equal-key ordering for now. The 32-song export,
+  cache and database matched the reference byte for byte.
+* `9b7a1691` drains the claimed device queues in the Rust guitar,
+  drum and dance sessions. Return control for sample playback or track
+  changes before consuming the next input. Dance continues on the new
+  chart during the same frame. All 114 instrument menu frames and 300
+  live instrument frames matched, including 300 state records.
+  Linux passed 230 desktop tests. The sanitizer build passed 229 and
+  the changing-format playback, seek and reload run. The Rust desktop
+  suites passed 481 tests each on stable, release and 1.88, with 475
+  under Wine. Clippy passed with warnings denied. Both macOS slices
+  matched the universal Rust archive.
+* The `9b7a1691` x64 Windows build passed 229 desktop tests under Wine,
+  plus a separate launch check with both logs held open followed
+  by rotation on restart. Unicode paths reached gameplay. All 725 files
+  in the portable folder matched the ZIP. Both user AVIs stayed outside
+  the build. The Windows reader delivered 6,309 and 3,903 frames.
+  With the build machine idle each clip showed all 75 consecutive
+  frames over preview seconds 31–34 and all 150 over gameplay seconds
+  1–7. Both resumed after forward and backward seeks. Neither timed
+  run logged an audio underrun or an FFmpeg error. These are Wine
+  measurements. A native Windows run remains to be verified.

@@ -339,6 +339,12 @@ The most recent completed changes are as follows.
   singers and band in the Rust stage. Call clear_views before releasing
   the chart, in the same order as ScreenSing::exit. The autoplay patch
   now adds instruments on that stage.
+* `44e55a46` schedules the stereo render passes. `378c9bac` moves
+  artist ordering out of the locked song snapshot. `9b7a1691` drains
+  guitar, drum and dance queues in their Rust sessions. The sessions
+  yield to the graph between inputs for immediate effects, reports
+  and track changes. The live replay probes in /tmp/drivegraph use
+  the new session interface.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -352,8 +358,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `e913574b`. All 725 files matched the staging copy. Linux release
-passed 229 CTest cases. Windows under Wine passed 228 GoogleTests. Desktop
+from `9b7a1691`. All 725 files matched the staging copy. Linux release
+passed 230 CTest cases. Windows under Wine passed 229 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
