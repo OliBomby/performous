@@ -1,12 +1,79 @@
 //! Folder menu navigation. Paths in the directory are suitable for file
 //! access, while saved preferences use the platform's narrow spelling.
-use super::ffi::{Action, Caption, FolderHost, FolderLabels, Location, NavButton, State, Style};
+use super::ffi::{Action, Caption, FolderLabels, NavButton, Preferences, State, Style};
 use crate::graph::{
     self,
     ffi::{AudioDevicesTheme, Painter, Window},
 };
 use crate::library::{Directory, directory, ffi::FolderAction};
-use std::pin::Pin;
+use crate::{
+    assets,
+    logging::{
+        ffi::{Level, System},
+        record,
+    },
+};
+use std::{io, pin::Pin};
+
+struct Location {
+    root: Vec<u8>,
+    parent: Vec<u8>,
+    native: Vec<u8>,
+}
+
+fn native(path: &[u8]) -> io::Result<Vec<u8>> {
+    assets::narrow(assets::ffi::Name {
+        bytes: path.to_vec(),
+    })
+}
+
+// Path::parent normalizes trailing separators and ".". The menu exposes
+// both as separate steps when a user opens a configured path.
+#[cfg(unix)]
+fn parent(path: &[u8]) -> &[u8] {
+    let Some(last) = path.iter().rposition(|&b| b == b'/') else {
+        return &[];
+    };
+    if let Some(end) = path[..last].iter().rposition(|&b| b != b'/') {
+        &path[..=end]
+    } else if last + 1 == path.len() {
+        path
+    } else {
+        &path[..1]
+    }
+}
+
+impl Location {
+    fn new(path: &[u8]) -> io::Result<Self> {
+        #[cfg(windows)]
+        let parent = crate::logging::ffi::parent_path(path).map_err(io::Error::other)?;
+        #[cfg(unix)]
+        let parent = parent(path).to_vec();
+        Ok(Self {
+            root: path.to_vec(),
+            parent,
+            native: native(path)?,
+        })
+    }
+
+    fn warn(&self, action: &str, message: &str) -> io::Result<()> {
+        let mut line = format!("Cannot {action} folders in ").into_bytes();
+        line.extend(assets::locations().label_bytes(&self.root)?);
+        line.extend_from_slice(b": ");
+        line.extend_from_slice(message.as_bytes());
+        record(System::FILESYSTEM, Level::Warning, &line);
+        Ok(())
+    }
+}
+
+fn display_name(path: &[u8]) -> io::Result<String> {
+    String::from_utf8(native(path)?).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "data for rust::String is not utf-8",
+        )
+    })
+}
 
 pub struct FolderPicker {
     theme: Option<AudioDevicesTheme>,
@@ -26,14 +93,26 @@ pub fn folder_picker() -> Box<FolderPicker> {
     })
 }
 
+impl Preferences {
+    fn folders(self: Pin<&mut Self>) -> graph::AssetResult<&mut crate::settings::ffi::Control> {
+        let item = self.item("paths/songs")?;
+        item.check_list()?;
+        Ok(&mut item.value)
+    }
+
+    fn hidden(self: Pin<&mut Self>) -> graph::AssetResult<bool> {
+        Ok(self.item("paths/showhiddenfolders")?.flag()?)
+    }
+}
+
 impl FolderPicker {
     pub fn open(
         &mut self,
         painter: &Painter,
-        host: Pin<&mut FolderHost>,
-        home: Location,
+        host: Pin<&mut Preferences>,
         labels: FolderLabels,
     ) -> graph::AssetResult<()> {
+        let home = Location::new(&assets::locations().home.bytes)?;
         self.theme = Some(graph::audio_devices_theme(painter)?);
         self.labels = labels;
         self.populate(host, home)?;
@@ -42,15 +121,20 @@ impl FolderPicker {
 
     fn populate(
         &mut self,
-        mut host: Pin<&mut FolderHost>,
+        mut host: Pin<&mut Preferences>,
         location: Location,
-    ) -> Result<(), cxx::Exception> {
+    ) -> graph::AssetResult<()> {
         self.nav.reset();
         self.captions.clear();
         let configured = host.as_mut().folders()?.contains(&location.native);
-        self.listing = directory(&location.root, &location.parent, host.hidden()?, configured);
+        self.listing = directory(
+            &location.root,
+            &location.parent,
+            host.as_mut().hidden()?,
+            configured,
+        );
         if !self.listing.warning.is_empty() {
-            host.warning(&location.root, &self.listing.warning, false)?;
+            location.warn("list", &self.listing.warning)?;
         }
         self.captions.reserve(self.listing.rows.len());
         for row in &self.listing.rows {
@@ -60,7 +144,7 @@ impl FolderPicker {
                 FolderAction::Add => self.labels.add.clone(),
                 FolderAction::Remove => self.labels.remove.clone(),
                 FolderAction::Parent => self.labels.parent.clone(),
-                FolderAction::Child => match host.display_name(&row.path) {
+                FolderAction::Child => match display_name(&row.path) {
                     Ok(name) => Caption {
                         name,
                         comment: self.labels.child.clone(),
@@ -68,7 +152,7 @@ impl FolderPicker {
                     // Keep the preceding options selectable on a display
                     // conversion error, as in the original folder menu.
                     Err(error) => {
-                        host.warning(&location.root, error.what(), true)?;
+                        location.warn("display", &error.to_string())?;
                         break;
                     }
                 },
@@ -81,22 +165,28 @@ impl FolderPicker {
 
     pub fn control(
         &mut self,
-        mut host: Pin<&mut FolderHost>,
+        mut host: Pin<&mut Preferences>,
         button: NavButton,
-    ) -> Result<(), cxx::Exception> {
+    ) -> graph::AssetResult<()> {
         match self.nav.navigate(Style::Paths, button, self.captions.len()) {
             Action::Pause => host.pause()?,
-            Action::ReturnHome => host.intro()?,
+            Action::ReturnHome => host.activate("Intro")?,
             Action::Decrease | Action::Activate if !self.captions.is_empty() => {
                 let index = self.nav.selected as usize;
-                host.selected(&self.captions[index].name)?;
-                let target = host.location(&self.listing.rows[index].path)?;
-                let before = host.hidden()?;
+                record(
+                    System::LOGGER,
+                    Level::Debug,
+                    format!("Selected menu option={}", self.captions[index].name).as_bytes(),
+                );
+                let target = Location::new(&self.listing.rows[index].path)?;
+                let before = host.as_mut().hidden()?;
                 let mut hidden = before;
                 self.listing
                     .choose(index, &target.native, host.as_mut().folders()?, &mut hidden);
                 if hidden != before {
-                    host.as_mut().show_hidden(hidden)?;
+                    host.as_mut()
+                        .item("paths/showhiddenfolders")?
+                        .set_flag(hidden)?;
                 }
                 self.populate(host, target)?;
             }
@@ -154,4 +244,28 @@ impl FolderPicker {
             .draw_bytes(painter, window, current.comment.as_bytes())?;
         Ok(())
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn folder_parent_keeps_the_lexical_directory_and_root() {
+    for (input, expected) in [
+        ("", ""),
+        ("abc", ""),
+        ("abc/", "abc"),
+        ("abc//", "abc"),
+        ("/", "/"),
+        ("//", "//"),
+        ("//abc", "/"),
+        ("//abc///def", "//abc"),
+        ("///b", "/"),
+        ("/a//b", "/a"),
+        ("a/./b", "a/."),
+        ("a/../b", "a/.."),
+        ("/a/..", "/a"),
+        ("./dir", "."),
+    ] {
+        assert_eq!(parent(input.as_bytes()), expected.as_bytes(), "{input}");
+    }
+    assert_eq!(parent(b"/songs/\xff/set"), b"/songs/\xff");
 }

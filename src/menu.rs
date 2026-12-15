@@ -24,8 +24,6 @@ pub mod ffi {
         #[namespace = "settings"]
         type Menu = crate::settings::ffi::Menu;
         #[namespace = "settings"]
-        type Control = crate::settings::ffi::Control;
-        #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Labels = crate::settings::ffi::Labels;
@@ -59,11 +57,6 @@ pub mod ffi {
         fn finish(self: Pin<&mut Preferences>) -> Result<()>;
     }
 
-    struct Location {
-        root: Vec<u8>,
-        parent: Vec<u8>,
-        native: Vec<u8>,
-    }
     #[derive(Default)]
     struct FolderLabels {
         hide: Caption,
@@ -72,21 +65,6 @@ pub mod ffi {
         remove: Caption,
         parent: Caption,
         child: String,
-    }
-
-    // SAFETY: FolderHost borrows the active screen for one call. The
-    // configuration list is never held across a label or rendering callback.
-    unsafe extern "C++" {
-        type FolderHost;
-        fn location(self: &FolderHost, path: &[u8]) -> Result<Location>;
-        fn display_name(self: &FolderHost, path: &[u8]) -> Result<String>;
-        fn warning(self: &FolderHost, path: &[u8], message: &str, display: bool) -> Result<()>;
-        fn folders(self: Pin<&mut FolderHost>) -> Result<&mut Control>;
-        fn hidden(self: &FolderHost) -> Result<bool>;
-        fn show_hidden(self: Pin<&mut FolderHost>, enabled: bool) -> Result<()>;
-        fn pause(self: Pin<&mut FolderHost>) -> Result<()>;
-        fn intro(self: Pin<&mut FolderHost>) -> Result<()>;
-        fn selected(self: &FolderHost, name: &str) -> Result<()>;
     }
 
     #[derive(Clone, Debug, Default)]
@@ -191,13 +169,12 @@ pub mod ffi {
         fn open(
             self: &mut FolderPicker,
             painter: &Painter,
-            host: Pin<&mut FolderHost>,
-            home: Location,
+            host: Pin<&mut Preferences>,
             labels: FolderLabels,
         ) -> Result<()>;
         fn control(
             self: &mut FolderPicker,
-            host: Pin<&mut FolderHost>,
+            host: Pin<&mut Preferences>,
             button: NavButton,
         ) -> Result<()>;
         fn paint(

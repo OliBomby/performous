@@ -27,7 +27,7 @@ pub fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> 
         },
         path: root.to_vec(),
     });
-    // The host computes parent_path, including drive roots and UNC shares.
+    // A drive root or UNC share may be its own parent.
     if !parent.is_empty() && parent != root {
         menu.rows.push(FolderRow {
             action: Action::Parent,

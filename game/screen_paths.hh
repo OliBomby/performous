@@ -5,7 +5,6 @@
 #include "screen.hh"
 #include "songs.hh"
 #include "opengl_text.hh"
-#include "fs.hh"
 #include <string>
 
 namespace devices { struct Session; }
@@ -22,7 +21,6 @@ class ScreenPaths: public Screen {
 	void draw();
 
   private:
-	struct Host;
 	devices::Session& m_audio;
 	Songs& m_songs;
 	rust::Box<menus::FolderPicker> m_picker = menus::folder_picker();

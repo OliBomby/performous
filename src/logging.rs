@@ -66,6 +66,8 @@ pub mod ffi {
         #[cfg(windows)]
         fn native_path(name: &[u8]) -> Result<Vec<u8>>;
         #[cfg(windows)]
+        fn parent_path(path: &[u8]) -> Result<Vec<u8>>;
+        #[cfg(windows)]
         fn narrow_path(path: &[u8]) -> Result<Vec<u8>>;
         #[cfg(windows)]
         fn windows_console(error: bool, color: u16, line: &[u8], begin: usize, end: usize);

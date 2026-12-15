@@ -17,6 +17,16 @@ namespace logging {
 		for (auto ch: text) out.push_back(static_cast<std::uint8_t>(ch));
 		return out;
 	}
+	// Keep drive and UNC root boundaries as interpreted by the active
+	// Windows filesystem library, including drive-relative paths.
+	inline rust::Vec<std::uint8_t> parent_path(rust::Slice<std::uint8_t const> path) {
+		auto bytes = reinterpret_cast<char const*>(path.data());
+		auto text = std::filesystem::u8path(bytes, bytes + path.size()).parent_path().u8string();
+		rust::Vec<std::uint8_t> out;
+		out.reserve(text.size());
+		for (auto ch: text) out.push_back(static_cast<std::uint8_t>(ch));
+		return out;
+	}
 	// Desktop path messages use the filesystem's narrow string conversion.
 	inline rust::Vec<std::uint8_t> narrow_path(rust::Slice<std::uint8_t const> path) {
 		auto bytes = reinterpret_cast<char const*>(path.data());
