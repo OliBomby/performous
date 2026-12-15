@@ -4,7 +4,7 @@
 #include "performous-core/src/game.rs.h"
 #include "fs.hh"
 #include "controllers.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "progressbar.hh"
 #include "game.hh"
 
@@ -16,13 +16,13 @@ namespace {
 	};
 
 	struct Painter final: microphone::PracticePainter {
-		explicit Painter(ThemePractice& theme): theme(theme) {}
-		ThemePractice& theme;
-		Texture& texture(bool sharp) { return sharp ? theme.sharp : theme.note; }
+		explicit Painter(notegraph::PracticeTheme& theme): theme(theme) {}
+		notegraph::PracticeTheme& theme;
+		Texture& texture(bool sharp) { return sharp ? *theme.sharp : *theme.note; }
 		textures::Layout& glyph_area(bool sharp) noexcept override { return texture(sharp).dimensions; }
 		void glyph(Window& window, bool sharp) override { texture(sharp).draw(window); }
 		void caption(Window& window, rust::Slice<std::uint8_t const> text) override {
-			theme.note_txt.drawBytes(window, text);
+			theme.note_txt.draw_bytes(TextRenderer{}, window, text);
 		}
 	};
 }
@@ -40,7 +40,7 @@ void ScreenPractice::enter() {
 }
 
 void ScreenPractice::reloadGL() {
-	theme = std::make_unique<ThemePractice>();
+	theme = std::make_unique<notegraph::PracticeTheme>(notegraph::practice_theme(TextRenderer{}));
 }
 
 void ScreenPractice::exit() {
@@ -57,7 +57,7 @@ void ScreenPractice::manageEvent(input::Action const& event) {
 
 void ScreenPractice::draw() {
 	auto& window = getGame().getWindow();
-	theme->bg.draw(window);
+	theme->bg->draw(window);
 	Painter painter(*theme);
 	m_panel->draw(m_audio.inputs(), window, painter);
 }

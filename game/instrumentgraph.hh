@@ -25,7 +25,6 @@
 namespace devices { struct Session; }
 class Game;
 #include "song_fwd.hh"
-class ThemeInstrumentMenu;
 
 class InstrumentGraph: public sing::InstrumentView, protected instrument::MenuActions {
 public:
@@ -99,9 +98,9 @@ public:
 	Texture m_button;
 	// Same order as the four arrow values of instrument::MarkKind.
 	std::array<Texture, 4> m_arrows;
-	SvgTxtTheme m_text;
+	notegraph::Label m_text;
 	std::unique_ptr<SvgTxtThemeSimple> m_popupText;
-	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
+	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
 
 	// Misc counters etc.
 	instrument::Participation m_player;

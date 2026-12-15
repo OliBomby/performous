@@ -9,7 +9,7 @@
 #include "fs.hh"
 #include "util.hh"
 #include "layout_singer.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "i18n.hh"
 #include "controllers.hh"
 
@@ -18,7 +18,7 @@ ScreenPlayers::ScreenPlayers(Game& game, devices::Session& audio, Database& data
 
 void ScreenPlayers::enter() {
 	m_layout_singer = std::make_unique<LayoutSinger>(m_song->vocals.at_index(0u), m_database);
-	theme = std::make_unique<ThemeSongs>();
+	theme = std::make_unique<notegraph::SongsTheme>(notegraph::songs_theme(TextRenderer{}));
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
 	fadeMusic(m_audio);
 	m_entry->localize({
@@ -52,7 +52,7 @@ struct ScreenPlayers::Host final: profiles::EntryHost {
 	void activate(rust::Str name) override { screen.getGame().activateScreen(std::string(name)); }
 	void pause() override { screen.m_audio.toggle_pause(); }
 	bool submit(profiles::ScoreEntry& entry) override { return screen.m_database.submit(screen.m_song, entry); }
-	void background() override { screen.theme->bg.draw(window); }
+	void background() override { screen.theme->bg->draw(window); }
 	textures::Layout portrait(rust::Slice<std::uint8_t const> path) override {
 		image = &screen.cover(assets::path(path));
 		return image->dimensions;
@@ -68,8 +68,8 @@ struct ScreenPlayers::Host final: profiles::EntryHost {
 		image->tex = fullTexture;
 	}
 	void labels(Text song, Text order) override {
-		screen.theme->song.drawBytes(window, song);
-		screen.theme->order.drawBytes(window, order);
+		screen.theme->song.draw_bytes(TextRenderer{}, window, song);
+		screen.theme->order.draw_bytes(TextRenderer{}, window, order);
 	}
 	void score() override { screen.m_layout_singer->drawScore(window, LayoutSinger::PositionMode::TOP); }
 };

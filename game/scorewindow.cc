@@ -32,7 +32,7 @@ ScoreWindow::ScoreWindow(Game& game, sing::Band& instruments, Database& database
   m_bg(findFile("score_window.svg")),
   m_scoreBar(findFile("score_bar_bg.svg"), findFile("score_bar_fg.svg"), ProgressBar::Mode::VERTICAL, 0.0f, 0.0f, false),
   m_score_text(findFile("score_txt.svg")),
-  m_score_rank(findFile("score_rank.svg"))
+  m_score_rank(notegraph::load_label(TextRenderer{}, "score_rank.svg", 1.f))
 {
 	game.showLogo();
 	auto& board = *m_database.scores;
@@ -64,7 +64,7 @@ void ScoreWindow::draw() {
 		bar.place_label(m_score_text.dimensions());
 		m_score_text.draw(window);
 	}
-	m_score_rank.draw(window, m_rank);
+	m_score_rank.draw(TextRenderer{}, window, m_rank);
 }
 
 bool ScoreWindow::empty() {

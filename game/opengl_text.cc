@@ -58,10 +58,17 @@ namespace {
 	}
 }
 
-notegraph::TextTheme TextRenderer::option_style(bool instrument, float& factor) const {
-	factor = config["graphic/text_lod"].f();
-	return parseTheme(findFile(instrument ? "instrumentmenu_option.svg" : "mainmenu_option.svg"));
+std::shared_ptr<Texture> TextRenderer::image(rust::Str name) const {
+	if (name.empty()) return std::make_shared<Texture>();
+	return std::make_shared<Texture>(findFile(std::string(name)));
 }
+
+notegraph::TextTheme TextRenderer::style(rust::Str name) const {
+	return parseTheme(findFile(std::string(name)));
+}
+
+float TextRenderer::text_lod() const { return config["graphic/text_lod"].f(); }
+float TextRenderer::screen_height() const noexcept { return virtH(); }
 
 float drawOption(Window& window, notegraph::MenuLabels& labels, std::string const& name, textures::Layout const& area) {
 	return labels.draw_option(TextRenderer{}, window, assets::bytes(name), area, virtH());
@@ -80,29 +87,4 @@ void SvgTxtThemeSimple::renderBytes(rust::Slice<std::uint8_t const> bytes) {
 
 void SvgTxtThemeSimple::draw(Window& window) {
 	m_text->draw_simple(window);
-}
-
-SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor):
-  m_text(notegraph::text(parseTheme(themeFile), factor)) {
-	dimensions = m_text->area();
-}
-
-void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
-	m_text->highlight(parseTheme(themeFile));
-}
-
-void SvgTxtTheme::draw(Window& window, std::string const& text) {
-	drawBytes(window, assets::bytes(text));
-}
-
-void SvgTxtTheme::drawBytes(Window& window, rust::Slice<std::uint8_t const> bytes) {
-	m_size = m_text->label(TextRenderer{}, window, bytes, dimensions, virtH());
-}
-
-void SvgTxtTheme::draw(Window& window, charts::VocalLine const& track, notegraph::Line const& line) {
-	m_size = m_text->song_line(TextRenderer{}, window, track, line, dimensions, virtH());
-}
-
-notegraph::TextSize SvgTxtTheme::measure(std::string const& text) {
-	return m_text->measure(TextRenderer{}, assets::bytes(text));
 }

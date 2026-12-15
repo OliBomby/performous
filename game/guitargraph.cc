@@ -247,7 +247,7 @@ void GuitarGraph::drawInfo(double time) {
 		ColorTrans c(window, Color::alpha(hint.alpha));
 		if (!hint.label.empty()) {
 			m_text.dimensions.screen_bottom(-0.02f).middle(hint.x);
-			m_text.draw(window, _(std::string(hint.label)));
+			m_text.draw(TextRenderer{}, window, _(std::string(hint.label)));
 		}
 	}
 	drawPopups();

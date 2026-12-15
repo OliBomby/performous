@@ -4,7 +4,7 @@
 #include "menu.hh"
 #include "screen_sing.hh"
 #include "performous-core/src/playlist.rs.h"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "util.hh"
 #include "i18n.hh"
 
@@ -70,7 +70,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 		auto& theme = *screen.theme;
 		if (row.selected) {
 			theme.option_selected.dimensions.left_at(x).center(row.y);
-			theme.option_selected.drawBytes(window, text);
+			theme.option_selected.draw_bytes(TextRenderer{}, window, text);
 		} else {
 			theme.options->draw_option(TextRenderer{}, window, text, textures::layout(0).left_at(x).center(row.y), virtH());
 		}
@@ -115,8 +115,8 @@ void ScreenPlaylist::enter() {
 }
 
 void ScreenPlaylist::reloadGL() {
-	theme = std::make_unique<ThemePlaylistScreen>();
-	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
+	theme = std::make_unique<notegraph::PlaylistScreenTheme>(notegraph::playlist_screen_theme(TextRenderer{}));
+	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
 	m_covers.reload();
 }
 

@@ -43,11 +43,16 @@ impl MenuLabels {
         height: f32,
     ) -> Result<f32, String> {
         let label = self.get(bytes, |instrument| {
-            let mut factor = 1.;
-            let style = painter
-                .option_style(instrument, &mut factor)
-                .map_err(|e| e.to_string())?;
-            Ok::<_, String>(text(style, factor))
+            let file = if instrument {
+                "instrumentmenu_option.svg"
+            } else {
+                "mainmenu_option.svg"
+            };
+            let factor = painter.text_lod().map_err(|e| e.to_string())?;
+            Ok::<_, String>(text(
+                painter.style(file).map_err(|e| e.to_string())?,
+                factor,
+            ))
         })?;
         Ok(label.label(painter, window, bytes, area, height)?.width)
     }

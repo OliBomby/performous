@@ -4,12 +4,11 @@
 #include "menu.hh"
 #include "screen.hh"
 #include "songs.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "fs.hh"
 #include <string>
 
 namespace devices { struct Session; }
-class ThemeAudioDevices;
 
 /// options dialogue
 class ScreenPaths: public Screen {
@@ -26,6 +25,6 @@ class ScreenPaths: public Screen {
 	struct Host;
 	devices::Session& m_audio;
 	Songs& m_songs;
-	std::unique_ptr<ThemeAudioDevices> m_theme;
+	std::unique_ptr<notegraph::AudioDevicesTheme> m_theme;
 	rust::Box<menus::FolderPicker> m_picker = menus::folder_picker();
 };

@@ -5,6 +5,7 @@
 #include <memory>
 
 class Window;
+class Texture;
 namespace textures { struct Layout; }
 namespace display { struct LyricColors; }
 
@@ -19,7 +20,10 @@ namespace notegraph {
 
 	struct Painter {
 		virtual ~Painter() = default;
-		virtual TextTheme option_style(bool instrument, float& factor) const = 0;
+		virtual std::shared_ptr<Texture> image(rust::Str name) const = 0;
+		virtual TextTheme style(rust::Str name) const = 0;
+		virtual float text_lod() const = 0;
+		virtual float screen_height() const noexcept = 0;
 		virtual std::unique_ptr<TextImage> render(rust::Slice<std::uint8_t const>, TextTheme const&, float, TextSize&, textures::Layout&) const = 0;
 		virtual TextSize measure(rust::Slice<std::uint8_t const>, TextTheme const&, float) const = 0;
 	};

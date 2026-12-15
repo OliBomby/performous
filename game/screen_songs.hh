@@ -2,7 +2,7 @@
 
 #include "controllers.hh"
 #include "screen.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "song.hh"
 #include "songs.hh"
 #include "video.hh"
@@ -14,10 +14,8 @@ namespace devices { struct Session; }
 class Database;
 #include "song_fwd.hh"
 class Texture;
-class ThemeSongs;
 
 class Backgrounds;
-class ThemeInstrumentMenu;
 
 /// song chooser screen
 class ScreenSongs : public Screen {
@@ -42,10 +40,10 @@ private:
 	Database& m_database;
 	std::unique_ptr<Texture> m_songbg, m_songbg_ground, m_songbg_default;
 	std::unique_ptr<Video> m_video;
-	std::unique_ptr<ThemeSongs> theme;
+	std::unique_ptr<notegraph::SongsTheme> theme;
 	SongPtr m_previewSong;
 	std::unique_ptr<Texture> m_instrumentList;
-	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
+	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
 	SongCovers m_covers;
 	rust::Box<browser::Screen> m_picker = browser::screen();
 	float m_menuWidth = 0.f;

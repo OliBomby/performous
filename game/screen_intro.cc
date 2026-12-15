@@ -4,7 +4,7 @@
 #include "audio.hh"
 #include "i18n.hh"
 #include "controllers.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "game.hh"
 #include "graphic/color_trans.hh"
 
@@ -27,7 +27,7 @@ void ScreenIntro::enter() {
 }
 
 void ScreenIntro::reloadGL() {
-	theme = std::make_unique<ThemeIntro>();
+	theme = std::make_unique<notegraph::IntroTheme>(notegraph::intro_theme(TextRenderer{}));
 }
 
 void ScreenIntro::exit() {
@@ -51,31 +51,31 @@ void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
 struct ScreenIntro::Painter final: menus::IntroPainter {
 	ScreenIntro& screen;
 	Window& window;
-	ThemeIntro& theme;
+	notegraph::IntroTheme& theme;
 	std::optional<ColorTrans> fade;
 
 	explicit Painter(ScreenIntro& s): screen(s), window(s.getGame().getWindow()), theme(*s.theme) {}
 
 	void background(display::Matrix const& matrix) override {
 		ColorTrans color(window, matrix);
-		theme.bg.draw(window);
+		theme.bg->draw(window);
 	}
 	void artwork(std::size_t index) override { screen.m_images.at(index)->draw(window); }
 	void comment(rust::Str text) override {
-		theme.comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
-		theme.comment_bg.draw(window);
+		theme.comment_bg->dimensions.center(0.0f).screen_bottom(-0.01f);
+		theme.comment_bg->draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
-		theme.comment.draw(window, _(std::string(text)));
+		theme.comment.draw(TextRenderer{}, window, _(std::string(text)));
 	}
 	void help() override {
-		theme.short_comment_bg.dimensions.stretch(theme.short_comment.w() + 0.065f, 0.025f);
-		theme.short_comment_bg.dimensions.left_at(-0.54f).screen_bottom(-0.054f);
-		theme.short_comment_bg.draw(window);
+		theme.short_comment_bg->dimensions.stretch(theme.short_comment.size.width + 0.065f, 0.025f);
+		theme.short_comment_bg->dimensions.left_at(-0.54f).screen_bottom(-0.054f);
+		theme.short_comment_bg->draw(window);
 		theme.short_comment.dimensions.left_at(-0.48f).screen_bottom(-0.067f);
-		theme.short_comment.draw(window, _("Ctrl + S to save, Ctrl + R to reset defaults"));
+		theme.short_comment.draw(TextRenderer{}, window, _("Ctrl + S to save, Ctrl + R to reset defaults"));
 	}
 	void size_highlight(float width, float height) override {
-		auto& area = theme.back_h.dimensions;
+		auto& area = theme.back_h->dimensions;
 		area.fixed_height(height);
 		area.stretch(width, area.height);
 	}
@@ -88,21 +88,21 @@ struct ScreenIntro::Painter final: menus::IntroPainter {
 	}
 	void begin_row(float alpha) override { fade.emplace(window, Color::alpha(alpha)); }
 	void highlight(float x, float y) override {
-		theme.back_h.dimensions.left_at(x).center(y);
-		theme.back_h.draw(window);
+		theme.back_h->dimensions.left_at(x).center(y);
+		theme.back_h->draw(window);
 	}
 	float option(rust::Slice<std::uint8_t const> title, menus::Row const& row, float x, float opacity) override {
 		ColorTrans tint(window, Color::alpha(opacity));
 		if (row.selected) {
 			theme.option_selected.dimensions.left_at(x).center(row.y);
-			theme.option_selected.draw(window, _(nativeText(title)));
-			return theme.option_selected.w();
+			theme.option_selected.draw(TextRenderer{}, window, _(nativeText(title)));
+			return theme.option_selected.size.width;
 		}
 		return drawOption(window, *theme.options, _(nativeText(title)), textures::layout(0).left_at(x).center(row.y));
 	}
 	void value(settings::Item const& item, float x, float y) override {
 		theme.option_selected.dimensions.left_at(x).center(y);
-		theme.option_selected.draw(window, "<  " + _(displayValue(item)) + "  >");
+		theme.option_selected.draw(TextRenderer{}, window, "<  " + _(displayValue(item)) + "  >");
 	}
 	void end_row() noexcept override { fade.reset(); }
 };
@@ -138,7 +138,7 @@ void ScreenIntro::draw_webserverNotice() {
 		std::stringstream m_webserverStatusString;
 		std::string message = getGame().subscribeWebserverMessages();
 		m_webserverStatusString << _("Webserver active!\n connect to this computer\nusing: ") << message;
-		theme->WebserverNotice.draw(window, m_webserverStatusString.str());
+		theme->notice.draw(TextRenderer{}, window, m_webserverStatusString.str());
 	}
 }
 

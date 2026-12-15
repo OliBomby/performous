@@ -1,5 +1,7 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod skins;
+use skins::*;
 mod glyphs;
 mod lyrics;
 pub use glyphs::{MenuLabels, Text, menu_labels, text};
@@ -167,7 +169,12 @@ pub mod ffi {
         type Window;
         type TextImage;
         type Painter;
-        fn option_style(self: &Painter, instrument: bool, factor: &mut f32) -> Result<TextTheme>;
+        #[namespace = ""]
+        type Texture;
+        fn image(self: &Painter, name: &str) -> Result<SharedPtr<Texture>>;
+        fn style(self: &Painter, name: &str) -> Result<TextTheme>;
+        fn text_lod(self: &Painter) -> Result<f32>;
+        fn screen_height(self: &Painter) -> f32;
         fn render(
             self: &Painter,
             bytes: &[u8],
@@ -188,6 +195,69 @@ pub mod ffi {
             area: &Layout,
             colors: &[LyricColors],
         ) -> Result<()>;
+    }
+
+    struct Label {
+        dimensions: Layout,
+        text: Box<Text>,
+        size: TextSize,
+    }
+    struct SongsTheme {
+        bg: SharedPtr<Texture>,
+        song: Label,
+        order: Label,
+        has_hiscore: Label,
+        hiscores: Label,
+    }
+    struct PracticeTheme {
+        bg: SharedPtr<Texture>,
+        note: SharedPtr<Texture>,
+        sharp: SharedPtr<Texture>,
+        note_txt: Label,
+    }
+    struct SingTheme {
+        bg: SharedPtr<Texture>,
+        bg_top: SharedPtr<Texture>,
+        bg_bottom: SharedPtr<Texture>,
+        lyrics_now: Label,
+        lyrics_next: Label,
+        timer: Label,
+        songinfo: Label,
+    }
+    struct AudioDevicesTheme {
+        bg: SharedPtr<Texture>,
+        device: Label,
+        device_bg: SharedPtr<Texture>,
+        comment: Label,
+        comment_bg: SharedPtr<Texture>,
+        back_h: SharedPtr<Texture>,
+    }
+    struct IntroTheme {
+        bg: SharedPtr<Texture>,
+        back_h: SharedPtr<Texture>,
+        options: Box<MenuLabels>,
+        option_selected: Label,
+        comment: Label,
+        short_comment: Label,
+        notice: Label,
+        comment_bg: SharedPtr<Texture>,
+        short_comment_bg: SharedPtr<Texture>,
+    }
+    struct InstrumentMenuTheme {
+        bg: SharedPtr<Texture>,
+        back_h: SharedPtr<Texture>,
+        options: Box<MenuLabels>,
+        option_selected: Label,
+        comment: Label,
+    }
+    struct PlaylistScreenTheme {
+        bg: SharedPtr<Texture>,
+        options: Box<MenuLabels>,
+        option_selected: Label,
+        comment: Label,
+        short_comment: Label,
+        comment_bg: SharedPtr<Texture>,
+        short_comment_bg: SharedPtr<Texture>,
     }
 
     struct Strip {
@@ -334,28 +404,35 @@ pub mod ffi {
         type Text;
         fn text(style: TextTheme, factor: f32) -> Box<Text>;
         fn area(self: &mut Text) -> &mut Layout;
-        fn set_align(self: &mut Text, align: Align);
-        fn highlight(self: &mut Text, style: &TextTheme);
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
         fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;
-        fn label(
-            self: &mut Text,
+        fn load_label(painter: &Painter, file: &str, factor: f32) -> Result<Label>;
+        fn draw(
+            self: &mut Label,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            text: &CxxString,
+        ) -> Result<()>;
+        fn draw_bytes(
+            self: &mut Label,
             painter: &Painter,
             window: Pin<&mut Window>,
             bytes: &[u8],
-            area: &Layout,
-            height: f32,
-        ) -> Result<TextSize>;
-        fn song_line(
-            self: &mut Text,
+        ) -> Result<()>;
+        fn draw_lyrics(
+            self: &mut Label,
             painter: &Painter,
             window: Pin<&mut Window>,
             track: &VocalLine,
             line: &Line,
-            area: &Layout,
-            height: f32,
-        ) -> Result<TextSize>;
-        fn measure(self: &Text, painter: &Painter, bytes: &[u8]) -> Result<TextSize>;
+        ) -> Result<()>;
+        fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
+        fn practice_theme(painter: &Painter) -> Result<PracticeTheme>;
+        fn sing_theme(painter: &Painter) -> Result<SingTheme>;
+        fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme>;
+        fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
+        fn instrument_menu_theme(painter: &Painter) -> Result<InstrumentMenuTheme>;
+        fn playlist_screen_theme(painter: &Painter) -> Result<PlaylistScreenTheme>;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         type Graph;

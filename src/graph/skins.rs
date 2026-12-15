@@ -1,0 +1,159 @@
+//! Construct each display theme in native resource order. The empty image
+//! allocates a texture ID without queuing a file, as on the singing screen.
+use super::ffi::*;
+use std::pin::Pin;
+
+pub(super) fn load_label(
+    painter: &Painter,
+    file: &str,
+    factor: f32,
+) -> Result<Label, cxx::Exception> {
+    let mut text = super::text(painter.style(file)?, factor);
+    Ok(Label {
+        dimensions: *text.area(),
+        text,
+        size: TextSize::default(),
+    })
+}
+
+impl Painter {
+    fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
+        load_label(self, file, self.text_lod()?)
+    }
+}
+
+impl Label {
+    pub fn draw(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        text: &cxx::CxxString,
+    ) -> Result<(), String> {
+        self.draw_bytes(painter, window, text.as_bytes())
+    }
+
+    pub fn draw_bytes(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        self.size = self.text.label(
+            painter,
+            window,
+            bytes,
+            &self.dimensions,
+            painter.screen_height(),
+        )?;
+        Ok(())
+    }
+
+    pub fn draw_lyrics(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        track: &VocalLine,
+        line: &Line,
+    ) -> Result<(), String> {
+        self.size = self.text.song_line(
+            painter,
+            window,
+            track,
+            line,
+            &self.dimensions,
+            painter.screen_height(),
+        )?;
+        Ok(())
+    }
+}
+
+pub(super) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exception> {
+    let mut theme = SongsTheme {
+        bg: painter.image("songs_bg.svg")?,
+        song: painter.themed("songs_song.svg")?,
+        order: painter.themed("songs_order.svg")?,
+        has_hiscore: painter.themed("songs_has_hiscore.svg")?,
+        hiscores: painter.themed("songs_hiscores.svg")?,
+    };
+    theme.order.dimensions.screen_bottom(-0.03);
+    Ok(theme)
+}
+
+pub(super) fn practice_theme(painter: &Painter) -> Result<PracticeTheme, cxx::Exception> {
+    Ok(PracticeTheme {
+        bg: painter.image("practice_bg.svg")?,
+        note: painter.image("practice_note.svg")?,
+        sharp: painter.image("practice_sharp.svg")?,
+        note_txt: painter.themed("practice_txt.svg")?,
+    })
+}
+
+pub(super) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception> {
+    let mut theme = SingTheme {
+        bg: painter.image("")?,
+        bg_top: painter.image("sing_bg_top.svg")?,
+        bg_bottom: painter.image("sing_bg_bottom.svg")?,
+        lyrics_now: painter.themed("sing_lyricscurrent.svg")?,
+        lyrics_next: painter.themed("sing_lyricsnext.svg")?,
+        timer: painter.themed("sing_timetxt.svg")?,
+        songinfo: painter.themed("sing-songinfo.svg")?,
+    };
+    theme
+        .lyrics_now
+        .text
+        .highlight(&painter.style("sing_lyricshighlight.svg")?);
+    Ok(theme)
+}
+
+pub(super) fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme, cxx::Exception> {
+    Ok(AudioDevicesTheme {
+        bg: painter.image("audiodevices_bg.svg")?,
+        device: painter.themed("mainmenu_comment.svg")?,
+        device_bg: painter.image("audiodevices_dev_bg.svg")?,
+        comment: painter.themed("mainmenu_comment.svg")?,
+        comment_bg: painter.image("mainmenu_comment_bg.svg")?,
+        back_h: painter.image("")?,
+    })
+}
+
+pub(super) fn intro_theme(painter: &Painter) -> Result<IntroTheme, cxx::Exception> {
+    Ok(IntroTheme {
+        bg: painter.image("intro_bg.svg")?,
+        back_h: painter.image("mainmenu_back_highlight.svg")?,
+        options: super::menu_labels(false),
+        option_selected: painter.themed("mainmenu_option_selected.svg")?,
+        comment: painter.themed("mainmenu_comment.svg")?,
+        short_comment: painter.themed("mainmenu_short_comment.svg")?,
+        notice: painter.themed("intro_webserver_notice.svg")?,
+        comment_bg: painter.image("mainmenu_comment_bg.svg")?,
+        short_comment_bg: painter.image("mainmenu_scomment_bg.svg")?,
+    })
+}
+
+pub(super) fn instrument_menu_theme(
+    painter: &Painter,
+) -> Result<InstrumentMenuTheme, cxx::Exception> {
+    let mut theme = InstrumentMenuTheme {
+        bg: painter.image("instrumentmenu_bg.svg")?,
+        back_h: painter.image("instrumentmenu_back_highlight.svg")?,
+        options: super::menu_labels(true),
+        option_selected: painter.themed("instrumentmenu_option_selected.svg")?,
+        comment: painter.themed("instrumentmenu_comment.svg")?,
+    };
+    theme.comment.text.set_align(Align::Center);
+    Ok(theme)
+}
+
+pub(super) fn playlist_screen_theme(
+    painter: &Painter,
+) -> Result<PlaylistScreenTheme, cxx::Exception> {
+    Ok(PlaylistScreenTheme {
+        bg: painter.image("songs_bg.svg")?,
+        options: super::menu_labels(false),
+        option_selected: painter.themed("mainmenu_option_selected.svg")?,
+        comment: painter.themed("mainmenu_comment.svg")?,
+        short_comment: painter.themed("mainmenu_short_comment.svg")?,
+        comment_bg: painter.image("mainmenu_comment_bg.svg")?,
+        short_comment_bg: painter.image("mainmenu_scomment_bg.svg")?,
+    })
+}

@@ -5,7 +5,7 @@ class Database;
 #include "performous-core/src/sing.rs.h"
 #include "progressbar.hh"
 #include "texture.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 
 /// shows score at end of song
 class ScoreWindow {
@@ -22,7 +22,7 @@ class ScoreWindow {
 	Texture m_bg;
 	ProgressBar m_scoreBar;
 	SvgTxtThemeSimple m_score_text;
-	SvgTxtTheme m_score_rank;
+	notegraph::Label m_score_rank;
 	std::string m_rank;
 };
 

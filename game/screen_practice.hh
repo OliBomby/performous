@@ -3,10 +3,9 @@
 #include "controllers.hh"
 #include "performous-core/src/audio.rs.h"
 #include "screen.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 
 namespace devices { struct Session; }
-class ThemePractice;
 
 /// screen for practice mode
 class ScreenPractice : public Screen {
@@ -22,5 +21,5 @@ class ScreenPractice : public Screen {
   private:
 	devices::Session& m_audio;
 	rust::Box<microphone::PracticePanel> m_panel = microphone::practice_panel();
-	std::unique_ptr<ThemePractice> theme;
+	std::unique_ptr<notegraph::PracticeTheme> theme;
 };

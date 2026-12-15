@@ -4,7 +4,7 @@
 #include "configuration.hh"
 #include "controllers.hh"
 #include "log.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "i18n.hh"
 #include "game.hh"
 #include "graphic/color_trans.hh"
@@ -22,7 +22,7 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	ScreenAudioDevices& screen;
 	Game& game;
 	Window& window;
-	ThemeAudioDevices& theme;
+	notegraph::AudioDevicesTheme& theme;
 	explicit Panel(ScreenAudioDevices& s): screen(s), game(s.getGame()), window(game.getWindow()), theme(*s.m_theme) {}
 
 	void notice(devices::Notice message) override {
@@ -44,21 +44,21 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	void music() override { playTheme(screen.m_audio, findFile("menu.ogg"), true); }
 	rust::Slice<devices::Route const> routes() const override { return screen.m_audio.inputs().routes(); }
 
-	void background() override { theme.bg.draw(window); }
+	void background() override { theme.bg->draw(window); }
 	devices::Areas areas() const override {
 		return {screen.m_mic_icon->dimensions, screen.m_pdev_icon->dimensions,
-			theme.device_bg.dimensions, screen.m_selector->dimensions};
+			theme.device_bg->dimensions, screen.m_selector->dimensions};
 	}
 	void size_icons(textures::Layout const& mic, textures::Layout const& output) override {
 		screen.m_mic_icon->dimensions = mic;
 		screen.m_pdev_icon->dimensions = output;
 	}
 	void row(devices::Row const& row, float x, textures::Layout const& area) override {
-		theme.device_bg.dimensions = area;
-		theme.device_bg.draw(window);
+		theme.device_bg->dimensions = area;
+		theme.device_bg->draw(window);
 		ColorTrans c(window, Color::alpha(row.alpha));
 		theme.device.dimensions.centered(x, row.y);
-		theme.device.draw(window, std::string(row.label));
+		theme.device.draw(TextRenderer{}, window, std::string(row.label));
 	}
 	void icon(bool output, vocals::StarColor tint, textures::Layout const& area) override {
 		auto& icon = output ? *screen.m_pdev_icon : *screen.m_mic_icon;
@@ -72,15 +72,15 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	}
 	void help() override {
 		// Key help
-		theme.comment_bg.dimensions.stretch(1.0f, 0.025f).middle(0.0f).screen_bottom(-0.054f);
-		theme.comment_bg.draw(window);
+		theme.comment_bg->dimensions.stretch(1.0f, 0.025f).middle(0.0f).screen_bottom(-0.054f);
+		theme.comment_bg->draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.067f);
-		theme.comment.draw(window, _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults"));
+		theme.comment.draw(TextRenderer{}, window, _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults"));
 		// Additional info
-		theme.comment_bg.dimensions.middle(0.0f).screen_bottom(-0.01f);
-		theme.comment_bg.draw(window);
+		theme.comment_bg->dimensions.middle(0.0f).screen_bottom(-0.01f);
+		theme.comment_bg->draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.023f);
-		theme.comment.draw(window, _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details)."));
+		theme.comment.draw(TextRenderer{}, window, _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details)."));
 	}
 };
 
@@ -91,7 +91,7 @@ void ScreenAudioDevices::enter() {
 	try { bend = devices::backend(selected); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	SpdLogger::debug(LogSystem::AUDIO, "Entering Audio Devices... detected backend={}", bend);
-	m_theme = std::make_unique<ThemeAudioDevices>();
+	m_theme = std::make_unique<notegraph::AudioDevicesTheme>(notegraph::audio_devices_theme(TextRenderer{}));
 	auto detected = devices::detect(portaudio::apis(), bend);
 	// The native hash iteration order determines the columns on this platform.
 	std::unordered_set<std::string> order;

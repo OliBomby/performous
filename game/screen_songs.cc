@@ -11,7 +11,7 @@
 #include "log.hh"
 #include "screen_sing.hh"
 #include "songs.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "util.hh"
 #include "performous-core/src/playlist.rs.h"
 #include "graphic/video_driver.hh"
@@ -40,8 +40,8 @@ void ScreenSongs::enter() {
 }
 
 void ScreenSongs::reloadGL() {
-	theme = std::make_unique<ThemeSongs>();
-	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
+	theme = std::make_unique<notegraph::SongsTheme>(notegraph::songs_theme(TextRenderer{}));
+	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
 	m_songbg_default = std::make_unique<Texture>(findFile("songs_bg_default.svg"));
 	m_songbg_ground = std::make_unique<Texture>(findFile("songs_bg_ground.svg"));
 	m_covers.reload();
@@ -167,7 +167,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 	void end_media() noexcept override { backdropTransform.reset(); }
 	void ground() override {
 		screen.m_songbg_ground->draw(window);
-		screen.theme->bg.draw(window);
+		screen.theme->bg->draw(window);
 	}
 	void cover(std::size_t index, display::Matrix const& matrix, float c) override {
 		Texture& s = screen.m_covers.get(*screen.m_songs[index]);
@@ -204,13 +204,13 @@ struct ScreenSongs::Painter final: browser::Painter {
 		browser::jukebox_cover(texture.dimensions, screen.theme->song.dimensions, virtH());
 		texture.draw(window);
 	}
-	void title(Text text) override { screen.theme->song.drawBytes(window, text); }
-	void order_label(Text text) override { screen.theme->order.drawBytes(window, text); }
+	void title(Text text) override { screen.theme->song.draw_bytes(TextRenderer{}, window, text); }
+	void order_label(Text text) override { screen.theme->order.draw_bytes(TextRenderer{}, window, text); }
 	void instruments(rust::Slice<textures::Vertex const> vertices) override {
 		UseTexture tex(window, *screen.m_instrumentList);
 		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
-	void high_scores(Text text) override { screen.theme->hiscores.drawBytes(window, text); }
+	void high_scores(Text text) override { screen.theme->hiscores.draw_bytes(TextRenderer{}, window, text); }
 	void popup(rust::Slice<rust::String const> titles, std::size_t selected) override {
 		MenuOverlay panel(window, *screen.m_menuTheme);
 		screen.m_menuWidth = menus::paint_titles(panel, screen.m_menuWidth, titles, selected);

@@ -14,7 +14,7 @@ namespace {
 	struct Panel final: desktop::DialogView {
 		Window& window;
 		Texture box{findFile("warning.svg")};
-		SvgTxtTheme text{findFile("dialog_txt.svg"), config["graphic/text_lod"].f()};
+		notegraph::Label text = notegraph::load_label(TextRenderer{}, "dialog_txt.svg", config["graphic/text_lod"].f());
 
 		explicit Panel(Window& target): window(target) {}
 
@@ -22,13 +22,13 @@ namespace {
 			box.dimensions.fixed_height(layout.height).right_at(layout.right).screen_top(layout.top);
 			box.draw(window);
 			text.dimensions.right_at(layout.text_right).screen_top(layout.text_top);
-			text.drawBytes(window, bytes);
+			text.draw_bytes(TextRenderer{}, window, bytes);
 		}
 	};
 
 	struct Painter final: desktop::BannerPainter {
 		Window& window;
-		SvgTxtTheme message{findFile("message_text.svg"), config["graphic/text_lod"].f()};
+		notegraph::Label message = notegraph::load_label(TextRenderer{}, "message_text.svg", config["graphic/text_lod"].f());
 		Texture brand{findFile("logo.svg")};
 
 		explicit Painter(Window& target): window(target) {
@@ -46,7 +46,7 @@ namespace {
 
 		void flash(Bytes bytes, float alpha) override {
 			ColorTrans color(window, Color::alpha(alpha));
-			message.drawBytes(window, bytes);
+			message.draw_bytes(TextRenderer{}, window, bytes);
 		}
 
 		void progress(rust::Slice<textures::Vertex const> markers, float alpha) override {

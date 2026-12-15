@@ -6,7 +6,7 @@
 
 class Texture;
 class Game;
-class ThemeInstrumentMenu;
+namespace notegraph { struct InstrumentMenuTheme; }
 class Window;
 
 namespace devices { struct Session; }
@@ -27,7 +27,7 @@ struct MenuSettings final: menus::Preferences {
 };
 
 struct MenuOverlay final: menus::OverlayPainter {
-	MenuOverlay(Window& w, ThemeInstrumentMenu& t, Texture* player = nullptr): window(w), theme(t), playerIcon(player) {}
+	MenuOverlay(Window& w, notegraph::InstrumentMenuTheme& t, Texture* player = nullptr): window(w), theme(t), playerIcon(player) {}
 	float line_height() const override;
 	void backdrop(float width, float height) override;
 	float label(Text, bool selected, float x, float y) override;
@@ -36,6 +36,6 @@ struct MenuOverlay final: menus::OverlayPainter {
 
 private:
 	Window& window;
-	ThemeInstrumentMenu& theme;
+	notegraph::InstrumentMenuTheme& theme;
 	Texture* playerIcon;
 };

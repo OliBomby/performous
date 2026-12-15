@@ -4,7 +4,7 @@
 
 #include "configuration.hh"
 #include "controllers.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "audio.hh"
 #include "i18n.hh"
 #include "game.hh"
@@ -32,7 +32,7 @@ namespace {
 struct ScreenPaths::Host final: menus::FolderHost {
 	ScreenPaths& screen;
 	Window& window;
-	ThemeAudioDevices& theme;
+	notegraph::AudioDevicesTheme& theme;
 
 	explicit Host(ScreenPaths& s): screen(s), window(s.getGame().getWindow()), theme(*s.m_theme) {}
 	menus::Location location(Bytes path) const override { return folderLocation(assets::path(path)); }
@@ -52,30 +52,30 @@ struct ScreenPaths::Host final: menus::FolderHost {
 		SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(name));
 	}
 	void background(float height) override {
-		theme.bg.draw(window);
-		auto& area = theme.back_h.dimensions;
+		theme.bg->draw(window);
+		auto& area = theme.back_h->dimensions;
 		area.fixed_height(height);
 		area.stretch(0.0f, area.height);
 	}
 	void highlight(float x, float y) override {
-		theme.back_h.dimensions.left_at(x).center(y);
-		theme.back_h.draw(window);
+		theme.back_h->dimensions.left_at(x).center(y);
+		theme.back_h->draw(window);
 	}
 	void title(menus::Row const& row, rust::Str name, float x, float alpha) override {
 		ColorTrans c(window, Color::alpha(alpha));
 		theme.device.dimensions.left_at(x).center(row.y);
-		theme.device.draw(window, std::string(name));
+		theme.device.draw(TextRenderer{}, window, std::string(name));
 	}
 	void comment(rust::Str text) override {
-		theme.comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
-		theme.comment_bg.draw(window);
+		theme.comment_bg->dimensions.center(0.0f).screen_bottom(-0.01f);
+		theme.comment_bg->draw(window);
 		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
-		theme.comment.draw(window, std::string(text));
+		theme.comment.draw(TextRenderer{}, window, std::string(text));
 	}
 };
 
 void ScreenPaths::enter() {
-	m_theme = std::make_unique<ThemeAudioDevices>();
+	m_theme = std::make_unique<notegraph::AudioDevicesTheme>(notegraph::audio_devices_theme(TextRenderer{}));
 	Host host(*this);
 	try {
 		m_picker->open(host, folderLocation(PathCache::getHomeDir()), {

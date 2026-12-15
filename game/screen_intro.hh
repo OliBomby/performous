@@ -3,11 +3,9 @@
 #include <array>
 #include "menu.hh"
 #include "screen.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 
 namespace devices { struct Session; }
-class ThemeIntro;
-class SvgTxtTheme;
 
 /// intro screen
 class ScreenIntro : public Screen {
@@ -27,7 +25,7 @@ class ScreenIntro : public Screen {
 	void populateMenu();
 
 	devices::Session& m_audio;
-	std::unique_ptr<ThemeIntro> theme;
+	std::unique_ptr<notegraph::IntroTheme> theme;
 	std::array<std::unique_ptr<Texture>, 4> m_images;
 	rust::Box<menus::Intro> m_intro = menus::intro();
 	unsigned webserversetting = 0;

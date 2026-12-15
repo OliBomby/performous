@@ -59,10 +59,10 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void finish_background(float offset) override {
 		auto& theme = *screen.theme;
-		theme.bg_bottom.dimensions.fixed_width(1.0f).bottom_at(offset);
-		theme.bg_bottom.draw(game.getWindow());
-		theme.bg_top.dimensions.fixed_width(1.0f).top_at(-offset);
-		theme.bg_top.draw(game.getWindow());
+		theme.bg_bottom->dimensions.fixed_width(1.0f).bottom_at(offset);
+		theme.bg_bottom->draw(game.getWindow());
+		theme.bg_top->dimensions.fixed_width(1.0f).top_at(-offset);
+		theme.bg_top->draw(game.getWindow());
 		backdropTransform.reset();
 	}
 	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
@@ -78,7 +78,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		sing::place_hud(progress.dimensions, theme.timer.dimensions, theme.songinfo.dimensions);
 		progress.draw(game.getWindow(), hud.timer.progress, hud.timer.ready);
 		runtime().prepare_labels(chart(), hud);
-		theme.timer.drawBytes(game.getWindow(), runtime().timer_label());
+		theme.timer.draw_bytes(TextRenderer{}, game.getWindow(), runtime().timer_label());
 	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
@@ -126,7 +126,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme, screen.m_player_icon.get());
 		screen.m_menuWidth = screen.m_stage->paint_menu(panel, screen.m_menuWidth, screen.m_audio.inputs());
 	}
-	void draw_title() override { screen.theme->songinfo.drawBytes(game.getWindow(), screen.m_stage->song_label()); }
+	void draw_title() override { screen.theme->songinfo.draw_bytes(TextRenderer{}, game.getWindow(), screen.m_stage->song_label()); }
 	void setup_vocals() override { screen.setupVocals(); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
 	bool post_scores() override {
@@ -199,7 +199,7 @@ void ScreenSing::createPauseMenu() {
 
 void ScreenSing::reloadGL() {
 	// Load UI graphics
-	theme = std::make_shared<ThemeSing>();
+	theme = std::make_shared<notegraph::SingTheme>(notegraph::sing_theme(TextRenderer{}));
 	m_stage->set_prompts({
 		_("   ENTER to skip instrumental break"), _("   Autoplay enabled"),
 		_("   Remember to wait for grading!"), _("   Prepare for the next song!"), _("   Choose your next song!"),
@@ -207,7 +207,7 @@ void ScreenSing::reloadGL() {
 		{_("Press 1 to join guitar!"), _("Press GREEN to join!")},
 		{_("Press SPACE to join drums!"), _("KICK to join!")}
 	});
-	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
+	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
 	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg")); // For duet menu
 	m_help = std::make_unique<Texture>(findFile("instrumenthelp.svg"));

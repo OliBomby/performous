@@ -5,7 +5,7 @@
 #include "graphic/text_renderer.hh"
 #include "audio.hh"
 #include "texture.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 
 settings::Item& MenuSettings::item(rust::Str binding) { return config[binding]; }
 rust::String MenuSettings::display(rust::Str binding) const { return displayValue(config[binding]); }
@@ -23,19 +23,19 @@ void MenuSettings::pause() { audio.toggle_pause(); }
 void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }
 void MenuSettings::finish() { game.finished(); }
 
-float MenuOverlay::line_height() const { return theme.option_selected.h(); }
+float MenuOverlay::line_height() const { return theme.option_selected.size.height; }
 
 void MenuOverlay::backdrop(float width, float height) {
-	theme.bg.dimensions.centered(0.0f, 0.0f).stretch(width, height);
-	theme.bg.draw(window);
+	theme.bg->dimensions.centered(0.0f, 0.0f).stretch(width, height);
+	theme.bg->draw(window);
 }
 
 float MenuOverlay::label(Text text, bool selected, float x, float y) {
 	if (!selected)
 		return theme.options->draw_option(TextRenderer{}, window, text, textures::layout(0).centered(x, y), virtH());
 	theme.option_selected.dimensions.centered(x, y);
-	theme.option_selected.drawBytes(window, text);
-	return theme.option_selected.w();
+	theme.option_selected.draw_bytes(TextRenderer{}, window, text);
+	return theme.option_selected.size.width;
 }
 
 void MenuOverlay::icon(std::array<float, 4> color, float x, float y, float height) {
@@ -47,5 +47,5 @@ void MenuOverlay::icon(std::array<float, 4> color, float x, float y, float heigh
 
 void MenuOverlay::hint(Text text, float bottom) {
 	theme.comment.dimensions.middle(0.0f).screen_bottom(bottom);
-	theme.comment.drawBytes(window, text);
+	theme.comment.draw_bytes(TextRenderer{}, window, text);
 }

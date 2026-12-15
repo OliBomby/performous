@@ -6,7 +6,7 @@
 #include "database.hh"
 #include "graphic/color_trans.hh"
 
-LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<ThemeSing> theme):
+LayoutSinger::LayoutSinger(VocalTrack& vocal, Database& database, std::shared_ptr<notegraph::SingTheme> theme):
   m_vocal(vocal), m_noteGraph(vocal), m_database(database), m_theme(theme) {
 	for (auto& score: m_score_text)
 		score = std::make_unique<SvgTxtThemeSimple>(findFile("sing_score_text.svg"), config["graphic/text_lod"].f());
@@ -64,5 +64,5 @@ void LayoutSinger::lyric(Window& window, notegraph::Line const& line) {
 	auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
 	ColorTrans c(window, Color::alpha(line.alpha));
 	text.dimensions = line.position();
-	text.draw(window, m_vocal.line, line);
+	text.draw_lyrics(TextRenderer{}, window, m_vocal.line, line);
 }

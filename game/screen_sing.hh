@@ -8,7 +8,6 @@
 #include "scorewindow.hh"
 #include "screen.hh"
 #include "texture.hh"
-#include "theme.hh"
 
 #include "performous-core/src/sing.rs.h"
 
@@ -16,8 +15,6 @@ namespace devices { struct Session; }
 class Backgrounds;
 class Database;
 #include "song_fwd.hh"
-class ThemeInstrumentMenu;
-class ThemeSing;
 class Video;
 class Webcam;
 
@@ -59,9 +56,9 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_pause_icon;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
-	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
+	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
 	float m_menuWidth = 0.f;
-	std::shared_ptr<ThemeSing> theme;
+	std::shared_ptr<notegraph::SingTheme> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

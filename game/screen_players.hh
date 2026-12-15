@@ -1,7 +1,7 @@
 #pragma once
 #include "performous-core/src/profiles.rs.h"
 #include "screen.hh"
-#include "theme.hh"
+#include "opengl_text.hh"
 #include "layout_singer.hh"
 #include <unordered_map>
 
@@ -9,7 +9,6 @@
 namespace devices { struct Session; }
 class Texture;
 class Database;
-class ThemeSongs;
 class LayoutSinger;
 
 /// Enter the name for each qualifying score.
@@ -34,7 +33,7 @@ class ScreenPlayers : public Screen {
 	devices::Session& m_audio;
 	Database& m_database;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
-	std::unique_ptr<ThemeSongs> theme;
+	std::unique_ptr<notegraph::SongsTheme> theme;
 	rust::Box<profiles::ScoreEntry> m_entry = profiles::score_entry();
 	std::unique_ptr<Texture> m_emptyCover;
 	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;

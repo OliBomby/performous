@@ -141,7 +141,7 @@ void DanceGraph::drawInfo(float width) {
 		auto& window = m_game.getWindow();
 		for (auto const& row: m_session->counters(width)) {
 			m_text.dimensions.screen_bottom(row.bottom).middle(row.x);
-			m_text.drawBytes(window, {row.text.data(), row.text.size()});
+			m_text.draw_bytes(TextRenderer{}, window, {row.text.data(), row.text.size()});
 		}
 	}
 	drawPopups();
