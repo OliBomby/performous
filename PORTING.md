@@ -3333,3 +3333,37 @@ in that run. Native Windows hardware still needs a playback check.
   passed. Unicode typing, filtering and backspace matched all 38 frames
   and states. The generated 1274×720 AVI had 75 consecutive preview
   frames and 150 consecutive singing frames at 25 fps on Linux.
+
+### Singing, device startup and desktop graphics
+
+* `6370a244` and `fdb4401d` put the singing layers and updates in Rust.
+  A draw borrows the window and an immutable chart. An update borrows
+  the mutable chart for one operation. Both release their borrows before
+  progress callbacks or song replacement. Seven stage checks passed.
+  The draw change matched all 52 microphone duet frames. After the update
+  change, a generated 1274×720 AVI supplied all 75 preview frames and
+  150 gameplay frames in sequence at 25 fps on Linux.
+* `995ca60a` keeps the playing chart and the one awaiting player entry
+  in Rust across playlist edits. Three tests passed and 55 player entry
+  frames matched, as did the saved XML apart from timestamps.
+* `c1161c6e` removed the native color wrapper. Its ten original checks
+  passed before replacement. Three Rust tests cover the same inputs and
+  all 17 names. `9c7f741e` keeps display aspect independent of pixel
+  padding. `a2be1065` reads shader diagnostics into Rust buffers without
+  querying the driver again for the object type. Thirteen focused desktop
+  checks passed across the latter two changes.
+* `9b84dca7` and `a6157df6` resolve stream settings and backend IDs in Rust.
+  Seven device and effects checks passed. The two backend checks covered
+  newer numeric IDs and the Auto setting. `283842a2` and `91c71993` order
+  audio initialization, path setup and logging, and keep the streams open
+  through audio help output. Three startup tests passed. The Linux audio
+  help output matched the preceding build apart from timestamps.
+* `637f21b2` keeps the drawable dimensions and padded RGB storage together.
+  The PNG test covered numbering and row padding. A 641×360 SDL capture
+  decoded to 692,280 RGB bytes.
+* `6abd4e5e` builds the vertex layout from Rust field lengths and offsets,
+  reports GL errors through the same diagnostic stack as shader compilation
+  and starts the SDL window through its first visible frame. Four Rust and
+  three desktop shader tests passed. All 59 stereo frames matched the C++
+  reference while cycling three display modes and resetting shaders every
+  37 frames.

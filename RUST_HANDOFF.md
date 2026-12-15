@@ -474,6 +474,17 @@ The most recent completed changes are as follows.
   preview before borrowing the visible rows for drawing.
 * `03d633f9` keeps results and profiles together until the live score
   store saves on drop. Preserve the sticky error after a failed restore.
+* `6370a244` and `fdb4401d` run singing draws and updates through
+  `src/sing/pass.rs`. Return the borrowed chart before loading progress
+  can dispatch input or replace the song. `995ca60a` owns the current and
+  player entry charts in `playlist::NowPlaying`.
+* `9b84dca7` and `a6157df6` resolve stream parameters and backend IDs
+  in Rust. `283842a2` and `91c71993` own launch order and audio help.
+  `637f21b2` keeps padded screenshot pixels with their dimensions.
+
+* `6abd4e5e` starts the window and initializes shader defaults from
+  Rust. The GL adapter receives the viewport and program directly so
+  it does not reborrow the SDL system during initialization.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
