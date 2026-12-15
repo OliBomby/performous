@@ -187,13 +187,27 @@ pub mod ffi {
         count: usize,
         mapped: bool,
     }
+    struct DeviceInfo {
+        name: Vec<u8>,
+        matches: Vec<usize>,
+    }
+    struct MidiRead {
+        present: bool,
+        device: u32,
+        message: u32,
+    }
+    // SAFETY: the desktop owns the device handles throughout each call.
+    // The host returns owned values and never retains a Rust reference.
+    unsafe extern "C++" {
+        include!("controllerhost.hh");
+        type ControllerHost;
+        fn identify(self: &ControllerHost, source: Source) -> Result<DeviceInfo>;
+        fn read_midi(self: Pin<&mut ControllerHost>, slot: usize) -> MidiRead;
+    }
     extern "Rust" {
         fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
-        fn translate(self: &JoyEvent, event: &mut InputEvent) -> bool;
-        fn event(self: &MidiNote, device: u32, time: i64) -> InputEvent;
-        fn midi_note(message: u32) -> MidiNote;
         fn parse_profiles(text: &str) -> Result<Profiles>;
         type Bindings;
         fn bindings() -> Box<Bindings>;
@@ -201,21 +215,21 @@ pub mod ffi {
 
         type Router;
         fn router() -> Box<Router>;
-        fn dispatch_device(
+        fn poll(
             self: &mut Router,
-            event: InputEvent,
-            bindings: &Bindings,
-        ) -> Result<bool>;
-        fn identify_device(
-            self: &mut Router,
-            event: InputEvent,
+            now: i64,
             bindings: &mut Bindings,
-            name: &[u8],
-            native: &[usize],
+            host: Pin<&mut ControllerHost>,
         ) -> Result<()>;
+        fn joystick(
+            self: &mut Router,
+            event: JoyEvent,
+            now: i64,
+            bindings: &mut Bindings,
+            host: &ControllerHost,
+        ) -> Result<bool>;
         fn needs_modes(self: &Router) -> bool;
         fn dispatch_key(self: &mut Router, key: KeyPress, modes: Modes) -> Result<bool>;
-        fn process(self: &mut Router, now: i64);
         fn next_action(self: &mut Router, action: &mut Action) -> bool;
         fn enable_devices(self: &mut Router, enabled: bool);
         fn can_claim(self: &Router, source: u32) -> bool;

@@ -1,12 +1,14 @@
 //! Keep button delivery and the diagnostic for that delivery together.
 //! The platform only looks up the device name on first contact.
+use super::ffi::{ControllerHost, JoyEvent};
 use super::{Bindings, GENERIC_UNASSIGNED, InputEvent, KeyPress, Modes, Router, SourceState};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
+use std::pin::Pin;
 
-fn report(level: Level, message: impl AsRef<[u8]>) {
+pub(super) fn report(level: Level, message: impl AsRef<[u8]>) {
     record(System::CONTROLLERS, level, message.as_ref());
 }
 
@@ -19,6 +21,49 @@ fn processed(event: &InputEvent) -> Result<(), &'static str> {
 }
 
 impl Router {
+    fn hardware(
+        &mut self,
+        input: InputEvent,
+        bindings: &mut Bindings,
+        host: &ControllerHost,
+    ) -> Result<(), String> {
+        if !self.dispatch_device(input, bindings)? {
+            let device = host.identify(input.source).map_err(|e| e.to_string())?;
+            self.identify_device(input, bindings, &device.name, &device.matches)?;
+        }
+        Ok(())
+    }
+
+    pub fn joystick(
+        &mut self,
+        event: JoyEvent,
+        now: i64,
+        bindings: &mut Bindings,
+        host: &ControllerHost,
+    ) -> Result<bool, String> {
+        let Some(input) = event.input(now) else {
+            return Ok(false);
+        };
+        self.hardware(input, bindings, host)?;
+        Ok(true)
+    }
+
+    pub fn poll(
+        &mut self,
+        now: i64,
+        bindings: &mut Bindings,
+        mut host: Pin<&mut ControllerHost>,
+    ) -> Result<(), String> {
+        while let Some(input) = super::hardware::next_midi(now, |slot| {
+            let packet = host.as_mut().read_midi(slot);
+            packet.present.then_some((packet.device, packet.message))
+        }) {
+            self.hardware(input, bindings, &host)?;
+        }
+        self.process(now);
+        Ok(())
+    }
+
     pub fn dispatch_key(&mut self, press: KeyPress, modes: Modes) -> Result<bool, &'static str> {
         let key = self.key_event(press, modes);
         if !key.message.is_empty() {

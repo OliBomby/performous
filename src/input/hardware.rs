@@ -53,17 +53,39 @@ pub fn joystick_hat(instance: i32, index: u8, value: u8, time: i64) -> InputEven
 }
 
 impl JoyEvent {
-    pub fn translate(&self, event: &mut InputEvent) -> bool {
-        let time = event.time;
-        *event = match self.kind {
+    pub fn input(&self, time: i64) -> Option<InputEvent> {
+        Some(match self.kind {
             JoyKind::Press | JoyKind::Release => {
                 joystick_button(self.instance, self.index, self.kind == JoyKind::Press, time)
             }
             JoyKind::Axis => joystick_motion(self.instance, self.index, self.value, time),
             JoyKind::Hat => joystick_hat(self.instance, self.index, self.value as u8, time),
-            _ => return false,
-        };
-        true
+            _ => return None,
+        })
+    }
+}
+
+/// A note restarts the scan at the first port. Other messages and empty
+/// reads advance to the next port, leaving later messages for another pass.
+pub(super) fn next_midi(
+    time: i64,
+    mut read: impl FnMut(usize) -> Option<(u32, u32)>,
+) -> Option<InputEvent> {
+    let mut slot = 0;
+    loop {
+        let (device, message) = read(slot)?;
+        let note = super::midi_note(message);
+        if note.channel != 0 {
+            super::dispatch::report(
+                crate::logging::ffi::Level::Info,
+                format!(
+                    "MIDI note ON/OFF event: ch={}, note={}, vel={}",
+                    note.channel, note.note, note.velocity
+                ),
+            );
+            return Some(note.event(device, time));
+        }
+        slot += 1;
     }
 }
 
@@ -112,5 +134,55 @@ impl InputEvent {
             write!(text, " button hw={hw} {value}").unwrap();
         }
         Ok(text)
+    }
+}
+
+#[cfg(test)]
+mod midi_poll {
+    use super::*;
+    use std::collections::VecDeque;
+
+    #[test]
+    fn one_read_per_port_until_a_note_then_restart_at_first_port() {
+        let mut a = VecDeque::from([0x40_24_a0, 0x7f_24_99, 0x20_24_89, 0x10_24_b0, 0x5a_24_99]);
+        let mut b = VecDeque::from([0x12_25_91, 0x55_25_a1]);
+        let mut reads = Vec::new();
+        let mut read = |slot| match slot {
+            0 => {
+                reads.push(8);
+                Some((8, a.pop_front().unwrap_or_default()))
+            }
+            1 => {
+                reads.push(4);
+                Some((4, b.pop_front().unwrap_or_default()))
+            }
+            _ => None,
+        };
+        let first = next_midi(1234, &mut read).unwrap();
+        assert_eq!(
+            (
+                first.source.device,
+                first.source.channel,
+                first.hw,
+                first.time
+            ),
+            (4, 2, 37, 1234)
+        );
+        let press = next_midi(1234, &mut read).unwrap();
+        assert_eq!(
+            (
+                press.source.device,
+                press.source.channel,
+                press.hw,
+                press.time
+            ),
+            (8, 10, 36, 1234)
+        );
+        assert_eq!(press.value, 1.);
+        assert_eq!(next_midi(1234, &mut read).unwrap().value, 0.);
+        assert!(next_midi(1234, &mut read).is_none());
+        assert_eq!(next_midi(2000, &mut read).unwrap().time, 2000);
+        assert!(next_midi(2000, &mut read).is_none());
+        assert_eq!(reads, [8, 4, 8, 8, 8, 4, 8, 8, 4]);
     }
 }

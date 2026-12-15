@@ -35,7 +35,7 @@ namespace input {
 					SDL_JoystickNumHats(joy.get()),
 					SDL_JoystickNumBalls(joy.get())
 				);
-				m_joysticks.push_back(joy);
+				m_joysticks.push_back(std::move(joy));
 			}
 		}
 		/// Events carry the SDL instance id (not the device index, which differs after hotplug)
@@ -46,13 +46,10 @@ namespace input {
 			char const* name = joy ? SDL_JoystickName(joy) : nullptr;
 			return name ? name : "Unknown joystick";  // SDL returns NULL for unknown devices; std::string(NULL) throws
 		}
-		bool process(InputEvent& event, SDL_Event const& sdlEv) override {
-			return joystickEvent(sdlEv).translate(event);
-		}
-		typedef std::shared_ptr<SDL_Joystick> JoyPtr;
+		using JoyPtr = std::unique_ptr<SDL_Joystick, decltype(&SDL_JoystickClose)>;
 		std::vector<JoyPtr> m_joysticks;
 
 	};
 
-	Hardware::ptr constructJoysticks() { return Hardware::ptr(new Joysticks()); }
+	Hardware::ptr constructJoysticks() { return std::make_unique<Joysticks>(); }
 }

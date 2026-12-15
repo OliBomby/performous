@@ -56,10 +56,8 @@ namespace input {
 		virtual ~Hardware() {}
 		/// Get the name of a specific device of this type
 		virtual std::string getName(int) const { return std::string(); }
-		/// The caller supplies the steady-clock timestamp for this poll.
-		virtual bool process(InputEvent&) { return false; }
-		virtual bool process(InputEvent&, SDL_Event const&) { return false; }
-		typedef std::shared_ptr<Hardware> ptr;
+		virtual MidiRead read(std::size_t) noexcept { return {}; }
+		using ptr = std::unique_ptr<Hardware>;
 	};
 	
 	JoyEvent joystickEvent(SDL_Event const& event);

@@ -128,7 +128,6 @@ fn shared_joystick_samples_retain_raw_values_and_suppress_release_messages() {
         index: 255,
         value: 1,
     };
-    let mut event = joystick_button(0, 0, false, 8050);
     for (kind, raw, expected, message) in [
         (
             J::Press,
@@ -158,7 +157,7 @@ fn shared_joystick_samples_retain_raw_values_and_suppress_release_messages() {
     ] {
         sample.kind = kind;
         sample.value = raw;
-        assert!(sample.translate(&mut event));
+        let event = sample.input(8050).unwrap();
         assert_eq!(event.source, expected.source);
         assert_eq!(event.hw, expected.hw);
         assert_eq!(event.value.to_bits(), expected.value.to_bits());
@@ -166,6 +165,6 @@ fn shared_joystick_samples_retain_raw_values_and_suppress_release_messages() {
         assert_eq!(tester.joystick(sample), message);
     }
     sample.kind = J::Other;
-    assert!(!sample.translate(&mut event));
+    assert!(sample.input(8050).is_none());
     assert_eq!(tester.joystick(sample), "");
 }

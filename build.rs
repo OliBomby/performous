@@ -16,6 +16,7 @@ fn main() {
         .std("c++17")
         .compile("performous-bridge");
     println!("cargo:rerun-if-changed=game/chrono.hh");
+    println!("cargo:rerun-if-changed=game/controllerhost.hh");
     println!("cargo:rerun-if-changed=game/application.hh");
     println!("cargo:rerun-if-changed=game/streamhost.hh");
     println!("cargo:rerun-if-changed=game/codec.hh");

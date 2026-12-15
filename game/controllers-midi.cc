@@ -15,6 +15,7 @@ namespace input {
 	public:
 		Midi() {
 			std::regex re(config["game/midi_input"].s());
+			std::unordered_map<unsigned, std::unique_ptr<pm::Input>> streams;
 			for (int dev = 0; dev < Pm_CountDevices(); ++dev) {
 				try {
 					PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
@@ -23,36 +24,33 @@ namespace input {
 					std::string name = getName(dev);
 					if (!regex_search(name, re)) continue;
 					// Now actually open the device
-					m_streams.emplace(dev, std::unique_ptr<pm::Input>(new pm::Input(dev)));
+					streams.emplace(dev, std::make_unique<pm::Input>(dev));
 					SpdLogger::info(LogSystem::CONTROLLERS, "MIDI device {} opened.", name);
 				} catch (std::runtime_error& e) {
 					SpdLogger::warn(LogSystem::CONTROLLERS, "MIDI device error: {}.", e.what());
 				}
 			}
+			// Preserve this platform's original PortMidi poll order.
+			for (auto& [id, stream] : streams) m_streams.emplace_back(id, std::move(stream));
 		}
 		std::string getName(int dev) const override {
 			PmDeviceInfo const* info = Pm_GetDeviceInfo(dev);
 			if (!info || !info->name) return "Unknown MIDI device";
 			return fmt::format("{}: {}", dev, info->name);
 		}
-		bool process(InputEvent& event) override {
+		MidiRead read(std::size_t slot) noexcept override {
+			if (slot >= m_streams.size()) return {};
+			auto& [device, stream] = m_streams[slot];
 			PmEvent ev;
-			for (auto it = m_streams.begin(); it != m_streams.end();++it) {
-				if (Pm_Read(*it->second, &ev, 1) != 1) continue;
-				auto note = midi_note(static_cast<std::uint32_t>(ev.message));
-				if (!note.channel) continue;
-				SpdLogger::info(LogSystem::CONTROLLERS, "MIDI note ON/OFF event: ch={}, note={}, vel={}", note.channel, note.note, note.velocity);
-				event = note.event(it->first, event.time);
-				return true;
-			}
-			return false;
+			auto message = Pm_Read(*stream, &ev, 1) == 1 ? static_cast<std::uint32_t>(ev.message) : 0u;
+			return {true, device, message};
 		}
 	private:
 		pm::Initialize m_init;
-		std::unordered_map<unsigned, std::unique_ptr<pm::Input>> m_streams;
+		std::vector<std::pair<unsigned, std::unique_ptr<pm::Input>>> m_streams;
 	};
 
-	Hardware::ptr constructMidi() { return Hardware::ptr(new Midi()); }
+	Hardware::ptr constructMidi() { return std::make_unique<Midi>(); }
 	bool Hardware::midiEnabled() { return true; }
 }
 

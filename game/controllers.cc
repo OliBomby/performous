@@ -6,7 +6,6 @@
 #include "xmlreader.hh"
 #include "rust/cxx.h"
 
-#include <SDL_joystick.h>
 #include <SDL_keyboard.h>
 
 #include <map>
@@ -23,15 +22,35 @@ namespace input {
 
 	struct Controllers::Impl {
 		rust::Box<Bindings> m_bindings = bindings();
-		std::map<std::size_t, std::regex> m_nativeFilters;
-		std::map<SourceType, Hardware::ptr> m_hw;
+		struct Ports final : ControllerHost {
+			std::map<std::size_t, std::regex> filters;
+			Hardware::ptr joysticks;
+			Hardware::ptr midi;
+
+			MidiRead read_midi(std::size_t slot) noexcept override {
+				return midi ? midi->read(slot) : MidiRead{};
+			}
+
+			DeviceInfo identify(Source source) const override {
+				auto& hw = source.kind == SourceType::MIDI ? midi : joysticks;
+				if (!hw) throw std::runtime_error("Controller backend unavailable");
+				auto name = hw->getName(static_cast<int>(source.device));
+				DeviceInfo result{};
+				result.name.reserve(name.size());
+				for (auto byte : name) result.name.push_back(static_cast<std::uint8_t>(byte));
+				for (auto const& [index, filter]: filters) {
+					if (std::regex_search(name, filter)) result.matches.push_back(index);
+				}
+				return result;
+			}
+		} ports;
 		rust::Box<Router> m_router = router();
 
 		Impl() {
 			readControllers(PathCache::getShareDir() / "config/controllers.xml");
 			readControllers(PathCache::getConfigDir() / "controllers.xml");
-			m_hw[SourceType::JOYSTICK] = constructJoysticks();
-			if (Hardware::midiEnabled()) m_hw[SourceType::MIDI] = constructMidi();
+			ports.joysticks = constructJoysticks();
+			ports.midi = constructMidi();
 		}
 
 		void readControllers(fs::path const& file) {
@@ -52,9 +71,9 @@ namespace input {
 					if (def.native) {
 						std::regex filter;
 						if (hasRegex) filter = std::string(pattern);
-						m_nativeFilters.insert_or_assign(def.index, std::move(filter));
+						ports.filters.insert_or_assign(def.index, std::move(filter));
 					} else if (def.replaced) {
-						m_nativeFilters.erase(def.index);
+						ports.filters.erase(def.index);
 					}
 					SpdLogger::info(LogSystem::CONTROLLERS, "{} definition: {}: {}.",
 						def.replaced ? "Overriding" : "Controller", name, description);
@@ -65,15 +84,7 @@ namespace input {
 		}
 
 		void process(Time now) {
-			for (auto& typehw: m_hw) {
-				while (true) {
-					InputEvent event{};
-					event.time = ticks(now);
-					if (!typehw.second->process(event)) break;
-					pushHWEvent(event);
-				}
-			}
-			m_router->process(ticks(now));
+			m_router->poll(ticks(now), *m_bindings, ports);
 		}
 
 		bool pushEvent(SDL_Event const& sdlEv, Time t) {
@@ -87,25 +98,7 @@ namespace input {
 				return m_router->dispatch_key({static_cast<unsigned>(sym.scancode), sdlEv.type == SDL_KEYDOWN,
 					sym.mod, Platform::defaults().modifier, ticks(t)}, modes);
 			}
-			for (auto& typehw: m_hw) {
-				InputEvent event{};
-				event.time = ticks(t);
-				if (typehw.second->process(event, sdlEv)) { pushHWEvent(event); return true; }
-			}
-			return false;
-		}
-
-		void pushHWEvent(InputEvent const& input) {
-			if (m_router->dispatch_device(input, *m_bindings)) return;
-			auto const& source = input.source;
-			auto name = m_hw.at(source.kind)->getName(static_cast<int>(source.device));
-			std::vector<std::size_t> matches;
-			for (auto const& [index, filter]: m_nativeFilters) {
-				if (std::regex_search(name, filter)) matches.push_back(index);
-			}
-			m_router->identify_device(input, *m_bindings,
-				{reinterpret_cast<std::uint8_t const*>(name.data()), name.size()},
-				{matches.data(), matches.size()});
+			return m_router->joystick(joystickEvent(sdlEv), ticks(t), *m_bindings, ports);
 		}
 	};
 
