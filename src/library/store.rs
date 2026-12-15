@@ -6,9 +6,11 @@ use super::{
     ffi::{Cache, Cached, Header, Live, Song},
     save_cache,
 };
+use crate::{assets::ffi::Name, settings::ffi::Field};
 use cxx::SharedPtr;
 use std::collections::HashMap;
 use std::io;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 // Only one scan can be active. A single atomic transition publishes completion
@@ -19,10 +21,10 @@ const FINISHED: u8 = 2;
 const NOTIFIED: u8 = 3;
 const CANCELLED: u8 = 4;
 
-pub struct Progress(AtomicU8);
+pub struct Progress(Arc<AtomicU8>);
 
 pub fn progress() -> Box<Progress> {
-    Box::new(Progress(AtomicU8::new(IDLE)))
+    Box::new(Progress(Arc::new(AtomicU8::new(IDLE))))
 }
 
 impl Progress {
@@ -59,6 +61,48 @@ impl Progress {
                 .0
                 .compare_exchange(FINISHED, NOTIFIED, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
+    }
+}
+
+/// The desktop moves this value into the loading thread. Dropping it
+/// also completes the attempt if thread creation fails or the worker exits
+/// early. A rejected request never owns the active scan's completion.
+pub struct Reload {
+    pub(super) state: Option<Progress>,
+    pub(super) folders: Vec<Name>,
+}
+
+impl Progress {
+    pub fn begin(&self, system: &[Field], user: &[Field]) -> Box<Reload> {
+        let state = self.start().then(|| Progress(Arc::clone(&self.0)));
+        let mut request = Box::new(Reload {
+            state,
+            folders: Vec::new(),
+        });
+        if request.accepted() {
+            request.folders = system
+                .iter()
+                .chain(user)
+                .map(|field| Name {
+                    bytes: field.bytes.clone(),
+                })
+                .collect();
+        }
+        request
+    }
+}
+
+impl Reload {
+    pub fn accepted(&self) -> bool {
+        self.state.is_some()
+    }
+}
+
+impl Drop for Reload {
+    fn drop(&mut self) {
+        if let Some(state) = &self.state {
+            state.finish();
+        }
     }
 }
 
@@ -174,5 +218,59 @@ impl Refresh {
             visit(&entry, cached, &mut self.headers)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use super::*;
+
+    #[test]
+    fn loader_owns_both_lists_and_rejected_reloads_cannot_finish_the_active_one() {
+        let state = progress();
+        let system = [Field {
+            bytes: b"DATADIR/songs".to_vec(),
+        }];
+        let mut user = [
+            Field {
+                bytes: b"/songs".to_vec(),
+            },
+            Field {
+                bytes: b"/songs".to_vec(),
+            },
+        ];
+        let request = state.begin(&system, &user);
+        user[0].bytes.clear();
+        assert!(request.accepted());
+        assert_eq!(
+            request
+                .folders
+                .iter()
+                .map(|name| name.bytes.as_slice())
+                .collect::<Vec<_>>(),
+            [b"DATADIR/songs".as_slice(), b"/songs", b"/songs"]
+        );
+        assert!(!state.begin(&[], &[]).accepted());
+        assert!(state.running());
+        assert!(!state.take_notice());
+        std::thread::spawn(move || drop(request)).join().unwrap();
+        assert!(state.done());
+        assert!(state.take_notice());
+        assert!(!state.take_notice());
+    }
+
+    #[test]
+    fn failed_thread_start_releases_the_scan_and_shutdown_suppresses_completion() {
+        let state = progress();
+        let first = state.begin(&[], &[]);
+        assert!(first.accepted());
+        drop(first);
+        let second = state.begin(&[], &[]);
+        assert!(second.accepted());
+        state.cancel();
+        drop(second);
+        assert!(!state.done());
+        assert!(!state.take_notice());
+        assert!(!state.begin(&[], &[]).accepted());
     }
 }

@@ -68,7 +68,6 @@ class Songs {
 	struct SongAccess;
 
 	void dumpSongs_internal();
-	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);
 	struct FolderVisitor;
 	void filter_internal();
 

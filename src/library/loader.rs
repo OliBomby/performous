@@ -187,21 +187,41 @@ fn visit(
     host.publish_file(path, hit, headers)
 }
 
-impl Progress {
-    pub(super) fn reload(
-        &self,
-        cache: &[u8],
-        folders: &[Name],
-        mut visitor: Pin<&mut Visitor>,
-    ) -> io::Result<()> {
-        self.load(
-            native_path(cache)?,
-            folders,
-            &mut visitor,
-            song_random_index,
-        )
+#[expect(clippy::boxed_local, reason = "CXX transfers the opaque Reload by Box")]
+pub(super) fn run_scan(request: Box<super::Reload>, mut visitor: Pin<&mut Visitor>) {
+    // Release the bridge allocation now. The scan owns completion until
+    // both loading and any final diagnostic have finished.
+    let mut request = *request;
+    if let Err(error) = request.scan(&mut visitor) {
+        record(
+            System::SONGS,
+            Level::Error,
+            format!("Song loader error: {error}").as_bytes(),
+        );
     }
+}
 
+impl super::Reload {
+    fn scan(&mut self, visitor: &mut Pin<&mut Visitor>) -> io::Result<()> {
+        let Some(state) = &self.state else {
+            return Ok(());
+        };
+        visitor.as_mut().clear_songs().map_err(io::Error::other)?;
+        // Windows configuration strings use the native narrow encoding.
+        // Convert them only on the worker, before expanding DATADIR and ~.
+        #[cfg(windows)]
+        for folder in &mut self.folders {
+            folder.bytes = visitor
+                .native_folder(&folder.bytes)
+                .map_err(io::Error::other)?;
+        }
+        let folders = crate::assets::installation()?.song_folders(&self.folders, &[])?;
+        let cache = native_path(&crate::assets::locations().cache.bytes)?.join("songs.json");
+        state.load(&cache, &folders, visitor, song_random_index)
+    }
+}
+
+impl Progress {
     fn load(
         &self,
         cache: &Path,

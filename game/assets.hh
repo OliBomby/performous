@@ -18,5 +18,4 @@ namespace assets {
 	inline fs::path path(Name const& name) {
 		return path({name.bytes.data(), name.bytes.size()});
 	}
-	rust::Vec<Name> songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user);
 }

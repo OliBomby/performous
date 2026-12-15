@@ -137,15 +137,3 @@ std::list<std::string> getThemes() {
 	for (auto const& name: assets::installation().themes()) themes.push_back(assets::path(name).u8string());
 	return themes;
 }
-
-rust::Vec<assets::Name> assets::songFolders(std::vector<std::string> const& system, std::vector<std::string> const& user) {
-	auto names = [](std::vector<std::string> const& folders) {
-		rust::Vec<assets::Name> result;
-		result.reserve(folders.size());
-		for (auto const& dir: folders) result.push_back(nameOf(fs::path(dir).u8string()));
-		return result;
-	};
-	auto shared = names(system);
-	auto local = names(user);
-	return installation().song_folders({shared.data(), shared.size()}, {local.data(), local.size()});
-}

@@ -51,7 +51,6 @@ pub mod ffi {
         fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
         fn candidates(self: &Installation, extra: Vec<Name>) -> Result<Vec<Name>>;
         fn publish(self: &Installation, directories: Vec<Name>) -> Result<()>;
-        fn song_folders(self: &Installation, system: &[Name], user: &[Name]) -> Result<Vec<Name>>;
         fn themes(self: &Installation) -> Result<Vec<Name>>;
         fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
         fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;

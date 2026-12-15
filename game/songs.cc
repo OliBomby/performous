@@ -27,29 +27,24 @@ Songs::~Songs() {
 	if (m_thread.joinable()) m_thread.join();
 }
 
-void Songs::reload() {
-	if (!m_progress->start()) return;
-	if (m_thread.joinable()) m_thread.join();
-	try {
-		// Copy the lists on the UI thread. The path picker can edit them
-		// while this scan is reading the cache or walking a previous root.
-		m_thread = std::thread([this, system = config["paths/system-songs"].sl(), user = config["paths/songs"].sl()] {
-			try {
-				reload_internal(system, user);
-			} catch (std::exception const& e) {
-				SpdLogger::error(LogSystem::SONGS, "Song loader error: {}", e.what());
-			}
-			m_progress->finish();
-		});
-	} catch (...) {
-		m_progress->finish();
-		throw;
-	}
-}
-
 struct Songs::FolderVisitor final : library::Visitor {
 	Songs& songs;
 	explicit FolderVisitor(Songs& owner) : songs(owner) {}
+
+	void clear_songs() override {
+		std::unique_lock lock(songs.m_mutex);
+		songs.m_store->clear();
+	}
+
+#ifdef _WIN32
+	rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const> folder) const override {
+		auto path = fs::path(std::string(folder.begin(), folder.end())).u8string();
+		rust::Vec<std::uint8_t> bytes;
+		bytes.reserve(path.size());
+		for (auto c: path) bytes.push_back(static_cast<std::uint8_t>(c));
+		return bytes;
+	}
+#endif
 
 	rust::Vec<std::uint8_t> display_path(rust::Slice<std::uint8_t const> path) const override {
 		auto name = formatPath(assets::path(path));
@@ -93,15 +88,16 @@ private:
 	}
 };
 
-void Songs::reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user) {
-	{
-		std::unique_lock<std::shared_mutex> l(m_mutex);
-		m_store->clear();
-	}
-	auto paths = assets::songFolders(system, user);
-	auto cache = (PathCache::getCacheDir() / "songs.json").u8string();
-	FolderVisitor visitor(*this);
-	m_progress->reload(assets::bytes(cache), {paths.data(), paths.size()}, visitor);
+void Songs::reload() {
+	auto const& system = config["paths/system-songs"].listControl().text;
+	auto const& user = config["paths/songs"].listControl().text;
+	auto request = m_progress->begin({system.data(), system.size()}, {user.data(), user.size()});
+	if (!request->accepted()) return;
+	if (m_thread.joinable()) m_thread.join();
+	m_thread = std::thread([this, request = std::move(request)]() mutable {
+		FolderVisitor visitor(*this);
+		library::run_scan(std::move(request), visitor);
+	});
 }
 
 void Songs::setFilter(rust::Str query) {

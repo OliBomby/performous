@@ -3,6 +3,7 @@ mod cache;
 mod chart;
 mod import;
 mod loader;
+use loader::run_scan;
 mod parser;
 pub use chart::empty_chart;
 mod diagnostics;
@@ -18,7 +19,7 @@ pub use cache::{read_cache, save_cache};
 pub use media::discover;
 pub use scan::{Entry, Event, Scan, folders, scan};
 pub(crate) use scan::{native_path, path};
-pub use store::{Progress, Refresh, Store, progress, refresh, store};
+pub use store::{Progress, Refresh, Reload, Store, progress, refresh, store};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "library")]
@@ -30,6 +31,9 @@ pub mod ffi {
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Name = crate::assets::ffi::Name;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Field = crate::settings::ffi::Field;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
@@ -66,6 +70,9 @@ pub mod ffi {
 
         type Visitor;
         fn song_random_index() -> i32;
+        fn clear_songs(self: Pin<&mut Visitor>) -> Result<()>;
+        #[cfg(windows)]
+        fn native_folder(self: &Visitor, folder: &[u8]) -> Result<Vec<u8>>;
         fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
         fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
@@ -285,18 +292,14 @@ pub mod ffi {
         fn drop_notes(self: &mut Chart);
         type Progress;
         fn progress() -> Box<Progress>;
-        fn start(self: &Progress) -> bool;
-        fn finish(self: &Progress);
+        fn begin(self: &Progress, system: &[Field], user: &[Field]) -> Box<Reload>;
         fn cancel(self: &Progress);
         fn done(self: &Progress) -> bool;
         fn take_notice(self: &Progress) -> bool;
 
-        fn reload(
-            self: &Progress,
-            cache: &[u8],
-            folders: &[Name],
-            visitor: Pin<&mut Visitor>,
-        ) -> Result<()>;
+        type Reload;
+        fn accepted(self: &Reload) -> bool;
+        fn run_scan(request: Box<Reload>, visitor: Pin<&mut Visitor>);
 
         type Store;
         fn store() -> Box<Store>;
