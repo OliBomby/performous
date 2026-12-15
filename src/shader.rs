@@ -36,7 +36,9 @@ pub mod ffi {
         #[namespace = "display"]
         type Uniforms = crate::display::ffi::Uniforms;
         type Driver;
-        fn read_source(self: &Driver, source: &Source) -> Result<Vec<u8>>;
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Installation = crate::assets::Installation;
         fn error(self: &Driver) -> u32;
         fn new_stage(self: &Driver, kind: u32) -> u32;
         fn upload(self: &Driver, id: u32, bytes: &[u8]) -> Result<()>;
@@ -65,10 +67,15 @@ pub mod ffi {
     extern "Rust" {
         type Programs;
         fn programs(driver: UniquePtr<Driver>) -> Result<Box<Programs>>;
-        fn build(self: &mut Programs, stereo: bool, blocks: &Uniforms) -> Result<Handles>;
+        fn build(
+            self: &mut Programs,
+            stereo: bool,
+            blocks: &Uniforms,
+            assets: &Installation,
+            theme: &str,
+        ) -> Result<Handles>;
         fn reset(self: &mut Programs);
         fn uniform(self: &mut Programs, program: &str, name: &str) -> Result<i32>;
-        fn read(self: &Source, path: &[u8]) -> Result<Vec<u8>>;
     }
 }
 

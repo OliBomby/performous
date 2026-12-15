@@ -20,9 +20,14 @@ pub fn bootstrap(shared: &str, locale: &str, roaming: &[u8]) -> io::Result<bool>
     if INSTALLATION.get().is_some() {
         return Ok(false);
     }
-    let app = Installation::new(system_paths(shared, locale, roaming)?)?;
+    let app = open_installation(system_paths(shared, locale, roaming)?)?;
+    Ok(INSTALLATION.set(*app).is_ok())
+}
+
+pub fn open_installation(paths: SystemPaths) -> io::Result<Box<Installation>> {
+    let app = Installation::new(paths)?;
     app.refresh(Vec::new())?;
-    Ok(INSTALLATION.set(app).is_ok())
+    Ok(Box::new(app))
 }
 
 pub fn installation() -> io::Result<&'static Installation> {
@@ -104,6 +109,10 @@ impl Installation {
         }
         info(&message);
         Ok(())
+    }
+
+    pub(crate) fn label(&self, path: &[u8]) -> io::Result<Vec<u8>> {
+        self.paths.label_bytes(path)
     }
 
     pub(crate) fn theme_path(&self, theme: &str, name: &str) -> io::Result<Vec<u8>> {

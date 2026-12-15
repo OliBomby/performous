@@ -106,7 +106,7 @@ Window::~Window() {
 void Window::createShaders() {
 	try {
 		auto stereo = display::shader_stereo(config["graphic/stereo3d"], Backend(*this));
-		m_handles = m_programs->build(stereo, glutil::uniforms());
+		m_handles = m_programs->build(stereo, glutil::uniforms(), assets::installation(), config["game/theme"].enum_name());
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}

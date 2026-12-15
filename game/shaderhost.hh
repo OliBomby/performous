@@ -5,10 +5,8 @@
 #include <memory>
 
 namespace shaders {
-	struct Source;
 	struct Driver {
 		virtual ~Driver() = default;
-		virtual rust::Vec<std::uint8_t> read_source(Source const&) const = 0;
 		virtual std::uint32_t error() const noexcept = 0;
 		virtual std::uint32_t new_stage(std::uint32_t kind) const noexcept = 0;
 		virtual void upload(std::uint32_t id, rust::Slice<std::uint8_t const> bytes) const = 0;

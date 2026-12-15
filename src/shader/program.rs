@@ -6,6 +6,7 @@ use super::{
     sources,
 };
 use crate::{
+    assets::Installation,
     display::{
         self,
         ffi::{DanceNote, Diagnostic, LyricColors, Matrices, StereoParams},
@@ -74,9 +75,18 @@ impl Drop for Check<'_> {
     }
 }
 
+impl Source {
+    fn load(&self, assets: &Installation, theme: &str) -> std::io::Result<Vec<u8>> {
+        let path = assets.theme_path(theme, &self.file)?;
+        let mut line = b"Compiling shader ".to_vec();
+        line.extend(assets.label(&path)?);
+        record(System::OPENGL, Level::Info, &line);
+        self.read(&path)
+    }
+}
+
 impl Program {
-    fn compile(&mut self, driver: &Driver, source: &Source) -> Result<(), String> {
-        let bytes = driver.read_source(source).map_err(|e| e.to_string())?;
+    fn compile(&mut self, driver: &Driver, source: &Source, bytes: &[u8]) -> Result<(), String> {
         let file = source.file.rsplit('/').next().unwrap_or_default();
         let kind = match source.stage {
             Stage::Geometry => 0x8dd9,
@@ -94,7 +104,7 @@ impl Program {
         }
         self.stages.push(id);
         check.at("glCreateShader");
-        driver.upload(id, &bytes).map_err(|e| e.to_string())?;
+        driver.upload(id, bytes).map_err(|e| e.to_string())?;
         check.at("glShaderSource");
         driver.compile(id);
         check.at("glCompileShader");
@@ -151,10 +161,17 @@ impl Program {
 }
 
 impl Programs {
-    pub fn build(&mut self, stereo: bool, blocks: &Uniforms) -> Result<Handles, String> {
+    pub fn build(
+        &mut self,
+        stereo: bool,
+        blocks: &Uniforms,
+        assets: &Installation,
+        theme: &str,
+    ) -> Result<Handles, String> {
         for source in sources(stereo) {
             let program = self.entries.entry(source.program.clone()).or_default();
-            program.compile(&self.driver, &source)?;
+            let bytes = source.load(assets, theme).map_err(|e| e.to_string())?;
+            program.compile(&self.driver, &source, &bytes)?;
             if source.stage == Stage::Fragment {
                 program.link(&self.driver, &source.program)?;
                 program.bind(&self.driver, blocks)?;

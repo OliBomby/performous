@@ -10,7 +10,7 @@ pub use install::system_paths;
 pub use log_paths::{LogPaths, log_paths};
 pub(crate) use resolve::relative_name;
 pub use resolve::{display_path, resolve_roots};
-pub use search::{Installation, bootstrap, installation, locations};
+pub use search::{Installation, bootstrap, installation, locations, open_installation};
 
 use crate::library::path;
 use ffi::{Lookup, Name};
@@ -61,7 +61,9 @@ pub mod ffi {
         fn bootstrap(shared: &str, installed_locale: &str, roaming: &[u8]) -> Result<bool>;
         fn display_path(input: &[u8], base: &[u8]) -> Result<Name>;
         fn locations() -> &'static SystemPaths;
+        #[derive(ExternType)]
         type Installation;
+        fn open_installation(paths: SystemPaths) -> Result<Box<Installation>>;
         fn installation() -> Result<&'static Installation>;
         fn configure(self: &Installation, settings: &Registry) -> Result<()>;
         fn resource(self: &Installation, theme: &str, file: &[u8]) -> Result<Name>;

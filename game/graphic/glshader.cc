@@ -2,8 +2,6 @@
 
 #include "performous-core/src/display.rs.h"
 #include "window.hh"
-#include "../assets.hh"
-#include "../log.hh"
 #include <algorithm>
 #include <stdexcept>
 
@@ -11,12 +9,6 @@ namespace {
 	static_assert(GL_GEOMETRY_SHADER == 0x8dd9 && GL_VERTEX_SHADER == 0x8b31 && GL_FRAGMENT_SHADER == 0x8b30);
 
 	struct OpenGL final: shaders::Driver {
-		rust::Vec<std::uint8_t> read_source(shaders::Source const& source) const override {
-			auto filename = findFile(std::string(source.file));
-			SpdLogger::info(LogSystem::OPENGL, "Compiling shader {}", filename);
-			return source.read(assets::bytes(filename.u8string()));
-		}
-
 		GLenum error() const noexcept override { return glGetError(); }
 		GLuint new_stage(GLenum type) const noexcept override { return glCreateShader(type); }
 		void upload(GLuint id, rust::Slice<std::uint8_t const> bytes) const override {
