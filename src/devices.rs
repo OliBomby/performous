@@ -17,7 +17,8 @@ use startup::{idle_session, start_streams};
 #[cxx::bridge(namespace = "devices")]
 pub mod ffi {
     // SAFETY: the factory borrows requests synchronously. Each returned
-    // stream is owned by the session and stays pinned. PortAudio receives
+    // name points into PortAudio descriptors for the lifetime of discovery.
+    // Streams stay pinned in the session. PortAudio receives
     // only shared access to its callback until the stream is closed.
     unsafe extern "C++" {
         include!("streamhost.hh");
@@ -25,11 +26,15 @@ pub mod ffi {
         type Output = crate::playback::Output;
         #[namespace = "microphone"]
         type Inputs = crate::playback::Inputs;
+        include!("performous-core/src/encoding.rs.h");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
         type Discovery;
+        fn codecs(self: &Discovery) -> &Codecs;
         fn api_count(self: &Discovery) -> i32;
         fn lookup(self: &Discovery, api: i32) -> Lookup;
-        fn describe(self: &Discovery, index: i32, with_name: bool) -> Result<Api>;
-        fn device(self: &Discovery, api: i32, local: i32) -> Result<Device>;
+        fn describe(self: &Discovery, index: i32, with_name: bool) -> Result<Api<'_>>;
+        fn device(self: &Discovery, api: i32, local: i32) -> Result<DeviceInfo<'_>>;
         fn open_stream(self: &Discovery, spec: &StreamSpec) -> Result<UniquePtr<NativeStream>>;
         type NativeStream;
         fn start_stream(self: Pin<&mut NativeStream>, callback: Box<Callback>) -> Result<()>;
@@ -71,9 +76,16 @@ pub mod ffi {
         outputs: i32,
     }
     #[derive(Default, Debug)]
-    struct Api {
+    struct DeviceInfo<'a> {
+        index: i32,
+        name: &'a [u8],
+        inputs: i32,
+        outputs: i32,
+    }
+    #[derive(Default, Debug)]
+    struct Api<'a> {
         kind: i32,
-        name: String,
+        name: &'a [u8],
         count: i32,
     }
     struct Lookup {

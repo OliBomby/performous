@@ -48,11 +48,19 @@ pub(super) fn detect(host: &Discovery, backend: i32) -> Result<Vec<Device>, Stri
         .count;
     let mut devices = Vec::new();
     for local in 0..count {
-        let mut device = host.device(api.index, local).map_err(|e| e.to_string())?;
-        if !device.name.is_empty() {
-            device.id = local;
-            devices.push(device);
+        let info = host.device(api.index, local).map_err(|e| e.to_string())?;
+        if info.name.is_empty() {
+            continue;
         }
+        let name = crate::encoding::decode(host.codecs(), info.name, &[])?.into_owned();
+        devices.push(Device {
+            id: local,
+            index: info.index,
+            name,
+            inputs: info.inputs,
+            outputs: info.outputs,
+            ..Default::default()
+        });
     }
     Ok(enumerate(devices))
 }
@@ -70,7 +78,7 @@ fn discover(host: &Discovery, include_devices: bool) -> Result<Vec<Backend>, Str
         }
         rows.push(Backend {
             index,
-            name: api.name,
+            name: crate::encoding::decode(host.codecs(), api.name, &[])?.into_owned(),
             count: api.count,
             devices: if include_devices {
                 detect(host, api.kind)?

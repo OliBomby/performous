@@ -1,4 +1,5 @@
 #include "common.hh"
+#include "game/unicode.hh"
 #include "performous-core/src/playback.rs.h"
 #include "performous-core/src/platform.rs.h"
 #include <optional>
@@ -48,12 +49,13 @@ namespace {
 			requested.push_back(backend);
 			return {0, false};
 		}
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 		devices::Api describe(std::int32_t, bool with_name) const override {
-			return {8, rust::String(with_name ? "ALSA" : ""), 1};
+			return {8, devices::name_bytes(with_name ? "ALSA" : ""), 1};
 		}
-		devices::Device device(std::int32_t, std::int32_t local) const override {
+		devices::DeviceInfo device(std::int32_t, std::int32_t local) const override {
 			calls.emplace_back("enumerate");
-			return {local, 17, "USB", "USB", 3, 2};
+			return {17, devices::name_bytes("USB"), 3, 2};
 		}
 		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const& request) const override {
 			latencies.push_back(request.latency);
@@ -122,16 +124,17 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 			if (type == 78) return {-2, false};
 			return {2, false};
 		}
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 		devices::Api describe(std::int32_t index, bool with_name) const override {
 			if (index == 0) return {1337, {}, 0};
 			if (index == 1) return {16, {}, 0};
 			if (index != 2) return {};
-			return {8, rust::String(with_name ? "ALSA" : ""), 3};
+			return {8, devices::name_bytes(with_name ? "ALSA" : ""), 3};
 		}
-		devices::Device device(std::int32_t index, std::int32_t local) const override {
+		devices::DeviceInfo device(std::int32_t index, std::int32_t local) const override {
 			EXPECT_EQ(index, 2);
 			if (local == 0) return {};
-			return {local, 10 + local, rust::String(local == 1 ? "dmix" : "Studio"), {}, 2, 4};
+			return {10 + local, devices::name_bytes(local == 1 ? "dmix" : "\xef\xbb\xbfStudio"), 2, 4};
 		}
 	} host;
 	auto names = devices::discover_names(host);
@@ -147,6 +150,7 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 	ASSERT_EQ(rows.size(), 1u);
 	EXPECT_EQ(rows[0].id, 2);
 	EXPECT_EQ(rows[0].index, 12);
+	EXPECT_EQ(std::string(rows[0].name), "Studio");
 	ASSERT_EQ(host.requested.size(), 2u);
 	auto preferred = host.requested.back();
 	EXPECT_NE(preferred, 77);

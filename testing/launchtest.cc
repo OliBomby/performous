@@ -210,9 +210,10 @@ namespace {
 		struct Probe final: devices::Discovery, settings::Labels {
 			std::int32_t api_count() const noexcept override { return 1; }
 			devices::Lookup lookup(std::int32_t) const noexcept override { return {0, false}; }
-			devices::Api describe(std::int32_t, bool) const override { return {8, "ALSA", 1}; }
-			devices::Device device(std::int32_t, std::int32_t) const override {
-				return {0, 0, "Test device", {}, 2, 2};
+			encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
+			devices::Api describe(std::int32_t, bool) const override { return {8, devices::name_bytes("\xef\xbb\xbf" "ALSA"), 1}; }
+			devices::DeviceInfo device(std::int32_t, std::int32_t) const override {
+				return {0, devices::name_bytes("Test device"), 2, 2};
 			}
 			std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const&) const override {
 				ADD_FAILURE() << "Audio overrides must not be used by --audiohelp";

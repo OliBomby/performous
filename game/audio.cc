@@ -6,6 +6,7 @@
 #include "libda/portaudio.hpp"
 #include "log.hh"
 #include "game.hh"
+#include "unicode.hh"
 #include "util.hh"
 
 #include <algorithm>
@@ -58,6 +59,7 @@ namespace {
 	};
 
 	struct HostApis final : devices::Discovery {
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 		std::int32_t api_count() const noexcept override { return Pa_GetHostApiCount(); }
 
 		devices::Lookup lookup(std::int32_t type) const noexcept override {
@@ -71,15 +73,15 @@ namespace {
 			auto info = Pa_GetHostApiInfo(index);
 			if (!info) return {};
 			devices::Api api{info->type, {}, info->deviceCount};
-			if (with_name && info->deviceCount > 0) api.name = UnicodeUtil::convertToUTF8(info->name);
+			if (with_name && info->deviceCount > 0) api.name = devices::name_bytes(info->name);
 			return api;
 		}
 
-		devices::Device device(std::int32_t api, std::int32_t local) const override {
+		devices::DeviceInfo device(std::int32_t api, std::int32_t local) const override {
 			auto index = Pa_HostApiDeviceIndexToDeviceIndex(api, local);
 			auto info = Pa_GetDeviceInfo(index);
 			if (!info || !info->name) return {};
-			return {local, index, rust::String(UnicodeUtil::convertToUTF8(info->name)), {},
+			return {index, devices::name_bytes(info->name),
 				info->maxInputChannels, info->maxOutputChannels};
 		}
 
