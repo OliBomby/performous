@@ -49,15 +49,14 @@ class FFmpeg final: public playback::Codec {
 		FFmpeg(fs::u8path(std::string(reinterpret_cast<char const*>(filename.data()), filename.size()))) {}
 
   private:
-	void openAudio(int rate);
-	double duration() const;
-	float gain() const { return m_gain; }
-	playback::TimestampMode open(AVMediaType mediaType);
-	playback::AudioInfo open_audio(std::uint32_t rate) override {
-		openAudio(static_cast<int>(rate));
-		return {duration(), gain()};
+	playback::TimestampMode probe(bool video) override {
+		return open(video ? AVMEDIA_TYPE_VIDEO : AVMEDIA_TYPE_AUDIO);
 	}
-	playback::TimestampMode open_video() override { return open(AVMEDIA_TYPE_VIDEO); }
+	playback::TimestampMode open(AVMediaType mediaType);
+	playback::GainTags gain_tags() const override;
+	void activate(bool generate_pts) override;
+	void openAudio(int rate) override;
+	double duration() const noexcept override;
 	void seek(std::int64_t timestamp) override;
 	playback::EncodedPacket read_packet() override;
 	playback::Status send_packet(bool retry, bool drain) override;
@@ -68,13 +67,12 @@ class FFmpeg final: public playback::Codec {
 	playback::VideoFrame receive_video() override;
 	void convert_video(rust::Slice<std::uint8_t> pixels, std::uint32_t stride) override;
 	void report(rust::Str message) const override;
-	void readGain(AVStream const& stream);
 
 	static void avformat_close_input(AVFormatContext *fctx);
 	static void avcodec_free_context(AVCodecContext *avctx);
 
 	fs::path m_filename;
-	float m_gain = 1.f;
+	char const* m_openFunction = nullptr;
 	// libav-specific variables
 	int m_streamId = -1;
 	std::unique_ptr<AVFormatContext, decltype(&avformat_close_input)> m_formatContext{nullptr, avformat_close_input};

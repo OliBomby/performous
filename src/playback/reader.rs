@@ -200,6 +200,7 @@ fn make_codec(filename: &[u8]) -> io::Result<cxx::UniquePtr<Codec>> {
     if codec.is_null() {
         return Err(io::Error::other("Missing media decoder"));
     }
+    super::startup::initialize();
     Ok(codec)
 }
 

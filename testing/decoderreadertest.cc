@@ -33,6 +33,8 @@ namespace {
 		std::vector<std::string> errors;
 		std::thread::id created, opened, destroyed;
 		std::int64_t timestamp = -1;
+		bool generatePts = false;
+		int rate = 0;
 	};
 
 	enum class Scenario { Clicks, Reject, Retry, Seek, Corrupt, Full, OtherStream, OpenError };
@@ -55,16 +57,17 @@ namespace {
 	  public:
 		TestCodec(std::shared_ptr<Trace> trace, Scenario scenario): m_trace(std::move(trace)), m_scenario(scenario) { m_trace->created = std::this_thread::get_id(); }
 		~TestCodec() override { m_trace->destroyed = std::this_thread::get_id(); }
-		playback::AudioInfo open_audio(std::uint32_t) override {
+		playback::TimestampMode probe(bool video) override {
 			m_trace->opened = std::this_thread::get_id();
 			if (m_scenario == Scenario::OpenError) throw std::runtime_error("audio open failed");
-			return {2., 1.f};
-		}
-		playback::TimestampMode open_video() override {
-			m_trace->opened = std::this_thread::get_id();
+			if (!video) return playback::TimestampMode::Normal;
 			m_trace->calls += 'o';
 			return m_scenario == Scenario::Reject ? playback::TimestampMode::AviH264 : playback::TimestampMode::Transport;
 		}
+		playback::GainTags gain_tags() const override { return {0., {}}; }
+		void activate(bool generatePts) override { m_trace->generatePts = generatePts; }
+		void openAudio(int rate) override { m_trace->rate = rate; }
+		double duration() const noexcept override { return 2.; }
 		void seek(std::int64_t timestamp) override {
 			m_trace->calls += 's';
 			m_trace->timestamp = timestamp;
@@ -190,6 +193,8 @@ TEST(DecoderReader, drainsFramesThenRetriesTheSamePacket) {
 	EXPECT_EQ(trace->created, trace->opened);
 	EXPECT_EQ(trace->created, trace->destroyed);
 	// Decode and convert before retrying the packet, then reconfigure once.
+	EXPECT_TRUE(trace->generatePts);
+	EXPECT_EQ(trace->rate, 48000);
 	EXPECT_EQ(trace->calls, "pacaracRa");
 	EXPECT_TRUE(trace->errors.empty());
 	EXPECT_NE(trace->destroyed, std::thread::id{});
@@ -208,6 +213,8 @@ TEST(DecoderReader, seeksAfterEofAndSkipsPredictiveTransportPackets) {
 	}
 	EXPECT_EQ(trace->created, trace->opened);
 	EXPECT_EQ(trace->created, trace->destroyed);
+	EXPECT_TRUE(trace->generatePts);
+	EXPECT_EQ(trace->rate, 0);
 	EXPECT_EQ(trace->calls, "ospv");
 	EXPECT_EQ(trace->timestamp, 7750000);
 	EXPECT_TRUE(trace->errors.empty());
@@ -367,6 +374,8 @@ TEST(DecoderReader, rejectedAviPacketDoesNotShiftDelayedPictures) {
 		ASSERT_FALSE(picture.pixels.empty());
 		EXPECT_DOUBLE_EQ(picture.timestamp, 2.);
 	}
+	EXPECT_FALSE(trace->generatePts);
+	EXPECT_EQ(trace->rate, 0);
 	EXPECT_THAT(trace->errors, ElementsAre("invalid packet"));
 }
 

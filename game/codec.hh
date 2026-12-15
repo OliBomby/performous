@@ -13,14 +13,18 @@ namespace playback {
 	struct VideoFrame;
 	struct AudioFrame;
 	struct AudioBlock;
-	struct AudioInfo;
+	struct GainTags;
+	struct LibraryVersions;
 
 	// Constructed, used and destroyed on one thread. No implementation
 	// retains references to the queues or to the filename slice.
 	struct Codec {
 		virtual ~Codec() = default;
-		virtual AudioInfo open_audio(std::uint32_t rate) = 0;
-		virtual TimestampMode open_video() = 0;
+		virtual TimestampMode probe(bool video) = 0;
+		virtual GainTags gain_tags() const = 0;
+		virtual void activate(bool generate_pts) = 0;
+		virtual double duration() const noexcept = 0;
+		virtual void openAudio(int rate) = 0;
 		virtual void seek(std::int64_t timestamp) = 0;
 		virtual EncodedPacket read_packet() = 0;
 		virtual Status send_packet(bool retry, bool drain) = 0;
@@ -35,10 +39,12 @@ namespace playback {
 #ifdef PERFORMOUS_CORE_ONLY
 	// Standalone Cargo tests link the queue and timeline without FFmpeg.
 	// MinGW also resolves unused CXX entry points in this translation unit.
+	inline void library_versions(LibraryVersions&) noexcept {}
 	inline std::unique_ptr<Codec> make_codec(rust::Slice<std::uint8_t const>) {
 		throw std::runtime_error("Opening media requires the Performous desktop build");
 	}
 #else
+	void library_versions(LibraryVersions& versions) noexcept;
 	std::unique_ptr<Codec> make_codec(rust::Slice<std::uint8_t const> filename);
 #endif
 }

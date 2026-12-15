@@ -10,6 +10,7 @@ mod output;
 mod preview;
 mod queue;
 mod singers;
+mod startup;
 mod stems;
 mod tempo;
 use queue::{Music, Queue, music, queue};
@@ -22,7 +23,6 @@ pub(crate) const MIX_RATE: u32 = 48_000;
 mod video;
 use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
-use decoder::track_gain;
 pub use decoder::{Gain, GainSource, Timeline, gain, seek_timestamp, timeline, timestamp_mode};
 pub use mixer::{Effect, Mixer, Transport, effect, mixer, transport};
 pub use output::{Output, Ticket, output};
@@ -87,9 +87,14 @@ pub mod ffi {
         conversion: Conversion,
         samples: &'a [i16],
     }
-    struct AudioInfo {
-        duration: f64,
-        gain: f32,
+    #[derive(Default)]
+    struct LibraryVersions {
+        built: [u32; 5],
+        running: [u32; 5],
+    }
+    struct GainTags<'a> {
+        r128: f64,
+        replay: &'a [u8],
     }
     struct Beat {
         hit: bool,
@@ -108,14 +113,19 @@ pub mod ffi {
 
     // SAFETY: make_codec copies the filename into an owned decoder. Native
     // conversion returns only initialized stereo samples backed by the
-    // decoder until the next mutation. No decoder or frame pointer leaves
+    // decoder until the next mutation. The same applies to gain metadata. No decoder or frame pointer leaves
     // its creating thread. CXX translates exceptions into Results.
     unsafe extern "C++" {
         include!("codec.hh");
         type Codec;
         fn make_codec(filename: &[u8]) -> Result<UniquePtr<Codec>>;
-        fn open_audio(self: Pin<&mut Codec>, rate: u32) -> Result<AudioInfo>;
-        fn open_video(self: Pin<&mut Codec>) -> Result<TimestampMode>;
+        fn library_versions(versions: &mut LibraryVersions);
+        fn probe(self: Pin<&mut Codec>, video: bool) -> Result<TimestampMode>;
+        fn gain_tags(self: &Codec) -> Result<GainTags<'_>>;
+        fn activate(self: Pin<&mut Codec>, generate_pts: bool) -> Result<()>;
+        fn duration(self: &Codec) -> f64;
+        #[cxx_name = "openAudio"]
+        fn resample(self: Pin<&mut Codec>, rate: i32) -> Result<()>;
         fn seek(self: Pin<&mut Codec>, timestamp: i64) -> Result<()>;
         fn read_packet(self: Pin<&mut Codec>) -> Result<EncodedPacket>;
         fn send_packet(self: Pin<&mut Codec>, retry: bool, drain: bool) -> Result<Status>;
@@ -260,7 +270,6 @@ pub mod ffi {
         fn chart_video(chart: &Chart) -> Result<Box<VideoReader>>;
         fn video_reader(filename: &[u8], gap: f64) -> Result<Box<VideoReader>>;
         fn frames(self: &VideoReader) -> &Video;
-        fn track_gain(r128: f64, replay: &[u8]) -> f32;
         fn timestamp_mode(format: &str, video: bool, h264: bool) -> TimestampMode;
         #[derive(ExternType)]
         type Output;

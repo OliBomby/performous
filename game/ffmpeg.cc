@@ -1,19 +1,13 @@
-#include "performous-core/src/settings.rs.h"
 #include "ffmpeg.hh"
 
 #include "chrono.hh"
-#include "config.hh"
 #include "log.hh"
 #include "util.hh"
 
-
 #include <array>
 #include <climits>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
-#include <system_error>
-#include <mutex>
 #include <cstdlib>
 #include <cstddef>
 
@@ -38,50 +32,10 @@ extern "C" {
 
 #define AUDIO_CHANNELS 2
 
-namespace {
-	std::string ffversion(unsigned ver) {
-		unsigned major = ver >> 16;
-		unsigned minor = (ver >> 8) & 0xFF;
-		unsigned micro = ver & 0xFF;
-		return fmt::format("{}.{}.{}", major, minor, micro);
-	}
-}
-
-static void printFFmpegInfo() {
-	bool matches = LIBAVUTIL_VERSION_INT == avutil_version() &&
-		LIBAVCODEC_VERSION_INT == avcodec_version() &&
-		LIBAVFORMAT_VERSION_INT == avformat_version() &&
-		LIBSWSCALE_VERSION_INT == swscale_version();
-	if (matches) {
-		SpdLogger::info(LogSystem::FFMPEG,
-			"\n{5}libavutil: {0}\n"
-			"{5}libavcodec: {1}\n"
-			"{5}libavformat: {2}\n"
-			"{5}libswresample: {3}\n"
-			"{5}libswscale: {4}",
-			ffversion(LIBAVUTIL_VERSION_INT),
-			ffversion(LIBAVCODEC_VERSION_INT),
-			ffversion(LIBAVFORMAT_VERSION_INT),
-			ffversion(LIBSWRESAMPLE_VERSION_INT),
-			ffversion(LIBSWSCALE_VERSION_INT),
-			SpdLogger::newLineDec
-		);
-	}
-	else {
-		SpdLogger::info(LogSystem::FFMPEG,
-			"\n{10}libavutil: {0}/{1}\n"
-			"{10}libavcodec: {2}/{3}\n"
-			"{10}libavformat: {4}/{5}\n"
-			"{10}libswresample: {6}/{7}\n"
-			"{10}libswscale: {8}/{9}",
-			ffversion(LIBAVUTIL_VERSION_INT), ffversion(avutil_version()),
-			ffversion(LIBAVCODEC_VERSION_INT), ffversion(avcodec_version()),
-			ffversion(LIBAVFORMAT_VERSION_INT), ffversion(avformat_version()),
-			ffversion(LIBSWRESAMPLE_VERSION_INT), ffversion(swresample_version()),
-			ffversion(LIBSWSCALE_VERSION_INT), ffversion(swscale_version()),
-			SpdLogger::newLineDec
-		);
-	}
+void playback::library_versions(LibraryVersions& versions) noexcept {
+	versions.built = {LIBAVUTIL_VERSION_INT, LIBAVCODEC_VERSION_INT, LIBAVFORMAT_VERSION_INT,
+		LIBSWRESAMPLE_VERSION_INT, LIBSWSCALE_VERSION_INT};
+	versions.running = {avutil_version(), avcodec_version(), avformat_version(), swresample_version(), swscale_version()};
 #if (LIBAVFORMAT_VERSION_INT) < (AV_VERSION_INT(58,0,0))
 	av_register_all();
 #endif
@@ -95,8 +49,7 @@ std::string FFmpeg::Error::msgFmt(const FFmpeg &self, int errorValue, const char
 
 playback::TimestampMode FFmpeg::open(AVMediaType mediaType) {
 	if (m_formatContext) throw std::logic_error("Decoder already open");
-	static std::once_flag static_infos;
-	std::call_once(static_infos, &printFFmpegInfo);
+	m_openFunction = __PRETTY_FUNCTION__;
 
 	av_log_set_level(AV_LOG_ERROR);
 	{
@@ -113,29 +66,25 @@ playback::TimestampMode FFmpeg::open(AVMediaType mediaType) {
 	m_streamId = av_find_best_stream(m_formatContext.get(), mediaType, -1, -1, &codec, 0);
 	if (m_streamId < 0) throw Error(*this, m_streamId, __PRETTY_FUNCTION__);
 
-	// GENPTS attaches decode-order timestamps to reordered AVI pictures.
-	auto mode = playback::timestamp_mode(m_formatContext->iformat->name, mediaType == AVMEDIA_TYPE_VIDEO, codec->id == AV_CODEC_ID_H264);
-	if (mode != playback::TimestampMode::AviH264) m_formatContext->flags |= AVFMT_FLAG_GENPTS;
-
-	if (settings::normalize_songs()) readGain(*m_formatContext->streams[m_streamId]);
-
-	decltype(m_codecContext) pCodecCtx{avcodec_alloc_context3(codec), avcodec_free_context};
-	if (!pCodecCtx) throw std::bad_alloc();
-	check(avcodec_parameters_to_context(pCodecCtx.get(), m_formatContext->streams[m_streamId]->codecpar),
+	m_codecContext.reset(avcodec_alloc_context3(codec));
+	if (!m_codecContext) throw std::bad_alloc();
+	check(avcodec_parameters_to_context(m_codecContext.get(), m_formatContext->streams[m_streamId]->codecpar),
 		"avcodec_parameters_to_context");
-	{
-		static std::mutex s_avcodec_mutex;
-		// ffmpeg documentation is clear on the fact that avcodec_open2 is not thread safe.
-		std::lock_guard<std::mutex> l(s_avcodec_mutex);
-		FFMPEG_CHECKED(avcodec_open2, (pCodecCtx.get(), codec, nullptr), __PRETTY_FUNCTION__);
-	}
-	pCodecCtx->workaround_bugs = FF_BUG_AUTODETECT;
-	m_codecContext = std::move(pCodecCtx);
-	return mode;
+	return playback::timestamp_mode(m_formatContext->iformat->name, mediaType == AVMEDIA_TYPE_VIDEO, codec->id == AV_CODEC_ID_H264);
 }
 
+void FFmpeg::activate(bool generate_pts) {
+	if (!m_codecContext) throw std::logic_error("Decoder is closed");
+	if (generate_pts) m_formatContext->flags |= AVFMT_FLAG_GENPTS;
+	// Use the codec selected by avcodec_alloc_context3. Preserve the
+	// original open() diagnostic if the codec rejects this stream.
+	FFMPEG_CHECKED(avcodec_open2, (m_codecContext.get(), nullptr, nullptr), m_openFunction);
+	m_codecContext->workaround_bugs = FF_BUG_AUTODETECT;
+}
 
-void FFmpeg::readGain(AVStream const& stream) {
+playback::GainTags FFmpeg::gain_tags() const {
+	if (!m_codecContext) throw std::logic_error("Decoder is closed");
+	auto const& stream = *m_formatContext->streams[m_streamId];
 	auto* tag = av_dict_get(stream.metadata, "R128_TRACK_GAIN", nullptr, 0);
 	double r128 = tag && tag->value ? std::strtod(tag->value, nullptr) : 0.0;
 	// FFmpeg stores track_gain first. Pass the original bytes so even a
@@ -155,12 +104,11 @@ void FFmpeg::readGain(AVStream const& stream) {
 	auto* data = av_packet_side_data_get(params.coded_side_data, params.nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
 	if (data && data->data) bytes = {data->data, data->size};
 #endif
-	m_gain = playback::track_gain(r128, bytes);
+	return {r128, bytes};
 }
 
 void FFmpeg::openAudio(int rate) {
-	open(AVMEDIA_TYPE_AUDIO);
-	if (rate == 0) return; // Duration probe
+	if (!m_codecContext) throw std::logic_error("Decoder is closed");
 	m_rate = rate;
 	m_resampleContext.reset(swr_alloc());
 	if (!m_resampleContext) throw std::runtime_error("Cannot create resampling context");
@@ -191,7 +139,7 @@ void FFmpeg::openAudio(int rate) {
 	FFMPEG_CHECKED(swr_init, (m_resampleContext.get()), __PRETTY_FUNCTION__);
 }
 
-double FFmpeg::duration() const { return double(m_formatContext->duration) / double(AV_TIME_BASE); }
+double FFmpeg::duration() const noexcept { return m_formatContext ? double(m_formatContext->duration) / double(AV_TIME_BASE) : 0.; }
 
 void FFmpeg::avformat_close_input(AVFormatContext *fctx) {
 	if (fctx) ::avformat_close_input(&fctx);
