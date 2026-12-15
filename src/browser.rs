@@ -117,8 +117,6 @@ pub mod ffi {
         type Chart = crate::library::ffi::Chart;
         #[namespace = "library"]
         type Live = crate::library::ffi::Live;
-        #[namespace = ""]
-        type Song = crate::library::ffi::Song;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -139,13 +137,12 @@ pub mod ffi {
         fn changed(self: &SongAccess) -> Result<bool>;
         fn snapshot(self: Pin<&mut SongAccess>, consume: bool) -> Result<Vec<Live>>;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
-        fn metadata<'a>(self: &SongAccess, song: &'a Song) -> &'a Chart;
-        fn matches(self: Pin<&mut SongAccess>, song: &Song) -> Result<bool>;
+        fn matches(self: Pin<&mut SongAccess>, song: &Chart) -> Result<bool>;
         fn set_strength(self: &SongAccess) -> Result<()>;
         fn number(self: &SongAccess, row: &Live, mode: Order) -> Result<i64>;
         fn log_times(self: &SongAccess, rows: &[Live], keys: &[Key]) -> Result<()>;
         #[cfg(windows)]
-        fn compare_paths(self: &SongAccess, left: &Live, right: &Live) -> i32;
+        fn sort_paths(self: &SongAccess, rows: &[Live], keys: &mut [Key<'_>]) -> Result<()>;
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {
@@ -167,7 +164,7 @@ pub mod ffi {
     struct PreviewChange {
         replace: bool,
         notes: bool,
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum CoverArt {
@@ -234,7 +231,7 @@ pub mod ffi {
     unsafe extern "C++" {
         type Controls;
         fn queue_size(self: &Controls) -> Result<usize>;
-        fn append(self: Pin<&mut Controls>, song: SharedPtr<Song>) -> Result<()>;
+        fn append(self: Pin<&mut Controls>, song: SharedPtr<Chart>) -> Result<()>;
         fn load_error(self: Pin<&mut Controls>) -> Result<()>;
         fn start_queue(self: Pin<&mut Controls>) -> Result<()>;
         fn shuffle(self: Pin<&mut Controls>) -> Result<()>;
@@ -245,8 +242,8 @@ pub mod ffi {
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;
         fn has_preview(self: &Controls) -> bool;
         fn preview_chart(self: Pin<&mut Controls>) -> Result<&mut Chart>;
-        fn load_notes(self: Pin<&mut Controls>, song: &SharedPtr<Song>) -> Result<()>;
-        fn replace_media(self: Pin<&mut Controls>, song: SharedPtr<Song>) -> Result<()>;
+        fn load_notes(self: Pin<&mut Controls>, song: &SharedPtr<Chart>) -> Result<()>;
+        fn replace_media(self: Pin<&mut Controls>, song: SharedPtr<Chart>) -> Result<()>;
         fn suppress_center(self: &Controls) -> Result<bool>;
         fn videos_enabled(self: &Controls) -> Result<bool>;
         fn background(self: Pin<&mut Controls>, path: &[u8]) -> Result<()>;
@@ -364,7 +361,7 @@ pub mod ffi {
         fn refresh(self: &mut Browser, access: Pin<&mut SongAccess>) -> Result<()>;
         fn sort_view(self: &mut Browser, access: &SongAccess, descending: bool) -> Result<()>;
         fn rows(self: &Browser) -> &[Live];
-        fn selected(self: &Browser) -> SharedPtr<Song>;
+        fn selected(self: &Browser) -> SharedPtr<Chart>;
         fn visible(self: &Browser) -> &[usize];
         fn target(self: &Browser) -> usize;
         fn navigate(self: &mut Browser, amount: i32, relative: bool);

@@ -15,7 +15,7 @@
 namespace devices { struct Session; }
 class Backgrounds;
 class Database;
-class Song;
+#include "song_fwd.hh"
 class ThemeInstrumentMenu;
 class ThemeSing;
 class Video;

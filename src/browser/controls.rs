@@ -45,7 +45,7 @@ impl Browser {
                 let Some(song) = selected.as_ref() else {
                     return Ok(());
                 };
-                if access.metadata(song).status == LoadStatus::ParserError {
+                if song.status == LoadStatus::ParserError {
                     host.as_mut().load_error()?;
                 } else {
                     host.as_mut().append(selected)?;

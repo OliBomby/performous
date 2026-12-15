@@ -24,7 +24,7 @@
 
 namespace devices { struct Session; }
 class Game;
-class Song;
+#include "song_fwd.hh"
 class ThemeInstrumentMenu;
 
 class InstrumentGraph: public sing::InstrumentView, protected instrument::MenuActions {

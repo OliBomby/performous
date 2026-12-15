@@ -45,9 +45,6 @@ pub mod ffi {
         include!("performous-core/src/guitar.rs.h");
         #[namespace = "instrument"]
         type Band = crate::guitar::ffi::Band;
-        include!("song_fwd.hh");
-        #[namespace = ""]
-        type Song = crate::playlist::ffi::Song;
     }
     // SAFETY: the desktop's visitor is confined to this synchronous scan.
     // It may retain shared song handles, but no borrowed slices or references.
@@ -74,22 +71,22 @@ pub mod ffi {
         fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
         fn chart_text(self: &Visitor) -> &ChartText;
-        fn publish_chart(self: Pin<&mut Visitor>, chart: Chart) -> Result<SharedPtr<Song>>;
+        fn publish_chart(self: Pin<&mut Visitor>, chart: &SharedPtr<Chart>) -> Result<()>;
         fn publish_again(
             self: Pin<&mut Visitor>,
-            song: &SharedPtr<Song>,
+            song: &SharedPtr<Chart>,
             headers: &mut Vec<Header>,
         ) -> Result<()>;
     }
 
     #[derive(Clone)]
     struct Live {
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
     }
     struct Cached {
         header: Header,
         random_index: i32,
-        live: SharedPtr<Song>,
+        live: SharedPtr<Chart>,
     }
 
     #[derive(Debug, Default)]
@@ -284,7 +281,7 @@ pub mod ffi {
         type Store;
         fn store() -> Box<Store>;
         fn clear(self: &mut Store);
-        fn publish(self: &mut Store, song: SharedPtr<Song>);
+        fn publish(self: &mut Store, song: SharedPtr<Chart>);
         fn count(self: &Store) -> usize;
         fn changed(self: &Store) -> bool;
         fn snapshot(self: &Store) -> Vec<Live>;

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <memory>
 
-class Song;
+#include "song_fwd.hh"
 
 namespace library {
 	struct Chart;
@@ -24,13 +24,12 @@ namespace browser {
 		virtual bool changed() const = 0;
 		virtual rust::Vec<library::Live> snapshot(bool consume) = 0;
 		virtual void prepare_filter(rust::Str query) = 0;
-		virtual library::Chart const& metadata(Song const&) const noexcept = 0;
 		virtual bool matches(Song const&) = 0;
 		virtual void set_strength() const = 0;
 		virtual std::int64_t number(library::Live const&, Order) const = 0;
 		virtual void log_times(rust::Slice<library::Live const>, rust::Slice<Key const>) const = 0;
 #ifdef _WIN32
-		virtual std::int32_t compare_paths(library::Live const&, library::Live const&) const noexcept = 0;
+		virtual void sort_paths(rust::Slice<library::Live const>, rust::Slice<Key>) const = 0;
 #endif
 	};
 }

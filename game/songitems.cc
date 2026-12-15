@@ -46,7 +46,7 @@ void SongItems::save(saved::Records& records) const {
 void SongItems::setBroken(SongPtr const& song, bool broken) {
 	if (!song) return;
 	std::unique_lock lock(m_mutex);
-	song->chart.broken = broken;
+	song->broken = broken;
 	m_catalog->set_broken(song, broken);
 }
 
@@ -62,7 +62,7 @@ SongId SongItems::addSongItem(std::string const& artist, std::string const& titl
 void SongItems::addSong(SongPtr song) {
 	if (!song) throw SongItemsException("Cannot link a null song");
 	std::unique_lock lock(m_mutex);
-	auto& chart = song->chart;
+	auto& chart = *song;
 	try {
 		chart.broken = m_catalog->link(chart, std::move(song), CatalogText{});
 	} catch (rust::Error const& e) {
@@ -72,7 +72,7 @@ void SongItems::addSong(SongPtr song) {
 
 std::optional<SongId> SongItems::lookup(Song const& song) const {
 	std::shared_lock lock(m_mutex);
-	auto match = m_catalog->lookup(song.chart, CatalogText{});
+	auto match = m_catalog->lookup(song, CatalogText{});
 	return match.found ? std::optional<SongId>(match.id) : std::nullopt;
 }
 
@@ -96,7 +96,7 @@ std::optional<std::string> SongItems::lookup(SongId const& id) const {
 	auto found = m_catalog->find(id);
 	if (found.empty()) return std::nullopt;
 	auto const& r = found.at(0);
-	if (r.song) return fmt::format("{} - {}", r.song->chart.info.artist, r.song->chart.info.title);
+	if (r.song) return fmt::format("{} - {}", r.song->info.artist, r.song->info.title);
 	return std::string(r.artist) + " - " + std::string(r.title);
 }
 

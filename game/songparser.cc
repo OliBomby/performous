@@ -77,34 +77,23 @@ namespace {
 	};
 }
 
-library::Source Song::readChart() {
-	library::ParseReport report{};
-	try {
-		return chart.read_source(locale(), report);
-	} catch (rust::Error const& e) {
-		throw SongParserException(*this, e.what(), report.line, report.warn);
-	}
+fs::path songFilename(Song const& song) {
+	return assets::path({song.filename.data(), song.filename.size()});
 }
 
-void Song::parseChart(charts::Format format, std::string_view bytes) {
-	library::ParseReport report{};
-	try {
-		chart.parse_song(locale(), format,
-			{reinterpret_cast<std::uint8_t const*>(bytes.data()), bytes.size()}, report);
-	} catch (rust::Error const& e) {
-		throw SongParserException(*this, e.what(), report.line, report.warn);
-	}
+fs::path songFolder(Song const& song) {
+	return assets::path({song.folder.data(), song.folder.size()});
 }
 
-library::ChartText const& Song::locale() noexcept {
+library::ChartText const& chartLocale() noexcept {
 	static ChartLocale const instance;
 	return instance;
 }
 
-void Song::load(library::LoadPass pass, bool ignore) {
+void loadSong(Song& chart, library::LoadPass pass, bool ignore) {
 	library::ParseReport report{};
 	try {
-		chart.update_chart(locale(), pass, report);
+		chart.update_chart(chartLocale(), pass, report);
 	} catch (rust::Error const& e) {
 		// Filesystem and collation failures still abort a scan.
 		if (report.platform_error) {
@@ -112,7 +101,7 @@ void Song::load(library::LoadPass pass, bool ignore) {
 			return;
 		}
 		// Ignoring an exception still appends visible warnings to the chart.
-		SongParserException error(*this, e.what(), report.line, report.warn);
+		SongParserException error(chart, e.what(), report.line, report.warn);
 		if (!ignore) throw error;
 	}
 }

@@ -4,7 +4,7 @@
 #include "notes.hh"
 #include "performous-core/src/graph.rs.h"
 
-class Song;
+#include "song_fwd.hh"
 class Database;
 class Window;
 

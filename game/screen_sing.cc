@@ -65,7 +65,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		theme.bg_top.draw(game.getWindow());
 		backdropTransform.reset();
 	}
-	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->chart.vocals, false); }
+	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
 	std::uint32_t karaoke_mode() const override { return config["game/karaoke_mode"].ui(); }
 	bool progressive() const override { return config["game/Textstyle"].ui() != 0; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
@@ -82,7 +82,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
-	library::Chart const& chart() const noexcept override { return screen.m_song->chart; }
+	library::Chart const& chart() const noexcept override { return *screen.m_song; }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
 	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
 	bool option(rust::Str key) const override { return config[std::string(key)].b(); }
@@ -93,7 +93,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void video() override { screen.m_video = std::make_unique<Video>(chart()); }
 	void graphics() override { screen.reloadGL(); }
-	void notes() override { screen.m_song->loadNotes(false); }
+	void notes() override { loadSong(*screen.m_song, library::LoadPass::Notes, false); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
@@ -105,7 +105,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		ColorTrans c(window, Color::alpha(alpha));
 		screen.m_help->draw(window);
 	}
-	void mix(bool mute) override { output().mix_stage(runtime(), screen.m_song->chart, mute); }
+	void mix(bool mute) override { output().mix_stage(runtime(), *screen.m_song, mute); }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
 	void add_dancer(input::Claim device) override {
@@ -144,7 +144,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void pause_camera(bool paused) override { screen.m_cam->pause(paused); }
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
-		screen.m_song->reload();
+		loadSong(*screen.m_song, library::LoadPass::Reload);
 		screen.m_database.setBroken(screen.m_song, chart().broken);
 	}
 	void reenter() override { screen.enter(); }
@@ -163,19 +163,19 @@ void ScreenSing::enter() {
 
 void ScreenSing::prepareVoicesMenu() {
 	auto players = std::min<std::size_t>(m_audio.inputs().count(), AUDIO_MAX_ANALYZERS);
-	if (m_stage->choose_parts(players, m_song->chart.vocals, {
+	if (m_stage->choose_parts(players, m_song->vocals, {
 		{_("Start"), _("Start performing")}, {_("Quit"), _("Exit to song browser")},
 		_("Duet mode"), _("Normal mode"), _("Switch between duet and regular singing mode"), _("Change vocal track")
 	})) setupVocals();
 }
 
 void ScreenSing::setupVocals() {
-	auto& vocals = m_song->chart.vocals;
+	auto& vocals = m_song->vocals;
 	auto voices = m_database.cur->select_parts(*m_stage, vocals);
 	if (!voices.visible.empty()) {
 		m_stage->singers().clear();
 		for (auto index: voices.visible)
-			m_stage->singers().add(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
+			m_stage->singers().add(std::make_unique<LayoutSinger>(m_song->vocals.at_index(index), m_database, theme));
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
 	}
 	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
@@ -210,7 +210,7 @@ void ScreenSing::reloadGL() {
 	m_help = std::make_unique<Texture>(findFile("instrumenthelp.svg"));
 	m_progress = std::make_unique<ProgressBar>(findFile("sing_progressbg.svg"), findFile("sing_progressfg.svg"), ProgressBar::Mode::HORIZONTAL, 0.01f, 0.01f, true);
 	// Load background
-	if (!m_song->chart.background.bytes.empty()) m_background = std::make_unique<Texture>(assets::path(m_song->chart.background));
+	if (!m_song->background.bytes.empty()) m_background = std::make_unique<Texture>(assets::path(m_song->background));
 }
 
 void ScreenSing::exit() {
@@ -224,7 +224,7 @@ void ScreenSing::exit() {
 	m_cam.reset();
 	m_video.reset();
 	m_background.reset();
-	m_song->dropNotes();
+	m_song->drop_notes();
 	m_menuTheme.reset();
 	theme.reset();
 	m_stage->reset();
@@ -234,7 +234,7 @@ void ScreenSing::exit() {
 }
 
 void ScreenSing::grade() {
-	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
+	m_database.scores->finish_vocals(*m_database.cur, m_song->vocals);
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_stage->instruments(), m_database);
 }
 

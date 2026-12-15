@@ -44,7 +44,6 @@ set(GAME_SOURCES
 	"../game/util.cc"
 
 	"../game/i18n.cc"
-	"../game/song.cc"
 	"../game/songitems.cc"
 	"../game/songparser.cc"
 	"../game/unicode.cc"

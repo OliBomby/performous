@@ -21,10 +21,10 @@ namespace {
 		void TearDown() override { original.swap(config); }
 
 		SongPtr example() {
-			auto song = std::make_shared<Song>();
-			song->chart.info.artist = "The Band";
-			song->chart.info.title = "Title";
-			song->chart.collate(assets::bytes("Band,The"), assets::bytes("Title"), {});
+			auto song = std::make_shared<Song>(library::empty_chart(std::rand()));
+			song->info.artist = "The Band";
+			song->info.title = "Title";
+			song->collate(assets::bytes("Band,The"), assets::bytes("Title"), {});
 			return song;
 		}
 	};
@@ -48,12 +48,12 @@ TEST_F(SongCatalog, LiveSongAndBrokenStateSurviveRescan) {
 	items.addSong(first);
 	EXPECT_EQ(items.getSongId(first), 0u);
 	items.setBroken(first, true);
-	EXPECT_TRUE(first->chart.broken);
+	EXPECT_TRUE(first->broken);
 	auto second = example();
 	items.addSong(second);
 	EXPECT_EQ(items.size(), 1u);
 	EXPECT_EQ(items.getSong(0), second);
-	EXPECT_TRUE(second->chart.broken);
+	EXPECT_TRUE(second->broken);
 	EXPECT_THROW(items.getSongId(first), std::logic_error);
 	EXPECT_EQ(items.lookup(0u), "The Band - Title");
 }
@@ -74,7 +74,7 @@ TEST_F(SongCatalog, SavedOrderAndLiveFlag) {
 	loaded.load(decoded);
 	auto replacement = example();
 	loaded.addSong(replacement);
-	EXPECT_TRUE(replacement->chart.broken);
+	EXPECT_TRUE(replacement->broken);
 	EXPECT_EQ(loaded.getSongId(replacement), 7u);
 	EXPECT_EQ(loaded.size(), 2u);
 }
@@ -96,23 +96,23 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	header.vocals = 2;
 	header.has_bpm = true;
 	header.bpm = 120.0;
-	Song song(header, 35);
-	EXPECT_EQ(song.chart.random_index, 35);
-	EXPECT_EQ(song.chart.status, library::LoadStatus::Header);
-	EXPECT_EQ(song.chart.keys.artist_len, 8u);
-	EXPECT_EQ(assets::path(song.chart.music.backing_audio()), fs::path("song.ogg"));
-	auto const& stems = song.chart.music.stems;
+	auto song = header.restore_chart(35, chartLocale());
+	EXPECT_EQ(song.random_index, 35);
+	EXPECT_EQ(song.status, library::LoadStatus::Header);
+	EXPECT_EQ(song.keys.artist_len, 8u);
+	EXPECT_EQ(assets::path(song.music.backing_audio()), fs::path("song.ogg"));
+	auto const& stems = song.music.stems;
 	auto cymbals = std::find_if(stems.begin(), stems.end(), [](auto const& stem) {
-		return std::string(stem.name) == TrackName::DRUMS_CYMBALS;
+		return std::string(stem.name) == "Drums cymbals";
 	});
 	ASSERT_NE(cymbals, stems.end());
 	EXPECT_EQ(assets::path({cymbals->file.data(), cymbals->file.size()}), fs::path("cymbal.ogg"));
-	EXPECT_TRUE(song.hasDuet());
-	EXPECT_TRUE(song.hasGuitars());
-	EXPECT_TRUE(song.hasDance());
-	EXPECT_TRUE(song.hasDrums());
-	EXPECT_TRUE(song.hasKeyboard());
-	auto copy = song.chart.cache_header();
+	EXPECT_TRUE(song.vocals.tracks.size() > 1);
+	EXPECT_TRUE(song.band.has_guitars());
+	EXPECT_TRUE(!song.dance.tracks.empty());
+	EXPECT_TRUE(song.band.has("Drums"));
+	EXPECT_TRUE(song.band.has("Keyboard"));
+	auto copy = song.cache_header();
 	EXPECT_DOUBLE_EQ(copy.bpm, 120.0);
 	EXPECT_EQ(copy.vocals, 2u);
 	EXPECT_EQ(std::string(copy.music[9]), "cymbal.ogg");
@@ -135,13 +135,13 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 
 	store->clear();
 	auto replacement = example();
-	replacement->chart.info.title = "New";
+	replacement->info.title = "New";
 	store->publish(replacement);
 	auto exported = store->snapshot();
 	ASSERT_EQ(exported.size(), 1u);
 	EXPECT_EQ(exported.at(0).song, replacement);
 	EXPECT_TRUE(store->changed());
-	EXPECT_EQ(view.at(0).song->chart.info.title, "Title");
+	EXPECT_EQ(view.at(0).song->info.title, "Title");
 	EXPECT_FALSE(old.expired());
 	view.clear();
 	EXPECT_TRUE(old.expired());
@@ -180,8 +180,8 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 	auto next = example();
 	items.addSong(next);
 	items.setBroken(playing, true);
-	EXPECT_TRUE(playing->chart.broken);
-	EXPECT_FALSE(next->chart.broken);
+	EXPECT_TRUE(playing->broken);
+	EXPECT_FALSE(next->broken);
 	saved::Records records;
 	items.save(records);
 	ASSERT_EQ(records.songs.size(), 1u);
@@ -205,7 +205,7 @@ namespace {
 			return consume ? store->read_changes() : store->snapshot();
 		}
 		void prepare_filter(rust::Str) override {}
-		library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
+
 		bool matches(Song const&) override { throw std::runtime_error("search failed"); }
 		void set_strength() const override {
 			if (failSort) throw std::runtime_error("sort failed");
@@ -213,7 +213,7 @@ namespace {
 		std::int64_t number(library::Live const&, browser::Order) const override { return 0; }
 		void log_times(rust::Slice<library::Live const>, rust::Slice<browser::Key const>) const override {}
 #ifdef _WIN32
-		std::int32_t compare_paths(library::Live const&, library::Live const&) const noexcept override { return 0; }
+		void sort_paths(rust::Slice<library::Live const>, rust::Slice<browser::Key>) const override {}
 #endif
 	};
 
@@ -276,7 +276,7 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	auto first = example();
 	auto second = example();
 	for (auto const& song : {first, second}) {
-		song->chart.music.set_track("MAIN", assets::bytes("shared.ogg"));
+		song->music.set_track("MAIN", assets::bytes("shared.ogg"));
 		source.store->publish(song);
 	}
 	view->refresh(source);
@@ -356,13 +356,13 @@ TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
 	rows.songs.push_back({3, "É__CHO,THE", "ab__d", false});
 	items.load(rows);
 	auto song = example();
-	song->chart.info.artist = "The é__cho";
-	song->chart.info.title = "AB__c";
-	song->chart.collate(assets::bytes("é__cho,The"), assets::bytes("AB__c"), assets::bytes("test.txt"));
+	song->info.artist = "The é__cho";
+	song->info.title = "AB__c";
+	song->collate(assets::bytes("é__cho,The"), assets::bytes("AB__c"), assets::bytes("test.txt"));
 	ASSERT_EQ(items.lookup(song), 3u);
 	items.addSong(song);
 	EXPECT_EQ(items.getSongId(song), 3u);
-	EXPECT_TRUE(song->chart.broken);
+	EXPECT_TRUE(song->broken);
 	EXPECT_EQ(items.lookup(20u), "É__CHO,THE - ab__d");
 	EXPECT_EQ(items.size(), 3u);
 }
@@ -386,7 +386,7 @@ namespace {
 		void save_order() override { ++saves; }
 		void logo(bool show) override { showLogo = show; }
 		bool has_preview() const noexcept override { return bool(preview); }
-		library::Chart& preview_chart() override { return preview->chart; }
+		library::Chart& preview_chart() override { return *preview; }
 		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
 		void replace_media(SongPtr song) override {
 			++replacements;
@@ -425,7 +425,7 @@ TEST_F(SongCatalog, BrowserChecksNormalPlayButAppendsDirectlyFromThePlaylistMenu
 	ASSERT_EQ(host.queued.size(), 1u);
 	EXPECT_EQ(host.queued.front(), song);
 	EXPECT_EQ(host.starts, 0u);
-	song->chart.status = library::LoadStatus::ParserError;
+	song->status = library::LoadStatus::ParserError;
 	press(Button::START);
 	EXPECT_EQ(host.errors, 1u);
 	EXPECT_EQ(host.starts, 1u);
@@ -451,8 +451,8 @@ TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
 	auto picker = browser::screen();
 	auto output = playback::output();
 	host.preview = example();
-	host.preview->chart.music.set_track("MAIN", assets::bytes("old.ogg"));
-	picker->select_preview(browser::Preview::Restart, host.preview->chart.music);
+	host.preview->music.set_track("MAIN", assets::bytes("old.ogg"));
+	picker->select_preview(browser::Preview::Restart, host.preview->music);
 	auto update = [&] { view->update_player(*picker, source, host, *output); };
 	previewTime += 299ms;
 	update();

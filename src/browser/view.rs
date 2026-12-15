@@ -2,7 +2,7 @@
 //! snapshot must use the previous on-screen order to break ties.
 use super::{
     Browser, Chart, Key, Order,
-    ffi::{Live, Song, SongAccess},
+    ffi::{Live, SongAccess},
 };
 use std::pin::Pin;
 
@@ -25,14 +25,14 @@ impl Browser {
         &self.rows
     }
 
-    pub(super) fn selection(&self) -> Option<&cxx::SharedPtr<Song>> {
+    pub(super) fn selection(&self) -> Option<&cxx::SharedPtr<Chart>> {
         self.visible
             .get(self.target)
             .and_then(|&row| self.rows.get(row))
             .map(|live| &live.song)
     }
 
-    pub fn selected(&self) -> cxx::SharedPtr<Song> {
+    pub fn selected(&self) -> cxx::SharedPtr<Chart> {
         self.selection()
             .cloned()
             .unwrap_or_else(cxx::SharedPtr::null)
@@ -94,7 +94,7 @@ impl Browser {
             if result.is_err() {
                 return false;
             }
-            if self.kind() != 0 && !self.accepts(access.metadata(song)) {
+            if self.kind() != 0 && !self.accepts(song) {
                 return false;
             }
             if !search {
@@ -127,7 +127,7 @@ impl Browser {
     fn sort_rows(
         &mut self,
         rows: &[Live],
-        selected: &cxx::SharedPtr<Song>,
+        selected: &cxx::SharedPtr<Chart>,
         access: &SongAccess,
         refresh: bool,
         descending: bool,
@@ -160,13 +160,13 @@ impl Browser {
             };
             key.selected = selected.is_some_and(|s| std::ptr::eq(s, song));
             match mode {
-                Order::Random => key.number = i64::from(access.metadata(song).random_index),
+                Order::Random => key.number = i64::from(song.random_index),
                 Order::FileTime | Order::MostSung | Order::Score => (),
                 #[cfg(unix)]
-                Order::Path => key.text = &access.metadata(song).folder,
+                Order::Path => key.text = &song.folder,
                 #[cfg(windows)]
                 Order::Path => (),
-                _ => key.text = mode.tag(access.metadata(song)),
+                _ => key.text = mode.tag(song),
             }
             key
         });
@@ -186,7 +186,9 @@ impl Browser {
         }
         #[cfg(windows)]
         if mode == Order::Path {
-            keys.sort_by(|a, b| access.compare_paths(&rows[a.index], &rows[b.index]).cmp(&0));
+            access
+                .sort_paths(rows, &mut keys)
+                .map_err(|e| e.to_string())?;
         }
         self.arrange(&mut keys, descending);
         Ok(())

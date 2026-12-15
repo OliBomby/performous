@@ -24,13 +24,13 @@ pub mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Matrix = crate::display::ffi::Matrix;
-        include!("song_fwd.hh");
-        #[namespace = ""]
-        type Song;
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
     }
 
     struct Entry {
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
     }
 
     #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -75,7 +75,7 @@ pub mod ffi {
     struct Selection {
         update: Update,
         changed: bool,
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
     }
     #[derive(Default)]
     struct Schedule {
@@ -105,11 +105,11 @@ pub mod ffi {
         fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn shuffle(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn has_stage(self: &ScreenHost) -> Result<bool>;
-        fn take_next(self: Pin<&mut ScreenHost>) -> Result<SharedPtr<Song>>;
+        fn take_next(self: Pin<&mut ScreenHost>) -> Result<SharedPtr<Chart>>;
         fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn random_index(self: &ScreenHost) -> u32;
-        fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Song>>;
-        fn set_song(self: Pin<&mut ScreenHost>, song: SharedPtr<Song>) -> Result<()>;
+        fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Chart>>;
+        fn set_song(self: Pin<&mut ScreenHost>, song: SharedPtr<Chart>) -> Result<()>;
         fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
         fn background(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn webcam(self: Pin<&mut ScreenHost>) -> Result<()>;
@@ -136,10 +136,10 @@ pub mod ffi {
         ) -> Selection;
         type Queue;
         fn new_queue() -> Box<Queue>;
-        fn push(self: &mut Queue, song: SharedPtr<Song>);
+        fn push(self: &mut Queue, song: SharedPtr<Chart>);
         fn entries(self: &Queue) -> &[Entry];
         fn shuffle_range(self: &mut Queue) -> &mut [Entry];
-        fn take(self: &mut Queue, index: usize) -> SharedPtr<Song>;
+        fn take(self: &mut Queue, index: usize) -> SharedPtr<Chart>;
         fn remove(self: &mut Queue, index: usize) -> bool;
         fn swap(self: &mut Queue, from: usize, to: usize);
         fn move_song(self: &mut Queue, from: usize, to: usize);
@@ -149,7 +149,7 @@ pub mod ffi {
 
 use crate::input::ffi::{NavButton, NavMenu};
 use cxx::SharedPtr;
-use ffi::{Action, Covers, Entry, Schedule, Song, Viewer};
+use ffi::{Action, Chart, Covers, Entry, Schedule, Viewer};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -172,7 +172,7 @@ pub struct Command {
 }
 pub struct Queue {
     songs: Vec<Entry>,
-    current: SharedPtr<Song>,
+    current: SharedPtr<Chart>,
 }
 
 pub fn new_queue() -> Box<Queue> {
@@ -234,7 +234,7 @@ impl Queue {
         }
     }
 
-    pub fn push(&mut self, song: SharedPtr<Song>) {
+    pub fn push(&mut self, song: SharedPtr<Chart>) {
         if !song.is_null() {
             self.songs.push(Entry { song });
         }
@@ -249,7 +249,7 @@ impl Queue {
         &mut self.songs
     }
 
-    pub fn take(&mut self, index: usize) -> SharedPtr<Song> {
+    pub fn take(&mut self, index: usize) -> SharedPtr<Chart> {
         if index >= self.songs.len() {
             return SharedPtr::null();
         }

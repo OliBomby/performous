@@ -66,9 +66,7 @@ impl Browser {
             self.navigate(1, true);
         }
         let selected = self.selection();
-        let chart = selected
-            .and_then(|song| song.as_ref())
-            .map(|song| access.metadata(song));
+        let chart = selected.and_then(|song| song.as_ref());
         let silence = Music::default();
         if !picker.select_preview(action, chart.map_or(&silence, |chart| &chart.music)) {
             return Ok(PreviewChange::unchanged());

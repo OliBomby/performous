@@ -10,6 +10,7 @@
 #include "platform.hh"
 #include "song.hh"
 
+#include <algorithm>
 #include <fmt/format.h>
 #include <unicode/stsearch.h>
 
@@ -62,22 +63,15 @@ struct Songs::FolderVisitor final : library::Visitor {
 		return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;
 	}
 
-	library::ChartText const& chart_text() const noexcept override { return Song::locale(); }
-
-	SongPtr publish_chart(library::Chart chart) override {
-		auto song = std::make_shared<Song>(std::move(chart));
-		publish(song);
-		return song;
-	}
+	library::ChartText const& chart_text() const noexcept override { return chartLocale(); }
 
 	void publish_again(SongPtr const& song, rust::Vec<library::Header>& headers) override {
 		auto lock = songs.lockBrowser();
-		song->chart.cache_for_scan(headers, Song::locale());
-		publish(song);
+		song->cache_for_scan(headers, chartLocale());
+		publish_chart(song);
 	}
 
-private:
-	void publish(SongPtr const& song) {
+	void publish_chart(SongPtr const& song) override {
 		songs.m_database.addSong(song);
 		std::unique_lock lock(songs.m_mutex);
 		songs.m_store->publish(song);
@@ -127,10 +121,9 @@ struct Songs::SongAccess final : browser::SongAccess {
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
 	}
 
-	library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
 
 	bool matches(Song const& song) override {
-		auto bytes = song.chart.info.search_text(assets::bytes(formatPath(song.folder())));
+		auto bytes = song.info.search_text(assets::bytes(formatPath(songFolder(song))));
 		auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
 		icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 		return search.first(error) != USEARCH_DONE;
@@ -146,8 +139,8 @@ struct Songs::SongAccess final : browser::SongAccess {
 		if (mode == browser::Order::Score) return songs.m_database.getHiscore(song);
 		if (mode == browser::Order::MostSung) return static_cast<std::int64_t>(songs.m_database.scoreCount(song));
 		std::error_code ec;
-		auto time = fs::last_write_time(song->folder(), ec);
-		if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->folder(), ec.message());
+		auto time = fs::last_write_time(songFolder(*song), ec);
+		if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", songFolder(*song), ec.message());
 		return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
 	}
 
@@ -156,16 +149,26 @@ struct Songs::SongAccess final : browser::SongAccess {
 		for (auto const& key: keys) {
 			auto const& song = rows.at(key.index).song;
 			if (!song) continue;
-			auto label = names->folder({song->chart.folder.data(), song->chart.folder.size()});
-			auto name = label.bytes.empty() ? formatPath(song->folder()) : assets::path(label).string();
+			auto label = names->folder({song->folder.data(), song->folder.size()});
+			auto name = label.bytes.empty() ? formatPath(songFolder(*song)) : assets::path(label).string();
 			SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
 		}
 	}
 
 #ifdef _WIN32
-	std::int32_t compare_paths(library::Live const& a, library::Live const& b) const noexcept override {
-		if (!a.song || !b.song) return int(bool(a.song)) - int(bool(b.song));
-		return a.song->folder().compare(b.song->folder());
+	void sort_paths(rust::Slice<library::Live const> rows, rust::Slice<browser::Key> keys) const override {
+		// Native drive and separator comparisons, with a single UTF-16
+		// conversion per row and no cross-language calls during sorting.
+		if (keys.size() < 2) return;
+		std::vector<fs::path> paths;
+		paths.reserve(rows.size());
+		for (auto const& row: rows) paths.push_back(row.song ? songFolder(*row.song) : fs::path{});
+		std::stable_sort(keys.data(), keys.data() + keys.size(), [&](auto const& a, auto const& b) {
+			auto const& left = rows.at(a.index).song;
+			auto const& right = rows.at(b.index).song;
+			if (!left || !right) return !left && right;
+			return paths[a.index].compare(paths[b.index]) < 0;
+		});
 	}
 #endif
 };
@@ -229,7 +232,7 @@ void Songs::dumpSongs_internal() {
 	auto lock = lockBrowser();
 	std::unique_ptr<icu::Collator> collator(UnicodeUtil::m_sortCollator->clone());
 	if (!collator) throw std::runtime_error("unicode/error: Cannot copy song list collator");
-	for (auto const& item: svec) metadata.push_back(item.song->chart.export_row());
+	for (auto const& item: svec) metadata.push_back(item.song->export_row());
 	lock.unlock();
 
 	// Both the text and collator now belong to this export. Convert keys
@@ -254,7 +257,7 @@ void Songs::dumpSongs_internal() {
 		auto guard = lockBrowser();
 		auto const& song = *svec.at(error.index).song;
 		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
-			song.str(), song.folder(), std::string(error.message));
+			song.info.description(), songFolder(song), std::string(error.message));
 	}
 }
 

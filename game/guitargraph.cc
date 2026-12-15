@@ -44,9 +44,9 @@ GuitarGraph::GuitarGraph(Game &game, devices::Session& audio, Song const& song, 
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
   m_drums(m_dev.device == input::DevType::DRUMS),
-  m_session(instrument::band_session(m_drums, config["game/drum_promode"].b(), song.chart.has_bre))
+  m_session(instrument::band_session(m_drums, config["game/drum_promode"].b(), song.has_bre))
 {
-	m_tracks->add_band(song.chart.band);
+	m_tracks->add_band(song.band);
 	if (!m_tracks->start(static_cast<std::size_t>(number)))
 		throw std::logic_error(m_drums ? "No drum tracks found" : "No guitar tracks found");
 	// Load 3D fret objects
@@ -81,7 +81,7 @@ void GuitarGraph::finalizeTrackChange() {
 }
 
 bool GuitarGraph::selectLevel(int level) {
-	auto const& band = m_song.chart.band;
+	auto const& band = m_song.band;
 	auto const& track = band.parts.at(band.part_index(m_tracks->current()));
 	return m_session->select_part(track, static_cast<unsigned>(level));
 }
@@ -125,8 +125,8 @@ void GuitarGraph::saveReport() {
 	options.settings = readSettings();
 	options.lefty = m_menu.lefty;
 	options.pro = m_session->game().pro_mode();
-	options.bre = m_song.chart.has_bre;
-	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename() : assets::path(m_song.chart.midi), options);
+	options.bre = m_song.has_bre;
+	writeReport(m_session->report(), m_song.midi.bytes.empty() ? songFilename(m_song) : assets::path(m_song.midi), options);
 }
 
 // Keep each binding alive until its last draw, including the fret model
@@ -202,7 +202,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 	auto& window = m_game.getWindow();
 	ViewTrans trans(window, display::neck_transform(virtH(), g_angle, m_overlay->neck_width(), jump));
 	Painter painter(*this, window);
-	auto const& beats = m_song.chart.timeline.beats;
+	auto const& beats = m_song.timeline.beats;
 	m_session->draw_neck({time, joining(time), menuOpen(), m_menu.lefty}, {beats.data(), beats.size()}, painter);
 }
 

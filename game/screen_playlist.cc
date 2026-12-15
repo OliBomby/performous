@@ -37,8 +37,8 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	}
 	playlist::TrackInfo track(std::size_t index) override {
 		auto& song = *songs->at(index);
-		auto duration = song.getDurationSeconds();
-		return {song.chart.info.artist, song.chart.info.title, duration};
+		auto duration = song.duration_seconds();
+		return {song.info.artist, song.info.title, duration};
 	}
 	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }

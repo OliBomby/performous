@@ -133,9 +133,9 @@ impl Host for Pin<&mut Visitor> {
             chart
         };
         chart.cache_for_scan(headers, locale);
-        let live = self
-            .as_mut()
-            .publish_chart(chart)
+        let live = cxx::SharedPtr::new(chart);
+        self.as_mut()
+            .publish_chart(&live)
             .map_err(io::Error::other)?;
         if let Some(row) = cached {
             row.live = live;

@@ -39,10 +39,10 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 	records.save(assets::bytes(path.u8string()));
 	{
 		Database database(path);
-		auto song = std::make_shared<Song>();
-		song->chart.info.artist = "Band";
-		song->chart.info.title = "Title";
-		song->chart.collate(assets::bytes("Band"), assets::bytes("Title"), {});
+		auto song = std::make_shared<Song>(library::empty_chart(std::rand()));
+		song->info.artist = "Band";
+		song->info.title = "Title";
+		song->collate(assets::bytes("Band"), assets::bytes("Title"), {});
 		database.addSong(song);
 		EXPECT_EQ(database.scorePanel(song, "%%  Date"),
 			"Bass:\n      2500\tRiver\n\nVocals:\n      5000\tRiver \t%\t\tDate\n"
@@ -52,7 +52,7 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		EXPECT_FALSE(database.reachedHiscore(song));
 		EXPECT_FALSE(database.submit(song, *profiles::score_entry()));
 		EXPECT_EQ(database.scoreCount(song), 3u);
-		auto other = std::make_shared<Song>();
+		auto other = std::make_shared<Song>(library::empty_chart(std::rand()));
 		EXPECT_TRUE(database.scorePanel(other, "").empty());
 	}
 	auto restored = saved::decode(readXmlText(path));
@@ -79,10 +79,10 @@ TEST_F(ScoreHistory, FailedRestoreProtectsTheOriginalDatabase) {
 TEST_F(ScoreHistory, NewDatabasePersistsLiveCatalogAndBrokenState) {
 	{
 		Database database(path);
-		auto song = std::make_shared<Song>();
-		song->chart.info.artist = "Band";
-		song->chart.info.title = "Title";
-		song->chart.collate(assets::bytes("Band"), assets::bytes("Title"), {});
+		auto song = std::make_shared<Song>(library::empty_chart(std::rand()));
+		song->info.artist = "Band";
+		song->info.title = "Title";
+		song->collate(assets::bytes("Band"), assets::bytes("Title"), {});
 		database.addSong(song);
 		database.setBroken(song, true);
 	}

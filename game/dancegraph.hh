@@ -3,7 +3,7 @@
 #include "performous-core/src/dance.rs.h"
 #include "instrumentgraph.hh"
 
-class Song;
+#include "song_fwd.hh"
 
 /// handles drawing of notes
 class DanceGraph: public InstrumentGraph {

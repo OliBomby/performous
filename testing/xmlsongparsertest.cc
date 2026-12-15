@@ -1,6 +1,6 @@
 #include "common.hh"
 
-#include "game/song.hh"
+#include "chartfixture.hh"
 
 TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_crash) {
 	// Used to dereference the null result of get_attribute("Tempo") during the library scan.
@@ -9,8 +9,8 @@ TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_cra
 		"<!--Artist: a-->\n"
 		"<!--Title: b-->\n"
 		"<MELODY Resolution=\"Semiquaver\"/>\n";
-	Song song;
-	EXPECT_THROW(song.parseChart(charts::Format::Xml, xml), SongParserException);
+	auto song = library::empty_chart(std::rand());
+	EXPECT_THROW(parseChart(song, charts::Format::Xml, xml), SongParserException);
 }
 
 TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
@@ -26,12 +26,12 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 <NOTE Lyric="Second -" MidiNote="64" Duration="4" FreeStyle="yes"/>
 </SENTENCE>
 </MELODY>)";
-	Song song;
-	song.setSource(fs::temp_directory_path());
-	song.parseChart(charts::Format::Xml, xml);
-	song.parseChart(charts::Format::Xml, xml);
-	auto const& a = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
-	auto const& b = song.chart.vocals.tracks.at(song.chart.vocals.find("Player2")).line;
+	auto song = library::empty_chart(std::rand());
+	setSource(song, fs::temp_directory_path());
+	parseChart(song, charts::Format::Xml, xml);
+	parseChart(song, charts::Format::Xml, xml);
+	auto const& a = song.vocals.tracks.at(song.vocals.find("Player1")).line;
+	auto const& b = song.vocals.tracks.at(song.vocals.find("Player2")).line;
 	ASSERT_GE(a.notes.size(), 1u);
 	ASSERT_EQ(b.notes.size(), 1u);
 	EXPECT_EQ(std::string(a.syllable(0)), "First~");
@@ -48,12 +48,12 @@ TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
 		"<!--Artist: Caf\xe9--><!--Title: Test-->"
 		"<MELODY Tempo='100' Resolution='Semiquaver'>"
 		"<SENTENCE><NOTE MidiNote='61' Duration='1' Lyric='ol\xe9'/></SENTENCE></MELODY>";
-	Song song;
-	song.setSource(fs::temp_directory_path());
-	song.parseChart(charts::Format::Xml, xml);
-	EXPECT_EQ(song.chart.info.artist, "Caf\xc3\xa9");
-	song.parseChart(charts::Format::Xml, xml);
-	auto const& line = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
+	auto song = library::empty_chart(std::rand());
+	setSource(song, fs::temp_directory_path());
+	parseChart(song, charts::Format::Xml, xml);
+	EXPECT_EQ(song.info.artist, "Caf\xc3\xa9");
+	parseChart(song, charts::Format::Xml, xml);
+	auto const& line = song.vocals.tracks.at(song.vocals.find("Player1")).line;
 	ASSERT_EQ(line.notes.size(), 1u);
 	EXPECT_EQ(std::string(line.syllable(0)), "ol\xc3\xa9 ");
 }

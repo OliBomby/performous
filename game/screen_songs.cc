@@ -91,11 +91,11 @@ struct ScreenSongs::Controls final: browser::Controls {
 	bool has_preview() const noexcept override { return bool(screen.m_previewSong); }
 	library::Chart& preview_chart() override {
 		if (!screen.m_previewSong) throw std::logic_error("No active song preview");
-		return screen.m_previewSong->chart;
+		return *screen.m_previewSong;
 	}
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
-		song->loadNotes();
+		loadSong(*song, library::LoadPass::Notes);
 	}
 	void replace_media(SongPtr song) override {
 		screen.m_songbg.reset();
@@ -143,7 +143,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 		return {static_cast<std::size_t>(songs.currentId()), songs.size(), virtH(),
 			bool(screen.m_songbg), bool(screen.m_video), songs.typeNum(), songs.sortNum()};
 	}
-	library::Chart const& chart() const override { return screen.m_songs.current().chart; }
+	library::Chart const& chart() const override { return screen.m_songs.current(); }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
 	double video_delay() const override { return config["audio/video_delay"].f(); }
 	void prepare_video(double time) override {

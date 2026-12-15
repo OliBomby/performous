@@ -3,7 +3,7 @@
 //! entries, including during replacement of a song after a library rescan.
 mod prefixes;
 use cxx::SharedPtr;
-use ffi::{Chart, Record, Song, Text};
+use ffi::{Chart, Record, Text};
 pub use prefixes::{Prefixes, prefixes};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -18,9 +18,6 @@ pub mod ffi {
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
-        include!("song_fwd.hh");
-        #[namespace = ""]
-        type Song = crate::playlist::ffi::Song;
     }
     struct Keys {
         artist: String,
@@ -43,7 +40,7 @@ pub mod ffi {
         artist: String,
         title: String,
         broken: bool,
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
     }
     struct Alphabet {
         lower: [u8; 256],
@@ -60,7 +57,7 @@ pub mod ffi {
         fn new_catalog() -> Box<Catalog>;
         fn records(self: &Catalog) -> &[Record];
         fn saved_songs(self: &Catalog) -> Vec<SavedSong>;
-        fn set_broken(self: &mut Catalog, song: &SharedPtr<Song>, broken: bool);
+        fn set_broken(self: &mut Catalog, song: &SharedPtr<Chart>, broken: bool);
         fn find(self: &Catalog, id: u32) -> &[Record];
         fn restore(self: &mut Catalog, rows: &[SavedSong], text: &Text) -> Result<()>;
         fn add(
@@ -76,10 +73,10 @@ pub mod ffi {
         fn link(
             self: &mut Catalog,
             chart: &Chart,
-            song: SharedPtr<Song>,
+            song: SharedPtr<Chart>,
             text: &Text,
         ) -> Result<bool>;
-        fn identify(self: &Catalog, song: &SharedPtr<Song>) -> Result<u32>;
+        fn identify(self: &Catalog, song: &SharedPtr<Chart>) -> Result<u32>;
     }
 }
 
@@ -184,7 +181,7 @@ impl Catalog {
     pub fn link(
         &mut self,
         chart: &Chart,
-        song: SharedPtr<Song>,
+        song: SharedPtr<Chart>,
         text: &Text,
     ) -> Result<bool, String> {
         let id = match self.matching_id(chart, |key, value| text.equal(key, value))? {
@@ -240,7 +237,7 @@ impl Catalog {
         Ok(id)
     }
 
-    pub fn attach(&mut self, id: u32, song: SharedPtr<Song>) -> bool {
+    pub fn attach(&mut self, id: u32, song: SharedPtr<Chart>) -> bool {
         let Some(&index) = self.by_id.get(&id) else {
             return false;
         };
@@ -256,7 +253,7 @@ impl Catalog {
 
     /// Replaced songs can still be active on the singing screen. A change
     /// on that old object must not affect a newer load of the same chart.
-    pub fn set_broken(&mut self, song: &SharedPtr<Song>, broken: bool) {
+    pub fn set_broken(&mut self, song: &SharedPtr<Chart>, broken: bool) {
         let address = song.as_ptr() as usize;
         for &(_, id) in self.linked.range((address, 0)..=(address, u32::MAX)) {
             self.records[self.by_id[&id]].broken = broken;
@@ -278,7 +275,7 @@ impl Catalog {
             .collect()
     }
 
-    pub fn identify(&self, song: &SharedPtr<Song>) -> Result<u32, &'static str> {
+    pub fn identify(&self, song: &SharedPtr<Chart>) -> Result<u32, &'static str> {
         let address = song.as_ptr() as usize;
         self.linked
             .range((address, 0)..=(address, u32::MAX))

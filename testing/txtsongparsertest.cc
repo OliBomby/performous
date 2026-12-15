@@ -1,6 +1,6 @@
 #include "common.hh"
 
-#include "game/song.hh"
+#include "chartfixture.hh"
 
 #include <cmath>
 #include <fstream>
@@ -48,8 +48,8 @@ namespace {
         fs::create_directories(dir);
         std::ofstream(dir / mp3Name, std::ios::binary) << "fake audio data";
 
-        Song song;
-        song.setSource(dir, dir / "song.txt");
+        auto song = library::empty_chart(std::rand());
+        setSource(song, dir, dir / "song.txt");
         return song;
     }
 }
@@ -58,15 +58,15 @@ namespace {
 TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) {
     Song song = makeSongWithAudio("Weezer - Holiday.m4a");
 
-    song.parseChart(charts::Format::Txt, TXT_CONTENT);
-    ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
-    EXPECT_EQ("Holiday", std::string(song.chart.info.title));
-    EXPECT_EQ("Weezer", std::string(song.chart.info.artist));
+    parseChart(song, charts::Format::Txt, TXT_CONTENT);
+    ASSERT_EQ(library::LoadStatus::Header, song.status);
+    EXPECT_EQ("Holiday", std::string(song.info.title));
+    EXPECT_EQ("Weezer", std::string(song.info.artist));
 
-    song.parseChart(charts::Format::Txt, TXT_CONTENT);
-    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
+    parseChart(song, charts::Format::Txt, TXT_CONTENT);
+    ASSERT_EQ(library::LoadStatus::Full, song.status);
 
-    auto const& notes = song.getVocalTrack(TrackName::VOCAL_LEAD).line.notes;
+    auto const& notes = song.vocals.at_index(song.vocals.resolve("Vocals")).line.notes;
     ASSERT_FALSE(notes.empty());
     // GAP:14150 means the first note should begin at ~14.15s, not 0s (which is what it would be if
     // the recovered gap were lost between the two passes).
@@ -74,34 +74,34 @@ TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) 
 }
 
 TEST(UnitTest_TxtSongParser, missing_audio_file_flags_parser_error) {
-    Song song;
-    song.setSource(fs::temp_directory_path(), fs::temp_directory_path() / "song.txt"); // music file below is never created on disk
+    auto song = library::empty_chart(std::rand());
+    setSource(song, fs::temp_directory_path(), fs::temp_directory_path() / "song.txt"); // music file below is never created on disk
 
-    song.parseChart(charts::Format::Txt, TXT_CONTENT);
+    parseChart(song, charts::Format::Txt, TXT_CONTENT);
 
-    EXPECT_EQ(library::LoadStatus::ParserError, song.chart.status);
+    EXPECT_EQ(library::LoadStatus::ParserError, song.status);
 }
 
 TEST(UnitTest_TxtSongParser, duet_singers_are_merged_into_together_track) {
     Song song = makeSongWithAudio("Prisoner.mp3");
 
-    song.parseChart(charts::Format::Txt, DUET_TXT_CONTENT);
-    song.parseChart(charts::Format::Txt, DUET_TXT_CONTENT);
-    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
+    parseChart(song, charts::Format::Txt, DUET_TXT_CONTENT);
+    parseChart(song, charts::Format::Txt, DUET_TXT_CONTENT);
+    ASSERT_EQ(library::LoadStatus::Full, song.status);
 
-    ASSERT_TRUE(song.hasDuet());
-    auto const& duet = song.getVocalTrack(TrackName::DUET_BOTH);
+    ASSERT_TRUE(song.vocals.tracks.size() > 1);
+    auto const& duet = song.vocals.at_index(song.vocals.resolve("Both singers"));
     // Notes from both P1 and P2 blocks should have been merged into the combined track.
     EXPECT_GE(duet.line.notes.size(), 4u);
 }
 
 TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_take) {
     auto song = makeSongWithAudio("Weezer - Holiday.m4a");
-    song.parseChart(charts::Format::Txt, TXT_CONTENT);
+    parseChart(song, charts::Format::Txt, TXT_CONTENT);
     for (unsigned take = 0; take < 3; ++take) {
-        song.parseChart(charts::Format::Txt, TXT_CONTENT);
-        ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
-        auto& track = song.getVocalTrack(TrackName::VOCAL_LEAD);
+        parseChart(song, charts::Format::Txt, TXT_CONTENT);
+        ASSERT_EQ(library::LoadStatus::Full, song.status);
+        auto& track = song.vocals.at_index(song.vocals.resolve("Vocals"));
         ASSERT_FALSE(track.line.notes.empty());
         EXPECT_EQ(std::string(track.line.syllable(0)), "Let's ");
         track.highlights.reset_power(track.line.notes.size());
@@ -110,8 +110,8 @@ TEST(UnitTest_TxtSongParser, replay_rebuilds_lyrics_without_stars_from_previous_
         track.highlights.apply({&light, 1}, {0.0f, 0.0f, 1.0f, 1.0f});
         ASSERT_EQ(track.highlights.notes.front().stars.size(), 1u);
 
-        song.dropNotes();
-        ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
+        song.drop_notes();
+        ASSERT_EQ(library::LoadStatus::Header, song.status);
         EXPECT_TRUE(track.line.notes.empty());
         EXPECT_TRUE(track.line.text.empty());
         EXPECT_TRUE(track.highlights.notes.empty());

@@ -5,7 +5,7 @@
 #include "layout_singer.hh"
 #include <unordered_map>
 
-class Song;
+#include "song_fwd.hh"
 namespace devices { struct Session; }
 class Texture;
 class Database;

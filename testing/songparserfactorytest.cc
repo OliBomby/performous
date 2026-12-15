@@ -2,7 +2,7 @@
 
 #include "game/assets.hh"
 #include "game/configuration.hh"
-#include "game/song.hh"
+#include "chartfixture.hh"
 
 #include <fstream>
 
@@ -69,26 +69,26 @@ namespace {
 
     Song makeSong(std::string const& filename, std::string const& content) {
         auto path = writeTempSongFile(filename, content);
-        Song song;
-        song.setSource(path.parent_path(), path);
+        auto song = library::empty_chart(std::rand());
+        setSource(song, path.parent_path(), path);
         return song;
     }
 }
 
 TEST(UnitTest_SongParserFactory, detects_txt) {
     Song song = makeSong("holiday.txt", TXT_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Txt, song.chart.format);
+    EXPECT_EQ(charts::Format::Txt, song.format);
     EXPECT_EQ(charts::Format::Txt, source.format);
     EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_ini) {
     Song song = makeSong("song.ini", INI_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Ini, song.chart.format);
+    EXPECT_EQ(charts::Format::Ini, song.format);
     EXPECT_EQ(charts::Format::Ini, source.format);
     EXPECT_FALSE(source.bytes.empty());
 }
@@ -100,27 +100,27 @@ TEST(UnitTest_SongParserFactory, detects_ini) {
 // comment line, with real content both before and after it, to pin that down on every platform.
 TEST(UnitTest_SongParserFactory, detects_ini_with_song_header_not_at_start_or_end_of_file) {
     Song song = makeSong("song.ini", "; exported by some editor\n" + INI_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Ini, song.chart.format);
+    EXPECT_EQ(charts::Format::Ini, song.format);
     EXPECT_EQ(charts::Format::Ini, source.format);
     EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_sm) {
     Song song = makeSong("test.sm", SM_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Sm, song.chart.format);
+    EXPECT_EQ(charts::Format::Sm, song.format);
     EXPECT_EQ(charts::Format::Sm, source.format);
     EXPECT_FALSE(source.bytes.empty());
 }
 
 TEST(UnitTest_SongParserFactory, detects_xml) {
     Song song = makeSong("notes.xml", XML_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Xml, song.chart.format);
+    EXPECT_EQ(charts::Format::Xml, song.format);
     EXPECT_EQ(charts::Format::Xml, source.format);
     EXPECT_FALSE(source.bytes.empty());
 }
@@ -129,83 +129,83 @@ TEST(UnitTest_SongParserFactory, detects_xml) {
 // or every SM song in the wild would silently get mis-parsed as TXT.
 TEST(UnitTest_SongParserFactory, prefers_sm_over_txt_for_ambiguous_content) {
     Song song = makeSong("ambiguous.sm", SM_CONTENT);
-    auto source = song.readChart();
+    auto source = readChart(song);
 
-    EXPECT_EQ(charts::Format::Sm, song.chart.format);
+    EXPECT_EQ(charts::Format::Sm, song.format);
     EXPECT_EQ(charts::Format::Sm, source.format);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_content_too_small) {
     Song song = makeSong("tiny.txt", "#T:x\n");
-    EXPECT_THROW(song.readChart(), SongParserException);
+    EXPECT_THROW(readChart(song), SongParserException);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_unrecognized_content) {
     Song song = makeSong("garbage.txt", "This is just some plain prose, not a song file at all.\n");
-    EXPECT_THROW(song.readChart(), SongParserException);
+    EXPECT_THROW(readChart(song), SongParserException);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_missing_file) {
-    Song song;
-    song.setSource(fs::temp_directory_path(), fs::temp_directory_path() / "does-not-exist.txt");
-    EXPECT_THROW(song.readChart(), SongParserException);
+    auto song = library::empty_chart(std::rand());
+    setSource(song, fs::temp_directory_path(), fs::temp_directory_path() / "does-not-exist.txt");
+    EXPECT_THROW(readChart(song), SongParserException);
 }
 
 // Verify the full path from format detection to populated header fields.
 TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     Song song = makeSong("song.ini", INI_CONTENT);
-    song.parseChart();
+    loadSong(song, library::LoadPass::Parse, false);
 
-    EXPECT_EQ("Pinball Wizard", std::string(song.chart.info.title));
-    EXPECT_EQ("The Who", std::string(song.chart.info.artist));
-    EXPECT_EQ("Classic Rock", std::string(song.chart.info.genre));
-    EXPECT_EQ("video-example.webm", assets::path(song.chart.video).filename().string());
+    EXPECT_EQ("Pinball Wizard", std::string(song.info.title));
+    EXPECT_EQ("The Who", std::string(song.info.artist));
+    EXPECT_EQ("Classic Rock", std::string(song.info.genre));
+    EXPECT_EQ("video-example.webm", assets::path(song.video).filename().string());
 }
 
 TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) {
     auto song = makeSong("short.txt", "#T:x\n");
     auto check = [](Song& song, unsigned line, char const* message) {
         try {
-            song.parseChart();
+            loadSong(song, library::LoadPass::Parse, false);
             FAIL() << "Invalid source accepted";
         } catch (SongParserException const& e) {
-            EXPECT_EQ(e.file(), song.filename());
+            EXPECT_EQ(e.file(), songFilename(song));
             EXPECT_EQ(e.line(), line);
             EXPECT_STREQ(e.what(), message);
-            EXPECT_EQ(std::string(song.chart.warnings), message);
+            EXPECT_EQ(std::string(song.warnings), message);
         }
     };
     check(song, 1, "Does not look like a song file (wrong size)");
     auto missing = makeSong("absent.txt", TXT_CONTENT);
-    fs::remove(missing.filename());
+    fs::remove(songFilename(missing));
     check(missing, 0, "Could not open song file");
 }
 
 TEST(UnitTest_SongParserFactory, missing_reload_keeps_a_playable_chart_intact) {
     auto song = makeSong("cached.txt", TXT_CONTENT);
-    song.chart.info.title = "Old title";
-    song.chart.warnings = "old warning";
-    song.chart.status = library::LoadStatus::Full;
-    auto random = song.chart.random_index;
-    ASSERT_TRUE(fs::remove(song.filename()));
-    EXPECT_NO_THROW(song.loadNotes(false));
-    EXPECT_NO_THROW(song.reload());
-    EXPECT_THROW(song.reload(false), SongParserException);
-    EXPECT_EQ(song.chart.status, library::LoadStatus::Full);
-    EXPECT_EQ(song.chart.random_index, random);
-    EXPECT_EQ(std::string(song.chart.info.title), "Old title");
-    EXPECT_EQ(std::string(song.chart.warnings), "old warning");
+    song.info.title = "Old title";
+    song.warnings = "old warning";
+    song.status = library::LoadStatus::Full;
+    auto random = song.random_index;
+    ASSERT_TRUE(fs::remove(songFilename(song)));
+    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Notes, false));
+    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Reload));
+    EXPECT_THROW(loadSong(song, library::LoadPass::Reload, false), SongParserException);
+    EXPECT_EQ(song.status, library::LoadStatus::Full);
+    EXPECT_EQ(song.random_index, random);
+    EXPECT_EQ(std::string(song.info.title), "Old title");
+    EXPECT_EQ(std::string(song.warnings), "old warning");
 }
 
 TEST(UnitTest_SongParserFactory, ignored_note_error_still_reaches_the_stage_warning) {
     auto song = makeSong("unavailable.txt", TXT_CONTENT);
-    song.chart.status = library::LoadStatus::Header;
-    ASSERT_TRUE(fs::remove(song.filename()));
-    EXPECT_NO_THROW(song.loadNotes());
-    ASSERT_FALSE(song.chart.warnings.empty());
-    auto warning = std::string(song.chart.warnings);
-    EXPECT_THROW(song.loadNotes(false), SongParserException);
-    EXPECT_EQ(std::string(song.chart.warnings), warning + "\n" + warning);
+    song.status = library::LoadStatus::Header;
+    ASSERT_TRUE(fs::remove(songFilename(song)));
+    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Notes));
+    ASSERT_FALSE(song.warnings.empty());
+    auto warning = std::string(song.warnings);
+    EXPECT_THROW(loadSong(song, library::LoadPass::Notes, false), SongParserException);
+    EXPECT_EQ(std::string(song.warnings), warning + "\n" + warning);
 }
 
 namespace {
@@ -223,16 +223,16 @@ namespace {
 
 TEST_F(SongReload, successful_reload_replaces_header_and_notes) {
     auto song = makeSong("updated.txt", TXT_CONTENT);
-    std::ofstream(song.folder() / "Weezer - Holiday.m4a").put('x');
-    song.chart.info.title = "Old title";
-    song.chart.warnings = "old warning";
-    auto file = song.filename();
-    ASSERT_NO_THROW(song.reload(false));
-    EXPECT_EQ(song.filename(), file);
-    EXPECT_EQ(std::string(song.chart.info.title), "Holiday");
-    EXPECT_EQ(song.chart.status, library::LoadStatus::Full);
-    EXPECT_TRUE(song.chart.warnings.empty());
-    ASSERT_FALSE(song.chart.vocals.tracks.empty());
-    EXPECT_FALSE(song.chart.vocals.tracks[0].line.notes.empty());
-    EXPECT_FALSE(song.chart.keys.by_title.empty());
+    std::ofstream(songFolder(song) / "Weezer - Holiday.m4a").put('x');
+    song.info.title = "Old title";
+    song.warnings = "old warning";
+    auto file = songFilename(song);
+    ASSERT_NO_THROW(loadSong(song, library::LoadPass::Reload, false));
+    EXPECT_EQ(songFilename(song), file);
+    EXPECT_EQ(std::string(song.info.title), "Holiday");
+    EXPECT_EQ(song.status, library::LoadStatus::Full);
+    EXPECT_TRUE(song.warnings.empty());
+    ASSERT_FALSE(song.vocals.tracks.empty());
+    EXPECT_FALSE(song.vocals.tracks[0].line.notes.empty());
+    EXPECT_FALSE(song.keys.by_title.empty());
 }

@@ -56,7 +56,7 @@ bool Database::submit(SongPtr const& s, profiles::ScoreEntry& entry) {
 		if (!players.selected_id().found)
 			SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(players.current_name()));
 		else
-			SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
+			SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->info.artist, s->info.title);
 		scores->advance();
 		return reachedHiscore(s);
 	}
@@ -73,7 +73,7 @@ bool Database::reachedHiscore(SongPtr const& s) const {
 	if (!s || scores->rows().empty()) return false;
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->info.artist, s->info.title);
 		return false;
 	}
 	try {
@@ -95,7 +95,7 @@ unsigned Database::getHiscore(SongPtr const& s) const {
 		auto const songid = m_songs.getSongId(s);
 		return m_book->top(songid, level());
 	} catch (const std::exception& e) {
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->chart.info.artist, s->chart.info.title, e.what());
+		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}, error={}", s->info.artist, s->info.title, e.what());
 		throw;
 	}
 }

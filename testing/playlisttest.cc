@@ -4,7 +4,7 @@
 
 namespace {
 	void fill(PlayList& list, unsigned count) {  // PlayList holds a mutex, so it can't be returned by value
-		for (unsigned i = 0; i < count; ++i) list.addSong(std::make_shared<Song>());
+		for (unsigned i = 0; i < count; ++i) list.addSong(std::make_shared<Song>(library::empty_chart(std::rand())));
 	}
 }
 
@@ -60,7 +60,7 @@ TEST(PlayList, PopupMovesRemovesAndPlaysFromTheLiveQueue) {
 	auto viewer = playlist::list();
 	auto rebuild = [&] {
 		rust::Vec<rust::String> rows;
-		for (auto const& song: *queue.snapshot()) rows.emplace_back(song->chart.info.title);
+		for (auto const& song: *queue.snapshot()) rows.emplace_back(song->info.title);
 		rows.emplace_back("More");
 		viewer->rebuild(std::move(rows));
 	};

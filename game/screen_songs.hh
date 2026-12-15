@@ -12,7 +12,7 @@
 
 namespace devices { struct Session; }
 class Database;
-class Song;
+#include "song_fwd.hh"
 class Texture;
 class ThemeSongs;
 

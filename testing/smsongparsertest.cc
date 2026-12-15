@@ -1,6 +1,6 @@
 #include "common.hh"
 
-#include "game/song.hh"
+#include "chartfixture.hh"
 
 #include <algorithm>
 
@@ -82,8 +82,8 @@ namespace {
 
     // guessFiles() (run as part of every parse pass) needs a real directory to scan.
     Song makeSong() {
-        Song song;
-        song.setSource(fs::temp_directory_path());
+        auto song = library::empty_chart(std::rand());
+        setSource(song, fs::temp_directory_path());
         return song;
     }
 }
@@ -91,17 +91,17 @@ namespace {
 TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
     Song song = makeSong();
 
-    song.parseChart(charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
-    ASSERT_EQ(library::LoadStatus::Header, song.chart.status);
-    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
-    EXPECT_EQ("Unknown artist", std::string(song.chart.info.artist));
+    parseChart(song, charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
+    ASSERT_EQ(library::LoadStatus::Header, song.status);
+    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.info.title));
+    EXPECT_EQ("Unknown artist", std::string(song.info.artist));
 
-    song.parseChart(charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
-    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
+    parseChart(song, charts::Format::Sm, SM_CONTENT_SINGLE_BPM);
+    ASSERT_EQ(library::LoadStatus::Full, song.status);
 
-    auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
-    ASSERT_LT(index, song.chart.dance.tracks.size());
-    auto const& notes = song.chart.dance.tracks[index].arrows;
+    auto const index = song.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.dance.tracks.size());
+    auto const& notes = song.dance.tracks[index].arrows;
 
     // Two measures of real step data with a handful of taps each; just confirm real notes came through.
     EXPECT_GE(notes.size(), 10u);
@@ -115,13 +115,13 @@ TEST(UnitTest_SmSongParser, two_pass_load_parses_real_notes) {
 TEST(UnitTest_SmSongParser, multi_bpm_file_parses_without_error_and_orders_notes) {
     Song song = makeSong();
 
-    song.parseChart(charts::Format::Sm, SM_CONTENT_MULTI_BPM);
-    song.parseChart(charts::Format::Sm, SM_CONTENT_MULTI_BPM);
-    ASSERT_EQ(library::LoadStatus::Full, song.chart.status);
+    parseChart(song, charts::Format::Sm, SM_CONTENT_MULTI_BPM);
+    parseChart(song, charts::Format::Sm, SM_CONTENT_MULTI_BPM);
+    ASSERT_EQ(library::LoadStatus::Full, song.status);
 
-    auto const index = song.chart.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
-    ASSERT_LT(index, song.chart.dance.tracks.size());
-    auto const& notes = song.chart.dance.tracks[index].arrows;
+    auto const index = song.dance.find_steps("dance-single", static_cast<unsigned>(DanceDifficulty::CHALLENGE));
+    ASSERT_LT(index, song.dance.tracks.size());
+    auto const& notes = song.dance.tracks[index].arrows;
     ASSERT_FALSE(notes.empty());
     EXPECT_TRUE(std::is_sorted(notes.begin(), notes.end(), [](charts::Arrow const& a, charts::Arrow const& b) { return a.begin < b.begin; }));
 
@@ -140,6 +140,6 @@ TEST(UnitTest_SmSongParser, empty_value_continued_on_next_line) {
     content.insert(pos + 7, "\n");
     Song song = makeSong();
 
-    song.parseChart(charts::Format::Sm, content);
-    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.chart.info.title));
+    parseChart(song, charts::Format::Sm, content);
+    EXPECT_EQ("Charlie bit me - auto tuned", std::string(song.info.title));
 }

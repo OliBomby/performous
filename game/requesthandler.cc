@@ -9,7 +9,7 @@
 
 namespace {
 	remote::Song snapshot(Song const& song, double duration = 0.0) {
-		return remote::snapshot(song.chart.info, song.chart.status == library::LoadStatus::ParserError, duration);
+		return remote::snapshot(song.info, song.status == library::LoadStatus::ParserError, duration);
 	}
 }
 
@@ -47,7 +47,7 @@ rust::Vec<remote::Song> WebServer::playlist() const {
 	items.reserve(queue->size());
 	for (auto const& song: *queue) {
 		auto lock = m_songs.lockBrowser();
-		items.push_back(snapshot(*song, song->getDurationSeconds()));
+		items.push_back(snapshot(*song, song->duration_seconds()));
 	}
 	return items;
 }
@@ -61,9 +61,9 @@ remote::Added WebServer::add(remote::Song const& wanted) const {
 	m_songs.setFilter("");
 	for (std::size_t i = 0; i < m_songs.size(); ++i) {
 		auto const& song = m_songs[i];
-		if (!wanted.matches(song->chart.info)) continue;
-		if (song->chart.status == library::LoadStatus::ParserError) return remote::Added::Broken;
-		SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->chart.info.artist, song->chart.info.title);
+		if (!wanted.matches(song->info)) continue;
+		if (song->status == library::LoadStatus::ParserError) return remote::Added::Broken;
+		SpdLogger::debug(LogSystem::WEBSERVER, "Adding {} - {} to the playlist.", song->info.artist, song->info.title);
 		m_game.getCurrentPlayList().addSong(song);
 		return remote::Added::Queued;
 	}

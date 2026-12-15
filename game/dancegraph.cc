@@ -24,14 +24,14 @@ namespace {
 /// Constructor
 DanceGraph::DanceGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev):
   InstrumentGraph(game, audio, song, std::move(dev)),
-  m_session(dance::session(song.chart.dance)),
+  m_session(dance::session(song.dance)),
   m_beat(findFile("dancebeat.svg")),
   m_arrows(findFile("arrows.svg")),
   m_arrows_cursor(findFile("arrows_cursor.svg")),
   m_arrows_hold(findFile("arrows_hold.svg")),
   m_mine(findFile("mine.svg"))
 {
-	m_tracks->add_dance(song.chart.dance);
+	m_tracks->add_dance(song.dance);
 	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();
 	setupJoinMenu();
@@ -46,7 +46,7 @@ void DanceGraph::finalizeTrackChange() {
 }
 
 bool DanceGraph::selectLevel(int level) {
-	auto const& dance = m_song.chart.dance;
+	auto const& dance = m_song.dance;
 	auto index = dance.find_steps(m_tracks->current(), static_cast<unsigned>(level));
 	if (index == dance.tracks.size()) return false;
 	m_session->select_steps(m_tracks->current(), static_cast<unsigned>(level), dance::ordered_steps(dance.tracks[index]));
@@ -82,7 +82,7 @@ void DanceGraph::saveReport() {
 	recording::Options options{};
 	options.instrument = recording::Instrument::Dance;
 	options.settings.missPenalty = config["game/instrument_miss_penalty"].b();
-	writeReport(m_session->report(), m_song.filename(), options);
+	writeReport(m_session->report(), songFilename(m_song), options);
 }
 
 void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
@@ -123,7 +123,7 @@ struct DanceGraph::Painter final: dance::TrackPainter {
 };
 
 void DanceGraph::draw(double time) {
-	auto const& beats = m_song.chart.timeline.beats;
+	auto const& beats = m_song.timeline.beats;
 	auto area = m_session->prepare_track(time, m_layout, {beats.data(), beats.size()}, *m_overlay, virtH());
 	auto& window = m_game.getWindow();
 	ViewTrans view(window, area.center, 0.0f, 0.75f);

@@ -17,7 +17,7 @@ ScreenPlayers::ScreenPlayers(Game& game, devices::Session& audio, Database& data
   Screen(game), m_audio(audio), m_database(database) {}
 
 void ScreenPlayers::enter() {
-	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database);
+	m_layout_singer = std::make_unique<LayoutSinger>(m_song->vocals.at_index(0u), m_database);
 	theme = std::make_unique<ThemeSongs>();
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
 	fadeMusic(m_audio);

@@ -15,7 +15,7 @@
 #include <shared_mutex>
 
 class Game;
-class Song;
+#include "song_fwd.hh"
 class Database;
 
 /// songs class for songs screen

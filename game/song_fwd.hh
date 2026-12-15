@@ -1,3 +1,4 @@
 #pragma once
 
-class Song;
+namespace library { struct Chart; }
+using Song = library::Chart;

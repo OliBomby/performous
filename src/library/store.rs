@@ -3,7 +3,7 @@
 //! Store calls, and its browser lock while using a published song's metadata.
 use super::{
     Entry, Event,
-    ffi::{Cache, Cached, Header, Live, Song},
+    ffi::{Cache, Cached, Chart, Header, Live},
     save_cache,
 };
 use crate::{assets::ffi::Name, settings::ffi::Field};
@@ -163,7 +163,7 @@ impl Store {
         self.songs.clear();
         self.changed = true;
     }
-    pub fn publish(&mut self, song: SharedPtr<Song>) {
+    pub fn publish(&mut self, song: SharedPtr<Chart>) {
         if !song.is_null() {
             self.songs.push(Live { song });
             self.changed = true;
@@ -272,5 +272,25 @@ mod reload_tests {
         assert!(!state.done());
         assert!(!state.take_notice());
         assert!(!state.begin(&[], &[]).accepted());
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    #[test]
+    fn published_charts_keep_identity_and_survive_a_rescan() {
+        let mut store = Store::default();
+        let chart = SharedPtr::new(crate::library::empty_chart(42));
+        store.publish(chart.clone());
+        store.publish(chart);
+        let rows = store.read_changes();
+        store.clear();
+        assert_eq!(rows.len(), 2);
+        assert!(std::ptr::eq(
+            rows[0].song.as_ref().unwrap(),
+            rows[1].song.as_ref().unwrap()
+        ));
+        assert_eq!(rows[0].song.random_index, 42);
     }
 }

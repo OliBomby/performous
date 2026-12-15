@@ -36,9 +36,9 @@ public:
 
 	Texture& get(Song const& song) {
 		using browser::CoverArt;
-		switch (browser::cover_art(song.chart)) {
-			case CoverArt::Cover: return load(song.chart.cover);
-			case CoverArt::Background: return load(song.chart.background);
+		switch (browser::cover_art(song)) {
+			case CoverArt::Cover: return load(song.cover);
+			case CoverArt::Background: return load(song.background);
 			case CoverArt::Dance: return *m_dance;
 			case CoverArt::Band: return *m_band;
 			case CoverArt::Instrument: return *m_instrument;

@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-class Song;
+#include "song_fwd.hh"
 
 /// handles drawing of notes and waves
 class GuitarGraph: public InstrumentGraph {
