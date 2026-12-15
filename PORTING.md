@@ -3299,3 +3299,37 @@ in that run. Native Windows hardware still needs a playback check.
   three focused Rust tests passed. A controller chart mixed two players
   at 0.125 and 0.375 into the expected sample of 0.25 after the original
   frame state was released.
+
+### Desktop screens and live scores
+
+* `d26b610b` puts shader programs under the SDL system so they drop
+  before the graphics context. Three shader tests passed. All 59 frames
+  in the stereo mode comparison matched the original.
+* `e4a8adf3` draws a full texture through the same Rust quad code used
+  for cropped images. All 38 browser frames and navigation states matched.
+  `44b8ac20` shares RGB row alignment between JPEG decoding and readback.
+  The three Rust checks and the queued artwork test passed.
+* `a6bf6842` unifies the practice, audio device and song folder screens.
+  Four checks passed and the device and folder replays each matched all
+  12 frames. Practice loaded music and artwork and exited normally. This
+  is the current Windows 11 x64 package. Its 725 files matched the staging
+  directory. Under Wine, 13 focused tests passed and the packaged game
+  entered singing with a local song and exited normally.
+* `c5a4370f` moves player selection into the same Rust screen enum.
+  `03d633f9` owns the live database, singers and final results in one
+  Rust store. It saves when the session ends and protects the original
+  on a failed restore. All three database tests passed. Both revisions
+  matched 55 player entry frames and the resulting XML records with
+  timestamps excluded, including an accented name and tied scores.
+* `0e111ceb` preserves the intro menu, warning and notice timer across
+  graphics reloads. Two checks passed, 59 intro frames matched and all
+  four settings files were byte identical.
+* `4dba68ab` pairs the playlist with its artwork in Rust. Camera failure,
+  recovery and release order passed the desktop test. The replay matched
+  all 59 frames and saved settings.
+* `13013e80` moves song selection, keyboard input, preview changes and
+  drawing into the Rust panel. One ICU matcher is retained by the song
+  screen and its error state resets for each query. Six browser tests
+  passed. Unicode typing, filtering and backspace matched all 38 frames
+  and states. The generated 1274×720 AVI had 75 consecutive preview
+  frames and 150 consecutive singing frames at 25 fps on Linux.

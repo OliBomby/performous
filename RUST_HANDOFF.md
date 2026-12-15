@@ -466,6 +466,15 @@ The most recent completed changes are as follows.
 * `bfbc892a` passes disjoint borrows to the Rust stage for mixing and
   vocal scoring. End each borrow before another screen callback.
 
+* `d26b610b`, `e4a8adf3` and `44b8ac20` move GL program ownership,
+  full texture placement and RGB row layout into Rust.
+* `a6bf6842`, `c5a4370f`, `0e111ceb`, `4dba68ab` and `13013e80`
+  give the Rust panel enum all screens except singing. Graphics reloads
+  retain the intro state and practice audio. The browser updates the
+  preview before borrowing the visible rows for drawing.
+* `03d633f9` keeps results and profiles together until the live score
+  store saves on drop. Preserve the sticky error after a failed restore.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
@@ -479,7 +488,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `21125daae`. All 725 files matched staging. Under Wine, 15 focused
+from `a6bf68420`. All 725 files matched staging. Under Wine, 13 focused
 tests passed and the game reached singing and exited normally. The
 `5cd2a665` build with the `35311a38` link fix also reached gameplay with
 a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux
