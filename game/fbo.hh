@@ -4,36 +4,34 @@
 #include "graphic/window.hh"
 
 /// Frame Buffer Object class
-class FBO {
+class FBO final: public display::Framebuffer {
   public:
 	FBO(const FBO&) = delete;
 	const FBO& operator=(const FBO&) = delete;
 	/// Generate the FBO and attach a fresh texture to it
-	FBO(Window& window, display::Extent size) {
+	FBO(Window& owner, display::Extent size): window(owner) {
 		// Create FBO
 		if (glIsFramebuffer(m_fbo) != GL_TRUE) glGenFramebuffers(1, &m_fbo);
-		resize(window, size);
+		resize(size);
 	}
 	/// Handle clean-up
-	~FBO() {
+	~FBO() override {
 		if (glIsFramebuffer(m_fbo))
 			glDeleteFramebuffers(1, &m_fbo);
 	}
 	/// Returns a reference to the attached texture
-	OpenGLTexture& getTexture() {
+	OpenGLTexture& color() override {
 		return m_texture;
 	}
 	/// Bind the FBO into use
-	void bind() {
+	void bind() const noexcept override {
 		glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
 	}
 	/// Unbind any FBO
 	static void unbind() {
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	}
-	display::Extent extent() const noexcept { return m_size; }
-	void resize(Window& window, display::Extent size) {
-		m_size = size;
+	void resize(display::Extent size) override {
 		auto width = static_cast<GLsizei>(size.width);
 		auto height = static_cast<GLsizei>(size.height);
 		{
@@ -53,7 +51,7 @@ class FBO {
 		unbind();
 	}
   private:
-	display::Extent m_size{};
+	Window& window;
 	GLuint m_fbo {0};
 	OpenGLTexture m_texture;
 	OpenGLTexture m_depth;

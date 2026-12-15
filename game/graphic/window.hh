@@ -8,7 +8,6 @@
 #include <memory>
 
 namespace desktop { enum class Layer: std::uint8_t; }
-class FBO;
 class Game;
 
 /// handles the window
@@ -51,7 +50,7 @@ class Window {
 	friend struct TextRenderer;
 	void view(bool split);
 	void applyView(display::Viewports const& views, bool split, GLuint program);
-	void updateStereo(float separation);
+	void updateStereo(display::StereoParams const& stereo);
 
 	struct Backend;
 	struct Painter;
@@ -60,8 +59,7 @@ class Window {
 	static GLuint m_vao;
 	static GLuint m_vbo;
 	display::Transforms m_transforms = display::transforms();
-	std::unique_ptr<FBO> m_fbo;
-
 	rust::Box<desktop_sdl::System> m_system;
+	display::StereoBuffer m_buffer{};
 	shaders::Handles m_handles{};
 };

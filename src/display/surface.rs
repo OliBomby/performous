@@ -256,7 +256,11 @@ impl crate::sdl::System {
         let canvas = drawable(nw, nh);
         log(Level::Info, dimensions((width, height), (nw, nh), canvas));
         super::render::set_canvas(canvas);
-        surface.resize_buffer(canvas.stereo_buffer())?;
+        let buffer = surface.buffer();
+        if let Some(resource) = buffer.resource.as_mut() {
+            buffer.size = canvas.stereo_buffer();
+            resource.resize(buffer.size)?;
+        }
         Ok(())
     }
 }

@@ -2,6 +2,9 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
+
+class OpenGLTexture;
 
 namespace images { struct Screenshot; }
 namespace settings { struct Item; struct Registry; }
@@ -14,6 +17,14 @@ namespace display {
 	struct Viewports;
 	struct Eye;
 	struct Transforms;
+	struct StereoBuffer;
+	struct StereoParams;
+	struct Framebuffer {
+		virtual ~Framebuffer() = default;
+		virtual void bind() const noexcept = 0;
+		virtual void resize(Extent size) = 0;
+		virtual OpenGLTexture& color() = 0;
+	};
 
 	// One draw on the GL thread. The adapter holds the active texture
 	// binding until both eyes have been drawn or drawing unwinds.
@@ -23,14 +34,17 @@ namespace display {
 		virtual void sync_layers(bool colorOnly) noexcept = 0;
 		virtual void release_texture() noexcept = 0;
 		virtual void notice(rust::Str message) = 0;
-		virtual void setup(bool stereo) = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
+		virtual bool viewport_array() const noexcept = 0;
+		virtual void setup(StereoParams const& params, bool composite) = 0;
 		virtual void direct(bool split) = 0;
 		virtual void draw_screen() = 0;
 		virtual void draw_banners(desktop::Layer layer) = 0;
-		virtual Extent bind_buffer(Extent size) = 0;
+		virtual StereoBuffer& buffer() noexcept = 0;
+		virtual StereoBuffer make_buffer(Extent size) = 0;
 		virtual void render_buffer(Extent eye) = 0;
 		virtual void unbind_buffer() noexcept = 0;
-		virtual Extent composite() = 0;
+		virtual void composite(StereoParams const& params) = 0;
 		virtual void draw_eye(Eye const&) = 0;
 	};
 
@@ -49,6 +63,6 @@ namespace display {
 		virtual void initialize_view(Viewports const&, std::uint32_t program) const = 0;
 		virtual rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const = 0;
 		virtual void read_rgb(images::Screenshot& frame) const noexcept = 0;
-		virtual void resize_buffer(Extent size) const = 0;
+		virtual StereoBuffer& buffer() noexcept = 0;
 	};
 }

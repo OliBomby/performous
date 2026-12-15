@@ -88,9 +88,7 @@ struct Window::Backend final: display::Surface {
 		auto size = frame.size();
 		glReadPixels(0, 0, size.width, size.height, GL_RGB, GL_UNSIGNED_BYTE, frame.pixels().data());
 	}
-	void resize_buffer(display::Extent size) const override {
-		if (owner.m_fbo) owner.m_fbo->resize(owner, size);
-	}
+	display::StereoBuffer& buffer() noexcept override { return owner.m_buffer; }
 };
 
 void Window::start() {
@@ -105,7 +103,7 @@ void Window::start() {
 Window::~Window() {
 	// Window::start may have failed before OpenGL became available.
 	if (!m_system->ready() || !m_vao) return;
-	m_fbo.reset();  // Release framebuffer objects while the context is current.
+	m_buffer.resource.reset();  // Release framebuffer objects while the context is current.
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_UNIFORM_BUFFER, 0);
 	glBindVertexArray(0);
@@ -127,9 +125,8 @@ void Window::blank() {
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void Window::updateStereo(float sepFactor) {
+void Window::updateStereo(display::StereoParams const& stereo) {
 	try {
-		auto stereo = display::stereo_params(sepFactor);
 		glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().stereo, sizeof(stereo), &stereo);
 	} catch(...) {}  // Not fatal if 3d shader is missing
 }
@@ -170,23 +167,22 @@ struct Window::Painter final: display::RenderTarget {
 
 	void notice(rust::Str message) override { game.banners().notice_text(message); }
 
-	void setup(bool stereo) override {
+	settings::Registry const& settings() const noexcept override { return *config.live; }
+	bool viewport_array() const noexcept override { return Backend(window).viewport_array(); }
+	void setup(display::StereoParams const& params, bool composite) override {
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		window.updateStereo(stereo ? display::configured_separation(*config.live) : 0.0f);
+		window.updateStereo(params);
 		glerror.check("setup");
+		if (composite) glerror.check("FBO");
 	}
 
 	void direct(bool split) override { window.view(split); }
 	void draw_screen() override { game.getCurrentScreen()->draw(); }
 	void draw_banners(desktop::Layer layer) override { game.banners().draw(TextRenderer{}, window, layer); }
 
-	display::Extent bind_buffer(display::Extent size) override {
-		glerror.check("FBO");
-		if (!window.m_fbo) {
-			window.m_fbo = std::make_unique<FBO>(window, size);
-		}
-		window.m_fbo->bind();
-		return window.m_fbo->extent();
+	display::StereoBuffer& buffer() noexcept override { return window.m_buffer; }
+	display::StereoBuffer make_buffer(display::Extent size) override {
+		return {std::make_unique<FBO>(window, size), size};
 	}
 
 	void render_buffer(display::Extent eye) override {
@@ -198,15 +194,13 @@ struct Window::Painter final: display::RenderTarget {
 
 	void unbind_buffer() noexcept override { FBO::unbind(); }
 
-	display::Extent composite() override {
+	void composite(display::StereoParams const& params) override {
 		glerror.check("Render to FBO");
-		auto& fbo = *window.m_fbo;
-		texture.emplace(game.getWindow(), fbo.getTexture());
+		texture.emplace(game.getWindow(), buffer().resource->color());
 		window.view(false);
 		glDisable(GL_BLEND);
-		window.updateStereo(0.0f);
+		window.updateStereo(params);
 		glerror.check("FBO->FB setup");
-		return fbo.extent();
 	}
 
 	void draw_eye(display::Eye const& eye) override {
@@ -214,7 +208,7 @@ struct Window::Painter final: display::RenderTarget {
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
 		}
-		window.m_fbo->getTexture().drawQuad(game.getWindow(), eye.quad);
+		buffer().resource->color().drawQuad(game.getWindow(), eye.quad);
 	}
 };
 
@@ -222,7 +216,7 @@ void Window::render(Game& game, desktop::Layer layer) {
 	glutil::GLErrorChecker glerror("Window::render");
 	Painter painter(*this, game, glerror);
 	try {
-		display::render_window(painter, layer, Backend(*this), m_system->fullscreen());
+		display::render_window(painter, layer, m_system->fullscreen());
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());
 	}

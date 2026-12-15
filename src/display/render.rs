@@ -65,14 +65,15 @@ fn draw_scene(mut target: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<(
     target.draw_banners(layer)
 }
 
-pub fn render(
+pub fn render_window(
     target: Pin<&mut RenderTarget>,
     layer: SceneLayer,
-    requested: bool,
-    supported: bool,
-    mode: u32,
     fullscreen: bool,
-) -> Result<(), cxx::Exception> {
+) -> Result<(), Box<dyn std::error::Error>> {
+    let settings = target.settings();
+    let requested = settings.read("graphic/stereo3d", Item::flag)?;
+    let mode = u32::from(settings.read("graphic/stereo3dtype", Item::count)?);
+    let supported = requested && target.viewport_array();
     thread_local! {
         static WARNED: Cell<bool> = const { Cell::new(false) };
     }
@@ -94,12 +95,30 @@ pub fn render(
             .as_mut()
             .notice("Your GPU does not support Stereo3D mode")?;
     }
-    target.as_mut().setup(pass.enabled)?;
+    let separation = if pass.enabled {
+        let percent = target
+            .settings()
+            .read("graphic/stereo3dseparation", Item::decimal)?;
+        super::separation(true, percent)
+    } else {
+        0.
+    };
+    target
+        .as_mut()
+        .setup(&super::stereo_params(separation), pass.composite)?;
     if !pass.composite {
         target.as_mut().direct(pass.enabled)?;
-        return draw_scene(target, layer);
+        return Ok(draw_scene(target, layer)?);
     }
-    let mut eye = target.as_mut().bind_buffer(canvas().stereo_buffer())?;
+    // Publish only a fully allocated pair of color and depth textures.
+    // The slot belongs to the window and survives nested loading frames.
+    if target.as_mut().buffer().resource.is_null() {
+        let buffer = target.as_mut().make_buffer(canvas().stereo_buffer())?;
+        *target.as_mut().buffer() = buffer;
+    }
+    let buffer = target.as_mut().buffer();
+    buffer.resource.bind();
+    let mut eye = buffer.size;
     frame.binding = Binding::Framebuffer;
     eye.height *= 0.5;
     target.as_mut().render_buffer(eye)?;
@@ -108,7 +127,8 @@ pub fn render(
     frame.binding = Binding::Texture;
     // A nested loading draw may have resized the canvas. Read its current
     // extent from the framebuffer again before positioning the two eyes.
-    let size = target.as_mut().composite()?;
+    target.as_mut().composite(&super::stereo_params(0.))?;
+    let size = target.as_mut().buffer().size;
     for right in [false, true] {
         let eye = composite_eye(mode, right, size);
         let mut color = Scope::push(target.as_mut(), Layer::Color, &eye.matrix);
@@ -137,7 +157,7 @@ pub fn shader_stereo(flag: &mut Item, surface: &Surface) -> Result<bool, String>
     check_stereo(flag, || surface.viewport_array())
 }
 
-pub fn configured_separation(settings: &Registry) -> Result<f32, String> {
+fn configured_separation(settings: &Registry) -> Result<f32, String> {
     let enabled = settings.read("graphic/stereo3d", Item::flag)?;
     let value = settings.read("graphic/stereo3dseparation", Item::decimal)?;
     Ok(super::separation(enabled, value))
@@ -145,27 +165,6 @@ pub fn configured_separation(settings: &Registry) -> Result<f32, String> {
 
 pub fn configured_background(settings: &Registry) -> Result<Matrix, String> {
     Ok(super::background(configured_separation(settings)?))
-}
-
-pub fn render_window(
-    target: Pin<&mut RenderTarget>,
-    layer: SceneLayer,
-    surface: &Surface,
-    fullscreen: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let requested = surface.settings().read("graphic/stereo3d", Item::flag)?;
-    let mode = surface
-        .settings()
-        .read("graphic/stereo3dtype", Item::count)?;
-    render(
-        target,
-        layer,
-        requested,
-        requested && surface.viewport_array(),
-        u32::from(mode),
-        fullscreen,
-    )?;
-    Ok(())
 }
 
 #[test]

@@ -588,7 +588,14 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			++released;
 		}
 		void notice(rust::Str) override { steps.emplace_back("warn"); }
-		void setup(bool stereo) override { steps.emplace_back(stereo ? "stereo" : "mono"); }
+		rust::Box<settings::Registry> config = settings::registry();
+		bool supported = false;
+		settings::Registry const& settings() const noexcept override { return *config; }
+		bool viewport_array() const noexcept override { return supported; }
+		void setup(display::StereoParams const& params, bool) override {
+			if (params.separation != 0.f) EXPECT_FLOAT_EQ(params.separation, 0.025f);
+			steps.emplace_back(params.separation != 0.f ? "stereo" : "mono");
+		}
 		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
 		void draw_screen() override {
 			steps.emplace_back("screen");
@@ -597,10 +604,19 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		void draw_banners(desktop::Layer layer) override {
 			steps.emplace_back(layer == desktop::Layer::Loading ? "loading" : "banners");
 		}
-		display::Extent bind_buffer(display::Extent) override {
-			EXPECT_FALSE(bound);
-			bound = true;
-			return display::Extent{800, 1200};
+		display::StereoBuffer slot{};
+		unsigned allocations = 0;
+		display::StereoBuffer& buffer() noexcept override { return slot; }
+		display::StereoBuffer make_buffer(display::Extent) override {
+			struct Frame final: display::Framebuffer {
+				bool& bound;
+				explicit Frame(bool& state): bound(state) {}
+				void bind() const noexcept override { EXPECT_FALSE(bound); bound = true; }
+				void resize(display::Extent) override { FAIL() << "Unexpected resize"; }
+				OpenGLTexture& color() override { throw std::logic_error("Unexpected GPU access"); }
+			};
+			++allocations;
+			return {std::make_unique<Frame>(bound), {800, 1200}};
 		}
 		void unbind_buffer() noexcept override {
 			EXPECT_TRUE(bound);
@@ -613,10 +629,10 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			EXPECT_FLOAT_EQ(eye.height, 600.f);
 			steps.emplace_back("buffer");
 		}
-		display::Extent composite() override {
+		void composite(display::StereoParams const& params) override {
+			EXPECT_FLOAT_EQ(params.separation, 0.f);
 			EXPECT_FALSE(bound);
 			steps.emplace_back("composite");
-			return {800, 1200};
 		}
 		void draw_eye(display::Eye const& eye) override {
 			EXPECT_EQ(stack.colors.size(), 1u);
@@ -625,13 +641,26 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			if (fail && eye.additive) throw std::runtime_error("Right eye upload failed");
 		}
 	} target;
-	display::render(target, desktop::Layer::Screen, false, false, 0, false);
-	display::render(target, desktop::Layer::Screen, true, false, 0, false);
-	display::render(target, desktop::Layer::Screen, true, false, 0, false);
-	display::render(target, desktop::Layer::Screen, true, true, 2, true);
-	display::render(target, desktop::Layer::Screen, true, true, 1, false);
-	display::render(target, desktop::Layer::Loading, false, false, 0, false);
-	display::render(target, desktop::Layer::Loading, true, true, 1, false);
+	auto& stereo = *target.config->setting("graphic/stereo3d");
+	auto& type = *target.config->setting("graphic/stereo3dtype");
+	auto& separation = *target.config->setting("graphic/stereo3dseparation");
+	stereo = settings::blank_item("bool");
+	type = settings::blank_item("uint");
+	separation = settings::blank_item("float");
+	separation.value.current.decimal = 25.f;
+	auto render = [&](desktop::Layer layer, bool enabled, bool supported, std::uint16_t mode, bool full) {
+		stereo.set_flag(enabled);
+		type.set_count(mode);
+		target.supported = supported;
+		display::render_window(target, layer, full);
+	};
+	render(desktop::Layer::Screen, false, false, 0, false);
+	render(desktop::Layer::Screen, true, false, 0, false);
+	render(desktop::Layer::Screen, true, false, 0, false);
+	render(desktop::Layer::Screen, true, true, 2, true);
+	render(desktop::Layer::Screen, true, true, 1, false);
+	render(desktop::Layer::Loading, false, false, 0, false);
+	render(desktop::Layer::Loading, true, true, 1, false);
 	EXPECT_THAT(target.steps, ElementsAre(
 		"mono", "direct", "screen", "banners",
 		"warn", "mono", "direct", "screen", "banners",
@@ -640,19 +669,20 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		"stereo", "buffer", "screen", "banners", "composite", "left", "right",
 		"mono", "direct", "loading",
 		"stereo", "buffer", "loading", "composite", "left", "right"));
+	EXPECT_EQ(target.allocations, 1u);
 	auto released = target.released;
 	target.failBuffer = true;
-	EXPECT_THROW(display::render(target, desktop::Layer::Screen, true, true, 1, false), rust::Error);
+	EXPECT_THROW(render(desktop::Layer::Screen, true, true, 1, false), rust::Error);
 	EXPECT_FALSE(target.bound);
 	EXPECT_EQ(target.released, released);
 	EXPECT_TRUE(target.stack.projections.empty());
 	target.failBuffer = false;
 	target.fail = true;
-	EXPECT_THROW(display::render(target, desktop::Layer::Screen, true, true, 1, false), rust::Error);
+	EXPECT_THROW(render(desktop::Layer::Screen, true, true, 1, false), rust::Error);
 	EXPECT_EQ(target.released, released + 1);
 	EXPECT_TRUE(target.stack.colors.empty());
 	EXPECT_TRUE(target.stack.projections.empty());
-	display::render(target, desktop::Layer::Screen, false, false, 0, false);
+	render(desktop::Layer::Screen, false, false, 0, false);
 	EXPECT_EQ(target.steps.back(), "banners");
 }
 
