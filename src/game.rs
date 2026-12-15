@@ -86,14 +86,6 @@ pub mod ffi {
     }
     #[repr(u8)]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum LoadStep {
-        Samples,
-        Screens,
-        Enter,
-        Complete,
-    }
-    #[repr(u8)]
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum ScreenKind {
         Intro,
         Songs,
@@ -118,7 +110,7 @@ pub mod ffi {
         fn library_progress(self: &FrameHost) -> &Progress;
         fn loaded(self: Pin<&mut FrameHost>, count: usize);
         fn steady_ticks() -> i64;
-        fn loading(self: Pin<&mut FrameHost>, step: LoadStep, progress: f32);
+        fn loading(self: Pin<&mut FrameHost>, key: &str, progress: f32);
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
         fn make_screen(self: Pin<&mut FrameHost>, kind: ScreenKind) -> UniquePtr<Screen>;
         fn leave_screen(self: Pin<&mut FrameHost>, index: usize);

@@ -43,6 +43,11 @@
 #include <thread>
 #include <vector>
 
+#if 0 // Translation keys for the Rust startup sequence
+_("Loading audio samples...") _("Creating screens...")
+_("Entering main menu...") _("Loading complete!")
+#endif
+
 class DesktopHost final: public desktop::FrameHost {
 	// The Rust launcher owns one of these for the session. Declaration
 	// order keeps all resources used by screen destructors alive.
@@ -70,14 +75,8 @@ public:
 	explicit DesktopHost(std::string const& songlist):
 	  localization(startLocale()), songs(database, songlist), gm(startWindow()) {}
 
-	void loading(desktop::LoadStep step, float progress) noexcept override {
-		using desktop::LoadStep;
-		switch (step) {
-			case LoadStep::Samples: gm.loading(_("Loading audio samples..."), progress); break;
-			case LoadStep::Screens: gm.loading(_("Creating screens..."), progress); break;
-			case LoadStep::Enter: gm.loading(_("Entering main menu..."), progress); break;
-			case LoadStep::Complete: gm.loading(_("Loading complete!"), progress); break;
-		}
+	void loading(rust::Str key, float progress) noexcept override {
+		gm.loading(_(std::string(key)), progress);
 	}
 
 	void load_sample(rust::Str name, rust::Str file) noexcept override {
@@ -279,17 +278,10 @@ public:
 		std::cout << std::string(devices::discover_report(portaudio::apis())) << std::string(usage) << std::flush;
 	}
 
-	void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {
-		auto& list = stringList(config[std::string(name)]);
-		list.text.clear();
-		list.text.reserve(values.size());
-		for (auto const& value: values) list.append({value.bytes.data(), value.bytes.size()});
-	}
+	settings::Control& list(rust::Str name) noexcept override { return stringList(config[name]); }
+	settings::Item& setting(rust::Str name) override { return config[name]; }
 
 	std::unique_ptr<cli::TestWindow> joystick_test() override {
-		config["graphic/fullscreen"].set_flag(false);
-		config["graphic/window_width"].set_integer(640);
-		config["graphic/window_height"].set_integer(360);
 		return std::make_unique<JoystickWindow>();
 	}
 	std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept override {

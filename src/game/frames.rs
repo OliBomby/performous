@@ -1,6 +1,6 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
-use super::ffi::{FrameHost, LoadStep, ScreenKind};
+use super::ffi::{FrameHost, ScreenKind};
 use crate::library::Progress;
 use crate::profiler::ffi::Profile;
 use std::pin::Pin;
@@ -146,11 +146,11 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
         ffi::{Level, System},
     };
     let mut host = owner.pin_mut();
-    host.as_mut().loading(LoadStep::Samples, 0.5);
+    host.as_mut().loading("Loading audio samples...", 0.5);
     for sample in super::samples() {
         host.as_mut().load_sample(&sample.name, &sample.filename);
     }
-    host.as_mut().loading(LoadStep::Screens, 0.7);
+    host.as_mut().loading("Creating screens...", 0.7);
     for (kind, name) in SCREENS {
         let view = host.as_mut().make_screen(kind);
         host.as_mut()
@@ -161,9 +161,9 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
         .runtime()
         .activate("Intro")
         .expect("registered intro screen");
-    host.as_mut().loading(LoadStep::Enter, 0.8);
+    host.as_mut().loading("Entering main menu...", 0.8);
     update_screen(host.as_mut());
-    host.as_mut().loading(LoadStep::Complete, 1.);
+    host.as_mut().loading("Loading complete!", 1.);
     host.as_mut().ready();
     let start = super::ffi::steady_ticks();
     logging::record(

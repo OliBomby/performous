@@ -37,6 +37,11 @@ pub mod ffi {
         value: i16,
     }
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
+        #[namespace = "settings"]
+        type Control = crate::settings::ffi::Control;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type JoyEvent = crate::input::ffi::JoyEvent;
@@ -72,7 +77,8 @@ pub mod ffi {
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
         fn audio_help(self: Pin<&mut Application>, usage: &str);
-        fn override_list(self: Pin<&mut Application>, name: &str, values: &[Argument]);
+        fn list(self: Pin<&mut Application>, name: &str) -> &mut Control;
+        fn setting(self: Pin<&mut Application>, name: &str) -> Result<&mut Item>;
         type TestWindow;
         fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
         fn poll(self: Pin<&mut TestWindow>) -> Result<TestEvent>;

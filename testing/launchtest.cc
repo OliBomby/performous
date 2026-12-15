@@ -34,8 +34,8 @@ namespace {
 			preview->set_count(70);
 		}
 		~TestDesktop() override { calls.emplace_back("drop"); }
-		void loading(desktop::LoadStep step, float progress) noexcept override {
-			calls.emplace_back("step " + std::to_string(static_cast<unsigned>(step)) + " " + std::to_string(int(progress * 100)));
+		void loading(rust::Str key, float progress) noexcept override {
+			calls.emplace_back(std::string(key) + " " + std::to_string(int(progress * 100)));
 		}
 		void load_sample(rust::Str name, rust::Str file) noexcept override {
 			if (++count == 1 || count == 12) calls.emplace_back(std::string(name) + " " + std::string(file));
@@ -133,6 +133,7 @@ namespace {
 	public:
 		std::vector<std::string> calls;
 		bool audioAvailable = true;
+		rust::Box<settings::Registry> config = settings::registry();
 		void print(bool error, Bytes bytes) noexcept override {
 			calls.emplace_back((error ? "error " : "out ") + std::string(bytes.begin(), bytes.end()));
 		}
@@ -141,13 +142,35 @@ namespace {
 			return audioAvailable;
 		}
 		cli::Features features() const noexcept override { return {true, false, false}; }
-		void configure() noexcept override { calls.emplace_back("read"); }
+		void configure() noexcept override {
+			calls.emplace_back("read");
+			for (auto key: {"paths/songs", "audio/devices"}) {
+				auto& item = *config->setting(key);
+				item = settings::blank_item("string_list");
+				item.value.text.push_back({});
+			}
+			auto& fullscreen = *config->setting("graphic/fullscreen");
+			fullscreen = settings::blank_item("bool");
+			fullscreen.set_flag(true);
+			for (auto key: {"graphic/window_width", "graphic/window_height"})
+				*config->setting(key) = settings::blank_item("int");
+		}
 		void audio_help(rust::Str) noexcept override { calls.emplace_back("devices"); }
-		void override_list(rust::Str name, rust::Slice<cli::Argument const> values) noexcept override {
+		settings::Item& setting(rust::Str name) override { return *config->setting(name); }
+		settings::Control& list(rust::Str name) noexcept override {
 			calls.emplace_back(std::string(name));
-			for (auto const& arg: values) calls.emplace_back(arg.bytes.begin(), arg.bytes.end());
+			return setting(name).value;
+		}
+		std::vector<std::string> values(rust::Str name) {
+			std::vector<std::string> result;
+			for (auto const& field: setting(name).value.text)
+				result.emplace_back(field.bytes.begin(), field.bytes.end());
+			return result;
 		}
 		std::unique_ptr<cli::TestWindow> joystick_test() override {
+			EXPECT_FALSE(config->setting("graphic/fullscreen")->b());
+			EXPECT_EQ(config->setting("graphic/window_width")->value.current.integer, 640);
+			EXPECT_EQ(config->setting("graphic/window_height")->value.current.integer, 360);
 			calls.emplace_back("test");
 			return std::make_unique<TestWindow>(calls);
 		}
@@ -187,14 +210,18 @@ TEST(Launch, DesktopVersionUsesTheHostBuildBeforeOpeningAnyDevices) {
 TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
-	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out",
-		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
+	EXPECT_THAT(app.values("paths/songs"), ElementsAre("a", "b"));
+	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
+	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "audio/devices", "game out",
+		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create 2", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"step 2 80", "enter 0", "step 3 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "wait", "controllers",
+		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "wait", "controllers",
 		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
 		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "wait", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
-	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",
+	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
+	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
+	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));
 }
 

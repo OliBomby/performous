@@ -86,7 +86,12 @@ pub(super) fn launch(
         ("audio/devices", options.devices),
     ] {
         if !list.is_empty() {
-            app.as_mut().override_list(name, &list);
+            let fields = &mut app.as_mut().list(name).text;
+            fields.clear();
+            fields.extend(
+                list.into_iter()
+                    .map(|arg| crate::settings::ffi::Field { bytes: arg.bytes }),
+            );
         }
     }
     if options.jstest {

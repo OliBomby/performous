@@ -16,7 +16,6 @@ namespace desktop {
 	struct PlatformInput;
 	struct ScreenInput;
 	enum class ScreenKind: std::uint8_t;
-	enum class LoadStep: std::uint8_t;
 
 	inline std::int64_t steady_ticks() noexcept {
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
@@ -26,7 +25,7 @@ namespace desktop {
 	// remaining operations for this frame, including input processing.
 	struct FrameHost {
 		virtual ~FrameHost() = default;
-		virtual void loading(LoadStep step, float progress) noexcept = 0;
+		virtual void loading(rust::Str key, float progress) noexcept = 0;
 		virtual void load_sample(rust::Str name, rust::Str file) noexcept = 0;
 		virtual std::unique_ptr<Screen> make_screen(ScreenKind) noexcept = 0;
 		virtual void leave_screen(std::size_t index) noexcept = 0;
