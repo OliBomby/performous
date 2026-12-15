@@ -8,48 +8,46 @@ use super::{
 use std::io::{self, PipeReader, PipeWriter, Read};
 use std::thread::{self, JoinHandle};
 
-pub struct Capture {
-    writer: Option<PipeWriter>,
-    worker: Option<JoinHandle<u32>>,
-}
+pub struct StderrPipe(PipeWriter);
 
-pub fn capture() -> io::Result<Box<Capture>> {
-    let (reader, writer) = io::pipe()?;
-    let worker = thread::Builder::new()
-        .name("stderr".into())
-        .spawn(move || consume(reader))?;
-    Ok(Box::new(Capture {
-        writer: Some(writer),
-        worker: Some(worker),
-    }))
-}
-
-impl Capture {
-    /// Borrowed until connected. The desktop duplicates this endpoint into
-    /// the CRT's stderr slot before dropping our copy.
+impl StderrPipe {
+    /// Borrowed for the duration of installation. The CRT gets its own copy.
     pub fn endpoint(&self) -> usize {
         #[cfg(unix)]
         use std::os::fd::AsRawFd;
         #[cfg(windows)]
         use std::os::windows::io::AsRawHandle;
 
-        let Some(writer) = &self.writer else {
-            return usize::MAX;
-        };
         #[cfg(unix)]
-        return writer.as_raw_fd() as usize;
+        return self.0.as_raw_fd() as usize;
         #[cfg(windows)]
-        return writer.as_raw_handle() as usize;
+        return self.0.as_raw_handle() as usize;
     }
+}
 
-    pub fn connected(&mut self) {
-        self.writer = None;
-    }
+struct Capture<H> {
+    installed: Option<H>,
+    worker: Option<JoinHandle<u32>>,
+}
 
+fn capture<H>(install: impl FnOnce(&StderrPipe) -> Option<H>) -> io::Result<Capture<H>> {
+    let (reader, writer) = io::pipe()?;
+    let worker = thread::Builder::new()
+        .name("stderr".into())
+        .spawn(move || consume(reader))?;
+    let mut capture = Capture {
+        installed: None,
+        worker: Some(worker),
+    };
+    capture.installed = install(&StderrPipe(writer));
+    Ok(capture)
+}
+
+impl<H> Capture<H> {
     fn join(&mut self) -> u32 {
-        // Installation may have failed before the host called connected.
-        // Dropping the last writer is what releases the blocking read.
-        self.writer = None;
+        // Restoring the native descriptor closes the last writer. The worker
+        // must finish forwarding pending lines before logging shuts down.
+        self.installed = None;
         self.worker
             .take()
             .and_then(|worker| worker.join().ok())
@@ -57,9 +55,40 @@ impl Capture {
     }
 }
 
-impl Drop for Capture {
+impl<H> Drop for Capture<H> {
     fn drop(&mut self) {
         self.join();
+    }
+}
+
+type Sink = cxx::UniquePtr<super::ffi::NativeStderr>;
+
+pub struct DesktopLog {
+    _stderr: Option<Capture<Sink>>,
+}
+
+impl DesktopLog {
+    pub(super) fn new(mut sink: Sink) -> Box<Self> {
+        let mut log = Box::new(Self { _stderr: None });
+        if sink.is_null() {
+            return log;
+        }
+        match capture(|pipe| sink.pin_mut().install(pipe).then_some(sink)) {
+            Ok(capture) if capture.installed.is_some() => {
+                log._stderr = Some(capture);
+                record(
+                    System::STDERR,
+                    Level::Info,
+                    b"Standard error output redirected here.",
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                let message = format!("`pipe` returned an error: {error}");
+                record(System::STDERR, Level::Notice, message.as_bytes());
+            }
+        }
+        log
     }
 }
 
@@ -187,18 +216,28 @@ mod capture_tests {
 
     #[test]
     fn pipe_handles_more_than_a_buffer_and_joins_after_the_last_writer_closes() {
-        let mut capture = capture().unwrap();
-        let mut copy = capture.writer.as_ref().unwrap().try_clone().unwrap();
-        capture.connected();
+        let mut capture = capture(|pipe| Some(pipe.0.try_clone().unwrap())).unwrap();
+        let copy = capture.installed.as_mut().unwrap();
         copy.write_all(&vec![b'a'; 128 * 1024]).unwrap();
         copy.write_all(b"\nerror\n   detail\npartial").unwrap();
-        drop(copy);
         assert_eq!(capture.join(), 3);
     }
 
     #[test]
+    fn final_native_message_is_drained_before_joining() {
+        struct FlushOnDrop(PipeWriter);
+        impl Drop for FlushOnDrop {
+            fn drop(&mut self) {
+                self.0.write_all(b"closing\n").unwrap();
+            }
+        }
+        let mut capture = capture(|pipe| Some(FlushOnDrop(pipe.0.try_clone().unwrap()))).unwrap();
+        assert_eq!(capture.join(), 1);
+    }
+
+    #[test]
     fn failed_install_drops_the_unused_writer_before_joining() {
-        let mut capture = capture().unwrap();
+        let mut capture = capture(|_| None::<PipeWriter>).unwrap();
         assert_eq!(capture.join(), 0);
     }
 }

@@ -63,8 +63,8 @@ if(GTest_FOUND)
 	target_link_libraries(performous_test PRIVATE performous_core)
 	target_compile_definitions(performous_test PRIVATE REPLAY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/replays")
 
-	find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS iostreams locale)
-	target_link_libraries(performous_test PRIVATE Boost::boost Boost::iostreams Boost::locale)
+	find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS locale)
+	target_link_libraries(performous_test PRIVATE Boost::boost Boost::locale)
 
 	find_package(fmt 8.1 REQUIRED CONFIG)
 	target_link_libraries(performous_test PRIVATE fmt::fmt)

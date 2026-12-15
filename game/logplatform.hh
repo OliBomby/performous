@@ -8,6 +8,11 @@
 #endif
 
 namespace logging {
+	struct StderrPipe;
+	struct NativeStderr {
+		virtual ~NativeStderr() = default;
+		virtual bool install(StderrPipe const&) noexcept = 0;
+	};
 #ifdef _WIN32
 	// Configuration and database strings use the desktop narrow encoding.
 	inline rust::Vec<std::uint8_t> native_path(rust::Slice<std::uint8_t const> name) {

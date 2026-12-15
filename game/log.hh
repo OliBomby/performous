@@ -9,8 +9,6 @@
 using LogSystem = logging::System;
 using LogLevel = logging::Level;
 
-struct StderrGrabber;
-
 class SpdLogger {
   public:
 	SpdLogger(LogLevel consoleLevel = LogLevel::Info);
@@ -56,7 +54,6 @@ class SpdLogger {
 
   private:
 	static void vlog(LogSystem subsystem, LogLevel level, fmt::string_view format, fmt::format_args args);
-	static std::unique_ptr<StderrGrabber> grabber;
 	/// At exit(), when ~SpdLogger has not run: a library ended the program (Xlib does on an X error)
 	static void onExit();
 

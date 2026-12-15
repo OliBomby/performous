@@ -4,7 +4,7 @@ mod redirect;
 mod terminal;
 mod worker;
 pub use file::{LogFile, open_log};
-use redirect::{Capture, capture};
+use redirect::{DesktopLog, StderrPipe};
 pub use redirect::{Redirect, redirect};
 pub use worker::{active, fatal, finish, level, profile, record, start, stop, writing_file};
 
@@ -73,34 +73,67 @@ pub mod ffi {
         fn windows_console(error: bool, color: u16, line: &[u8], begin: usize, end: usize);
     }
 
+    // SAFETY: installation only duplicates the borrowed pipe handle. Dropping
+    // this unique owner restores the desktop stream and closes its duplicate.
+    unsafe extern "C++" {
+        type NativeStderr;
+        fn install(self: Pin<&mut NativeStderr>, pipe: &StderrPipe) -> bool;
+    }
+
     extern "Rust" {
-        fn start_desktop(package: &str, version: &str, date: &str, level: Level) -> Result<()>;
+        type StderrPipe;
+        fn endpoint(self: &StderrPipe) -> usize;
+        type DesktopLog;
+        fn start_desktop(
+            package: &str,
+            version: &str,
+            level: Level,
+            sink: UniquePtr<NativeStderr>,
+        ) -> Result<Box<DesktopLog>>;
+        fn end_desktop(log: Box<DesktopLog>, unexpected: bool);
         fn record(system: System, level: Level, message: &[u8]);
         fn toggle_profile(enabled: bool) -> Result<()>;
-        fn finish();
-
-        type Capture;
-        fn capture() -> Result<Box<Capture>>;
-        fn endpoint(self: &Capture) -> usize;
-        fn connected(self: &mut Capture);
     }
+}
+
+fn banner_time(clock: &[u8; 20]) -> String {
+    let text = String::from_utf8_lossy(&clock[..19]);
+    text.replace('-', "/").replace(' ', " @ ")
 }
 
 fn start_desktop(
     package: &str,
     version: &str,
-    date: &str,
     level: ffi::Level,
-) -> std::io::Result<()> {
+    sink: cxx::UniquePtr<ffi::NativeStderr>,
+) -> std::io::Result<Box<DesktopLog>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let mut clock = [0; 20];
+    ffi::local_clock(now.as_secs() as i64, &mut clock);
     let cache = crate::library::path(&crate::assets::locations().cache.bytes)?;
     start(
         cache.join("infolog.txt").as_os_str().as_encoded_bytes(),
         cache.join("profiler.txt").as_os_str().as_encoded_bytes(),
         package,
         version,
-        date,
+        &banner_time(&clock),
         level,
-    )
+    )?;
+    Ok(DesktopLog::new(sink))
+}
+
+fn end_desktop(log: Box<DesktopLog>, unexpected: bool) {
+    drop(log);
+    if unexpected {
+        record(
+            ffi::System::STDERR,
+            ffi::Level::Error,
+            b"A library ended Performous, see the messages above.",
+        );
+    }
+    finish();
 }
 
 fn toggle_profile(enabled: bool) -> std::io::Result<()> {
@@ -117,4 +150,15 @@ fn toggle_profile(enabled: bool) -> std::io::Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    #[test]
+    fn banner_uses_legacy_date_and_time() {
+        assert_eq!(
+            super::banner_time(b"2026-02-13 09:08:07\0"),
+            "2026/02/13 @ 09:08:07"
+        );
+    }
 }

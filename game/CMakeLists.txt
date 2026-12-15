@@ -106,8 +106,8 @@ if(MSVC)
 endif()
 # Libraries
 
-find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS iostreams locale)
-target_link_libraries(performous PRIVATE Boost::boost Boost::iostreams Boost::locale)
+find_package(Boost 1.70 CONFIG REQUIRED COMPONENTS locale)
+target_link_libraries(performous PRIVATE Boost::boost Boost::locale)
 
 find_package(ICU 65 REQUIRED uc data i18n io)
 target_link_libraries(performous PRIVATE ICU::uc ICU::data ICU::i18n ICU::io)

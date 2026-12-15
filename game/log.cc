@@ -4,11 +4,8 @@
 #include "assets.hh"
 #include "platform.hh"
 #include "performous-core/src/logging.rs.h"
-#include "util.hh"
 
-#include <boost/iostreams/device/file_descriptor.hpp>
-#include <boost/iostreams/stream.hpp>
-#include <chrono>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -27,10 +24,6 @@
 #endif
 
 #endif
-
-using IOStream = boost::iostreams::stream<boost::iostreams::file_descriptor_sink>;
-
-// Capture stderr spam from other libraries and log it properly
 
 namespace {
 	bool connectStderr(std::uintptr_t endpoint) {
@@ -53,53 +46,65 @@ namespace {
 		return dup2(static_cast<int>(endpoint), Platform::stderr_fd) >= 0;
 #endif
 	}
+
+	// Keep C++ diagnostics on the original console while native libraries
+	// write into the pipe. Only the CRT may replace its stderr descriptor.
+	class Console final: public logging::NativeStderr, private std::streambuf {
+		int saved = -1;
+		std::streambuf* previous = nullptr;
+
+		std::streamsize xsputn(char const* data, std::streamsize size) override {
+			std::streamsize done = 0;
+			while (done < size) {
+#if BOOST_OS_WINDOWS
+				DWORD count = 0;
+				auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(saved));
+				if (!WriteFile(handle, data + done, static_cast<DWORD>(size - done), &count, nullptr) || !count) break;
+#else
+				auto count = write(saved, data + done, static_cast<std::size_t>(size - done));
+				if (count < 0 && errno == EINTR) continue;
+				if (count <= 0) break;
+#endif
+				done += count;
+			}
+			return done;
+		}
+
+		int_type overflow(int_type value) override {
+			if (traits_type::eq_int_type(value, traits_type::eof())) return traits_type::not_eof(value);
+			char byte = traits_type::to_char_type(value);
+			return xsputn(&byte, 1) == 1 ? value : traits_type::eof();
+		}
+
+	public:
+		bool install(logging::StderrPipe const& pipe) noexcept override {
+			saved = dup(Platform::stderr_fd);
+			if (saved < 0 || !connectStderr(pipe.endpoint())) return false;
+			previous = std::cerr.rdbuf(this);
+			return true;
+		}
+		~Console() override {
+			if (previous) {
+				std::cerr.rdbuf(previous);
+				dup2(saved, Platform::stderr_fd);
+			}
+			if (saved >= 0) close(saved);
+		}
+	};
+
+	std::optional<rust::Box<logging::DesktopLog>> desktopLog;
+
+	void stopLogging(bool unexpected) {
+		auto log = std::move(*desktopLog);
+		desktopLog.reset();
+		logging::end_desktop(std::move(log), unexpected);
+	}
 }
 
-struct StderrGrabber {
-	IOStream stream;
-	std::streambuf* backup;
-	std::optional<rust::Box<logging::Capture>> logger;
-	int handle_fd = -1;
-	StderrGrabber(): backup(std::cerr.rdbuf()) {
-		if (Platform::stderr_fd < 0) return;
-		handle_fd = dup(Platform::stderr_fd);
-		if (handle_fd < 0) return;
-#if BOOST_OS_WINDOWS
-		stream.open(boost::iostreams::file_descriptor_sink(reinterpret_cast<HANDLE>(_get_osfhandle(handle_fd)), boost::iostreams::never_close_handle));
-#else
-		stream.open(boost::iostreams::file_descriptor_sink(handle_fd, boost::iostreams::never_close_handle));
-#endif
-		try {
-			logger.emplace(logging::capture());
-		} catch (rust::Error const& e) {
-			SpdLogger::notice(LogSystem::STDERR, "`pipe` returned an error: {}", e.what());
-			return;
-		}
-		if (!connectStderr((*logger)->endpoint())) {
-			logger.reset();
-			return;
-		}
-		(*logger)->connected();
-		std::cerr.rdbuf(stream.rdbuf());
-		SpdLogger::info(LogSystem::STDERR, "Standard error output redirected here.");
-	}
-	~StderrGrabber() {
-		if (handle_fd < 0) return;
-		if (logger) {
-			std::cerr.rdbuf(backup);
-			dup2(handle_fd, Platform::stderr_fd); // Closing the pipe releases the reader.
-		}
-		stream.close();
-		close(handle_fd);
-	}
-};
-
-std::unique_ptr<StderrGrabber> SpdLogger::grabber;
-
 SpdLogger::SpdLogger(LogLevel consoleLevel) {
-	auto time = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
-	logging::start_desktop(PACKAGE, VERSION, timeFormat(time, "%Y/%m/%d @ %H:%M:%S"), consoleLevel);
-	grabber = std::make_unique<StderrGrabber>();
+	std::unique_ptr<logging::NativeStderr> sink;
+	if (Platform::stderr_fd >= 0) sink = std::make_unique<Console>();
+	desktopLog.emplace(logging::start_desktop(PACKAGE, VERSION, consoleLevel, std::move(sink)));
 	std::atexit(onExit);
 }
 
@@ -108,17 +113,14 @@ void SpdLogger::toggleProfilerLogger() {
 }
 
 SpdLogger::~SpdLogger() {
-	grabber.reset();
-	logging::finish();
+	stopLogging(false);
 }
 
 void SpdLogger::onExit() {
-	if (!grabber) return;  // Normal end: ~SpdLogger has run
-	// A library called exit() while Performous runs, so other threads are still running too. Log what the
-	// library printed (the reason) and say what happened, then end without destroying the statics under them.
-	grabber.reset();  // Logs the rest of stderr
-	error(LogSystem::STDERR, "A library ended Performous, see the messages above.");
-	logging::finish();
+	if (!desktopLog) return;
+	// A library called exit() with other threads still running. Avoid
+	// destroying statics under them after flushing the final messages.
+	stopLogging(true);
 	std::_Exit(EXIT_FAILURE);
 }
 
