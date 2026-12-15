@@ -29,7 +29,6 @@ src/web.rs
 src/sing.rs
 src/textures.rs
 src/vocals.rs
-src/audio.rs
 src/devices.rs
 src/browser.rs
 src/library.rs

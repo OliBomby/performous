@@ -5,9 +5,21 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace devices { struct Panel; }
 namespace settings { struct Item; struct Labels; }
 
 namespace menus {
+	struct PracticeAccess;
+	struct Preferences;
+
+	struct PanelHost {
+		virtual ~PanelHost() = default;
+		virtual Preferences& options() noexcept = 0;
+		virtual devices::Panel& devices_panel() noexcept = 0;
+		virtual PracticeAccess practice_access() noexcept = 0;
+		virtual void rescan() = 0;
+	};
+
 	struct Preferences {
 		virtual ~Preferences() = default;
 		virtual settings::Item& item(rust::Str binding) = 0;

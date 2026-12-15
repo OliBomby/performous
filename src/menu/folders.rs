@@ -1,6 +1,6 @@
 //! Folder menu navigation. Paths in the directory are suitable for file
 //! access, while saved preferences use the platform's narrow spelling.
-use super::ffi::{Action, Caption, FolderLabels, NavButton, Preferences, State, Style};
+use super::ffi::{Action, Caption, NavButton, Preferences, State, Style};
 use crate::graph::{
     self,
     ffi::{AudioDevicesTheme, Painter, Window},
@@ -14,6 +14,16 @@ use crate::{
     },
 };
 use std::{io, pin::Pin};
+
+#[derive(Default)]
+struct FolderLabels {
+    hide: Caption,
+    show: Caption,
+    add: Caption,
+    remove: Caption,
+    parent: Caption,
+    child: String,
+}
 
 struct Location {
     root: Vec<u8>,
@@ -110,8 +120,24 @@ impl FolderPicker {
         &mut self,
         painter: &Painter,
         host: Pin<&mut Preferences>,
-        labels: FolderLabels,
     ) -> graph::AssetResult<()> {
+        let caption = |name, comment| -> Result<Caption, cxx::Exception> {
+            Ok(Caption {
+                name: painter.translate(name)?,
+                comment: painter.translate(comment)?,
+            })
+        };
+        let labels = FolderLabels {
+            hide: caption("Hide hidden folders", "Hide hidden folders")?,
+            show: caption("Show hidden folders", "Show hidden folders")?,
+            add: caption("Add this folder", "Add current folder to song folders")?,
+            remove: caption(
+                "Remove this folder",
+                "Remove current folder from song folders",
+            )?,
+            parent: caption("..", "Go to parent folder")?,
+            child: painter.translate("Open folder")?,
+        };
         let home = Location::new(&assets::locations().home.bytes)?;
         self.theme = Some(graph::audio_devices_theme(painter)?);
         self.labels = labels;

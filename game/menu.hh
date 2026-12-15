@@ -3,7 +3,13 @@
 #include "configuration.hh"
 #include "performous-core/src/menu.rs.h"
 
+#include <memory>
+
 class Game;
+class Songs;
+class Screen;
+
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, desktop::ScreenKind kind);
 
 namespace devices { struct Session; }
 struct MenuSettings final: menus::Preferences {

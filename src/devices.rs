@@ -57,11 +57,6 @@ pub mod ffi {
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
-        include!("performous-core/src/graph.rs.h");
-        #[namespace = "notegraph"]
-        type Painter = crate::graph::ffi::Painter;
-        #[namespace = ""]
-        type Window = crate::graph::ffi::Window;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -216,22 +211,6 @@ pub mod ffi {
         fn dispatch(self: &mut Assignment, panel: Pin<&mut Panel>, button: NavButton)
         -> Result<()>;
         fn key(self: &mut Assignment, panel: Pin<&mut Panel>, event: &ScreenInput) -> Result<()>;
-        type DeviceScreen;
-        fn device_screen(painter: &Painter) -> Result<Box<DeviceScreen>>;
-        fn open(
-            self: &mut DeviceScreen,
-            painter: &Painter,
-            panel: Pin<&mut Panel>,
-            discovery: &Discovery,
-            labels: &Labels,
-        ) -> Result<()>;
-        fn active(self: &mut DeviceScreen) -> &mut Assignment;
-        fn clear(self: &mut DeviceScreen);
-        fn paint(
-            self: &mut DeviceScreen,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-        ) -> Result<()>;
     }
 }
 

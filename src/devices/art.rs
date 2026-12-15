@@ -2,11 +2,11 @@
 //! text are rebuilt on every visit, before enumerating available devices.
 use super::{
     Assignment,
-    ffi::{Discovery, Labels, Painter, Panel, Window},
+    ffi::{Discovery, Labels, Panel},
 };
 use crate::graph::{
     self,
-    ffi::{AudioDevicesTheme, Texture},
+    ffi::{AudioDevicesTheme, Painter, Texture, Window},
 };
 use cxx::SharedPtr;
 use std::pin::Pin;

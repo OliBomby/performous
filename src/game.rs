@@ -102,8 +102,6 @@ pub mod ffi {
     // further callback. No callback retains a Rust borrow.
     unsafe extern "C++" {
         include!("framehost.hh");
-        #[namespace = "playback"]
-        type Output = crate::playback::Output;
         #[namespace = "library"]
         type Progress = crate::library::Progress;
         type FrameHost;
@@ -169,6 +167,7 @@ pub mod ffi {
             layer: Layer,
         ) -> Result<()>;
 
+        #[derive(ExternType)]
         type Desktop;
         fn desktop() -> Box<Desktop>;
         fn screen(self: &Desktop, index: usize) -> &UniquePtr<Screen>;
@@ -185,12 +184,6 @@ pub mod ffi {
             shortcut: u16,
             event: &mut ScreenInput,
         );
-        fn practice(
-            self: &mut Desktop,
-            router: &mut Router,
-            output: &Output,
-            event: &Action,
-        ) -> Result<()>;
     }
 }
 use ffi::*;
@@ -264,7 +257,7 @@ impl Desktop {
     pub fn practice(
         &mut self,
         router: &mut Router,
-        output: &Output,
+        output: &crate::playback::Output,
         event: &Action,
     ) -> Result<(), String> {
         use crate::menu::{ffi::Action as MenuAction, practice_action};

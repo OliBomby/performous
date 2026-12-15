@@ -20,9 +20,7 @@
 #include "screen_intro.hh"
 #include "screen_songs.hh"
 #include "screen_sing.hh"
-#include "screen_practice.hh"
-#include "screen_audiodevices.hh"
-#include "screen_paths.hh"
+#include "menu.hh"
 #include "screen_players.hh"
 #include "screen_playlist.hh"
 
@@ -90,9 +88,10 @@ public:
 			case Kind::Intro: return std::make_unique<ScreenIntro>(gm, audio);
 			case Kind::Songs: return std::make_unique<ScreenSongs>(gm, audio, songs, database);
 			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, *backgrounds);
-			case Kind::Practice: return std::make_unique<ScreenPractice>(gm, audio);
-			case Kind::AudioDevices: return std::make_unique<ScreenAudioDevices>(gm, audio);
-			case Kind::Paths: return std::make_unique<ScreenPaths>(gm, audio, songs);
+			case Kind::Practice:
+			case Kind::AudioDevices:
+			case Kind::Paths:
+				return makePanel(gm, songs, kind);
 			case Kind::Players: return std::make_unique<ScreenPlayers>(gm, audio, database);
 			case Kind::Playlist: return std::make_unique<ScreenPlaylist>(gm, audio, songs, *backgrounds);
 		}

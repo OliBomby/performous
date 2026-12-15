@@ -2,7 +2,8 @@
 //! A submenu is addressed by its path from the root, never by a pointer into
 //! the host's resizable vector of translated options.
 mod folders;
-use folders::{FolderPicker, folder_picker};
+mod screens;
+use screens::{PanelScreen, panel_screen};
 mod intro;
 mod paint;
 mod popup;
@@ -17,7 +18,16 @@ pub mod ffi {
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
+        #[namespace = "desktop"]
+        type Desktop = crate::game::Desktop;
+        #[namespace = "desktop"]
+        type ScreenKind = crate::game::ffi::ScreenKind;
         include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type Router = crate::input::Router;
+        #[namespace = "input"]
+        #[cxx_name = "Action"]
+        type Navigation = crate::input::ffi::Action;
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
         include!("performous-core/src/settings.rs.h");
@@ -32,6 +42,10 @@ pub mod ffi {
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
         type Session = crate::devices::Session;
+        #[namespace = "devices"]
+        type Panel = crate::devices::ffi::Panel;
+        #[namespace = "devices"]
+        type Discovery = crate::devices::ffi::Discovery;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
@@ -39,10 +53,23 @@ pub mod ffi {
         type Window = crate::graph::ffi::Window;
     }
 
-    // SAFETY: A binding addresses one live configuration item. Its
+    struct PracticeAccess<'a> {
+        desktop: &'a mut Desktop,
+        router: &'a mut Router,
+        audio: &'a Session,
+    }
+
+    // SAFETY: PanelHost lends the disjoint desktop, input and audio state
+    // only for a practice call. The other panels request fresh settings or
+    // device access for each operation. A binding addresses one live item. Its
     // mutable borrow ends before any operation that can reload settings.
     unsafe extern "C++" {
         include!("introhost.hh");
+        type PanelHost;
+        fn options(self: Pin<&mut PanelHost>) -> Pin<&mut Preferences>;
+        fn devices_panel(self: Pin<&mut PanelHost>) -> Pin<&mut Panel>;
+        fn practice_access(self: Pin<&mut PanelHost>) -> PracticeAccess<'_>;
+        fn rescan(self: Pin<&mut PanelHost>) -> Result<()>;
         type Preferences;
         fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
         fn labels(self: &Preferences) -> &Labels;
@@ -52,16 +79,6 @@ pub mod ffi {
         fn pause(self: Pin<&mut Preferences>) -> Result<()>;
         fn activate(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
         fn finish(self: Pin<&mut Preferences>) -> Result<()>;
-    }
-
-    #[derive(Default)]
-    struct FolderLabels {
-        hide: Caption,
-        show: Caption,
-        add: Caption,
-        remove: Caption,
-        parent: Caption,
-        child: String,
     }
 
     #[derive(Clone, Debug, Default)]
@@ -161,25 +178,33 @@ pub mod ffi {
 
     extern "Rust" {
         type Intro;
-        type FolderPicker;
-        fn folder_picker() -> Box<FolderPicker>;
-        fn open(
-            self: &mut FolderPicker,
+        type PanelScreen;
+        fn panel_screen(kind: ScreenKind, painter: &Painter) -> Result<Box<PanelScreen>>;
+        fn enter(
+            self: &mut PanelScreen,
+            host: Pin<&mut PanelHost>,
             painter: &Painter,
-            host: Pin<&mut Preferences>,
-            labels: FolderLabels,
+            discovery: &Discovery,
+            labels: &Labels,
+            reload: bool,
         ) -> Result<()>;
-        fn control(
-            self: &mut FolderPicker,
-            host: Pin<&mut Preferences>,
-            button: NavButton,
+        fn leave(self: &mut PanelScreen, host: Pin<&mut PanelHost>) -> Result<()>;
+        fn key(
+            self: &mut PanelScreen,
+            host: Pin<&mut PanelHost>,
+            event: &ScreenInput,
         ) -> Result<()>;
-        fn paint(
-            self: &mut FolderPicker,
+        fn navigate(
+            self: &mut PanelScreen,
+            host: Pin<&mut PanelHost>,
+            event: &Navigation,
+        ) -> Result<()>;
+        fn draw(
+            self: &mut PanelScreen,
             painter: &Painter,
             window: Pin<&mut Window>,
+            audio: &Session,
         ) -> Result<()>;
-        fn close(self: &mut FolderPicker);
         fn intro() -> Box<Intro>;
         fn open(self: &mut Intro, audio: &Session, painter: &Painter) -> Result<bool>;
         fn reload(self: &mut Intro, painter: &Painter) -> Result<()>;
