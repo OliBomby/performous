@@ -3520,3 +3520,44 @@ in that run. Native Windows hardware still needs a playback check.
   databases. `c0fb55fe` opens audio and controllers and holds them through
   view teardown. Three focused desktop checks and all 52 Linux duet frames
   matched, with unchanged menu and microphone state.
+* `3e28be06` sends instrument reports and screen selections straight to
+  the Rust desktop. The replay generator counts completed reports in Rust.
+  Three Rust menu and two desktop stage checks passed.
+* `3180db41` moves the input tester's controller lifetime and redraw order
+  to Rust. Two launch cases passed. The Linux tester opened at 640×360,
+  printed the A scancode and exited on Escape.
+* `010ab845` moves the device screen's restart, music and route lookup to
+  Rust. Four Rust and two desktop checks covered defaults and failure
+  handling. The reset and save sequence with PulseAudio matched the
+  previous config bytes and all 16 route and menu events.
+* `c3c2ebbd` replaces live C++ shared pointers to settings with per-item
+  Rust read/write locks. The menu and scanner retain a binding and take
+  a guard for each operation. Release the guard before shader reload,
+  audio restart, catalog changes or saving. Only standalone native test
+  fixtures use setup_item before binding. Fourteen Rust and eight desktop
+  checks passed. The PulseAudio comparison still matched. Over 100 menu
+  frames after warmup, the Linux reference and Rust medians were 10.086
+  and 10.088 ms. Both had a 10.094 ms 95th percentile.
+* `f36384b3` passes the audio session and language catalog into the Rust
+  saver. Three desktop checks passed. Changing Auto to ALSA, saving and
+  exiting wrote identical XML (backend 8), restarted twice and opened the
+  same six routes. There was one fewer repeated backend label during redraw.
+* `51d92dc4` allocates and attaches both stereo images in Rust. GL names
+  no longer hold a window reference. The render test failed the first
+  depth allocation and retried successfully. All four Linux loading images
+  matched C++ exactly with shader reset and resize on frames 3 and 4.
+* `607d0238` shares ICU casing between launch options, MIDI section
+  titles and scores. Six desktop cases passed. `8b935f7e` decodes
+  borrowed PortAudio names in Rust. Three device cases passed, including
+  names with a UTF-8 signature. Linux matched all 721 audio help bytes
+  and 15 audio log entries from the reference.
+* `3a6a8288` holds platform resources in the Rust launcher. The console
+  remains available through audio shutdown. Four startup checks and the
+  Linux audio help comparison passed.
+* `c33cc2f3` and `d2d9a653` apply queued screen transitions, preparation,
+  typed input and navigation within the Rust desktop. Only registration
+  needs exclusive access to the desktop. Requests during entry or exit
+  remain queued. All 52 duet frames and states matched the reference.
+  Sixteen focused Rust cases and two desktop cases passed, including
+  recovery from a missed draw. Reset and save with live keyboard input
+  matched the reference XML and 16 audio device and menu events.

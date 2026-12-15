@@ -538,6 +538,13 @@ The most recent completed changes are as follows.
   scanner before saving the database and releases artwork last. Keep the
   field drop order when changing the CXX session and library types.
 
+* The launcher owns the platform, logging and audio handles. Startup
+  registers the views once. Use shared desktop access for subsequent
+  transitions and event processing. `src/game/events.rs` tests input
+  ordering and `src/game/frames.rs` tests recovery. The settings registry
+  now owns the live values. Use a short-lived binding guard when updating
+  settings, and release it before actions that reload or save them.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
