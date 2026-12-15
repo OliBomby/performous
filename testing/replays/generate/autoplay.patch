@@ -214,7 +214,7 @@ diff --git a/game/main.cc b/game/main.cc
 +			songs.typeChange(Songs::SortChange::RESET);
 +			bool found = false;
 +			for (std::size_t i = 0; i < songs.size(); ++i) {
-+				if (songs[i]->path.string().find((*autoplaySpec())["song"].get<std::string>()) == std::string::npos) continue;
++				if (songs[i]->folder().string().find((*autoplaySpec())["song"].get<std::string>()) == std::string::npos) continue;
 +				auto& ss = dynamic_cast<ScreenSing&>(*gm.getScreen("Sing"));
 +				ss.setSong(songs[i]);
 +				gm.activateScreen("Sing");
