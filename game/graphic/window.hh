@@ -59,6 +59,7 @@ class Window {
 	friend class Transform;
 	friend class ViewTrans;
 	friend struct ColorTrans;
+	friend struct TextRenderer;
 	/// Setup everything for drawing a view.
 	/// @param num 0 = no stereo, 1 = left eye, 2 = right eye
 	void view(unsigned num);

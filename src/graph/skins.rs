@@ -3,7 +3,7 @@
 use super::{Text, ffi::*};
 use std::pin::Pin;
 
-pub(super) fn load_label(
+pub(crate) fn load_label(
     painter: &Painter,
     file: &str,
     factor: f32,
@@ -66,7 +66,7 @@ pub(super) fn popup_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception>
     Ok(super::text(painter.style("sing_popup_text.svg")?, factor))
 }
 
-pub(super) fn result_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+pub(crate) fn result_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
     Ok(super::text(painter.style("score_txt.svg")?, 1.))
 }
 

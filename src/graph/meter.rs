@@ -41,7 +41,7 @@ pub(super) fn song_progress(painter: &Painter) -> Result<ProgressBar, cxx::Excep
     ProgressBar::load(painter, "sing_progressbg.svg", "sing_progressfg.svg", TIMER)
 }
 
-pub(super) fn score_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
+pub(crate) fn score_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
     ProgressBar::load(painter, "score_bar_bg.svg", "score_bar_fg.svg", SCORE)
 }
 

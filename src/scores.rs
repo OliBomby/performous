@@ -2,8 +2,10 @@
 //! choosing a winner and when writing old scores back to the XML database.
 mod board;
 mod book;
+mod panel;
 pub use board::{Board, board};
 pub use book::{Book, book};
+pub use panel::{ScorePanel, score_panel};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -44,9 +46,11 @@ pub mod ffi {
         type Voices = crate::sing::ffi::Voices;
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Layout = crate::textures::ffi::Layout;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
@@ -147,9 +151,21 @@ pub mod ffi {
             format: &str,
             resources: &Resources,
         ) -> Result<String>;
-        fn place_bar(self: &Bar, target: &mut Layout);
-        fn place_score(self: &Bar, target: &mut Layout);
-        fn place_label(self: &Bar, target: &mut Layout);
+        type ScorePanel;
+        fn score_panel(painter: &Painter) -> Result<Box<ScorePanel>>;
+        fn grade(
+            self: &mut ScorePanel,
+            painter: &Painter,
+            board: &mut Board,
+            singers: &mut Singers,
+            band: &mut Band,
+        ) -> Result<()>;
+        fn draw(
+            self: &mut ScorePanel,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            board: &Board,
+        ) -> Result<()>;
         #[derive(ExternType)]
         type Board;
         fn board() -> Box<Board>;
@@ -162,10 +178,6 @@ pub mod ffi {
             output: &Output,
         ) -> Result<()>;
         fn finish_vocals(self: &mut Board, singers: &mut Singers, vocals: &mut VocalParts);
-        fn offset(self: &Board) -> f32;
-        fn collect(self: &mut Board, singers: &mut Singers);
-        fn collect_band(self: &mut Board, band: &mut Band) -> Result<()>;
-        fn rank(self: &mut Board) -> Award;
         fn rows(self: &Board) -> &[Placement];
         fn advance(self: &mut Board);
     }

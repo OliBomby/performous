@@ -1,6 +1,7 @@
 #include "opengl_text.hh"
 
 #include "configuration.hh"
+#include "i18n.hh"
 #include "fs.hh"
 #include "assets.hh"
 #include "graphic/text_renderer.hh"
@@ -70,6 +71,13 @@ void TextRenderer::image_at(Window& window, Texture const& image, textures::Layo
 void TextRenderer::paint_quad(Window& window, Texture const& image, textures::Quad const& quad) const {
 	image.drawQuad(window, quad);
 }
+
+display::Transforms& TextRenderer::layers(Window& window) const noexcept { return window.m_transforms; }
+void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {
+	if (colorOnly) window.updateColor();
+	else window.updateTransforms();
+}
+rust::String TextRenderer::translate(rust::Str key) const { return _(std::string(key)); }
 
 notegraph::TextTheme TextRenderer::style(rust::Str name) const {
 	return parseTheme(findFile(std::string(name)));

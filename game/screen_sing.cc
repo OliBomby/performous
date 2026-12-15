@@ -23,6 +23,11 @@
 #include <stdexcept>
 #include <utility>
 
+#if 0 // Translation keys selected by the Rust results panel.
+_("No player!") _("Hit singer") _("Lead singer") _("Maniac") _("Hoofer")
+_("Virtuoso") _("Rocker") _("Rising star") _("Amateur") _("Loser") _("Tone deaf")
+#endif
+
 ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
@@ -119,8 +124,11 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void grade() override { screen.grade(); }
 	std::uint32_t results_timeout() const override { return config["game/results_timeout"].ui(); }
-	bool empty_results() const override { return !screen.m_score_window || screen.m_score_window->empty(); }
-	void draw_results() override { if (screen.m_score_window) screen.m_score_window->draw(); }
+	bool empty_results() const override { return !screen.m_score_window || screen.m_database.scores->rows().empty(); }
+	void draw_results() override {
+		if (auto& panel = screen.m_score_window)
+			(*panel)->draw(TextRenderer{}, game.getWindow(), *screen.m_database.scores);
+	}
 	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
 	void draw_stage_menu() override {
 		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme, screen.m_player_icon.get());
@@ -238,7 +246,11 @@ void ScreenSing::exit() {
 
 void ScreenSing::grade() {
 	m_database.scores->finish_vocals(*m_database.cur, m_song->vocals);
-	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_stage->instruments(), m_database);
+	TextRenderer painter;
+	auto panel = highscores::score_panel(painter);
+	getGame().showLogo();
+	panel->grade(painter, *m_database.scores, *m_database.cur, m_stage->instruments());
+	m_score_window = std::move(panel);
 }
 
 void ScreenSing::manageEvent(input::Action const& event) {

@@ -7,7 +7,7 @@
 class Window;
 class Texture;
 namespace textures { struct Layout; struct Quad; }
-namespace display { struct LyricColors; }
+namespace display { struct LyricColors; struct Transforms; }
 
 namespace notegraph {
 	struct TextSize;
@@ -24,6 +24,9 @@ namespace notegraph {
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual void image_at(Window&, Texture const&, textures::Layout const&) const = 0;
 		virtual void paint_quad(Window&, Texture const&, textures::Quad const&) const = 0;
+		virtual display::Transforms& layers(Window&) const noexcept = 0;
+		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
+		virtual rust::String translate(rust::Str) const = 0;
 		virtual TextTheme style(rust::Str name) const = 0;
 		virtual float text_lod() const = 0;
 		virtual float screen_height() const noexcept = 0;

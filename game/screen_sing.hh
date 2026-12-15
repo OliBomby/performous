@@ -6,7 +6,7 @@
 #include "configuration.hh"
 #include "menu.hh"
 #include "opengl_text.hh"
-#include "scorewindow.hh"
+#include "performous-core/src/scores.rs.h"
 #include "screen.hh"
 #include "texture.hh"
 
@@ -49,7 +49,7 @@ class ScreenSing: public Screen {
 	Database& m_database;
 	Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
-	std::unique_ptr<ScoreWindow> m_score_window;
+	std::optional<rust::Box<highscores::ScorePanel>> m_score_window;
 	std::optional<notegraph::ProgressBar> m_progress;
 	std::unique_ptr<Texture> m_background;
 	std::unique_ptr<Video> m_video;

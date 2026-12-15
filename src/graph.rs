@@ -1,7 +1,10 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod layers;
 mod meter;
-use meter::{score_progress, song_progress};
+pub(crate) use meter::score_progress;
+use meter::song_progress;
+pub(crate) use skins::{load_label, result_text};
 mod skins;
 use skins::*;
 mod glyphs;
@@ -166,11 +169,15 @@ pub mod ffi {
     // SAFETY: the painter reads the text and style during the call only.
     // The returned image owns its texture on the display thread. Painting
     // borrows the window and slice synchronously and retains neither.
+    // The transform stack belongs to the window. Its mutable borrow ends
+    // before uploading uniforms or letting another layer draw.
     unsafe extern "C++" {
         include!("texthost.hh");
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type LyricColors = crate::display::ffi::LyricColors;
+        #[namespace = "display"]
+        type Transforms = crate::display::ffi::Transforms;
         #[namespace = ""]
         type Window;
         type TextImage;
@@ -191,6 +198,9 @@ pub mod ffi {
             image: &Texture,
             quad: &Quad,
         ) -> Result<()>;
+        fn layers<'w>(self: &Painter, window: Pin<&'w mut Window>) -> &'w mut Transforms;
+        fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
+        fn translate(self: &Painter, key: &str) -> Result<String>;
         fn style(self: &Painter, name: &str) -> Result<TextTheme>;
         fn text_lod(self: &Painter) -> Result<f32>;
         fn screen_height(self: &Painter) -> f32;
@@ -433,7 +443,6 @@ pub mod ffi {
         fn singer_labels(painter: &Painter) -> Result<SingerLabels>;
         fn counters(painter: &Painter) -> Result<Counters>;
         fn popup_text(painter: &Painter) -> Result<Box<Text>>;
-        fn result_text(painter: &Painter) -> Result<Box<Text>>;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
@@ -460,7 +469,6 @@ pub mod ffi {
         ) -> Result<()>;
         fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
         fn song_progress(painter: &Painter) -> Result<ProgressBar>;
-        fn score_progress(painter: &Painter) -> Result<ProgressBar>;
         fn paint(
             self: &mut ProgressBar,
             painter: &Painter,
