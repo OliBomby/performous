@@ -2884,3 +2884,28 @@ in that run. Native Windows hardware still needs a playback check.
   31–34 and 150 successive gameplay frames at seconds 1–7. They resumed
   after forward and backward seeks. The timed runs logged no FFmpeg
   errors or audio underruns. Native Windows and macOS checks remain open.
+* `e1b23f88` moves the browser command effects, queue checks, preview
+  replacement and playback startup into Rust. Normal Play checks
+  for a parse error, then tests whether one song is queued. The Play
+  option in the playlist popup appends the selection directly. Load
+  controller notes before releasing the old preview. A late beat
+  result still belongs to the pinned song. Linux passed 235 desktop
+  cases and 234 in the instrumented build.
+* `48d4589c` moves main-menu drawing to Rust. The width of the previous
+  frame's widest visible title, including both margins, controls the
+  highlight. A disabled setting dims the title only. Linux passed 236
+  desktop cases and 235 in the instrumented build. At both revisions
+  all 485 menu and screen frames matched the reference, the seek and
+  reload run exited normally, and the two macOS Rust slices matched
+  the universal archive. The desktop Rust suites passed 489 cases on
+  stable, release and 1.88 and 483 under Wine. Clippy passed with
+  warnings denied.
+* The supplied AVIs were removed on request, including temporary
+  playback copies. The last complete timing checks with both files
+  were at `ca6e22b0`. The unmodified portable executable also displayed
+  both previews and both gameplay backgrounds under Wine. The generated
+  test fixture remains in testing/replays/reordered.avi.
+  At `48d4589c`, synthetic H.264 AVI patterns with two B-frames and
+  25 fps at 1920×1080 and 1274×720 delivered all 75 preview and 150
+  gameplay frames per stream and resumed after seeks on Linux. No
+  FFmpeg error or underrun appeared in the timing runs.

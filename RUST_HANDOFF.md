@@ -144,8 +144,10 @@ The most recent completed changes are as follows.
 
 * `382c1756`, `c907543f` and `9b83c1a4` cover the negative countdown,
   missing AVI timestamps, end-of-stream fade and frame buffer reuse.
-  Keep the supplied video.avi and video2.avi local and out of packages.
-  The small generated fixture under testing/replays covers both issues.
+  The two supplied AVIs were removed at the user's request after the
+  ca6e22b0 Windows package. Use testing/replays/reordered.avi for the
+  timing regression and synthetic test patterns for longer playback.
+  Neither user video was committed or packaged.
 * `e2fba520` moves the frame sequence to `src/game/frames.rs`. Keep the
   browser lock on the host. `8be64ed4` passes joystick and MIDI input
   directly to the Rust router and formats the diagnostic strings in Rust.
@@ -359,6 +361,9 @@ The most recent completed changes are as follows.
   uploads and the single queue snapshot for its reverse cover loop.
   The player replay in /tmp/browsepaint/freshrecord moves aside the
   previous final frame before waiting for a fresh recording.
+* `e1b23f88` runs browser commands and preview replacement in Rust.
+  Hold the previous preview until the new notes have loaded. `48d4589c`
+  draws the main menu in Rust using the previous frame's title widths.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
