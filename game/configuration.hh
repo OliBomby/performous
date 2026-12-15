@@ -25,7 +25,6 @@ void populateBackends(rust::Vec<rust::String> const& backendList);
 void populateLanguages(rust::Slice<settings::Language const> languages);
 
 class Game;
-class Audio;
 
 /** Write modified config options to user's or system-wide config XML **/
 void writeConfig(Game &game, bool system = false);

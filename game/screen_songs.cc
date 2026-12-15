@@ -18,12 +18,12 @@
 
 #include <optional>
 
-ScreenSongs::ScreenSongs(Game& game, Audio& audio, Songs& songs, Database& database):
+ScreenSongs::ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Database& database):
   Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
 
 void ScreenSongs::enter() {
 	m_songs.setFilter(m_picker->search());
-	m_audio.fadeout(getGame());
+	fadeMusic(m_audio);
 	m_picker->enter({
 		_("Sorry, no songs match the search!"), _("Sorry, no songs match the filter!"),
 		_("No songs found!"), _("Visit performous.org for free songs"),

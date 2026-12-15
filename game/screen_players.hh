@@ -6,7 +6,7 @@
 #include <unordered_map>
 
 class Song;
-class Audio;
+namespace devices { struct Session; }
 class Texture;
 class Database;
 class ThemeSongs;
@@ -16,7 +16,7 @@ class LayoutSinger;
 class ScreenPlayers : public Screen {
   public:
 	/// constructor
-	ScreenPlayers(Game& game, Audio& audio, Database& database);
+	ScreenPlayers(Game& game, devices::Session& audio, Database& database);
 	void enter();
 	void exit();
 	void screenInput(desktop::ScreenInput const& event) override;
@@ -31,7 +31,7 @@ class ScreenPlayers : public Screen {
   private:
 	struct Host;
 	Texture& cover(fs::path const& path);
-  	Audio& m_audio;
+	devices::Session& m_audio;
 	Database& m_database;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::unique_ptr<ThemeSongs> theme;

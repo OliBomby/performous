@@ -63,11 +63,11 @@ class Game {
 #endif
 
 	Window& getWindow() { return m_window; }
-	Audio& getAudio() { return m_audio; }
+	devices::Session& getAudio() { return *m_audio; }
 
 private:
 	Window& m_window;
-	Audio m_audio;
+	rust::Box<devices::Session> m_audio = openAudio();
 
 public:
 	rust::Box<input::ControllerState> controllers = input::openControllers();

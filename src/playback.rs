@@ -174,8 +174,6 @@ pub mod ffi {
         type Raster = crate::textures::ffi::Raster;
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
-        type Session = crate::devices::Session;
-        #[namespace = "devices"]
         type Route = crate::devices::ffi::Route;
         include!("performous-core/src/vocals.rs.h");
         include!("performous-core/src/charts.rs.h");
@@ -221,7 +219,6 @@ pub mod ffi {
     extern "Rust" {
         #[derive(ExternType)]
         type Inputs;
-        fn stream_inputs(session: &Session) -> &Inputs;
         fn playback(self: &Inputs) -> bool;
         fn count(self: &Inputs) -> usize;
         fn routes(self: &Inputs) -> &[Route];
@@ -268,28 +265,11 @@ pub mod ffi {
         #[derive(ExternType)]
         type Output;
         fn output() -> Box<Output>;
-        fn stream_output(session: &Session) -> &Output;
         type Music;
         fn music(rate: u32, preview: bool, suppress: bool, fade: f64, start: f64) -> Box<Music>;
         fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
         fn analyze_preview(self: &mut Music, preview: &Preview, rate: u32);
         fn play_music(self: &Output, song: Box<Music>);
-        fn play_files(
-            self: &Output,
-            files: &SongFiles,
-            preview: bool,
-            suppress: bool,
-            fade: f64,
-            start: f64,
-        ) -> Result<()>;
-        fn play_file(
-            self: &Output,
-            file: &[u8],
-            preview: bool,
-            suppress: bool,
-            fade: f64,
-            start: f64,
-        ) -> Result<()>;
         fn fade_to_silence(self: &Output, fade: f64, suppress: bool) -> Result<()>;
         fn render_block(self: &Output, output: &mut [f32], rate: f64);
         type Queue;
@@ -328,14 +308,6 @@ pub mod ffi {
         fn preview(self: &Stream, output: &mut [f32], volume: f32);
     }
 }
-fn stream_output(session: &crate::devices::Session) -> &Output {
-    &session.output
-}
-
-fn stream_inputs(session: &crate::devices::Session) -> &Inputs {
-    &session.inputs
-}
-
 use ffi::{Action, Guide, Request};
 
 struct Buffer {

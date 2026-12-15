@@ -22,7 +22,7 @@ void MenuSettings::reset_paths(bool system) {
 	config["paths/songs"].restore(system);
 	config["paths/system"].restore(system);
 }
-void MenuSettings::pause() { audio.togglePause(); }
+void MenuSettings::pause() { audio.toggle_pause(); }
 void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }
 void MenuSettings::finish() { game.finished(); }
 

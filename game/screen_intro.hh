@@ -5,7 +5,7 @@
 #include "screen.hh"
 #include "theme.hh"
 
-class Audio;
+namespace devices { struct Session; }
 class ThemeIntro;
 class SvgTxtTheme;
 
@@ -13,7 +13,7 @@ class SvgTxtTheme;
 class ScreenIntro : public Screen {
   public:
 	/// constructor
-	ScreenIntro(Game& game, Audio& audio);
+	ScreenIntro(Game& game, devices::Session& audio);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -28,7 +28,7 @@ class ScreenIntro : public Screen {
 	settings::Item* setting(menus::IntroItem const& item) const;
 	std::string title(menus::IntroItem const& item) const;
 
-	Audio& m_audio;
+	devices::Session& m_audio;
 	std::unique_ptr<ThemeIntro> theme;
 	std::array<std::unique_ptr<Texture>, 4> m_images;
 	std::vector<settings::Item*> m_values;

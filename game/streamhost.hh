@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <memory>
 
+namespace playback { struct Output; }
+namespace microphone { struct Inputs; }
+
 namespace devices {
 	struct Device;
 	struct Api;
@@ -30,6 +33,7 @@ namespace devices {
 
 	struct StreamHost {
 		virtual ~StreamHost() = default;
+		virtual rust::String description() const { return {}; }
 		virtual rust::Vec<Device> available(std::int32_t backend) = 0;
 		virtual std::unique_ptr<NativeStream> open_stream(Request const& request, std::int32_t index) = 0;
 	};

@@ -49,8 +49,8 @@ void writeConfig(Game& game, bool system) {
 		if (effect == settings::Effect::Restart) {
 			SpdLogger::info(LogSystem::AUDIO, "Audio backend changed; will now restart audio subsystem.");
 			auto& audio = game.getAudio();
-			audio.restart();
-			audio.playMusic(game, findFile("menu.ogg"), true);
+			restartAudio(audio);
+			playTheme(audio, findFile("menu.ogg"), true);
 		} else if (effect == settings::Effect::Language) {
 			TranslationEngine::setLanguage(std::string(item.enum_name()), true);
 		}

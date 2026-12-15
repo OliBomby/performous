@@ -61,6 +61,14 @@ namespace {
 	};
 
 	struct StreamFactory final: ::devices::StreamHost {
+		std::string selected = displayValue(config["audio/backend"]);
+		rust::Slice<settings::Field const> rules() const {
+			auto const& fields = stringList(config["audio/devices"]).text;
+			return {fields.data(), fields.size()};
+		}
+		rust::String description() const override {
+			return devices::discover_report(portaudio::apis());
+		}
 		rust::Vec<::devices::Device> available(std::int32_t backend) override {
 			return ::devices::detect(portaudio::apis(), backend);
 		}
@@ -68,79 +76,25 @@ namespace {
 			return std::make_unique<Device>(request, index);
 		}
 	};
-
-	auto openDevices() {
-		auto selected = displayValue(config["audio/backend"]);
-		SpdLogger::info(LogSystem::AUDIO, std::string(devices::discover_report(portaudio::apis())));
-		auto const& rules = stringList(config["audio/devices"]).text;
-		StreamFactory factory;
-		return ::devices::start_streams(factory, selected, {rules.data(), rules.size()}, AUDIO_MAX_ANALYZERS);
-	}
 }
 
-Audio::Audio() {
+rust::Box<devices::Session> openAudio() {
 	populateBackends(devices::discover_names(portaudio::apis()));
-	m_session.emplace(openDevices());
+	StreamFactory factory;
+	return devices::start_streams(factory, factory.selected, factory.rules(), AUDIO_MAX_ANALYZERS);
 }
 
-Audio::~Audio() = default;
-
-void Audio::restart() {
-	close();
-	m_session.emplace(openDevices());
+void restartAudio(devices::Session& audio) {
+	StreamFactory factory;
+	audio.restart_streams(factory, factory.selected, factory.rules(), AUDIO_MAX_ANALYZERS);
 }
 
-void Audio::close() {
-	m_session.reset();
-}
-
-bool Audio::isOpen() const {
-	return m_session && (*m_session)->is_open();
-}
-
-bool Audio::hasPlayback() const {
-	return inputs().playback();
-}
-
-void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
-	try { (*m_session)->load_effect(streamId, assets::bytes(filename.u8string())); }
+void playTheme(devices::Session const& audio, fs::path const& path, bool preview) {
+	try { audio.play_theme(assets::bytes(path.u8string()), preview, config["audio/suppress_center_channel"].b()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-void Audio::playSample(std::string const& streamId) {
-	output().trigger(rust::String(streamId));
-}
-
-void Audio::unloadSample(std::string const& streamId) {
-	try { (*m_session)->unload_effect(streamId); }
+void fadeMusic(devices::Session const& audio, double seconds) {
+	try { audio.output().fade_to_silence(seconds, config["audio/suppress_center_channel"].b()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
-
-void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
-	try { output().play_files(filenames, preview, config["audio/suppress_center_channel"].b(), fadeTime, startPos); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-void Audio::playMusic(Game&, fs::path const& filename, bool preview, double fadeTime, double startPos) {
-	try { output().play_file(assets::bytes(filename.u8string()), preview, config["audio/suppress_center_channel"].b(), fadeTime, startPos); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-void Audio::stopMusic(Game& game) {
-	fadeout(game, 0.0);
-}
-
-void Audio::fadeout(Game&, double fadeTime) {
-	try { output().fade_to_silence(fadeTime, config["audio/suppress_center_channel"].b()); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-}
-
-playback::Output const& Audio::output() const { return playback::stream_output(**m_session); }
-double Audio::getPosition() const { return output().position(); }
-double Audio::getLength() const { return output().duration(); }
-bool Audio::isPlaying() const { return output().playing(); }
-void Audio::seek(double offset) { output().seek_all(offset, true); }
-void Audio::pause(bool state) { output().pause(state); }
-bool Audio::isPaused() const { return output().paused(); }
-
-microphone::Inputs const& Audio::inputs() const { return microphone::stream_inputs(**m_session); }

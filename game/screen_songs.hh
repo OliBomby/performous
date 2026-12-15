@@ -10,7 +10,7 @@
 #include "menu.hh"
 #include "song_covers.hh"
 
-class Audio;
+namespace devices { struct Session; }
 class Database;
 class Song;
 class Texture;
@@ -23,7 +23,7 @@ class ThemeInstrumentMenu;
 class ScreenSongs : public Screen {
 public:
 	/// constructor
-	ScreenSongs(Game& game, Audio& audio, Songs& songs, Database& database);
+	ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Database& database);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -37,7 +37,7 @@ private:
 	struct Controls;
 	void update();
 
-	Audio& m_audio;
+	devices::Session& m_audio;
 	Songs& m_songs;
 	Database& m_database;
 	std::unique_ptr<Texture> m_songbg, m_songbg_ground, m_songbg_default;

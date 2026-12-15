@@ -6,12 +6,12 @@
 #include "theme.hh"
 
 
-class Audio;
+namespace devices { struct Session; }
 class ThemeAudioDevices;
 
 class ScreenAudioDevices: public Screen {
   public:
-	ScreenAudioDevices(Game& game, Audio& m_audio);
+	ScreenAudioDevices(Game& game, devices::Session& m_audio);
 
 	void enter();
 	void exit();
@@ -22,7 +22,7 @@ class ScreenAudioDevices: public Screen {
   private:
 	struct Panel;
 
-	Audio& m_audio;
+	devices::Session& m_audio;
 	std::unique_ptr<ThemeAudioDevices> m_theme;
 	rust::Box<devices::Assignment> m_assignment = devices::assignment({}, {});
 	std::unique_ptr<Texture> m_selector;

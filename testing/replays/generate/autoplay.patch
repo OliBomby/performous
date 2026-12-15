@@ -54,7 +54,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
  #include "configuration.hh"
  #include "dancesteps.hh"
 @@ -60,6 +62,18 @@
- 	double time = m_audio.getPosition();
+ 	double time = m_audio.output().position();
  	time -= config["audio/controller_delay"].f();
  	doUpdates();
 +	// AUTOPLAY: feed the scripted events that are due (song time before the stops)

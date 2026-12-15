@@ -22,7 +22,7 @@ namespace {
 
 
 /// Constructor
-DanceGraph::DanceGraph(Game &game, Audio& audio, Song const& song, input::Claim dev):
+DanceGraph::DanceGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev):
   InstrumentGraph(game, audio, song, std::move(dev)),
   m_session(dance::session(song.chart.dance)),
   m_beat(findFile("dancebeat.svg")),
@@ -56,7 +56,7 @@ bool DanceGraph::selectLevel(int level) {
 
 /// Handles input and some logic
 void DanceGraph::engine() {
-	double time = m_audio.getPosition();
+	double time = m_audio.output().position();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
 	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_player);

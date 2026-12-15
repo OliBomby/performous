@@ -23,7 +23,7 @@
 #include <stdexcept>
 #include <utility>
 
-ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds& bgs):
+ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
@@ -180,7 +180,7 @@ void ScreenSing::setupVocals() {
 	}
 	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
 	createPauseMenu();
-	m_audio.pause(false);
+	m_audio.output().pause(false);
 }
 
 void ScreenSing::createPauseMenu() {
@@ -228,8 +228,8 @@ void ScreenSing::exit() {
 	m_menuTheme.reset();
 	theme.reset();
 	m_stage->reset();
-	m_audio.fadeout(getGame(), 0);
-	if (m_audio.isPaused()) m_audio.togglePause();
+	fadeMusic(m_audio, 0);
+	if (m_audio.output().paused()) m_audio.toggle_pause();
 	getGame().showLogo();
 }
 

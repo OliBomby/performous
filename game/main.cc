@@ -83,7 +83,7 @@ public:
 	}
 
 	void load_sample(rust::Str name, rust::Str file) noexcept override {
-		gm.getAudio().loadSample(std::string(name), findFile(std::string(file)));
+		gm.getAudio().load_effect(name, assets::bytes(findFile(std::string(file)).u8string()));
 	}
 
 	std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {
@@ -306,7 +306,7 @@ public:
 	}
 
 	void audio_help(rust::Str usage) noexcept override {
-		Audio audio;
+		auto audio = openAudio();
 		std::cout << std::string(devices::discover_report(portaudio::apis())) << std::string(usage) << std::flush;
 	}
 

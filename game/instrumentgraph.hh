@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-class Audio;
+namespace devices { struct Session; }
 class Game;
 class Song;
 class ThemeInstrumentMenu;
@@ -30,7 +30,7 @@ class ThemeInstrumentMenu;
 class InstrumentGraph: public sing::InstrumentView, protected instrument::MenuActions {
 public:
 	/// Constructor
-	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev);
+	InstrumentGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev);
 	/// Virtual destructor
 	~InstrumentGraph() override;
 
@@ -67,7 +67,7 @@ public:
   protected:
 	// Core stuff
 	Game& m_game;
-	Audio& m_audio;
+	devices::Session& m_audio;
 	Song const& m_song;
 	input::Claim m_dev;
 	rust::Box<instrument::Overlay> m_overlay = instrument::overlay();

@@ -11,19 +11,19 @@
 #include <SDL_timer.h>
 #include <optional>
 
-ScreenIntro::ScreenIntro(Game& game, Audio& audio): Screen(game), m_audio(audio) {
+ScreenIntro::ScreenIntro(Game& game, devices::Session& audio): Screen(game), m_audio(audio) {
 }
 
 void ScreenIntro::enter() {
 	getGame().showLogo();
 
-	m_audio.playMusic(getGame(), findFile("menu.ogg"), true);
-	bool warn = m_intro->start(m_audio.hasPlayback());
+	playTheme(m_audio, findFile("menu.ogg"), true);
+	bool warn = m_intro->start(m_audio.inputs().playback());
 	populateMenu();
 	if (warn) getGame().dialog(std::string(_("No playback devices could be used.\n")) + _("\nPlease configure some before playing."));
 	reloadGL();
 	webserversetting = config["game/webserver_access"].ui();
-	m_audio.playSample("notice.ogg");
+	m_audio.output().trigger("notice.ogg");
 }
 
 void ScreenIntro::reloadGL() {

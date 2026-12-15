@@ -10,7 +10,7 @@
 #include "game.hh"
 #include "graphic/color_trans.hh"
 
-ScreenPaths::ScreenPaths(Game& game, Audio& audio, Songs& songs)
+ScreenPaths::ScreenPaths(Game& game, devices::Session& audio, Songs& songs)
 : Screen(game), m_audio(audio), m_songs(songs) {
 }
 
@@ -46,7 +46,7 @@ struct ScreenPaths::Host final: menus::FolderHost {
 	settings::Control& folders() override { return stringList(config["paths/songs"]); }
 	bool hidden() const override { return config["paths/showhiddenfolders"].b(); }
 	void show_hidden(bool enabled) override { config["paths/showhiddenfolders"].set_flag(enabled); }
-	void pause() override { screen.m_audio.togglePause(); }
+	void pause() override { screen.m_audio.toggle_pause(); }
 	void intro() override { screen.getGame().activateScreen("Intro"); }
 	void selected(rust::Str name) const override {
 		SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(name));

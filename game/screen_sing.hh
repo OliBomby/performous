@@ -12,7 +12,7 @@
 
 #include "performous-core/src/sing.rs.h"
 
-class Audio;
+namespace devices { struct Session; }
 class Backgrounds;
 class Database;
 class Song;
@@ -25,7 +25,7 @@ class Webcam;
 class ScreenSing: public Screen {
   public:
 	/// constructor
-	ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds& bgs);
+	ScreenSing(Game& game, devices::Session& audio, Database& database, Backgrounds& bgs);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -48,7 +48,7 @@ class ScreenSing: public Screen {
 	void drawMenu();
 	void prepareVoicesMenu();
 
-	Audio& m_audio;
+	devices::Session& m_audio;
 	Database& m_database;
 	Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song

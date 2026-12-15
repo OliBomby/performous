@@ -48,7 +48,7 @@ namespace {
 				config.append({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
 			auto session = devices::start_streams(*this, "Auto", {config.text.data(), config.text.size()}, 2);
 			EXPECT_EQ(session->is_open(), opened != 0);
-			for (auto const& route: microphone::stream_inputs(*session).routes())
+			for (auto const& route: session->inputs().routes())
 				calls.emplace_back(std::string(route.name) + " " + std::to_string(route.index));
 		}
 	};
@@ -122,4 +122,20 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 	EXPECT_NE(report.find("#2: Studio"), std::string::npos);
 	host.count = 0;
 	EXPECT_THROW(devices::discover_names(host), rust::Error);
+}
+
+TEST(DeviceSetup, restartReleasesOldDevicesBeforeEnumerationAndResetsPlayback) {
+	DeviceSetup host;
+	settings::Control config{};
+	std::string rule = "dev=USB out=2 mics=red";
+	config.append({reinterpret_cast<std::uint8_t const*>(rule.data()), rule.size()});
+	rust::Slice<settings::Field const> rules(config.text.data(), config.text.size());
+	auto session = devices::start_streams(host, "Auto", rules, 2);
+	session->toggle_pause();
+	ASSERT_TRUE(session->output().paused());
+	session->restart_streams(host, "Auto", rules, 2);
+	EXPECT_FALSE(session->output().paused());
+	EXPECT_EQ(session->inputs().count(), 1u);
+	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "open 17 48000", "output", "start",
+		"stop 1", "close 1", "enumerate 1337", "open 17 48000", "output", "start"));
 }

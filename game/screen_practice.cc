@@ -27,12 +27,12 @@ namespace {
 	};
 }
 
-ScreenPractice::ScreenPractice(Game& game, Audio& audio):
+ScreenPractice::ScreenPractice(Game& game, devices::Session& audio):
   Screen(game), m_audio(audio)
 {}
 
 void ScreenPractice::enter() {
-	m_audio.playMusic(getGame(), findFile("practice.ogg"));
+	playTheme(m_audio, findFile("practice.ogg"), false);
 	for (std::size_t count = m_audio.inputs().count(); count; --count)
 		m_panel->add_meter(std::make_unique<Meter>());
 	reloadGL();

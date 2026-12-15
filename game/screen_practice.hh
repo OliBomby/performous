@@ -5,14 +5,14 @@
 #include "screen.hh"
 #include "theme.hh"
 
-class Audio;
+namespace devices { struct Session; }
 class ThemePractice;
 
 /// screen for practice mode
 class ScreenPractice : public Screen {
   public:
 	/// constructor
-	ScreenPractice(Game& game, Audio& audio);
+	ScreenPractice(Game& game, devices::Session& audio);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -20,7 +20,7 @@ class ScreenPractice : public Screen {
 	void draw();
 
   private:
-	Audio& m_audio;
+	devices::Session& m_audio;
 	rust::Box<microphone::PracticePanel> m_panel = microphone::practice_panel();
 	std::unique_ptr<ThemePractice> theme;
 };

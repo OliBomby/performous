@@ -34,7 +34,7 @@ namespace {
 	}
 }
 
-GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Claim dev, int number):
+GuitarGraph::GuitarGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev, int number):
   InstrumentGraph(game, audio, song, std::move(dev)),
   m_tail(findFile("tail.svg")),
   m_tail_glow(findFile("tail_glow.svg")),
@@ -89,21 +89,21 @@ bool GuitarGraph::selectLevel(int level) {
 /// Core engine
 namespace {
 	struct BandSignals final: instrument::BandSignals {
-		explicit BandSignals(Audio& output): audio(output) {}
-		bool paused() const noexcept override { return audio.isPaused(); }
+		explicit BandSignals(devices::Session& output): audio(output) {}
+		bool paused() const noexcept override { return audio.output().paused(); }
 		double noise() const noexcept override { return std::rand() / double(RAND_MAX); }
 		void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const override {
 			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
 		}
 		std::uint32_t random_index() const noexcept override { return std::rand(); }
-		void sample(rust::Str name) const override { audio.playSample(std::string(name)); }
+		void sample(rust::Str name) const override { audio.output().trigger(rust::String(name.data(), name.size())); }
 		rust::String message(rust::Str key) const override { return _(std::string(key)); }
-		Audio& audio;
+		devices::Session& audio;
 	};
 }
 
 void GuitarGraph::engine() {
-	double time = m_audio.getPosition();
+	double time = m_audio.output().position();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
 	double const notesBegin = m_session->start_frame(time, readSettings());
@@ -165,7 +165,7 @@ struct GuitarGraph::Painter final: instrument::NeckPainter {
 	}
 	double begin_tail(bool glow) override {
 		texture.emplace(window, glow ? graph.m_tail_glow : graph.m_tail);
-		return graph.m_audio.getPosition();
+		return graph.m_audio.output().position();
 	}
 	void shake(rust::Slice<instrument::TailRow> rows) const noexcept override {
 		for (auto& row: rows) if (row.shake) {

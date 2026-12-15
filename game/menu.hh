@@ -12,12 +12,12 @@ class Game;
 class ThemeInstrumentMenu;
 class Window;
 
-class Audio;
+namespace devices { struct Session; }
 struct MenuSettings final: menus::Preferences {
 	Game& game;
-	Audio& audio;
+	devices::Session& audio;
 	std::vector<settings::Item*> const* bindings;
-	MenuSettings(Game& g, Audio& a, std::vector<settings::Item*> const* values = nullptr):
+	MenuSettings(Game& g, devices::Session& a, std::vector<settings::Item*> const* values = nullptr):
 		game(g), audio(a), bindings(values) {}
 
 	settings::Item& item(std::size_t binding) override;

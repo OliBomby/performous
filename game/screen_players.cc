@@ -13,14 +13,14 @@
 #include "i18n.hh"
 #include "controllers.hh"
 
-ScreenPlayers::ScreenPlayers(Game& game, Audio& audio, Database& database):
+ScreenPlayers::ScreenPlayers(Game& game, devices::Session& audio, Database& database):
   Screen(game), m_audio(audio), m_database(database) {}
 
 void ScreenPlayers::enter() {
 	m_layout_singer = std::make_unique<LayoutSinger>(m_song->getVocalTrack(0u), m_database);
 	theme = std::make_unique<ThemeSongs>();
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
-	m_audio.fadeout(getGame());
+	fadeMusic(m_audio);
 	m_entry->localize({
 		_("No Players found!"), _("Enter a name to create a new player."),
 		_("Press enter to create player!"), _("No players worth mentioning!"),
@@ -50,7 +50,7 @@ struct ScreenPlayers::Host final: profiles::EntryHost {
 	explicit Host(ScreenPlayers& s): screen(s), window(s.getGame().getWindow()) {}
 	profiles::Profiles& players() override { return screen.m_database.m_book->players(); }
 	void activate(rust::Str name) override { screen.getGame().activateScreen(std::string(name)); }
-	void pause() override { screen.m_audio.togglePause(); }
+	void pause() override { screen.m_audio.toggle_pause(); }
 	bool submit(profiles::ScoreEntry& entry) override { return screen.m_database.submit(screen.m_song, entry); }
 	void background() override { screen.theme->bg.draw(window); }
 	textures::Layout portrait(rust::Slice<std::uint8_t const> path) override {

@@ -42,7 +42,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	}
 	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
-	void toggle_pause() override { screen.m_audio.togglePause(); }
+	void toggle_pause() override { screen.m_audio.toggle_pause(); }
 	void shuffle() override { queue.shuffle(); }
 	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
 	SongPtr take_next() override { return queue.getNext(); }
@@ -89,7 +89,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	}
 };
 
-ScreenPlaylist::ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs):
+ScreenPlaylist::ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_songs(songs), m_backgrounds(bgs)
 {}
 
@@ -103,7 +103,7 @@ void ScreenPlaylist::enter() {
 			SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
 		}
 	}
-	m_audio.togglePause();
+	m_audio.toggle_pause();
 	if (m_viewer->enter(config["game/playlist_screen_timeout"].ui(), config["game/autoplay"].b(),
 			getGame().getCurrentPlayList().isEmpty())) {
 		getGame().activateScreen("Songs");
@@ -124,7 +124,7 @@ void ScreenPlaylist::exit() {
 	m_viewer->clear();
 	m_menuTheme.reset();
 	theme.reset();
-	m_audio.togglePause();
+	m_audio.toggle_pause();
 	m_background.reset();
 	m_cam.reset();
 }

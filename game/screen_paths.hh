@@ -8,14 +8,14 @@
 #include "fs.hh"
 #include <string>
 
-class Audio;
+namespace devices { struct Session; }
 class ThemeAudioDevices;
 
 /// options dialogue
 class ScreenPaths: public Screen {
   public:
 	/// constructor
-	ScreenPaths(Game& game, Audio& audio, Songs& songs);
+	ScreenPaths(Game& game, devices::Session& audio, Songs& songs);
 	void enter();
 	void exit();
 	void screenInput(desktop::ScreenInput const& event) override;
@@ -24,7 +24,7 @@ class ScreenPaths: public Screen {
 
   private:
 	struct Host;
-	Audio& m_audio;
+	devices::Session& m_audio;
 	Songs& m_songs;
 	std::unique_ptr<ThemeAudioDevices> m_theme;
 	rust::Box<menus::FolderPicker> m_picker = menus::folder_picker();

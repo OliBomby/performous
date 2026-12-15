@@ -17,12 +17,17 @@ pub mod ffi {
     // only shared access to its callback until the stream is closed.
     unsafe extern "C++" {
         include!("streamhost.hh");
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
+        #[namespace = "microphone"]
+        type Inputs = crate::playback::Inputs;
         type Discovery;
         fn api_count(self: &Discovery) -> i32;
         fn lookup(self: &Discovery, api: i32) -> Lookup;
         fn describe(self: &Discovery, index: i32, with_name: bool) -> Result<Api>;
         fn device(self: &Discovery, api: i32, local: i32) -> Result<Device>;
         type StreamHost;
+        fn description(self: &StreamHost) -> Result<String>;
         fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
         fn open_stream(
             self: Pin<&mut StreamHost>,
@@ -175,7 +180,19 @@ pub mod ffi {
             selected: &str,
             rules: &[Field],
             limit: usize,
-        ) -> Box<Session>;
+        ) -> Result<Box<Session>>;
+        fn restart_streams(
+            self: &mut Session,
+            host: Pin<&mut StreamHost>,
+            selected: &str,
+            rules: &[Field],
+            limit: usize,
+        ) -> Result<()>;
+        fn inputs(self: &Session) -> &Inputs;
+        fn output(self: &Session) -> &Output;
+        fn toggle_pause(self: &Session);
+        fn play_theme(self: &Session, path: &[u8], preview: bool, suppress: bool) -> Result<()>;
+
         fn is_open(self: &Session) -> bool;
         fn load_effect(self: &mut Session, name: &str, path: &[u8]) -> Result<()>;
         fn unload_effect(self: &mut Session, name: &str) -> Result<()>;

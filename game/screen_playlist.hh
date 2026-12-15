@@ -14,7 +14,7 @@
 #include <vector>
 #include "song_covers.hh"
 
-class Audio;
+namespace devices { struct Session; }
 class Database;
 class Song;
 class Texture;
@@ -25,7 +25,7 @@ class ThemeInstrumentMenu;
 class ScreenPlaylist : public Screen
 {
 public:
-	ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs);
+	ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, Backgrounds& bgs);
 	void manageEvent(input::Action const& event);
 	void draw();
 	void enter();
@@ -34,7 +34,7 @@ public:
 private:
 	struct Host;
 	textures::Layout m_menuDimensions{};
-	Audio& m_audio;
+	devices::Session& m_audio;
 	Songs& m_songs;
 	Backgrounds& m_backgrounds;
 	SongCovers m_covers;

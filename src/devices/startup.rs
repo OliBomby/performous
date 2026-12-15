@@ -32,6 +32,35 @@ impl Default for Session {
 }
 
 impl Session {
+    pub fn inputs(&self) -> &Inputs {
+        &self.inputs
+    }
+
+    pub fn output(&self) -> &Output {
+        &self.output
+    }
+
+    pub fn toggle_pause(&self) {
+        self.output.pause(!self.output.paused());
+    }
+
+    pub fn play_theme(&self, path: &[u8], preview: bool, suppress: bool) -> std::io::Result<()> {
+        self.output.play_file(path, preview, suppress, 0.5, 0.0)
+    }
+
+    pub fn restart_streams(
+        &mut self,
+        host: Pin<&mut StreamHost>,
+        selected: &str,
+        rules: &[Field],
+        limit: usize,
+    ) -> Result<(), cxx::Exception> {
+        // The same Session is borrowed by every screen. Drop the old
+        // callbacks and mixer before the host lists devices again.
+        *self = Self::default();
+        configure(self, host, selected, rules, limit)
+    }
+
     pub fn is_open(&self) -> bool {
         !self.devices.is_empty()
     }
@@ -178,25 +207,33 @@ fn start_one(
 }
 
 pub(super) fn start_streams(
+    host: Pin<&mut StreamHost>,
+    selected: &str,
+    rules: &[Field],
+    limit: usize,
+) -> Result<Box<Session>, cxx::Exception> {
+    let mut session = Box::<Session>::default();
+    configure(&mut session, host, selected, rules, limit)?;
+    Ok(session)
+}
+
+fn configure(
+    session: &mut Session,
     mut host: Pin<&mut StreamHost>,
     selected: &str,
     rules: &[Field],
     limit: usize,
-) -> Box<Session> {
-    let mut session = Box::<Session>::default();
+) -> Result<(), cxx::Exception> {
+    let description = host.description()?;
+    if !description.is_empty() {
+        report(Level::Info, description);
+    }
     let mut streams = Streams::default();
     for field in rules {
         let result = std::str::from_utf8(&field.bytes)
             .map_err(|e| e.to_string())
             .and_then(|line| {
-                start_one(
-                    host.as_mut(),
-                    &mut streams,
-                    &mut session,
-                    selected,
-                    line,
-                    limit,
-                )
+                start_one(host.as_mut(), &mut streams, session, selected, line, limit)
             });
         if let Err(error) = result {
             let rule = String::from_utf8_lossy(&field.bytes);
@@ -207,7 +244,7 @@ pub(super) fn start_streams(
         }
     }
     session.inputs.activate(&session.output);
-    session
+    Ok(())
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
 
 #include <unordered_set>
 
-ScreenAudioDevices::ScreenAudioDevices(Game& game, Audio& audio):
+ScreenAudioDevices::ScreenAudioDevices(Game& game, devices::Session& audio):
   Screen(game), m_audio(audio) {
 	m_selector = std::make_unique<Texture>(findFile("device_selector.svg"));
 	m_mic_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
@@ -35,13 +35,13 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 		}
 	}
 	void intro() override { game.activateScreen("Intro"); }
-	void pause() override { screen.m_audio.togglePause(); }
+	void pause() override { screen.m_audio.toggle_pause(); }
 	bool defaults() const override { return config["audio/devices"].at_default(false); }
 	settings::Control& preferences() override { return stringList(config["audio/devices"]); }
 	void reset(bool system) override { config["audio/devices"].restore(system); }
 	void write() override { writeConfig(game, false); }
-	void restart() override { screen.m_audio.restart(); }
-	void music() override { screen.m_audio.playMusic(game, findFile("menu.ogg"), true); }
+	void restart() override { restartAudio(screen.m_audio); }
+	void music() override { playTheme(screen.m_audio, findFile("menu.ogg"), true); }
 	rust::Slice<devices::Route const> routes() const override { return screen.m_audio.inputs().routes(); }
 
 	void background() override { theme.bg.draw(window); }
