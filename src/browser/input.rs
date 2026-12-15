@@ -161,7 +161,7 @@ impl Browser {
         // Expose the new setting before sorting, even if a sort key fails.
         access
             .as_mut()
-            .store_order(self.order.repr)
+            .store_order(self.order.get())
             .map_err(|e| e.to_string())?;
         self.sort_view(&access, descending)
     }
@@ -191,7 +191,7 @@ impl Browser {
             axis,
             Context {
                 empty: self.visible.is_empty(),
-                filtered: self.kind != 0,
+                filtered: self.kind() != 0,
                 playlist_empty,
             },
         );

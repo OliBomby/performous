@@ -4,7 +4,6 @@ include(GoogleTest)
 set(SOURCE_FILES
 	"cameratest.cc"
 	"colortest.cc"
-	"cycletest.cc"
 	"danceenginetest.cc"
 	"decoderreadertest.cc"
 	"fixednotegraphscalertest.cc"

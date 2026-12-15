@@ -1,6 +1,7 @@
 //! Song list navigation, filtering and ordering. The browser owns a snapshot of
 //! the live songs. The host supplies ICU matching, file times and database scores.
 mod controls;
+mod cycle;
 mod input;
 mod layout;
 mod paint;
@@ -8,6 +9,7 @@ mod preview;
 mod prompts;
 mod view;
 use crate::animation::Animation;
+use cycle::Cycle;
 use ffi::{Chart, Key, Order};
 pub use layout::{covers, icons, jukebox_cover, jukebox_title, pulse, queued_cover};
 pub use preview::{Artwork, artwork, background, cover_art, poll_library};
@@ -388,8 +390,8 @@ pub struct Browser {
     refresh: Animation,
     first: bool,
     filter: String,
-    order: Order,
-    kind: u16,
+    order: Cycle<u16>,
+    kind: Cycle<u16>,
     rows: Vec<ffi::Live>,
     visible: Vec<usize>,
     target: usize,
@@ -400,20 +402,12 @@ pub fn new_browser(order: u16) -> Box<Browser> {
         refresh: Animation::timer(),
         first: true,
         filter: String::new(),
-        order: ORDERS.get(order as usize).copied().unwrap_or(Order::Random),
-        kind: 0,
+        order: Cycle::selector(order, ORDERS.len()),
+        kind: Cycle::selector(0, CATEGORIES.len()),
         rows: Vec::new(),
         visible: Vec::new(),
         target: 0,
     })
-}
-
-fn cycle_index(index: u16, direction: i32, size: usize) -> usize {
-    if direction == 0 {
-        0
-    } else {
-        (i64::from(index) + i64::from(direction)).rem_euclid(size as i64) as usize
-    }
 }
 
 impl Browser {
@@ -443,40 +437,41 @@ impl Browser {
     }
 
     pub fn order(&self) -> Order {
-        self.order
+        ORDERS[usize::from(self.order.get())]
     }
 
     pub fn set_order(&mut self, order: u16) {
-        self.order = ORDERS.get(order as usize).copied().unwrap_or(Order::Random);
+        self.order.select(order);
     }
 
     pub fn change_order(&mut self, direction: i32) {
-        self.order = ORDERS[cycle_index(self.order.repr, direction, ORDERS.len())];
+        self.order.navigate(direction);
     }
 
     pub fn kind(&self) -> u16 {
-        self.kind
+        self.kind.get()
     }
 
     pub fn change_kind(&mut self, direction: i32) {
-        self.kind = cycle_index(self.kind, direction, CATEGORIES.len()) as u16;
+        self.kind.navigate(direction);
     }
 
     pub fn cycle(&mut self, category: u16) {
-        let start = if CATEGORIES[self.kind as usize] == category {
-            self.kind as usize + 1
+        let start = if CATEGORIES[usize::from(self.kind())] == category {
+            usize::from(self.kind()) + 1
         } else {
             0
         };
-        self.kind = (start..CATEGORIES.len())
+        let index = (start..CATEGORIES.len())
             .find(|&i| CATEGORIES[i] == category)
             .unwrap_or(0) as u16;
+        self.kind.select(index);
     }
 
     pub fn accepts(&self, chart: &Chart) -> bool {
         let rhythm = || chart.band.has("Drums") || chart.band.has("Keyboard");
         let vocals = chart.vocals.tracks.len();
-        match self.kind {
+        match self.kind() {
             1 => !chart.dance.tracks.is_empty(),
             2 => vocals > 0,
             3 => vocals > 1,
@@ -490,12 +485,12 @@ impl Browser {
     pub fn arrange(&mut self, keys: &mut [Key<'_>], descending: bool) {
         // The text comparators use std::string byte order. ICU is used for
         // search and XML export.
-        match self.order {
+        match self.order() {
             Order::Title | Order::Artist | Order::Creator => {
                 // Artist and title lists have long runs of equal prefixes.
                 // Group those using compact keys first, then compare full
                 // strings only within runs. Both passes preserve tie order.
-                let mut short = self.order == Order::Creator;
+                let mut short = self.order() == Order::Creator;
                 let mut ranks: Vec<_> = keys
                     .iter()
                     .enumerate()

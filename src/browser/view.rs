@@ -51,7 +51,7 @@ impl Browser {
     pub fn refresh(&mut self, mut access: Pin<&mut SongAccess>) -> Result<(), String> {
         self.begin_filter();
         let mut rows = access.as_mut().snapshot(true).map_err(|e| e.to_string())?;
-        if !self.filter.is_empty() || self.kind != 0 {
+        if !self.filter.is_empty() || self.kind() != 0 {
             let result = access
                 .as_mut()
                 .prepare_filter(&self.filter)
@@ -83,7 +83,7 @@ impl Browser {
         mut access: Pin<&mut SongAccess>,
     ) -> Result<(), cxx::Exception> {
         let search = !self.filter.is_empty();
-        if !search && self.kind == 0 {
+        if !search && self.kind() == 0 {
             return Ok(());
         }
         let mut result = Ok(());
@@ -94,7 +94,7 @@ impl Browser {
             if result.is_err() {
                 return false;
             }
-            if self.kind != 0 && !self.accepts(access.metadata(song)) {
+            if self.kind() != 0 && !self.accepts(access.metadata(song)) {
                 return false;
             }
             if !search {
@@ -135,7 +135,7 @@ impl Browser {
         if !refresh && rows.len() != self.visible.len() {
             return Err("Song list changed during sorting".into());
         }
-        let mode = self.order;
+        let mode = self.order();
         if matches!(
             mode,
             Order::Title
