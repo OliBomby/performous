@@ -2453,3 +2453,37 @@ karaoke frames. The audio device screen matched 59 frames. Linux passed
 215 desktop tests and the local Rust suites passed 428 tests each on
 stable, 1.88 and release. Clippy passed with warnings denied. The Windows
 Rust suite passed 423 tests under Wine.
+
+### Desktop texture layout
+
+`a698a27f` removes the native Dimensions and TexCoords types. Window,
+screen, text and instrument code use the Rust layout and UV rectangle.
+Changing a local alignment preserves the current screen origin. A fresh
+rectangle for a staff element or lyric fragment starts at the center.
+The before and after probes matched all 243,840 bytes of position and
+texture coordinates for 3,048 rectangles across three screen heights.
+
+The original and port matched 236 menu and settings frames, all four
+configuration snapshots, 76 search and picker frames, 55 player entry
+frames, 382 singing frames and 59 audio device frames. In six alternating
+software-rendered intro runs per binary, the medians of the median, p95
+and p99 frame times were 6.393, 6.940 and 7.310 ms for the original
+and 5.555, 6.115 and 6.400 ms for the port. Each run used 60 warmup and
+360 measured frames, with two Mesa software rasterizer threads. This
+comparison covers the intro on this Linux host.
+
+Linux passed 215 desktop tests and 214 with C++ ASan/UBSan. Seeks,
+reloading and resolution changes exited cleanly. The local Rust suites
+passed 429 tests on stable, 1.88 and release and 424 under Wine. Clippy
+passed with warnings denied. The macOS universal Rust archive matched
+the two single-architecture builds.
+
+The Windows 11 x64 portable build at this revision passed 214 desktop
+tests under Wine. All 725 files in the ZIP matched the installed files.
+The locked-log and Unicode song path runs reached gameplay and exited
+normally. The game showed both supplied AVI files in preview and behind
+the notes in gameplay. The reader delivered all 10,212 frames at the
+expected timestamps. On an idle system a separate instrumented Windows
+build showed 75 consecutive frames per clip in preview seconds 31–34
+and 150 in gameplay seconds 1–7. Both resumed after forward and reverse
+seeks without FFmpeg errors or audio underruns.

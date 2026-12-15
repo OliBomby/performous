@@ -271,6 +271,9 @@ The most recent completed changes are as follows.
   `4a71a8bf` connects the vocal parts, live scoring and score board.
   The deterministic pitch probe can add its temporary method before
   `select_parts` in the playback bridge.
+* `a698a27f` replaces native Dimensions and TexCoords with
+  `textures::Layout` and `textures::Uv`. Use a value-initialized layout
+  for a new element. Local alignment retains its existing screen origin.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -284,10 +287,10 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `e020f2bb`. All 725 files matched the staging copy. Linux release
-passed 212 CTest cases. Windows under Wine passed 211 GoogleTests. Desktop
+from `a698a27f`. All 725 files matched the staging copy. Linux release
+passed 215 CTest cases. Windows under Wine passed 214 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
-frames on Windows under Wine. Both log files can be held open during launch without
+frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
 `windows-x64-linux` preset with `PERFORMOUS_WINDOWS_DEPS_DIR=/tmp/w11sdk`
