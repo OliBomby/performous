@@ -16,7 +16,16 @@ use sdl2::{
 #[cxx::bridge(namespace = "desktop_sdl")]
 mod ffi {
     extern "C++" {
+        include!("performous-core/src/shader.rs.h");
+        #[namespace = "shaders"]
+        type Driver = crate::shader::ffi::Driver;
+        #[namespace = "shaders"]
+        type Handles = crate::shader::ffi::Handles;
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
         include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Uniforms = crate::display::ffi::Uniforms;
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
         #[namespace = "display"]
@@ -35,7 +44,14 @@ mod ffi {
     extern "Rust" {
         type System;
         fn report_fatal(exception: &[u8]);
-        fn initialize() -> Result<Box<System>>;
+        fn initialize(driver: UniquePtr<Driver>) -> Result<Box<System>>;
+        fn build_shaders(
+            self: &mut System,
+            surface: &Surface,
+            stereo: &mut Item,
+            blocks: &Uniforms,
+            handles: &mut Handles,
+        ) -> Result<()>;
         fn open(self: &mut System, surface: &Surface, title: &str) -> Result<()>;
         fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
         fn poll_input(
@@ -48,7 +64,7 @@ mod ffi {
         fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
         fn ready(self: &System) -> bool;
-        fn show(self: &mut System);
+        fn show(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
         fn swap(self: &System);
         fn viewports(self: &System, canvas: Extent, split: bool) -> Viewports;
         fn screenshot(self: &System, surface: &Surface) -> Result<()>;
@@ -56,6 +72,8 @@ mod ffi {
 }
 
 pub struct System {
+    // Drop every linked program and its GL driver before the context.
+    programs: Box<crate::shader::Programs>,
     pub(crate) context: Option<GLContext>,
     pub(crate) window: Option<Window>,
     pump: sdl2::EventPump,
@@ -65,13 +83,14 @@ pub struct System {
     pub(crate) logical_pixels: bool,
 }
 
-pub fn initialize() -> Result<Box<System>, String> {
+pub fn initialize(driver: cxx::UniquePtr<ffi::Driver>) -> Result<Box<System>, String> {
     let open = || -> Result<_, String> {
         let sdl = sdl2::init()?;
         let video = sdl.video()?;
         let joysticks = sdl.joystick()?;
         Ok(Box::new(System {
             pump: sdl.event_pump()?,
+            programs: crate::shader::programs(driver)?,
             context: None,
             window: None,
             joysticks,
@@ -90,10 +109,35 @@ impl System {
     pub fn ready(&self) -> bool {
         self.context.is_some()
     }
-    pub fn show(&mut self) {
+    pub fn build_shaders(
+        &mut self,
+        surface: &ffi::Surface,
+        stereo: &mut ffi::Item,
+        blocks: &ffi::Uniforms,
+        handles: &mut ffi::Handles,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // Draw calls keep a compact copy. Never leave deleted IDs there
+        // when a theme fails to compile or link.
+        *handles = ffi::Handles::default();
+        self.programs.reset();
+        let enabled = crate::display::shader_stereo(stereo, surface)?;
+        let assets = crate::assets::installation()?;
+        let theme = surface.settings().setting("game/theme");
+        *handles = self
+            .programs
+            .build(enabled, blocks, assets, theme.enum_name())?;
+        Ok(())
+    }
+
+    pub fn show(
+        &mut self,
+        surface: std::pin::Pin<&mut ffi::Surface>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.apply_mode(surface)?;
         if let Some(window) = self.window.as_mut() {
             window.show();
         }
+        Ok(())
     }
     pub fn swap(&self) {
         if let Some(window) = self.window.as_ref() {

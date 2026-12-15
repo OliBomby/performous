@@ -225,7 +225,6 @@ pub mod ffi {
             surface: &Surface,
             fullscreen: bool,
         ) -> Result<()>;
-        fn shader_stereo(flag: &mut Item, surface: &Surface) -> Result<bool>;
         fn configured_separation(settings: &Registry) -> Result<f32>;
         fn configured_background(settings: &Registry) -> Result<Matrix>;
         fn background(separation: f32) -> Matrix;

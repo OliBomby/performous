@@ -23,7 +23,6 @@ class Window {
 	~Window();
 
 	void start();
-	void shutdown();
 
 	void render(Game& game, desktop::Layer layer);
 	/// clears window
@@ -47,7 +46,6 @@ class Window {
 	GLuint const& VBO() const { return Window::m_vbo; }
 
 	shaders::Handles const& programs() const { return m_handles; }
-	void createShaders();
 	void resetShaders();
 	void updateColor();
 	void updateLyricHighlight(display::LyricColors const& colors);
@@ -75,10 +73,6 @@ class Window {
 	display::Transforms m_transforms = display::transforms();
 	std::unique_ptr<FBO> m_fbo;
 
-	// Destroy GL resources before the context, then the window and SDL.
-
 	rust::Box<desktop_sdl::System> m_system;
-	// Programs must be deleted while the context is still current.
-	rust::Box<shaders::Programs> m_programs = shaders::programs(shaderDriver());
 	shaders::Handles m_handles{};
 };

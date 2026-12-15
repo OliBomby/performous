@@ -1,5 +1,4 @@
 #include "window.hh"
-#include "assets.hh"
 #include "performous-core/src/display.rs.h"
 #include "performous-core/src/shader.rs.h"
 #include "rust/cxx.h"
@@ -40,7 +39,7 @@ namespace {
 float screenW() { return s_width; }
 float screenH() { return s_height; }
 
-Window::Window(): m_system(desktop_sdl::initialize()) {}
+Window::Window(): m_system(desktop_sdl::initialize(shaderDriver())) {}
 
 // Rust owns the window and context. Only GL calls and live configuration
 // use the native backend during setup and mode changes.
@@ -84,13 +83,13 @@ struct Window::Backend final: display::Surface {
 
 void Window::start() {
 	try {
-		m_system->open(Backend(*this), PACKAGE " " VERSION);
+		Backend backend(*this);
+		m_system->open(backend, PACKAGE " " VERSION);
+		resetShaders();
+		m_system->show(backend);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
-	createShaders();
-	resize();
-	m_system->show();
 }
 
 Window::~Window() {
@@ -106,10 +105,9 @@ Window::~Window() {
 	m_vao = m_vbo = m_ubo = 0;
 }
 
-void Window::createShaders() {
+void Window::resetShaders() {
 	try {
-		auto stereo = display::shader_stereo(config["graphic/stereo3d"], Backend(*this));
-		m_handles = m_programs->build(stereo, glutil::uniforms(), assets::installation(), config["game/theme"].enum_name());
+		m_system->build_shaders(Backend(*this), config["graphic/stereo3d"], glutil::uniforms(), m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
@@ -120,19 +118,13 @@ void Window::createShaders() {
 	view(0);  // For loading screens
 }
 
-void Window::resetShaders() {
-	m_handles = {};
-	m_programs->reset();
-	createShaders();
-}
-
 void Window::initBuffers() {
 	glGenVertexArrays(1, &Window::m_vao); // Create VAO.
 	glBindVertexArray(Window::m_vao);
 	glGenBuffers(1, &Window::m_vbo); // Create VBO.
 	glGenBuffers(1, &Window::m_ubo); // Create UBO.
 	// Allocate the UBO storage once, for all uniform blocks. Its initial contents are undefined;
-	// createShaders() writes defaults into any block that is not otherwise written before use.
+	// resetShaders() writes defaults into any block that is not otherwise written before use.
 	glBindBuffer(GL_UNIFORM_BUFFER, Window::m_ubo);
 	glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
 
