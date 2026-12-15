@@ -172,7 +172,7 @@ void Window::createShaders() {
 
 	// Initialize even the identity matrices before skipping redundant uploads.
 	updateTransforms();
-	clearLyricHighlight();  // Nothing is recoloured until LyricColorTrans sets real lyric colours
+	clearLyricHighlight();  // Recolor only highlighted syllables.
 	view(0);  // For loading screens
 }
 

@@ -1,0 +1,238 @@
+//! Texture reuse across labels, sung phrases and highlight-only updates.
+use super::ffi::{
+    Align, Layout, Line, LyricColors, Painter, TextImage, TextRun, TextSize, TextTheme, VocalLine,
+    Window,
+};
+use crate::textures::{layout, rectangle};
+use std::pin::Pin;
+
+pub struct Text {
+    style: TextTheme,
+    factor: f32,
+    align: Align,
+    colors: LyricColors,
+    area: Layout,
+    run: TextRun,
+    images: Vec<cxx::UniquePtr<TextImage>>,
+}
+
+pub fn text(style: TextTheme, factor: f32) -> Box<Text> {
+    let origin = style.origin();
+    let mut area = layout(0.);
+    area.stretch(0., 0.).centered(origin.x, origin.y);
+    let mut colors = LyricColors {
+        fill: style.fill,
+        stroke: style.stroke,
+        new_fill: [1.; 4],
+        new_stroke: [1.; 4],
+    };
+    colors.premultiply();
+    Box::new(Text {
+        style,
+        factor,
+        align: origin.align,
+        colors,
+        area,
+        run: TextRun::default(),
+        images: Vec::new(),
+    })
+}
+
+fn rebuild<T, E>(
+    run: &mut TextRun,
+    images: &mut Vec<T>,
+    changed: bool,
+    mut render: impl FnMut(&[u8]) -> Result<(T, TextSize), E>,
+) -> Result<(), E> {
+    // An interrupted rasterization leaves a shorter vector. Retry the
+    // entire phrase even when the next call supplies the same bytes.
+    if !changed && images.len() == run.glyphs.len() {
+        return Ok(());
+    }
+    images.clear();
+    images.reserve(run.glyphs.len());
+    let mut start = 0;
+    for glyph in &mut run.glyphs {
+        let (image, size) = render(&run.bytes[start..glyph.end])?;
+        images.push(image);
+        glyph.width = size.width;
+        glyph.height = size.height;
+        start = glyph.end;
+    }
+    Ok(())
+}
+
+impl Text {
+    pub fn area(&mut self) -> &mut Layout {
+        &mut self.area
+    }
+    pub fn set_align(&mut self, align: Align) {
+        self.align = align;
+    }
+    pub fn highlight(&mut self, style: &TextTheme) {
+        self.colors = LyricColors {
+            fill: self.style.fill,
+            stroke: self.style.stroke,
+            new_fill: style.fill,
+            new_stroke: style.stroke,
+        };
+        self.colors.premultiply();
+    }
+
+    fn upload(&mut self, painter: &Painter, changed: bool) -> Result<(), String> {
+        rebuild(&mut self.run, &mut self.images, changed, |bytes| {
+            let mut size = TextSize::default();
+            let image = painter
+                .render(bytes, &self.style, self.factor, &mut size, &mut self.area)
+                .map_err(|e| e.to_string())?;
+            if image.is_null() {
+                return Err("Failed to render text".into());
+            }
+            Ok((image, size))
+        })
+    }
+
+    pub fn prepare(&mut self, painter: &Painter, bytes: &[u8]) -> Result<(), String> {
+        let changed = self.run.update_label(bytes);
+        self.upload(painter, changed)
+    }
+
+    pub fn draw_simple(&mut self, window: Pin<&mut Window>) -> Result<(), cxx::Exception> {
+        if let Some(image) = self.images.first_mut() {
+            image.pin_mut().paint(window, &self.area, &[])?;
+        }
+        Ok(())
+    }
+
+    pub fn label(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        bytes: &[u8],
+        area: &Layout,
+        height: f32,
+    ) -> Result<TextSize, String> {
+        self.prepare(painter, bytes)?;
+        self.draw(window, area, height)
+    }
+
+    pub fn song_line(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        track: &VocalLine,
+        line: &Line,
+        area: &Layout,
+        height: f32,
+    ) -> Result<TextSize, String> {
+        let changed = self.run.update_lyrics(track, line);
+        self.upload(painter, changed)?;
+        self.draw(window, area, height)
+    }
+
+    fn draw(
+        &mut self,
+        mut window: Pin<&mut Window>,
+        area: &Layout,
+        height: f32,
+    ) -> Result<TextSize, String> {
+        let size = self.run.place_text(area.left(), self.align.repr, 1366.);
+        let y = area.top(height);
+        for (part, image) in self.run.parts.iter().zip(&mut self.images) {
+            if part.width == 0. || part.height == 0. {
+                continue;
+            }
+            let bounds = rectangle(part.center, y, part.width, part.height);
+            let colors = if part.factor > 1. {
+                std::slice::from_ref(&self.colors)
+            } else {
+                &[]
+            };
+            image
+                .pin_mut()
+                .paint(window.as_mut(), &bounds, colors)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(size)
+    }
+
+    pub fn measure(&self, painter: &Painter, bytes: &[u8]) -> Result<TextSize, cxx::Exception> {
+        let width = self.run.glyphs.iter().map(|glyph| glyph.width).sum::<f32>();
+        let size = painter.measure(bytes, &self.style, self.factor)?;
+        Ok(TextSize {
+            width: size.width / width,
+            height: size.height / width,
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::ffi::Glyph;
+    fn run() -> TextRun {
+        TextRun {
+            bytes: "Zoë夏".as_bytes().to_vec(),
+            lyrics: true,
+            glyphs: vec![
+                Glyph {
+                    end: 4,
+                    ..Default::default()
+                },
+                Glyph {
+                    end: 7,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn retries_the_full_phrase_after_an_interrupted_upload() {
+        let mut run = run();
+        let mut images = vec![b"old".to_vec()];
+        let result = rebuild(&mut run, &mut images, true, |word| {
+            if word == "夏".as_bytes() {
+                return Err("upload");
+            }
+            Ok((
+                word.to_vec(),
+                TextSize {
+                    width: 9.,
+                    height: 5.,
+                },
+            ))
+        });
+        assert_eq!(result, Err("upload"));
+        assert_eq!(images, ["Zoë".as_bytes()]);
+        rebuild(&mut run, &mut images, false, |word| {
+            Ok::<_, ()>((
+                word.to_vec(),
+                TextSize {
+                    width: word.len() as f32,
+                    height: 7.,
+                },
+            ))
+        })
+        .unwrap();
+        assert_eq!(images, ["Zoë".as_bytes(), "夏".as_bytes()]);
+        assert_eq!(run.glyphs[0].width, 4.);
+        assert_eq!(run.glyphs[1].height, 7.);
+        run.glyphs[0].factor = 1.5;
+        rebuild(&mut run, &mut images, false, |_| Err(())).unwrap();
+    }
+
+    #[test]
+    fn changing_a_label_releases_the_old_texture_even_with_one_glyph() {
+        let mut run = TextRun::default();
+        let mut images = Vec::new();
+        for word in [b"left".as_slice(), b"right", b""] {
+            let changed = run.update_label(word);
+            rebuild(&mut run, &mut images, changed, |s| {
+                Ok::<_, ()>((s.to_vec(), TextSize::default()))
+            })
+            .unwrap();
+            assert_eq!(images, [word]);
+        }
+    }
+}

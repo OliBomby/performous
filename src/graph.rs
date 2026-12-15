@@ -1,6 +1,8 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod glyphs;
 mod lyrics;
+pub use glyphs::{Text, text};
 mod run;
 mod staff;
 pub use staff::{Graph, graph};
@@ -153,6 +155,40 @@ pub mod ffi {
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
     }
+    // SAFETY: the painter reads the text and style during the call only.
+    // The returned image owns its texture on the display thread. Painting
+    // borrows the window and slice synchronously and retains neither.
+    unsafe extern "C++" {
+        include!("texthost.hh");
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type LyricColors = crate::display::ffi::LyricColors;
+        #[namespace = ""]
+        type Window;
+        type TextImage;
+        type Painter;
+        fn render(
+            self: &Painter,
+            bytes: &[u8],
+            style: &TextTheme,
+            factor: f32,
+            size: &mut TextSize,
+            area: &mut Layout,
+        ) -> Result<UniquePtr<TextImage>>;
+        fn measure(
+            self: &Painter,
+            bytes: &[u8],
+            style: &TextTheme,
+            factor: f32,
+        ) -> Result<TextSize>;
+        fn paint(
+            self: Pin<&mut TextImage>,
+            window: Pin<&mut Window>,
+            area: &Layout,
+            colors: &[LyricColors],
+        ) -> Result<()>;
+    }
+
     struct Strip {
         first: usize,
         count: usize,
@@ -293,13 +329,34 @@ pub mod ffi {
             progressive: bool,
         );
         fn visible(self: &Lyrics) -> &[Line];
-        fn origin(self: &TextTheme) -> Origin;
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
-        fn update_label(self: &mut TextRun, text: &[u8]) -> bool;
-        fn update_lyrics(self: &mut TextRun, track: &VocalLine, line: &Line) -> bool;
-        fn place_text(self: &mut TextRun, left: f32, alignment: u8, target_width: f32) -> TextSize;
+        type Text;
+        fn text(style: TextTheme, factor: f32) -> Box<Text>;
+        fn area(self: &mut Text) -> &mut Layout;
+        fn set_align(self: &mut Text, align: Align);
+        fn highlight(self: &mut Text, style: &TextTheme);
+        fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
+        fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;
+        fn label(
+            self: &mut Text,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            bytes: &[u8],
+            area: &Layout,
+            height: f32,
+        ) -> Result<TextSize>;
+        fn song_line(
+            self: &mut Text,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            track: &VocalLine,
+            line: &Line,
+            area: &Layout,
+            height: f32,
+        ) -> Result<TextSize>;
+        fn measure(self: &Text, painter: &Painter, bytes: &[u8]) -> Result<TextSize>;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         type Graph;

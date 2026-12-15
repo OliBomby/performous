@@ -1,4 +1,6 @@
 #include "text_renderer.hh"
+#include "texture.hh"
+#include "size.hh"
 #include "performous-core/src/graph.rs.h"
 #include "rust/cxx.h"
 
@@ -6,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -19,14 +22,14 @@ namespace {
 		notegraph::Font font;
 		std::unique_ptr<PangoLayout, decltype(&g_object_unref)> layout{nullptr, g_object_unref};
 
-		Layout(notegraph::TextTheme& style, float factor):
+		Layout(notegraph::TextTheme const& style, float factor):
 			font(style.raster_font(factor))
 		{
 			std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>
 				desc(pango_font_description_new(), pango_font_description_free);
 			pango_font_description_set_weight(desc.get(), static_cast<PangoWeight>(font.weight));
 			pango_font_description_set_style(desc.get(), static_cast<PangoStyle>(font.style));
-			pango_font_description_set_family(desc.get(), style.font_family.c_str());
+			pango_font_description_set_family(desc.get(), std::string(style.font_family).c_str());
 			pango_font_description_set_absolute_size(desc.get(), font.absolute_size);
 			std::unique_ptr<PangoContext, decltype(&g_object_unref)>
 				context(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
@@ -44,7 +47,7 @@ namespace {
 			return {static_cast<float>(rect.width) + font.border, static_cast<float>(rect.height) + font.border};
 		}
 
-		void tabs(std::string_view text, notegraph::TextTheme& style) {
+		void tabs(std::string_view text, notegraph::TextTheme const& style) {
 			if (text.find('\t') == std::string_view::npos) return;
 			// Column measurement historically applies the quality multiplier twice.
 			// Use a single measurement layout for all the cells and the spacer.
@@ -63,9 +66,31 @@ namespace {
 			pango_layout_set_tabs(layout.get(), tabs.get());
 		}
 	};
+
+	struct TextImage final: notegraph::TextImage {
+		Texture texture;
+
+		void paint(Window& window, textures::Layout const& area, rust::Slice<display::LyricColors const> colors) override {
+			texture.dimensions = area;
+			texture.tex = fullTexture;
+			if (colors.empty()) return texture.draw(window);
+			window.updateLyricHighlight(colors[0]);
+			struct ClearHighlight {
+				Window& window;
+				~ClearHighlight() { window.clearLyricHighlight(); }
+			} restore{window};
+			texture.draw(window);
+		}
+	};
+
+	std::string_view view(rust::Slice<std::uint8_t const> bytes) {
+		return {bytes.empty() ? "" : reinterpret_cast<char const*>(bytes.data()), bytes.size()};
+	}
 }
 
-OpenGLText TextRenderer::render(std::string_view text, notegraph::TextTheme& style, float m) {
+std::unique_ptr<notegraph::TextImage> TextRenderer::render(rust::Slice<std::uint8_t const> bytes,
+	notegraph::TextTheme const& style, float m, notegraph::TextSize& size, textures::Layout& area) const {
+	auto text = view(bytes);
 	Layout shaped(style, m);
 	shaped.tabs(text, style);
 	auto& layout = shaped.layout;
@@ -110,16 +135,15 @@ OpenGLText TextRenderer::render(std::string_view text, notegraph::TextTheme& sty
 	if (cairo_status(dc.get()) != CAIRO_STATUS_SUCCESS)
 		throw std::runtime_error(cairo_status_to_string(cairo_status(dc.get())));
 	cairo_surface_flush(surface.get());
-	// Load into m_texture (OpenGL texture)
-	auto texture = std::make_unique<Texture>();
-	texture->load(bitmap, true);
-
-	// We don't want text quality multiplier m to affect rendering size...
-	return OpenGLText(std::move(texture), width / shaped.font.scale, height / shaped.font.scale);
+	auto image = std::make_unique<TextImage>();
+	image->texture.load(bitmap, true);
+	area = image->texture.dimensions;
+	size = {width / shaped.font.scale, height / shaped.font.scale};
+	return image;
 }
 
-Size TextRenderer::measure(std::string const& text, notegraph::TextTheme& style, float m) {
+notegraph::TextSize TextRenderer::measure(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style, float m) const {
 	Layout measurement(style, m);
-	auto size = measurement.extents(text);
+	auto size = measurement.extents(view(bytes));
 	return {size.width / measurement.font.scale, size.height / measurement.font.scale};
 }

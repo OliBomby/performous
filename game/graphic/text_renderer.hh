@@ -1,12 +1,9 @@
 #pragma once
 
-#include "size.hh"
-#include "opengl_text.hh"
-#include <string>
-#include <string_view>
+#include "performous-core/src/graph.rs.h"
 
-class TextRenderer {
-public:
-	OpenGLText render(std::string_view, notegraph::TextTheme&, float factor);
-	Size measure(const std::string&, notegraph::TextTheme&, float factor);
+struct TextRenderer final: notegraph::Painter {
+	std::unique_ptr<notegraph::TextImage> render(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style,
+		float factor, notegraph::TextSize& size, textures::Layout& area) const override;
+	notegraph::TextSize measure(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style, float factor) const override;
 };

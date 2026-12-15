@@ -2,9 +2,8 @@
 
 
 #include "fs.hh"
+#include "assets.hh"
 #include "graphic/text_renderer.hh"
-#include "graphic/lyrics_color_trans.hh"
-#include "graphic/video_driver.hh"
 #include "fontconfig/fontconfig.h"
 #include "xmlreader.hh"
 #include "performous-core/src/graph.rs.h"
@@ -46,24 +45,7 @@ void loadFonts() {
 	}
 }
 
-OpenGLText::OpenGLText(std::unique_ptr<Texture> texture, float width, float height)
-: m_texture(std::move(texture)), m_width(width), m_height(height) {}
-
-void OpenGLText::draw(Window& window) {
-	m_texture->draw(window);
-}
-
-void OpenGLText::draw(Window& window, textures::Layout const& dim) {
-	m_texture->dimensions = dim;
-	m_texture->tex = fullTexture;
-	m_texture->draw(window);
-}
-
 namespace {
-	Color rgba(std::array<float, 4> const& c) {
-		return Color(c[0], c[1], c[2], c[3]);
-	}
-
 	notegraph::TextTheme parseTheme(fs::path const& themeFile) {
 		try {
 			auto style = notegraph::text_theme(readXmlText(themeFile));
@@ -77,79 +59,34 @@ namespace {
 }
 
 SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor):
-  m_text(parseTheme(themeFile)), m_factor(factor) {}
+  m_text(notegraph::text(parseTheme(themeFile), factor)) {}
 
 void SvgTxtThemeSimple::render(std::string const& text) {
-	if (!m_opengl_text.get() || m_cache_text != text) {
-		m_cache_text = text;
-
-		static TextRenderer renderer;
-
-		m_opengl_text = std::make_unique<OpenGLText>(renderer.render(text, m_text, m_factor));
-	}
+	m_text->prepare(TextRenderer{}, assets::bytes(text));
 }
 
 void SvgTxtThemeSimple::draw(Window& window) {
-	m_opengl_text->draw(window);
+	m_text->draw_simple(window);
 }
 
 SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor):
-  m_factor(factor), m_texture_width(0.0f), m_texture_height(0.0f), m_textstyle(parseTheme(themeFile)) {
-	auto origin = m_textstyle.origin();
-	m_align = origin.align;
-	dimensions.stretch(0.0f, 0.0f).centered(origin.x, origin.y);
+  m_text(notegraph::text(parseTheme(themeFile), factor)) {
+	dimensions = m_text->area();
 }
 
 void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
-	auto style = parseTheme(themeFile);
-	m_highlightFill = rgba(style.fill);
-	m_highlightStroke = rgba(style.stroke);
+	m_text->highlight(parseTheme(themeFile));
 }
 
 void SvgTxtTheme::draw(Window& window, std::string const& text) {
-	drawRun(window, m_run.update_label({reinterpret_cast<std::uint8_t const*>(text.data()), text.size()}));
+	m_size = m_text->label(TextRenderer{}, window, assets::bytes(text), dimensions, virtH());
 }
 
 void SvgTxtTheme::draw(Window& window, charts::VocalLine const& track, notegraph::Line const& line) {
-	drawRun(window, m_run.update_lyrics(track, line));
-}
-
-void SvgTxtTheme::drawRun(Window& window, bool changed) {
-	// Retry a partial upload if an earlier render failed.
-	if (changed || m_opengl_text.size() != m_run.glyphs.size()) {
-		m_opengl_text.clear();
-		m_opengl_text.reserve(m_run.glyphs.size());
-		TextRenderer renderer;
-		std::string_view text(m_run.bytes.empty() ? "" : reinterpret_cast<char const*>(m_run.bytes.data()), m_run.bytes.size());
-		std::size_t start = 0;
-		for (auto& glyph: m_run.glyphs) {
-			auto& texture = m_opengl_text.emplace_back(renderer.render(text.substr(start, glyph.end - start), m_textstyle, m_factor));
-			glyph.width = texture.getWidth();
-			glyph.height = texture.getHeight();
-			start = glyph.end;
-		}
-	}
-	auto size = m_run.place_text(dimensions.left(), static_cast<std::uint8_t>(m_align), Constant::targetWidth);
-	m_texture_width = size.width;
-	m_texture_height = size.height;
-	for (std::size_t i = 0; i < m_run.parts.size(); ++i) {
-		auto const& part = m_run.parts[i];
-		if (part.width == 0.0f || part.height == 0.0f) continue;
-		auto dim = textures::rectangle(part.center, dimensions.top(virtH()), part.width, part.height);
-		if (part.factor > 1.0f) {
-			LyricColorTrans lc(window, rgba(m_textstyle.fill), rgba(m_textstyle.stroke), m_highlightFill, m_highlightStroke);
-			m_opengl_text[i].draw(window, dim);
-		} else {
-			m_opengl_text[i].draw(window, dim);
-		}
-	}
+	m_size = m_text->song_line(TextRenderer{}, window, track, line, dimensions, virtH());
 }
 
 Size SvgTxtTheme::measure(std::string const& text) {
-	auto width = 0.0f;
-
-	for (auto&& t : m_opengl_text)
-		width += t.getWidth();
-	return TextRenderer().measure(text, m_textstyle, m_factor) / width;
+	auto size = m_text->measure(TextRenderer{}, assets::bytes(text));
+	return {size.width, size.height};
 }
-
