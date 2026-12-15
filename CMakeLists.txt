@@ -108,6 +108,18 @@ endif()
 add_subdirectory(data)
 
 include(PerformousRust)
+
+# Rust owns main and uses SDL directly. MinGW needs the SDL import library
+# after the Rust static archive, both for the game and for native tests.
+find_package(SDL2 ${SDL2_REQUIRED_VERSION} REQUIRED)
+if(TARGET SDL2::SDL2)
+	target_link_libraries(performous_core INTERFACE SDL2::SDL2)
+else()
+	list(REMOVE_ITEM SDL2_LIBRARIES SDL2::SDL2main)
+	target_link_libraries(performous_core INTERFACE ${SDL2_LIBRARIES})
+endif()
+target_include_directories(performous_core SYSTEM INTERFACE ${SDL2_INCLUDE_DIRS})
+
 add_subdirectory(game)
 
 target_compile_options(performous PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/W4> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wextra> $<$<CXX_COMPILER_ID:gcc>:-fcx-limited-range> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wconversion>)

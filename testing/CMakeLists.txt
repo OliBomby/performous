@@ -94,15 +94,6 @@ if(GTest_FOUND)
 		target_compile_options(performous_test PUBLIC ${PERFORMOUS_WERROR_FLAG})
 	endif()
 
-	find_package(SDL2 REQUIRED)
-	if (TARGET SDL2::SDL2)
-		target_link_libraries(performous_test PRIVATE SDL2::SDL2)
-	else()
-		list(REMOVE_ITEM SDL2_LIBRARIES SDL2::SDL2main)
-		target_link_libraries(performous_test PRIVATE ${SDL2_LIBRARIES})
-	endif()
-	target_include_directories(performous_test PRIVATE ${SDL2_INCLUDE_DIRS}) # Newer SDL versions have proper CMake targets making this unnecessary, but we can't take it for granted.
-
 	if(APPLE)
 	target_link_libraries(performous_test PRIVATE "-framework CoreFoundation")
 	endif()
