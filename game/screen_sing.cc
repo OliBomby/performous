@@ -85,7 +85,6 @@ struct ScreenSing final: sing::StageHost {
 	void mark_broken(bool broken) override { song_scores().mark_broken(broken); }
 	bool post_scores() override { return song_scores().post_scores(); }
 	void player_song() override { game.playing().begin_entry(); }
-	settings::Item& setting(rust::Str name) override { return config[name]; }
 	void flash(rust::Str key) override { game.flashSetting(key); }
 };
 

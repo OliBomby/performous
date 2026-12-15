@@ -229,7 +229,7 @@ namespace {
         Config previous;
         void SetUp() override {
             previous.swap(config);
-            auto& terms = config["game/sorting_ignore"];
+            auto& terms = config.live->setup_item("game/sorting_ignore");
             terms = settings::blank_item("string_list");
             terms.value.append(assets::bytes("The"));
         }

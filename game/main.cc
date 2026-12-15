@@ -121,7 +121,6 @@ public:
 
 	void forward(desktop::ScreenInput const& input) override { gm.runtime().input(input); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
-	settings::Item& setting(rust::Str key) override { return config[key]; }
 	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
 	void navigate(input::Action const& action) override {
 		gm.banners().close_dialog();
@@ -227,11 +226,11 @@ public:
 		return {i18n::catalog(), root ? std::make_unique<std::string>(root) : nullptr};
 	}
 
+	settings::Registry const& settings() const noexcept override { return *config.live; }
 	cli::AudioProbe audio_probe() noexcept override {
-		return {portaudio::apis(), config["audio/backend"], configLabels(), *config.live};
+		return {portaudio::apis(), configLabels(), *config.live};
 	}
 
-	settings::Item& setting(rust::Str name) override { return config[name]; }
 
 	std::unique_ptr<cli::TestWindow> joystick_test() override {
 		return std::make_unique<JoystickWindow>();

@@ -78,8 +78,10 @@ pub(super) fn pump(
         let input = raw.classify(host.as_mut().runtime());
         match input.action {
             Key::Fullscreen => {
-                let item = host.as_mut().setting("graphic/fullscreen")?;
-                item.set_flag(!item.flag()?)?;
+                let binding = host.settings().setting("graphic/fullscreen");
+                let mut item = binding.edit();
+                let enabled = item.flag()?;
+                item.set_flag(!enabled)?;
             }
             Key::Forward => host.as_mut().forward(&input)?,
             _ => {}
@@ -90,7 +92,7 @@ pub(super) fn pump(
     // change the active screen and queue more actions in the same frame.
     while let Some(action) = host.as_mut().controller_state().router().pop_action() {
         if let Some((key, direction)) = host.as_mut().runtime().volume(action.button) {
-            host.as_mut().setting(key)?.change(direction);
+            host.settings().setting(key).edit().change(direction);
             host.as_mut().flash_setting(key)?;
         } else {
             host.as_mut().navigate(&action)?;

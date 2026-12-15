@@ -59,7 +59,7 @@ fn open_session(
     ports: cxx::UniquePtr<ffi::ControllerHost>,
     painter: &ffi::Painter,
 ) -> crate::graph::AssetResult<Box<ffi::GameSession>> {
-    let audio = devices::open_audio(probe.devices, probe.backend, probe.labels, probe.config)?;
+    let audio = devices::open_audio(probe.devices, probe.labels, probe.config)?;
     let controllers = input::controllers(codecs, probe.config, ports)?;
     let playing = playlist::now_playing();
     let runtime = desktop();

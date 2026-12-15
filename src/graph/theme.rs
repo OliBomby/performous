@@ -223,6 +223,7 @@ pub(super) fn load_fonts(
     };
     let info = |text: &[u8]| record(System::TEXT, Level::Info, text);
     let theme = settings.setting("game/theme");
+    let theme = theme.get();
     for font in assets::installation()?.files(theme.enum_name(), b"fonts")? {
         let mut line = b"Loading font=".to_vec();
         line.extend(assets::locations().label(&font)?);

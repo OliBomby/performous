@@ -80,7 +80,6 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	}
 
 	menus::Preferences& options() noexcept override { return *this; }
-	settings::Item& item(rust::Str binding) override { return config[binding]; }
 	settings::Labels const& labels() const noexcept override { return configLabels(); }
 	std::unique_ptr<settings::LocaleHost> catalog() override { return i18n::catalog(); }
 	void reset_shaders() override { game.getWindow().resetShaders(); }

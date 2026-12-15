@@ -13,7 +13,7 @@ namespace playlist { struct ScreenHost; }
 namespace devices { struct Session; }
 namespace desktop { struct Banners; }
 namespace profiles { struct EntryHost; }
-namespace settings { struct Item; struct Labels; struct LocaleHost; }
+namespace settings { struct Registry; struct Labels; struct LocaleHost; }
 
 namespace menus {
 	struct PracticeAccess;
@@ -41,7 +41,7 @@ namespace menus {
 
 	struct Preferences {
 		virtual ~Preferences() = default;
-		virtual settings::Item& item(rust::Str binding) = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual settings::Labels const& labels() const noexcept = 0;
 		virtual std::unique_ptr<settings::LocaleHost> catalog() = 0;
 		virtual void reset_shaders() = 0;

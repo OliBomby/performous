@@ -24,10 +24,10 @@ namespace {
 		}
 		void SetUp() override {
 			original.swap(config);
-			config["game/highscore_minimum"] = settings::blank_item("uint");
-			config["game/highscore_minimum"].set_count(2000);
-			config["game/difficulty"] = settings::blank_item("uint");
-			config["game/sorting_ignore"] = settings::blank_item("string_list");
+			config.live->setup_item("game/highscore_minimum") = settings::blank_item("uint");
+			config.live->setup_item("game/highscore_minimum").set_count(2000);
+			config.live->setup_item("game/difficulty") = settings::blank_item("uint");
+			config.live->setup_item("game/sorting_ignore") = settings::blank_item("string_list");
 			created = fs::create_directory(dir);
 			ASSERT_TRUE(created);
 		}

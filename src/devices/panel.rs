@@ -12,9 +12,7 @@ use crate::settings::ffi::Control;
 use std::pin::Pin;
 
 use super::ffi::Route;
-use crate::{
-    game::ffi::ScreenInput, graph::AssetResult, menu::ffi::PanelHost, settings::ffi::Item,
-};
+use crate::{game::ffi::ScreenInput, graph::AssetResult, menu::ffi::PanelHost, settings::Binding};
 
 // The stream restart replaces the session's routes. Borrow them only
 // after music has resumed and release them before posting a notice.
@@ -22,7 +20,7 @@ pub(crate) trait Panel {
     fn notice(&mut self, message: &str) -> AssetResult<()>;
     fn intro(&mut self) -> AssetResult<()>;
     fn pause(&mut self);
-    fn preferences(&mut self) -> AssetResult<&mut Item>;
+    fn preferences(&self) -> Binding;
     fn save(&mut self) -> AssetResult<()>;
     fn restart(&mut self) -> AssetResult<()>;
     fn music(&mut self) -> AssetResult<()>;
@@ -44,8 +42,8 @@ impl Panel for Pin<&mut PanelHost> {
     fn pause(&mut self) {
         self.audio().toggle_pause();
     }
-    fn preferences(&mut self) -> AssetResult<&mut Item> {
-        Ok(self.as_mut().options().item("audio/devices")?)
+    fn preferences(&self) -> Binding {
+        self.painter().settings().setting("audio/devices")
     }
     fn save(&mut self) -> AssetResult<()> {
         Ok(self.as_mut().options().save_config(false)?)
@@ -88,7 +86,8 @@ impl Assignment {
             panel.intro()?;
             return Ok(());
         }
-        let item = panel.preferences()?;
+        let binding = panel.preferences();
+        let item = binding.get();
         if !item.at_default(false)? {
             item.check_list()?;
             let lines = item
@@ -125,9 +124,12 @@ impl Assignment {
             Action::Cancel => panel.intro()?,
             Action::Pause => panel.pause(),
             Action::Save => {
-                let item = panel.preferences()?;
-                item.check_list()?;
-                set_lines(&mut item.value, self.config());
+                {
+                    let binding = panel.preferences();
+                    let mut item = binding.edit();
+                    item.check_list()?;
+                    set_lines(&mut item.value, self.config());
+                }
                 if self.reopen(panel)? {
                     panel.intro()?;
                 }
@@ -146,7 +148,7 @@ impl Assignment {
             let cmd = settings_key(Style::Audio, 0, event);
             if cmd.action == Shortcut::Reset {
                 // Restart using the defaults without copying the UI over them.
-                panel.preferences()?.restore(cmd.system);
+                panel.preferences().edit().restore(cmd.system);
                 self.reopen(panel)?;
             }
         }
@@ -179,7 +181,7 @@ mod tests {
     };
 
     struct Mixer {
-        item: Item,
+        item: Binding,
         opened: Vec<Route>,
         calls: Vec<&'static str>,
         fail_restart: bool,
@@ -202,8 +204,8 @@ mod tests {
         fn pause(&mut self) {
             self.calls.push("pause");
         }
-        fn preferences(&mut self) -> AssetResult<&mut Item> {
-            Ok(&mut self.item)
+        fn preferences(&self) -> Binding {
+            self.item.clone()
         }
         fn save(&mut self) -> AssetResult<()> {
             self.calls.push("write");
@@ -228,7 +230,7 @@ mod tests {
 
     fn mixer() -> Mixer {
         Mixer {
-            item: blank_item("string_list"),
+            item: Binding::new(blank_item("string_list")),
             opened: vec![],
             calls: vec![],
             fail_restart: false,
@@ -260,7 +262,10 @@ mod tests {
         assignment(vec![], vec![]).enter(&mut panel).unwrap();
         assert_eq!(panel.calls, ["missing", "intro"]);
         panel.calls.clear();
-        set_lines(&mut panel.item.value, vec!["out=1".into(), "out=2".into()]);
+        set_lines(
+            &mut panel.item.edit().value,
+            vec!["out=1".into(), "out=2".into()],
+        );
         panel.opened.push(output());
         usb().enter(&mut panel).unwrap();
         assert_eq!(panel.calls, ["manual", "routes"]);
@@ -272,10 +277,10 @@ mod tests {
         let mut view = usb();
         panel.opened.push(output());
         view.enter(&mut panel).unwrap();
-        panel.item.value.factory_text.push(Field {
+        panel.item.edit().value.factory_text.push(Field {
             bytes: b"F".to_vec(),
         });
-        panel.item.value.system_text.push(Field {
+        panel.item.edit().value.system_text.push(Field {
             bytes: b"S".to_vec(),
         });
         panel.opened.clear();
@@ -286,7 +291,7 @@ mod tests {
             ["write", "restart", "music", "routes", "failed"]
         );
         assert_eq!(
-            panel.item.value.text,
+            panel.item.edit().value.text,
             [Field {
                 bytes: br#"dev="USB" out=2"#.to_vec()
             }]
@@ -298,7 +303,7 @@ mod tests {
             view.key(&mut panel, &key).unwrap();
             assert_eq!(panel.calls, ["write", "restart", "music", "routes"]);
             assert_eq!(
-                panel.item.value.text,
+                panel.item.edit().value.text,
                 [Field {
                     bytes: expected.to_vec()
                 }]

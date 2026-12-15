@@ -21,7 +21,7 @@ namespace {
 	protected:
 		void SetUp() override {
 			original.swap(config);
-			auto& terms = config["game/sorting_ignore"];
+			auto& terms = config.live->setup_item("game/sorting_ignore");
 			terms = settings::blank_item("string_list");
 			terms.value.append(assets::bytes("The"));
 		}
@@ -178,7 +178,7 @@ TEST_F(SongCatalog, ChangingLocaleRebuildsTheArticleTableWithoutChangingTheWords
 }
 
 TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
-	auto& terms = config["game/sorting_ignore"];
+	auto& terms = config.live->setup_item("game/sorting_ignore");
 	auto keys = [] { return UnicodeUtil::collate("The Band", "LA Song"); };
 	auto original = keys();
 	EXPECT_EQ("Band,The", original.first);
@@ -225,14 +225,13 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 namespace {
 	struct BrowserAccess final : browser::SongAccess, encoding::Search {
 		BrowserAccess() {
-			config["songs/sort-order"] = settings::blank_item("uint");
-			config["game/case-sorting"] = settings::blank_item("bool");
-			config["game/difficulty"] = settings::blank_item("uint");
+			config.live->setup_item("songs/sort-order") = settings::blank_item("uint");
+			config.live->setup_item("game/case-sorting") = settings::blank_item("bool");
+			config.live->setup_item("game/difficulty") = settings::blank_item("uint");
 		}
 		rust::Box<library::Store> store = library::store();
 		bool failSort = false;
 		unsigned reloads = 0;
-		settings::Item& setting(rust::Str key) override { return config[key]; }
 		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }
 		void reload() override { ++reloads; }
 		library::Store const& library_store() const noexcept override { return *store; }
@@ -292,11 +291,11 @@ TEST_F(SongCatalog, LibraryReleasesImageWorkerOnFailedStartup) {
 
 TEST_F(SongCatalog, CollectionValidatesSongPathsBeforeLaunchingAScan) {
 	auto index = catalog::song_index();
-	auto& order = config["songs/sort-order"];
+	auto& order = config.live->setup_item("songs/sort-order");
 	order = settings::blank_item("uint");
 	order.set_count(2);
-	config["paths/system-songs"] = settings::blank_item("string_list");
-	config["paths/songs"] = settings::blank_item("string");
+	config.live->setup_item("paths/system-songs") = settings::blank_item("string_list");
+	config.live->setup_item("paths/songs") = settings::blank_item("string");
 	EXPECT_THROW(browser::collection(*config.live, *index, {}), rust::Error);
 }
 
@@ -428,16 +427,16 @@ TEST_F(SongCatalog, SortWritesTheOrderBeforeLookingUpCaseSensitivity) {
 	auto view = browser::new_browser(0);
 	source.store->publish(example());
 	view->refresh(source);
-	config["game/case-sorting"] = settings::blank_item("uint");
+	config.live->setup_item("game/case-sorting") = settings::blank_item("uint");
 	EXPECT_THROW(view->sort_specific(source, 1, false), rust::Error);
 	EXPECT_EQ(config["songs/sort-order"].ui(), 1u);
 	EXPECT_NO_THROW(view->sort_specific(source, 0, false));
 	EXPECT_EQ(config["songs/sort-order"].ui(), 0u);
-	config["game/case-sorting"] = settings::blank_item("bool");
-	config["game/case-sorting"].set_flag(true);
+	config.live->setup_item("game/case-sorting") = settings::blank_item("bool");
+	config.live->setup_item("game/case-sorting").set_flag(true);
 	view->sort_specific(source, 1, false);
 	EXPECT_TRUE(source.sensitive);
-	config["game/case-sorting"].set_flag(false);
+	config.live->setup_item("game/case-sorting").set_flag(false);
 	view->sort_view(source, false);
 	EXPECT_FALSE(source.sensitive);
 }
@@ -590,7 +589,7 @@ TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
 	std::weak_ptr<Song> preview = previous;
 	previous->music.set_track("MAIN", assets::bytes("old.ogg"));
 	picker->select_preview(browser::Preview::Restart, previous->music);
-	config["audio/suppress_center_channel"] = settings::blank_item("bool");
+	config.live->setup_item("audio/suppress_center_channel") = settings::blank_item("bool");
 	auto art = browser::browser_art();
 	art->replace_preview(std::move(previous));
 	auto update = [&] { view->update_player(*picker, source, host, *output, *art); };

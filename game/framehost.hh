@@ -45,7 +45,6 @@ namespace desktop {
 		virtual PlatformInput poll_input(std::int64_t time, bool keys_only) = 0;
 		virtual void forward(ScreenInput const&) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
-		virtual settings::Item& setting(rust::Str key) = 0;
 		virtual void flash_setting(rust::Str key) = 0;
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;

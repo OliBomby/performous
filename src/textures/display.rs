@@ -89,6 +89,7 @@ pub(crate) fn prefetch_skin(settings: &Registry, file: &str) -> Option<Box<Prefe
     }
     let reserve = || -> Result<_, Box<dyn std::error::Error>> {
         let theme = settings.setting("game/theme");
+        let theme = theme.get();
         let path = assets::installation()?
             .lookup(theme.enum_name(), file.as_bytes())?
             .found;

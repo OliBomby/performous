@@ -38,21 +38,26 @@ impl Intro {
                 .then(|| {
                     self.bindings
                         .get(row.binding)
-                        .and_then(|(_, value)| value.as_ref())
+                        .map(|(_, value)| value.get())
                         .ok_or("Missing intro setting")
                 })
                 .transpose()
         };
-        let (image, comment) = match setting(current)? {
-            Some(item) => (None, &item.long_desc),
-            None => (Some(current.image), &current.caption.comment),
-        };
-        view.header(image, comment, self.level() > 0, self.width)?;
+        match setting(current)? {
+            Some(item) => view.header(None, &item.long_desc, self.level() > 0, self.width)?,
+            None => view.header(
+                Some(current.image),
+                &current.caption.comment,
+                self.level() > 0,
+                self.width,
+            )?,
+        }
         let list = self.list();
         let mut width = 0_f32;
         for row in &list.rows[..list.count] {
             let item = &items[row.index];
-            let value = setting(item)?;
+            let binding = setting(item)?;
+            let value = binding.as_deref();
             let active = item.enabled && value.is_none_or(|v| v.adjustable());
             let title = match value {
                 Some(v) if v.short_desc.is_empty() => Title::Value(v),
@@ -271,7 +276,7 @@ impl View for MenuView<'_> {
 #[test]
 fn previous_title_widths_and_disabled_settings() {
     use super::ffi::{Menu, NavButton as B};
-    use cxx::SharedPtr;
+    use crate::settings::Binding;
 
     #[derive(Default)]
     struct Capture {
@@ -333,7 +338,7 @@ fn previous_title_widths_and_disabled_settings() {
     let keys = intro.configure(Default::default(), &[section]);
     intro.bindings = keys
         .into_iter()
-        .zip([SharedPtr::new(backend), SharedPtr::new(language)])
+        .zip([Binding::new(backend), Binding::new(language)])
         .collect();
 
     let mut capture = Capture::default();

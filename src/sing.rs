@@ -206,7 +206,6 @@ pub mod ffi {
         fn mark_broken(self: Pin<&mut StageHost>, broken: bool) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
-        fn setting(self: Pin<&mut StageHost>, name: &str) -> Result<&mut Item>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
     }
 

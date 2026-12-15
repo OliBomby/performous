@@ -39,7 +39,7 @@ namespace cli {
 		virtual void configure() noexcept = 0;
 		virtual CatalogSetup catalog() = 0;
 		virtual AudioProbe audio_probe() noexcept = 0;
-		virtual settings::Item& setting(rust::Str name) = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual std::unique_ptr<TestWindow> joystick_test() = 0;
 		virtual std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept = 0;
 	};

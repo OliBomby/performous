@@ -5,10 +5,10 @@
 #include <utility>
 #include <string>
 
-// The installed registry retains every binding for the desktop lifetime.
+// Native callers read a snapshot. The registry owns the live menu bindings.
 struct Config {
 	rust::Box<settings::Registry> live = settings::registry();
-	settings::Item& operator[](rust::Str name) const { return *live->setting(name); }
+	settings::Item operator[](rust::Str name) const { return live->snapshot(name); }
 	void swap(Config& other) { std::swap(live, other.live); }
 };
 extern Config config;

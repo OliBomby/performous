@@ -201,7 +201,6 @@ pub mod ffi {
         type ScreenHost = crate::playlist::ffi::ScreenHost;
         fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<&Browser>;
         type SongAccess;
-        fn setting(self: Pin<&mut SongAccess>, key: &str) -> Result<&mut Item>;
         fn settings(self: &SongAccess) -> &Registry;
         fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
         fn library_store(self: &SongAccess) -> &Store;

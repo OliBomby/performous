@@ -47,7 +47,6 @@ struct Window::Backend final: display::Surface {
 		return SDL_GL_GetAttribute(static_cast<SDL_GLattr>(id), &value) == 0;
 	}
 	settings::Registry const& settings() const noexcept override { return *config.live; }
-	settings::Item& setting(rust::Str key) override { return config[key]; }
 	bool viewport_array() const noexcept override { return epoxy_has_gl_extension("GL_ARB_viewport_array"); }
 	int gl_version() const noexcept override { return epoxy_gl_version(); }
 	display::Uniforms const& uniform_blocks() const noexcept override { return glutil::uniforms(); }
@@ -71,7 +70,7 @@ struct Window::Backend final: display::Surface {
 void Window::start() {
 	try {
 		Backend backend(*this);
-		m_system->start(backend, PACKAGE " " VERSION, config["graphic/stereo3d"], m_handles);
+		m_system->start(backend, PACKAGE " " VERSION, m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
@@ -79,7 +78,7 @@ void Window::start() {
 
 void Window::resetShaders() {
 	try {
-		m_system->build_shaders(Backend(*this), config["graphic/stereo3d"], m_handles);
+		m_system->build_shaders(Backend(*this), m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}

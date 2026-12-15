@@ -78,7 +78,6 @@ pub mod ffi {
     }
     struct AudioProbe<'a> {
         devices: &'a Discovery,
-        backend: &'a mut Item,
         labels: &'a Labels,
         config: &'a Registry,
     }
@@ -112,7 +111,7 @@ pub mod ffi {
         // Only the backend item is mutable during discovery. The other
         // settings supply routes and levels, never another backend handle.
         fn audio_probe(self: Pin<&mut Application>) -> AudioProbe<'_>;
-        fn setting(self: Pin<&mut Application>, name: &str) -> Result<&mut Item>;
+        fn settings(self: &Application) -> &Registry;
         type TestWindow;
         fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
         fn open_controllers(self: Pin<&mut TestWindow>) -> Result<Box<ControllerState>>;

@@ -31,7 +31,7 @@ namespace {
 		mutable std::vector<float> latencies;
 		rust::Box<settings::Registry> config = settings::registry();
 		DeviceSetup() {
-			auto& latency = *config->setting("audio/latency");
+			auto& latency = config->setup_item("audio/latency");
 			latency = settings::blank_item("float");
 			latency.value.current.decimal = 0.025f;
 		}
@@ -175,16 +175,16 @@ TEST(DeviceSetup, configuresBackendLabelsAndRereadsRoutesBeforeRestart) {
 	} labels;
 	DeviceSetup host;
 	auto& registry = host.config;
-	auto& backend = *registry->setting("audio/backend");
+	auto& backend = registry->setup_item("audio/backend");
 	backend = settings::blank_item("uint");
 	backend.name = "audio/backend";
 	backend.value.labels.emplace_back("Auto");
 	backend.value.current.count = 8;
-	auto& rules = *registry->setting("audio/devices");
+	auto& rules = registry->setup_item("audio/devices");
 	rules = settings::blank_item("string_list");
 	std::string line = "dev=USB out=2";
 	rules.value.append({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
-	auto session = devices::open_audio(host, backend, labels, *registry);
+	auto session = devices::open_audio(host, labels, *registry);
 	EXPECT_THAT(labels.seen, ElementsAre(8, 8));
 	EXPECT_EQ(std::string(backend.previous), "ALSA");
 	EXPECT_EQ(backend.value.current.count, 1u);
@@ -209,7 +209,7 @@ TEST(DeviceSetup, restartReleasesOldDevicesBeforeEnumerationAndResetsPlayback) {
 	auto session = devices::start_streams(host, "Auto", rules, 2, *host.config);
 	session->toggle_pause();
 	ASSERT_TRUE(session->output().paused());
-	host.config->setting("audio/latency")->value.current.decimal = 0.125f;
+	host.config->setup_item("audio/latency").value.current.decimal = 0.125f;
 	session->restart_streams(host, "Auto", rules, 2, *host.config);
 	EXPECT_THAT(host.latencies, ElementsAre(0.025f, 0.125f));
 	EXPECT_FALSE(session->output().paused());

@@ -47,6 +47,7 @@ impl Rules {
             static CACHE: RefCell<Option<Rc<Rules>>> = const { RefCell::new(None) };
         }
         let item = settings.setting("game/sorting_ignore");
+        let item = item.get();
         item.check_list()?;
         let words = &item.value.text;
         CACHE.with(|cache| {

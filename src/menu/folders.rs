@@ -104,14 +104,16 @@ pub fn folder_picker() -> Box<FolderPicker> {
 }
 
 impl Preferences {
-    fn folders(self: Pin<&mut Self>) -> graph::AssetResult<&mut crate::settings::ffi::Control> {
-        let item = self.item("paths/songs")?;
-        item.check_list()?;
-        Ok(&mut item.value)
+    fn folders(&self) -> graph::AssetResult<crate::settings::Binding> {
+        let item = self.settings().setting("paths/songs");
+        item.get().check_list()?;
+        Ok(item)
     }
 
-    fn hidden(self: Pin<&mut Self>) -> graph::AssetResult<bool> {
-        Ok(self.item("paths/showhiddenfolders")?.flag()?)
+    fn hidden(&self) -> graph::AssetResult<bool> {
+        Ok(self
+            .settings()
+            .read("paths/showhiddenfolders", crate::settings::ffi::Item::flag)?)
     }
 }
 
@@ -147,18 +149,13 @@ impl FolderPicker {
 
     fn populate(
         &mut self,
-        mut host: Pin<&mut Preferences>,
+        host: Pin<&mut Preferences>,
         location: Location,
     ) -> graph::AssetResult<()> {
         self.nav.reset();
         self.captions.clear();
-        let configured = host.as_mut().folders()?.contains(&location.native);
-        self.listing = directory(
-            &location.root,
-            &location.parent,
-            host.as_mut().hidden()?,
-            configured,
-        );
+        let configured = host.folders()?.get().value.contains(&location.native);
+        self.listing = directory(&location.root, &location.parent, host.hidden()?, configured);
         if !self.listing.warning.is_empty() {
             location.warn("list", &self.listing.warning)?;
         }
@@ -191,7 +188,7 @@ impl FolderPicker {
 
     pub fn control(
         &mut self,
-        mut host: Pin<&mut Preferences>,
+        host: Pin<&mut Preferences>,
         button: NavButton,
     ) -> graph::AssetResult<()> {
         match self.nav.navigate(Style::Paths, button, self.captions.len()) {
@@ -205,13 +202,18 @@ impl FolderPicker {
                     format!("Selected menu option={}", self.captions[index].name).as_bytes(),
                 );
                 let target = Location::new(&self.listing.rows[index].path)?;
-                let before = host.as_mut().hidden()?;
+                let before = host.hidden()?;
                 let mut hidden = before;
-                self.listing
-                    .choose(index, &target.native, host.as_mut().folders()?, &mut hidden);
+                self.listing.choose(
+                    index,
+                    &target.native,
+                    &mut host.folders()?.edit().value,
+                    &mut hidden,
+                );
                 if hidden != before {
-                    host.as_mut()
-                        .item("paths/showhiddenfolders")?
+                    host.settings()
+                        .setting("paths/showhiddenfolders")
+                        .edit()
                         .set_flag(hidden)?;
                 }
                 self.populate(host, target)?;

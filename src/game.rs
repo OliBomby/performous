@@ -140,7 +140,6 @@ pub mod ffi {
         ) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
         fn settings(self: &FrameHost) -> &Registry;
-        fn setting(self: Pin<&mut FrameHost>, key: &str) -> Result<&mut Item>;
         fn flash_setting(self: Pin<&mut FrameHost>, key: &str) -> Result<()>;
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;

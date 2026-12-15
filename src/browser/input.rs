@@ -158,16 +158,12 @@ impl Browser {
         self.refresh(access)
     }
 
-    fn reorder(
-        &mut self,
-        mut access: Pin<&mut SongAccess>,
-        descending: bool,
-    ) -> Result<(), String> {
+    fn reorder(&mut self, access: Pin<&mut SongAccess>, descending: bool) -> Result<(), String> {
         // Expose the new setting before sorting, even if a sort key fails.
         access
-            .as_mut()
+            .settings()
             .setting("songs/sort-order")
-            .map_err(|e| e.to_string())?
+            .edit()
             .set_count(self.order.get())?;
         self.sort_view(&access, descending)
     }

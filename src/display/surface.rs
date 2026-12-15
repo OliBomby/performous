@@ -191,7 +191,7 @@ impl crate::sdl::System {
 
     pub fn apply_mode(
         &mut self,
-        mut surface: std::pin::Pin<&mut Surface>,
+        surface: std::pin::Pin<&mut Surface>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let fullscreen = surface.settings().read("graphic/fullscreen", Item::flag)?;
         let plan = self.state.resize(fullscreen);
@@ -242,12 +242,14 @@ impl crate::sdl::System {
         } else {
             self.video.enable_screen_saver();
             surface
-                .as_mut()
-                .setting("graphic/window_width")?
+                .settings()
+                .setting("graphic/window_width")
+                .edit()
                 .set_integer(width)?;
             surface
-                .as_mut()
-                .setting("graphic/window_height")?
+                .settings()
+                .setting("graphic/window_height")
+                .edit()
                 .set_integer(height)?;
             (self.state.x, self.state.y) = window.position();
         }

@@ -26,7 +26,6 @@ struct Songs::SongAccess final : browser::SongAccess {
 	Songs& songs;
 	UnicodeSearch search;
 
-	settings::Item& setting(rust::Str key) override { return config[key]; }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
 	void reload() override { songs.reload(); }
 

@@ -11,7 +11,7 @@
 Game::Game(Window& window):
   m_window(window),
   m_session(desktop::open_session(
-      {portaudio::apis(), config["audio/backend"], configLabels(), *config.live},
+      {portaudio::apis(), configLabels(), *config.live},
       UnicodeUtil::codecs(), input::ports(), TextRenderer{})) {}
 
 void Game::activateScreen(rust::Str name) {

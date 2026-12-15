@@ -97,8 +97,7 @@ pub(super) fn launch(
         logging::record(System::LOGGER, Level::Notice, message);
         // Keep the probed streams open until stdout has flushed.
         let probe = app.as_mut().audio_probe();
-        let _session =
-            crate::devices::open_audio(probe.devices, probe.backend, probe.labels, probe.config)?;
+        let _session = crate::devices::open_audio(probe.devices, probe.labels, probe.config)?;
         let mut report = crate::devices::discover_report(probe.devices)?;
         report.push_str(audio_usage());
         app.print(false, report.as_bytes());
@@ -109,7 +108,8 @@ pub(super) fn launch(
         ("audio/devices", options.devices),
     ] {
         if !list.is_empty() {
-            let item = app.as_mut().setting(name)?;
+            let binding = app.settings().setting(name);
+            let mut item = binding.edit();
             item.check_list()?;
             let fields = &mut item.value.text;
             fields.clear();
@@ -139,7 +139,7 @@ pub(super) fn launch(
             let mut catalog = app.as_mut().catalog()?;
             crate::settings::open_desktop_catalog(
                 catalog.host.pin_mut(),
-                app.as_mut().setting("game/language")?,
+                &mut app.settings().setting("game/language").edit(),
                 catalog.root.as_ref().map(cxx::CxxString::as_bytes),
             )?;
         }

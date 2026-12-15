@@ -28,7 +28,6 @@ namespace browser {
 	// References into a song are valid for the lifetime of that live row.
 	struct SongAccess {
 		virtual ~SongAccess() = default;
-		virtual settings::Item& setting(rust::Str key) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual void reload() = 0;
 		virtual library::Store const& library_store() const noexcept = 0;

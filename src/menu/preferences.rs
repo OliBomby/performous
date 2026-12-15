@@ -28,12 +28,12 @@ fn shortcut(
     match edit.action {
         Shortcut::Reset if style == Style::Paths => {
             for binding in ["paths/songs", "paths/system"] {
-                host.as_mut().item(binding)?.restore(edit.system);
+                host.settings().setting(binding).edit().restore(edit.system);
             }
         }
         Shortcut::Reset => {
             if let Some(binding) = binding {
-                host.as_mut().item(binding)?.restore(edit.system);
+                host.settings().setting(binding).edit().restore(edit.system);
             }
         }
         Shortcut::Save => {
@@ -58,34 +58,30 @@ pub(super) fn paths_key(
 
 fn change(
     mut host: Pin<&mut Preferences>,
-    binding: &str,
-    item: &cxx::SharedPtr<super::ffi::Item>,
+    item: &crate::settings::Binding,
     direction: i32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Read through the bound handle only outside the mutable edit.
     let display = |host: &Preferences| -> Result<String, Box<dyn std::error::Error>> {
-        Ok(String::from_utf8(item.label(host.labels())?)?)
+        Ok(String::from_utf8(item.get().label(host.labels())?)?)
     };
-    let title = if item.short_desc.is_empty() {
+    let title = if item.get().short_desc.is_empty() {
         display(&host)?
     } else {
-        item.short_desc.clone()
+        item.get().short_desc.clone()
     };
     record(
         System::LOGGER,
         Level::Debug,
         format!("Trying to change value for menu option={title}").as_bytes(),
     );
-    let previous = if item.remembers() {
+    let previous = if item.get().remembers() {
         display(&host)?
     } else {
         String::new()
     };
-    match host
-        .as_mut()
-        .item(binding)?
-        .menu_change(direction, &previous)
-    {
+    let effect = item.edit().menu_change(direction, &previous);
+    match effect {
         Effect::Language => {
             let name = display(&host)?;
             crate::settings::set_language(host.catalog()?.pin_mut(), &name, true)?;
@@ -103,7 +99,7 @@ fn change(
                     format!("Stereo 3D disabled because shader creation failed. Exception={error}")
                         .as_bytes(),
                 );
-                host.item(binding)?.value.current.flag = false;
+                item.edit().value.current.flag = false;
                 return Err(error.into());
             }
         }
@@ -141,8 +137,8 @@ impl Intro {
                 format!("Selected menu option={}", cmd.name).as_bytes(),
             ),
             IntroAction::Change => {
-                if let Some((key, item)) = self.bindings.get(cmd.binding) {
-                    change(host, key, item, cmd.direction)?;
+                if let Some((_, item)) = self.bindings.get(cmd.binding) {
+                    change(host, item, cmd.direction)?;
                 }
             }
             IntroAction::Activate | IntroAction::Quit => {

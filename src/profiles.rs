@@ -216,6 +216,7 @@ impl Profiles {
         for player in &mut self.entries[start..] {
             if !player.picture.is_empty() {
                 let theme = resources.settings().setting("game/theme");
+                let theme = theme.get();
                 player.path =
                     player.picture_path(crate::assets::installation()?, theme.enum_name())?;
             }

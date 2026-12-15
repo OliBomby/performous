@@ -80,7 +80,7 @@ fn translate(event: Event, time: i64) -> PlatformInput {
 impl System {
     fn window_event(
         &mut self,
-        mut surface: std::pin::Pin<&mut Surface>,
+        surface: std::pin::Pin<&mut Surface>,
         event: WindowEvent,
     ) -> Result<(), Box<dyn std::error::Error>> {
         use WindowEvent as W;
@@ -97,14 +97,27 @@ impl System {
             WindowAction::SavePosition => {
                 if let W::Moved(x, y) = event {
                     surface
-                        .as_mut()
-                        .setting("graphic/window_pos_x")?
+                        .settings()
+                        .setting("graphic/window_pos_x")
+                        .edit()
                         .set_integer(x)?;
-                    surface.setting("graphic/window_pos_y")?.set_integer(y)?;
+                    surface
+                        .settings()
+                        .setting("graphic/window_pos_y")
+                        .edit()
+                        .set_integer(y)?;
                 }
             }
-            WindowAction::Maximize => surface.setting("graphic/fullscreen")?.set_flag(true)?,
-            WindowAction::Restore => surface.setting("graphic/fullscreen")?.set_flag(false)?,
+            WindowAction::Maximize => surface
+                .settings()
+                .setting("graphic/fullscreen")
+                .edit()
+                .set_flag(true)?,
+            WindowAction::Restore => surface
+                .settings()
+                .setting("graphic/fullscreen")
+                .edit()
+                .set_flag(false)?,
             _ => (),
         }
         Ok(())

@@ -43,17 +43,12 @@ mod ffi {
         type System;
         fn report_fatal(exception: &[u8]);
         fn initialize(driver: UniquePtr<Driver>) -> Result<Box<System>>;
-        fn build_shaders(
-            self: &mut System,
-            surface: &Surface,
-            stereo: &mut Item,
-            handles: &mut Handles,
-        ) -> Result<()>;
+        fn build_shaders(self: &mut System, surface: &Surface, handles: &mut Handles)
+        -> Result<()>;
         fn start(
             self: &mut System,
             surface: Pin<&mut Surface>,
             title: &str,
-            stereo: &mut Item,
             handles: &mut Handles,
         ) -> Result<()>;
         fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
@@ -120,16 +115,19 @@ impl System {
     pub fn build_shaders(
         &mut self,
         surface: &ffi::Surface,
-        stereo: &mut ffi::Item,
         handles: &mut ffi::Handles,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Draw calls keep a compact copy. Never leave deleted IDs there
         // when a theme fails to compile or link.
         *handles = ffi::Handles::default();
         self.programs.reset();
-        let enabled = crate::display::shader_stereo(stereo, surface)?;
+        let enabled = crate::display::shader_stereo(
+            &mut surface.settings().setting("graphic/stereo3d").edit(),
+            surface,
+        )?;
         let assets = crate::assets::installation()?;
         let theme = surface.settings().setting("game/theme");
+        let theme = theme.get();
         *handles =
             self.programs
                 .build(enabled, surface.uniform_blocks(), assets, theme.enum_name())?;
@@ -144,11 +142,10 @@ impl System {
         &mut self,
         surface: std::pin::Pin<&mut ffi::Surface>,
         title: &str,
-        stereo: &mut ffi::Item,
         handles: &mut ffi::Handles,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.open(&surface, title)?;
-        self.build_shaders(&surface, stereo, handles)?;
+        self.build_shaders(&surface, handles)?;
         self.apply_mode(surface)?;
         if let Some(window) = self.window.as_mut() {
             window.show();

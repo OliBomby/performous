@@ -90,7 +90,7 @@ pub fn stage_input(
         if shortcut == Shortcut::Suppress {
             host.output().toggle_center();
         }
-        host.as_mut().setting(edit.name)?.apply(&edit)?;
+        host.settings().setting(edit.name).edit().apply(&edit)?;
         if shortcut == Shortcut::Vocals {
             let gain = if host.option(edit.name)? { 0. } else { 1. };
             host.output().track_level("Vocals".into(), gain);

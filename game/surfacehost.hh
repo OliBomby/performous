@@ -56,7 +56,6 @@ namespace display {
 		virtual bool set_attribute(std::uint32_t id, std::int32_t value) const noexcept = 0;
 		virtual bool get_attribute(std::uint32_t id, std::int32_t& value) const noexcept = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
-		virtual settings::Item& setting(rust::Str key) = 0;
 		virtual bool viewport_array() const noexcept = 0;
 		virtual std::int32_t gl_version() const noexcept = 0;
 		virtual Uniforms const& uniform_blocks() const noexcept = 0;

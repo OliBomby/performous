@@ -48,6 +48,7 @@ impl Frame<'_> {
     fn scores(&self, painter: &Painter, song: &cxx::SharedPtr<Chart>) -> Result<String> {
         let settings = painter.settings();
         let format = settings.setting("game/datetime_format");
+        let format = format.get();
         let date = std::str::from_utf8(format.selected_option()?)?;
         let level = settings.read("game/difficulty", Item::count)?;
         Ok(self

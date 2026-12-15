@@ -86,8 +86,10 @@ impl Session {
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Resolve the new configuration before stopping the current streams.
         let backend = settings.setting("audio/backend");
+        let backend = backend.get();
         let selected = backend.label(labels)?;
         let rules = settings.setting("audio/devices");
+        let rules = rules.get();
         rules.check_list()?;
         self.restart_streams(
             host,
@@ -264,11 +266,12 @@ fn start_one(
 
 pub(crate) fn open_audio(
     host: &Discovery,
-    backend: &mut Item,
     labels: &Labels,
     settings: &Registry,
 ) -> Result<Box<Session>, Box<dyn std::error::Error>> {
     let names = super::discover_names(host)?;
+    let binding = settings.setting("audio/backend");
+    let mut backend = binding.edit();
     backend.count()?;
     backend.add_backends(&names);
     // The configuration holds the numeric API ID until the menu selects
@@ -276,7 +279,9 @@ pub(crate) fn open_audio(
     let initial = backend.label(labels)?;
     backend.select_initial(std::str::from_utf8(&initial)?)?;
     let selected = backend.label(labels)?;
+    drop(backend);
     let rules = settings.setting("audio/devices");
+    let rules = rules.get();
     rules.check_list()?;
     Ok(start_streams(
         host,

@@ -136,6 +136,7 @@ pub(super) fn open_midi(
         return Ok(Vec::new());
     }
     let input = settings.setting("game/midi_input");
+    let input = input.get();
     let expression = std::str::from_utf8(input.text()?).map_err(|error| error.to_string())?;
     let mut streams = connect_midi(&mut host, expression)?;
     if streams.len() < 2 {

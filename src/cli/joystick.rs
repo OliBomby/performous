@@ -22,14 +22,17 @@ impl JoystickTest {
 }
 
 pub(super) fn run(mut app: Pin<&mut Application>) -> Result<(), Box<dyn std::error::Error>> {
-    app.as_mut()
-        .setting("graphic/fullscreen")?
+    app.settings()
+        .setting("graphic/fullscreen")
+        .edit()
         .set_flag(false)?;
-    app.as_mut()
-        .setting("graphic/window_width")?
+    app.settings()
+        .setting("graphic/window_width")
+        .edit()
         .set_integer(640)?;
-    app.as_mut()
-        .setting("graphic/window_height")?
+    app.settings()
+        .setting("graphic/window_height")
+        .edit()
         .set_integer(360)?;
     let mut window = app.as_mut().joystick_test()?;
     let Some(mut window) = window.as_mut() else {

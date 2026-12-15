@@ -33,8 +33,10 @@ impl Loader {
         settings: &crate::settings::Registry,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let system = settings.setting("paths/system-songs");
+        let system = system.get();
         system.check_list()?;
         let user = settings.setting("paths/songs");
+        let user = user.get();
         user.check_list()?;
         self.reload(&system.value.text, &user.value.text)?;
         Ok(())

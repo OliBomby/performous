@@ -142,7 +142,6 @@ pub mod ffi {
         fn idle_session() -> Box<Session>;
         fn open_audio(
             host: &Discovery,
-            backend: &mut Item,
             labels: &Labels,
             settings: &Registry,
         ) -> Result<Box<Session>>;

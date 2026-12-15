@@ -5,15 +5,31 @@ use crate::logging::{
     ffi::{Level, System},
     record,
 };
-use cxx::SharedPtr;
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::pin::Pin;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+/// A menu can keep a binding while the scanner or another screen looks
+/// up the same option. Hold guards only while reading or editing its value.
+#[derive(Clone, Default)]
+pub(crate) struct Binding(Arc<RwLock<Item>>);
+
+impl Binding {
+    pub(crate) fn new(value: Item) -> Self {
+        Self(Arc::new(RwLock::new(value)))
+    }
+    pub(crate) fn get(&self) -> RwLockReadGuard<'_, Item> {
+        self.0.read().unwrap_or_else(|e| e.into_inner())
+    }
+    pub(crate) fn edit(&self) -> RwLockWriteGuard<'_, Item> {
+        self.0.write().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 #[derive(Default)]
 pub struct Registry {
-    items: RwLock<BTreeMap<String, SharedPtr<Item>>>,
+    items: RwLock<BTreeMap<String, Binding>>,
     menus: Vec<Menu>,
 }
 
@@ -44,7 +60,7 @@ impl Registry {
         self.items
             .get_mut()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(THEME.into(), SharedPtr::new(theme));
+            .insert(THEME.into(), Binding::new(theme));
         Ok(())
     }
 
@@ -54,7 +70,7 @@ impl Registry {
         self.menus = data.menus;
         let items = self.items.get_mut().unwrap_or_else(|e| e.into_inner());
         for entry in data.items {
-            items.insert(entry.name.clone(), SharedPtr::new(item(entry)));
+            items.insert(entry.name.clone(), Binding::new(item(entry)));
         }
     }
 
@@ -67,10 +83,10 @@ impl Registry {
     ) -> Result<T, String> {
         let items = self.items.read().unwrap_or_else(|e| e.into_inner());
         if let Some(item) = items.get(key) {
-            return access(item);
+            return access(&item.get());
         }
         drop(items);
-        access(&self.setting(key))
+        access(&self.setting(key).get())
     }
 
     /// Sample related controls under one read lock. The callback must only
@@ -81,11 +97,11 @@ impl Registry {
         inspect: impl FnOnce([&Item; N]) -> Result<T, String>,
     ) -> Result<T, String> {
         let items = self.items.read().unwrap_or_else(|e| e.into_inner());
+        let values = names.map(|key| items.get(key).map(Binding::get));
         let fallback = std::cell::OnceCell::new();
-        inspect(names.map(|key| {
-            items
-                .get(key)
-                .map(|p| &**p)
+        inspect(std::array::from_fn(|i| {
+            values[i]
+                .as_deref()
                 .unwrap_or_else(|| fallback.get_or_init(Item::default))
         }))
     }
@@ -138,6 +154,7 @@ impl Registry {
 
     pub(crate) fn theme_path(&self, file: &str) -> std::io::Result<Vec<u8>> {
         let theme = self.setting("game/theme");
+        let theme = theme.get();
         crate::assets::installation()?.theme_path(theme.enum_name(), file)
     }
 
@@ -145,7 +162,7 @@ impl Registry {
         &self.menus
     }
 
-    pub fn setting(&self, name: &str) -> SharedPtr<Item> {
+    pub(crate) fn setting(&self, name: &str) -> Binding {
         if let Some(value) = self
             .items
             .read()
@@ -155,10 +172,25 @@ impl Registry {
             return value.clone();
         }
         let mut items = self.items.write().unwrap_or_else(|e| e.into_inner());
-        items
-            .entry(name.to_owned())
-            .or_insert_with(|| SharedPtr::new(Item::default()))
-            .clone()
+        items.entry(name.to_owned()).or_default().clone()
+    }
+
+    /// Initialize standalone native fixtures before handing out bindings.
+    pub fn setup_item(&mut self, name: String) -> &mut Item {
+        let binding = self
+            .items
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(name)
+            .or_default();
+        Arc::get_mut(&mut binding.0)
+            .expect("setting already bound")
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn snapshot(&self, name: &str) -> Item {
+        self.setting(name).get().clone()
     }
 
     // Resume after the last key just as a map iterator would. Releasing
@@ -186,8 +218,9 @@ impl Registry {
             } else {
                 String::new()
             };
-            let current = host.as_mut().setting(&name)?;
-            match pending.add(&name, current, &language)? {
+            let binding = self.setting(&name);
+            let effect = pending.add(&name, &mut binding.edit(), &language)?;
+            match effect {
                 Effect::Restart => {
                     record(
                         System::AUDIO,
@@ -201,7 +234,7 @@ impl Registry {
                     audio.session.menu_music(self)?;
                 }
                 Effect::Language => {
-                    let chosen = current.enum_name().to_owned();
+                    let chosen = binding.get().enum_name().to_owned();
                     super::set_language(host.as_mut().catalog()?.pin_mut(), &chosen, true)?;
                 }
                 _ => {}
@@ -209,7 +242,7 @@ impl Registry {
         }
         if pending.commit()? {
             for name in self.names() {
-                host.as_mut().setting(&name)?.value.make_system();
+                self.setting(&name).edit().value.make_system();
             }
             pending.remove_override()?;
         }
@@ -256,6 +289,7 @@ mod tests {
         let mut config = Registry::default();
         config.install_desktop(settings, &assets).unwrap();
         let theme = config.setting("game/theme");
+        let theme = theme.get();
         assert_eq!(theme.enum_name(), "default");
         assert_ne!(theme.value.current.count, 1337);
         assert!(
@@ -354,6 +388,27 @@ mod tests {
     }
 
     #[test]
+    fn menu_binding_tracks_an_edit_across_a_concurrent_scanner_read() {
+        let config = Registry::default();
+        let bound = config.setting("graphic/fullscreen");
+        *bound.edit() = crate::settings::blank_item("bool");
+        std::thread::scope(|scope| {
+            let read = bound.get();
+            let writer = scope.spawn(|| {
+                config
+                    .setting("graphic/fullscreen")
+                    .edit()
+                    .set_flag(true)
+                    .unwrap();
+            });
+            assert!(!read.flag().unwrap());
+            drop(read);
+            writer.join().unwrap();
+        });
+        assert!(bound.get().flag().unwrap());
+    }
+
+    #[test]
     fn scanner_and_screen_resolve_the_same_live_item() {
         let mut config = Registry::default();
         config.install(DocumentData {
@@ -373,13 +428,13 @@ mod tests {
             for i in 0..50 {
                 config.setting(&format!("screen/{i}"));
             }
-            assert_eq!(scanner.join().unwrap().as_ptr(), rules.as_ptr());
+            assert!(Arc::ptr_eq(&scanner.join().unwrap().0, &rules.0));
         });
         assert_eq!(config.menus()[0].name, "game");
-        assert_eq!(rules.kind, "string_list");
-        assert_eq!(
-            config.setting("missing").as_ptr(),
-            config.setting("missing").as_ptr()
-        );
+        assert_eq!(rules.get().kind, "string_list");
+        assert!(Arc::ptr_eq(
+            &config.setting("missing").0,
+            &config.setting("missing").0
+        ));
     }
 }

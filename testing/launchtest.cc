@@ -34,12 +34,12 @@ namespace {
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
 			for (auto key: {"graphic/fps", "graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
 					"game/keyboard_drumkit", "game/keyboard_dancepad"})
-				*config->setting(key) = settings::blank_item("bool");
+				config->setup_item(key) = settings::blank_item("bool");
 			for (auto key: {"audio/preview_volume", "audio/music_volume"}) {
-				auto volume = config->setting(key);
-				*volume = settings::blank_item("uint");
-				volume->bounds = {0, 100, 5};
-				volume->set_count(70);
+				auto& volume = config->setup_item(key);
+				volume = settings::blank_item("uint");
+				volume.bounds = {0, 100, 5};
+				volume.set_count(70);
 			}
 		}
 		~TestDesktop() override { calls.emplace_back("drop"); }
@@ -107,16 +107,15 @@ namespace {
 			}
 		}
 		void forward(desktop::ScreenInput const& event) override {
-			if (event.typed) calls.emplace_back(event.text.begin(), event.text.end());
+			if (event.typed) {
+				EXPECT_TRUE(config->snapshot("graphic/fullscreen").b());
+				calls.emplace_back(event.text.begin(), event.text.end());
+			}
 		}
 		settings::Registry const& settings() const noexcept override { return *config; }
-		settings::Item& setting(rust::Str key) override {
-			if (key == "graphic/fullscreen") calls.emplace_back("fullscreen");
-			return *config->setting(key);
-		}
 		void flash_setting(rust::Str key) override {
-			EXPECT_TRUE(config->setting("graphic/fullscreen")->b());
-			calls.emplace_back(std::string(key) + " " + std::to_string(config->setting(key)->ui()));
+			EXPECT_TRUE(config->snapshot("graphic/fullscreen").b());
+			calls.emplace_back(std::string(key) + " " + std::to_string(config->snapshot(key).ui()));
 		}
 		void navigate(input::Action const& action) override {
 			EXPECT_EQ(action.time, 123);
@@ -197,19 +196,19 @@ namespace {
 		cli::Features features() const noexcept override { return {true, false, false}; }
 		void configure() noexcept override {
 			calls.emplace_back("read");
-			auto& language = *config->setting("game/language");
+			auto& language = config->setup_item("game/language");
 			language = settings::blank_item("uint");
 			language.name = "game/language";
 			for (auto key: {"paths/songs", "audio/devices"}) {
-				auto& item = *config->setting(key);
+				auto& item = config->setup_item(key);
 				item = settings::blank_item("string_list");
 				item.value.text.push_back({});
 			}
-			auto& fullscreen = *config->setting("graphic/fullscreen");
+			auto& fullscreen = config->setup_item("graphic/fullscreen");
 			fullscreen = settings::blank_item("bool");
 			fullscreen.set_flag(true);
 			for (auto key: {"graphic/window_width", "graphic/window_height"})
-				*config->setting(key) = settings::blank_item("int");
+				config->setup_item(key) = settings::blank_item("int");
 		}
 		struct Probe final: devices::Discovery, settings::Labels {
 			std::int32_t api_count() const noexcept override { return 1; }
@@ -228,26 +227,23 @@ namespace {
 		} probe;
 		cli::AudioProbe audio_probe() noexcept override {
 			calls.emplace_back("devices");
-			auto& backend = *config->setting("audio/backend");
+			auto& backend = config->setup_item("audio/backend");
 			backend = settings::blank_item("uint");
 			backend.value.labels.emplace_back("Auto");
-			config->setting("audio/devices")->value.text.clear();
-			return {probe, backend, probe, *config};
+			config->setup_item("audio/devices").value.text.clear();
+			return {probe, probe, *config};
 		}
-		settings::Item& setting(rust::Str name) override {
-			if (name == "paths/songs" || name == "audio/devices") calls.emplace_back(std::string(name));
-			return *config->setting(name);
-		}
+		settings::Registry const& settings() const noexcept override { return *config; }
 		std::vector<std::string> values(rust::Str name) {
 			std::vector<std::string> result;
-			for (auto const& field: config->setting(name)->value.text)
+			for (auto const& field: config->snapshot(name).value.text)
 				result.emplace_back(field.bytes.begin(), field.bytes.end());
 			return result;
 		}
 		std::unique_ptr<cli::TestWindow> joystick_test() override {
-			EXPECT_FALSE(config->setting("graphic/fullscreen")->b());
-			EXPECT_EQ(config->setting("graphic/window_width")->value.current.integer, 640);
-			EXPECT_EQ(config->setting("graphic/window_height")->value.current.integer, 360);
+			EXPECT_FALSE(config->snapshot("graphic/fullscreen").b());
+			EXPECT_EQ(config->setup_item("graphic/window_width").value.current.integer, 640);
+			EXPECT_EQ(config->setup_item("graphic/window_height").value.current.integer, 360);
 			calls.emplace_back("test");
 			return std::make_unique<TestWindow>(calls);
 		}
@@ -295,16 +291,16 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("a", "b"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "catalog", "game out",
+	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "catalog", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
-		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
+		"ok", "audio/preview_volume 65", "start", "resize",
 		"begin", "capture", "Screenshot taken!", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "test", "devices",
+	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "test", "devices",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "clear", "swap", "close"));
 }
 
@@ -317,7 +313,7 @@ TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
 	EXPECT_THAT(std::vector<std::string>(begin, app.calls.end()), ElementsAre(
 		"draw", "swap", "prepare", "ERROR: prepare failed",
 		"begin", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers",
-		"fullscreen", "ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
+		"ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
 }
 
 TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
@@ -348,14 +344,14 @@ namespace {
 		TestSongHost() {
 			for (auto key: {"graphic/video", "graphic/webcam", "game/autoplay", "audio/suppress_center_channel",
 					"audio/mute_vocals_track", "game/pitch"})
-				*config->setting(key) = settings::blank_item("bool");
+				config->setup_item(key) = settings::blank_item("bool");
 			for (auto key: {"game/results_timeout", "game/karaoke_mode", "game/Textstyle", "game/difficulty"})
-				*config->setting(key) = settings::blank_item("uint");
-			*config->setting("audio/video_delay") = settings::blank_item("float");
-			config->setting("audio/video_delay")->value.current.decimal = 0.1f;
-			config->setting("game/results_timeout")->value.current.count = 5;
-			config->setting("graphic/video")->value.current.flag = true;
-			config->setting("graphic/webcam")->value.current.flag = true;
+				config->setup_item(key) = settings::blank_item("uint");
+			config->setup_item("audio/video_delay") = settings::blank_item("float");
+			config->setup_item("audio/video_delay").value.current.decimal = 0.1f;
+			config->setup_item("game/results_timeout").value.current.count = 5;
+			config->setup_item("graphic/video").value.current.flag = true;
+			config->setup_item("graphic/webcam").value.current.flag = true;
 		}
 
 		settings::Registry const& settings() const noexcept override {
@@ -443,11 +439,10 @@ namespace {
 		void mark_broken(bool value) override { events.emplace_back(value ? "broken" : "restored"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
 		void player_song() override { events.emplace_back("player song"); }
-		settings::Item& setting(rust::Str name) override {
-			events.push_back("apply " + std::string(name));
-			return *config->setting(name);
+		void flash(rust::Str name) override {
+			if (name == "game/karaoke_mode") EXPECT_EQ(config->snapshot(name).ui(), 1u);
+			events.push_back("flash " + std::string(name));
 		}
-		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
 	};
 }
 
@@ -461,7 +456,7 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 
 	host.events.clear();
 	host.broken = false;
-	host.config->setting("graphic/video")->value.current.flag = false;
+	host.config->setup_item("graphic/video").value.current.flag = false;
 	sing::enter(*host.stage, host, labels);
 	EXPECT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "F100"}));
@@ -480,10 +475,10 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	host.stage->set_menu(false);
 	host.events.clear();
 	sing::stage_input(*host.stage, host, event);
-	EXPECT_EQ(host.config->setting("game/karaoke_mode")->ui(), 1u);
+	EXPECT_EQ(host.config->setup_item("game/karaoke_mode").ui(), 1u);
 	event.code = 4;
 	sing::stage_input(*host.stage, host, event);  // Camera fails. Do not edit the preference.
-	EXPECT_TRUE(host.config->setting("graphic/webcam")->b());
+	EXPECT_TRUE(host.config->setup_item("graphic/webcam").b());
 	event.code = 74;
 	sing::stage_input(*host.stage, host, event);  // Dance charts ignore Home.
 	host.song.dance.tracks.clear();
@@ -491,7 +486,7 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	event.code = 21;
 	sing::stage_input(*host.stage, host, event);
 	ASSERT_TRUE(host.stage->ready());
-	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
+	EXPECT_EQ(host.events, (std::vector<std::string>{"flash game/karaoke_mode",
 		"camera", "lyrics", "join", "leave", "notes", "restored",
 		"Initializing webcam...", "Loading video...", "Loading song...", "Loading menu...", "Loading complete",
 		"Song contains broken tracks!", "Instrumental", "Initializing webcam...10", "camera", "Loading video...20",
@@ -511,7 +506,7 @@ TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {
 
 	host.events.clear();
 	host.highscore = true;
-	host.config->setting("game/karaoke_mode")->value.current.count = 1;
+	host.config->setup_item("game/karaoke_mode").value.current.count = 1;
 	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist"}));
 }
@@ -581,10 +576,10 @@ TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 	sing::enter(*host.stage, host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
 	host.stage->set_menu(false);
 	host.sound->pause(true);
-	host.config->setting("game/karaoke_mode")->value.current.count = 2;
-	host.config->setting("game/Textstyle")->value.current.count = 1;
-	host.config->setting("game/difficulty")->value.current.count = 3;
-	host.config->setting("game/pitch")->value.current.flag = true;
+	host.config->setup_item("game/karaoke_mode").value.current.count = 2;
+	host.config->setup_item("game/Textstyle").value.current.count = 1;
+	host.config->setup_item("game/difficulty").value.current.count = 3;
+	host.config->setup_item("game/pitch").value.current.flag = true;
 	host.resumeDuringMix = true;
 	host.events.clear();
 	sing::prepare_stage(*host.stage, host);
@@ -685,9 +680,9 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			if (fail && eye.additive) throw std::runtime_error("Right eye upload failed");
 		}
 	} target;
-	auto& stereo = *target.config->setting("graphic/stereo3d");
-	auto& type = *target.config->setting("graphic/stereo3dtype");
-	auto& separation = *target.config->setting("graphic/stereo3dseparation");
+	auto& stereo = target.config->setup_item("graphic/stereo3d");
+	auto& type = target.config->setup_item("graphic/stereo3dtype");
+	auto& separation = target.config->setup_item("graphic/stereo3dseparation");
 	stereo = settings::blank_item("bool");
 	type = settings::blank_item("uint");
 	separation = settings::blank_item("float");
@@ -751,10 +746,10 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		rust::Box<settings::Registry> config = settings::registry();
 		Viewer() {
 			for (auto key: {"graphic/webcam", "game/autoplay"})
-				*config->setting(key) = settings::blank_item("bool");
-			*config->setting("game/playlist_screen_timeout") = settings::blank_item("uint");
-			config->setting("game/playlist_screen_timeout")->value.current.count = 5;
-			config->setting("graphic/webcam")->value.current.flag = true;
+				config->setup_item(key) = settings::blank_item("bool");
+			config->setup_item("game/playlist_screen_timeout") = settings::blank_item("uint");
+			config->setup_item("game/playlist_screen_timeout").value.current.count = 5;
+			config->setup_item("graphic/webcam").value.current.flag = true;
 		}
 		settings::Registry const& settings() const noexcept override { return *config; }
 		void progress(rust::Str message, float value) override {
@@ -809,9 +804,9 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		"Loading song timestamps...", "load"));
 	viewer->leave(host, *art);
 	host.log.clear();
-	host.config->setting("game/autoplay")->value.current.flag = true;
-	host.config->setting("game/playlist_screen_timeout")->value.current.count = 0;
-	host.config->setting("graphic/webcam")->value.current.flag = false;
+	host.config->setup_item("game/autoplay").value.current.flag = true;
+	host.config->setup_item("game/playlist_screen_timeout").value.current.count = 0;
+	host.config->setup_item("graphic/webcam").value.current.flag = false;
 	viewer->start(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "pause",
 		"Loading song timestamps...", "load"));
@@ -825,12 +820,9 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	struct Preferences final : menus::Preferences, settings::Labels {
 		rust::Box<settings::Registry> config = settings::registry();
-		settings::Item& live = *config->setting("graphic/stereo3d");
+		settings::Item stereo() const { return config->snapshot("graphic/stereo3d"); }
 		std::string calls;
-		settings::Item& item(rust::Str binding) override {
-			if (std::string(binding) != "graphic/stereo3d") calls += std::string(binding) + " ";
-			return *config->setting(binding);
-		}
+		settings::Registry const& settings() const noexcept override { return *config; }
 		settings::Labels const& labels() const noexcept override { return *this; }
 		rust::Vec<std::uint8_t> translate(rust::Slice<std::uint8_t const> key) const override {
 			rust::Vec<std::uint8_t> text;
@@ -841,7 +833,7 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 		settings::BackendName backend(std::int32_t) const override { return {}; }
 		std::unique_ptr<settings::LocaleHost> catalog() override { calls += "language "; return std::make_unique<Catalog>(); }
 		void reset_shaders() override {
-			EXPECT_TRUE(live.value.current.flag);
+			EXPECT_TRUE(stereo().value.current.flag);
 			calls += "shaders ";
 			throw std::runtime_error("shader failed");
 		}
@@ -851,10 +843,11 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 		void activate(rust::Str name) override { calls += std::string(name) + " "; }
 		void finish() override { calls += "finish "; }
 	} host;
-	host.live = settings::blank_item("bool");
-	host.live.name = "graphic/stereo3d";
+	auto& stereo = host.config->setup_item("graphic/stereo3d");
+	stereo = settings::blank_item("bool");
+	stereo.name = "graphic/stereo3d";
 	for (auto name : {"paths/songs", "paths/system"}) {
-		auto& path = *host.config->setting(name);
+		auto& path = host.config->setup_item(name);
 		path = settings::blank_item("string_list");
 		path.value.factory_text.push_back({});
 		path.value.factory_text[0].bytes.push_back('F');
@@ -868,8 +861,8 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 		intro->dispatch(host, button);
 	}
 	EXPECT_THROW(intro->dispatch(host, Button::START), rust::Error);
-	EXPECT_FALSE(host.live.value.current.flag);
-	EXPECT_EQ(std::string(host.live.previous), "Disabled");
+	EXPECT_FALSE(host.stereo().value.current.flag);
+	EXPECT_EQ(std::string(host.stereo().previous), "Disabled");
 	desktop::ScreenInput key{};
 	key.modified = key.alt = true;
 	key.code = 21;
@@ -880,9 +873,9 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	intro->key(host, key);
 	key.alt = false;
 	menus::paths_key(host, key);
-	EXPECT_EQ(host.calls, "shaders paths/songs paths/system save-system Settings saved as system defaults. save Settings saved. ");
+	EXPECT_EQ(host.calls, "shaders save-system Settings saved as system defaults. save Settings saved. ");
 	for (auto name : {"paths/songs", "paths/system"}) {
-		auto const& values = host.config->setting(name)->value.text;
+		auto const& values = host.config->setup_item(name).value.text;
 		ASSERT_EQ(values.size(), 1u);
 		ASSERT_EQ(values[0].bytes.size(), 1u);
 		EXPECT_EQ(values[0].bytes[0], 'F');

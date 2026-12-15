@@ -81,7 +81,6 @@ pub mod ffi {
         fn set_attribute(self: &Surface, id: u32, value: i32) -> bool;
         fn get_attribute(self: &Surface, id: u32, value: &mut i32) -> bool;
         fn settings(self: &Surface) -> &Registry;
-        fn setting(self: Pin<&mut Surface>, key: &str) -> Result<&mut Item>;
         fn viewport_array(self: &Surface) -> bool;
         fn gl_version(self: &Surface) -> i32;
         fn uniform_blocks(self: &Surface) -> &Uniforms;

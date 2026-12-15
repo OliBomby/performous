@@ -109,7 +109,7 @@ pub mod ffi {
         #[cfg(feature = "webserver")]
         fn status_text(self: Pin<&mut PanelHost>) -> Result<Vec<u8>>;
         type Preferences;
-        fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
+        fn settings(self: &Preferences) -> &Registry;
         fn labels(self: &Preferences) -> &Labels;
         fn catalog(self: Pin<&mut Preferences>) -> Result<UniquePtr<LocaleHost>>;
         fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
@@ -251,7 +251,7 @@ pub struct Intro {
     images: Option<[cxx::SharedPtr<crate::graph::ffi::Texture>; 4]>,
     nav: State,
     pages: Vec<Vec<ffi::IntroItem>>,
-    bindings: Vec<(String, cxx::SharedPtr<ffi::Item>)>,
+    bindings: Vec<(String, crate::settings::Binding)>,
     first: bool,
     selection: Animation,
     depth: Animation,

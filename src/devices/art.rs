@@ -49,7 +49,11 @@ impl DeviceScreen {
         let name = match SELECTED.get() {
             Some(name) => name,
             None => {
-                let bytes = painter.settings().setting("audio/backend").label(labels)?;
+                let bytes = painter
+                    .settings()
+                    .setting("audio/backend")
+                    .get()
+                    .label(labels)?;
                 let name = String::from_utf8(bytes)?;
                 SELECTED.get_or_init(|| name)
             }

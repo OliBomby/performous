@@ -23,6 +23,7 @@ pub use live::{
     round_trip, svg_lod,
 };
 pub use pending::{PendingSave, pending_save};
+pub(crate) use registry::Binding;
 pub use registry::{Registry, registry};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
@@ -100,7 +101,7 @@ mod native {
     struct Field {
         bytes: Vec<u8>,
     }
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     struct Control {
         text: Vec<Field>,
         system_text: Vec<Field>,
@@ -117,7 +118,7 @@ mod native {
         available: bool,
         name: String,
     }
-    #[derive(Debug, Default)]
+    #[derive(Clone, Debug, Default)]
     struct Item {
         name: String,
         kind: String,
@@ -208,7 +209,6 @@ mod native {
     // before an audio restart or language change can access the registry.
     unsafe extern "C++" {
         type SaveHost;
-        fn setting(self: Pin<&mut SaveHost>, name: &str) -> Result<&mut Item>;
         fn catalog(self: Pin<&mut SaveHost>) -> Result<UniquePtr<LocaleHost>>;
         fn audio(self: Pin<&mut SaveHost>) -> AudioAccess<'_>;
     }
@@ -227,7 +227,8 @@ mod native {
         fn registry() -> Box<Registry>;
         fn load(self: &mut Registry, codecs: &Codecs) -> Result<()>;
         fn menus(self: &Registry) -> &[Menu];
-        fn setting(self: &Registry, name: &str) -> SharedPtr<Item>;
+        fn setup_item(self: &mut Registry, name: String) -> &mut Item;
+        fn snapshot(self: &Registry, name: &str) -> Item;
         fn store(self: &Registry, system: bool, host: Pin<&mut SaveHost>) -> Result<()>;
         fn blank_item(kind: &str) -> Item;
         fn change(self: &mut Item, direction: i32);

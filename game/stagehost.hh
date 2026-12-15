@@ -45,7 +45,6 @@ namespace sing {
 		virtual void mark_broken(bool) = 0;
 		virtual bool post_scores() = 0;
 		virtual void player_song() = 0;
-		virtual settings::Item& setting(rust::Str name) = 0;
 		virtual void flash(rust::Str) = 0;
 	};
 }
