@@ -439,6 +439,14 @@ The most recent completed changes are as follows.
 * `73d29508` and `78e25d77` select and register fonts from Rust using
   the Fontconfig and Pango adapters in game/fonts.cc. `c69a4eb2`
   shares the same theme paths for effects, menu and practice music.
+* `121623da` opens preview media from the Rust browser. The desktop
+  holds the selected chart through beat collection and note loading.
+* `79ba2c55` moves text measurement into Rust using a stack-owned
+  Pango layout. `829958e0` loads shader files using the same Rust
+  installation search as theme artwork. `21125daa` passes the complete
+  vocal frame to the renderer from Rust.
+* `5e9b31e7` and `530ab4e5` move screenshot saving, viewport dimensions,
+  profile pictures and the score threshold into Rust.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
@@ -453,7 +461,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `cacdc799`. All 725 files matched staging. Under Wine, 29 focused
+from `21125daae`. All 725 files matched staging. Under Wine, 15 focused
 tests passed and the game reached singing and exited normally. The
 `5cd2a665` build with the `35311a38` link fix also reached gameplay with
 a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux

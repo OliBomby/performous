@@ -3198,3 +3198,35 @@ in that run. Native Windows hardware still needs a playback check.
   Four focused desktop checks passed. The Linux desktop played the
   menu track, entered practice, returned to the menu and faded into
   song preview before a normal exit.
+
+### Browser video, text, shaders and display settings
+
+* `121623da` puts preview artwork and movie selection under the Rust
+  browser. Three desktop checks passed. The generated 1274×720 H.264
+  AVI produced 75 of 75 preview frames and 150 of 150 gameplay frames
+  with consecutive timestamps. Both windows measured 25 fps.
+* `79ba2c55` moves the column and spacer measurements, text size and
+  bitmap allocation into Rust. Keep the extra quality multiplier on
+  tab fields. Two focused Rust checks passed. All 59 score-table frames
+  and menu states matched the C++ reference. For 200 table draws on the
+  Linux test setup the median was 7.55 ms against 9.30 ms and the 95th
+  percentile was 16.67 ms against 29.75 ms. This measures table draws
+  with fresh text at five scales, including accents and CJK characters.
+* `829958e0` reads and expands themed shader stages from Rust. All
+  three native tests now upload the packaged sources to their mock
+  driver. All 59 stereo frames and states matched the reference. Both
+  builds warned about the SDL OpenGL context release behavior attribute.
+* `21125daa` reads the stage settings from Rust at their original
+  sampling points. Seven desktop checks passed. The duet comparison
+  matched 52 frames, menu states and microphone counts.
+* The portable Windows 11 x64 build at `21125daae` passed 15 selected
+  desktop checks under Wine. It loaded a song, displayed singing artwork
+  and exited normally. All 725 files matched the archive.
+* `5e9b31e7` keeps viewport sizes and screenshot saving on the SDL
+  window. Three focused checks passed. Two Print Screen presses wrote
+  consecutive 640×360 RGB images. Xvfb did not trigger a capture on
+  Ctrl+F12 alone with either build. The Rust key handler test passed.
+* `530ab4e5` resolves player portraits and high-score thresholds
+  in Rust. The selected theme, fallback and missing-file test and five
+  desktop checks passed. The Windows core built and the affected
+  player, folder and window adapters passed MinGW compilation checks.
