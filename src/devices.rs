@@ -33,8 +33,7 @@ pub mod ffi {
         fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
         fn open_stream(
             self: Pin<&mut StreamHost>,
-            request: &Request,
-            index: i32,
+            spec: &StreamSpec,
         ) -> Result<UniquePtr<NativeStream>>;
         type NativeStream;
         fn start_stream(self: Pin<&mut NativeStream>, callback: Box<Callback>) -> Result<()>;
@@ -136,6 +135,13 @@ pub mod ffi {
         channels: Vec<Channel>,
     }
 
+    struct StreamSpec {
+        index: i32,
+        inputs: i32,
+        outputs: i32,
+        rate: u32,
+        latency: f32,
+    }
     #[derive(Debug, PartialEq, Eq)]
     struct Request {
         name: String,
@@ -178,6 +184,7 @@ pub mod ffi {
             selected: &str,
             rules: &[Field],
             limit: usize,
+            settings: &Registry,
         ) -> Result<Box<Session>>;
         fn restart_streams(
             self: &mut Session,
@@ -185,6 +192,7 @@ pub mod ffi {
             selected: &str,
             rules: &[Field],
             limit: usize,
+            settings: &Registry,
         ) -> Result<()>;
         fn inputs(self: &Session) -> &Inputs;
         fn output(self: &Session) -> &Output;

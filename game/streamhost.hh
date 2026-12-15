@@ -20,7 +20,7 @@ namespace devices {
 		virtual Api describe(std::int32_t index, bool with_name) const = 0;
 		virtual Device device(std::int32_t api, std::int32_t local) const = 0;
 	};
-	struct Request;
+	struct StreamSpec;
 	struct Callback;
 
 	// Each successful open transfers ownership to the session. The callback
@@ -35,7 +35,7 @@ namespace devices {
 		virtual ~StreamHost() = default;
 		virtual rust::String description() const { return {}; }
 		virtual rust::Vec<Device> available(std::int32_t backend) = 0;
-		virtual std::unique_ptr<NativeStream> open_stream(Request const& request, std::int32_t index) = 0;
+		virtual std::unique_ptr<NativeStream> open_stream(StreamSpec const& request) = 0;
 	};
 }
 

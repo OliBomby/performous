@@ -22,11 +22,10 @@ namespace {
 		std::optional<rust::Box<::devices::Callback>> callback;
 		PaStream* stream = nullptr;
 
-		Device(::devices::Request const& request, PaDeviceIndex index):
+		explicit Device(::devices::StreamSpec const& request):
 		  rate(request.rate), inputs(static_cast<std::size_t>(request.inputs)), outputs(static_cast<std::size_t>(request.outputs)) {
-			auto latency = config["audio/latency"].f();
-			PaStreamParameters in{index, request.inputs, paFloat32, latency, nullptr};
-			PaStreamParameters out{index, request.outputs, paFloat32, latency, nullptr};
+			PaStreamParameters in{request.index, request.inputs, paFloat32, request.latency, nullptr};
+			PaStreamParameters out{request.index, request.outputs, paFloat32, request.latency, nullptr};
 			PORTAUDIO_CHECKED(Pa_OpenStream, (&stream, request.inputs > 0 ? &in : nullptr,
 				request.outputs > 0 ? &out : nullptr, rate, paFramesPerBufferUnspecified,
 				request.outputs > 0 ? paPrimeOutputBuffersUsingStreamCallback : paNoFlag, process, this));
@@ -66,8 +65,8 @@ namespace {
 		rust::Vec<::devices::Device> available(std::int32_t backend) override {
 			return ::devices::detect(portaudio::apis(), backend);
 		}
-		std::unique_ptr<::devices::NativeStream> open_stream(::devices::Request const& request, std::int32_t index) override {
-			return std::make_unique<Device>(request, index);
+		std::unique_ptr<::devices::NativeStream> open_stream(::devices::StreamSpec const& request) override {
+			return std::make_unique<Device>(request);
 		}
 	};
 }

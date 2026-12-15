@@ -26,6 +26,13 @@ namespace {
 		};
 	public:
 		std::vector<std::string> calls;
+		std::vector<float> latencies;
+		rust::Box<settings::Registry> config = settings::registry();
+		DeviceSetup() {
+			auto& latency = *config->setting("audio/latency");
+			latency = settings::blank_item("float");
+			latency.value.current.decimal = 0.025f;
+		}
 		int opened = 0;
 		int failOpen = 0;
 		int failStart = 0;
@@ -37,8 +44,9 @@ namespace {
 			devices.push_back({1, 17, "USB", "USB", 3, 2});
 			return devices;
 		}
-		std::unique_ptr<devices::NativeStream> open_stream(devices::Request const& request, std::int32_t index) override {
-			calls.emplace_back("open " + std::to_string(index) + " " + std::to_string(request.rate));
+		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const& request) override {
+			latencies.push_back(request.latency);
+			calls.emplace_back("open " + std::to_string(request.index) + " " + std::to_string(request.rate));
 			if (failOpen > 0) { --failOpen; throw std::runtime_error("open failed"); }
 			return std::make_unique<Stream>(*this);
 		}
@@ -46,7 +54,7 @@ namespace {
 			settings::Control config{};
 			for (auto const& line: lines)
 				config.append({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
-			auto session = devices::start_streams(*this, "Auto", {config.text.data(), config.text.size()}, 2);
+			auto session = devices::start_streams(*this, "Auto", {config.text.data(), config.text.size()}, 2, *this->config);
 			EXPECT_EQ(session->is_open(), opened != 0);
 			for (auto const& route: session->inputs().routes())
 				calls.emplace_back(std::string(route.name) + " " + std::to_string(route.index));
@@ -141,7 +149,7 @@ TEST(DeviceSetup, configuresBackendLabelsAndRereadsRoutesBeforeRestart) {
 		rust::String item_count(std::size_t) const override { return {}; }
 	} labels;
 	DeviceSetup host;
-	auto registry = settings::registry();
+	auto& registry = host.config;
 	auto& backend = *registry->setting("audio/backend");
 	backend = settings::blank_item("uint");
 	backend.name = "audio/backend";
@@ -173,10 +181,12 @@ TEST(DeviceSetup, restartReleasesOldDevicesBeforeEnumerationAndResetsPlayback) {
 	std::string rule = "dev=USB out=2 mics=red";
 	config.append({reinterpret_cast<std::uint8_t const*>(rule.data()), rule.size()});
 	rust::Slice<settings::Field const> rules(config.text.data(), config.text.size());
-	auto session = devices::start_streams(host, "Auto", rules, 2);
+	auto session = devices::start_streams(host, "Auto", rules, 2, *host.config);
 	session->toggle_pause();
 	ASSERT_TRUE(session->output().paused());
-	session->restart_streams(host, "Auto", rules, 2);
+	host.config->setting("audio/latency")->value.current.decimal = 0.125f;
+	session->restart_streams(host, "Auto", rules, 2, *host.config);
+	EXPECT_THAT(host.latencies, ElementsAre(0.025f, 0.125f));
 	EXPECT_FALSE(session->output().paused());
 	EXPECT_EQ(session->inputs().count(), 1u);
 	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "open 17 48000", "output", "start",

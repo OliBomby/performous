@@ -1,6 +1,6 @@
 use super::{
     Streams, backend,
-    ffi::{Device, Discovery, Labels, NativeStream, Routing, StreamHost},
+    ffi::{Device, Discovery, Labels, NativeStream, Routing, StreamHost, StreamSpec},
     parse,
 };
 use crate::playback::{Capture, Inputs, MAX_ANALYZERS, Output, capture};
@@ -94,6 +94,7 @@ impl Session {
             std::str::from_utf8(&selected)?,
             &rules.value.text,
             MAX_ANALYZERS,
+            settings,
         )?;
         Ok(())
     }
@@ -104,11 +105,12 @@ impl Session {
         selected: &str,
         rules: &[Field],
         limit: usize,
+        settings: &Registry,
     ) -> Result<(), cxx::Exception> {
         // The same Session is borrowed by every screen. Drop the old
         // callbacks and mixer before the host lists devices again.
         *self = Self::default();
-        configure(self, host, selected, rules, limit)
+        configure(self, host, selected, rules, limit, settings)
     }
 
     pub fn is_open(&self) -> bool {
@@ -183,6 +185,7 @@ fn start_one(
     selected: &str,
     rule: &str,
     limit: usize,
+    settings: &Registry,
 ) -> Result<(), String> {
     let request = parse(rule)?;
     let devices = host
@@ -226,9 +229,18 @@ fn start_one(
     }
     // A failed open allows a later rule to claim these channels. Once open,
     // the stream and its assignments survive even if PortAudio fails to start.
+    let spec = StreamSpec {
+        index: device.index,
+        inputs: request.inputs,
+        outputs: request.outputs,
+        rate: request.rate,
+        // Read latency only after finding a usable device, just before
+        // opening each stream. A restart can change it without a new rule.
+        latency: settings.read("audio/latency", Item::decimal)?,
+    };
     let stream = host
         .as_mut()
-        .open_stream(&request, device.index)
+        .open_stream(&spec)
         .map_err(|e| e.to_string())?;
     if stream.is_null() {
         return Err("Audio stream unavailable".into());
@@ -278,6 +290,7 @@ pub(super) fn open_audio(
         std::str::from_utf8(&selected)?,
         &rules.value.text,
         MAX_ANALYZERS,
+        settings,
     )?)
 }
 
@@ -286,9 +299,10 @@ pub(super) fn start_streams(
     selected: &str,
     rules: &[Field],
     limit: usize,
+    settings: &Registry,
 ) -> Result<Box<Session>, cxx::Exception> {
     let mut session = Box::<Session>::default();
-    configure(&mut session, host, selected, rules, limit)?;
+    configure(&mut session, host, selected, rules, limit, settings)?;
     Ok(session)
 }
 
@@ -298,6 +312,7 @@ fn configure(
     selected: &str,
     rules: &[Field],
     limit: usize,
+    settings: &Registry,
 ) -> Result<(), cxx::Exception> {
     let description = host.description()?;
     if !description.is_empty() {
@@ -308,7 +323,15 @@ fn configure(
         let result = std::str::from_utf8(&field.bytes)
             .map_err(|e| e.to_string())
             .and_then(|line| {
-                start_one(host.as_mut(), &mut streams, session, selected, line, limit)
+                start_one(
+                    host.as_mut(),
+                    &mut streams,
+                    session,
+                    selected,
+                    line,
+                    limit,
+                    settings,
+                )
             });
         if let Err(error) = result {
             let rule = String::from_utf8_lossy(&field.bytes);
