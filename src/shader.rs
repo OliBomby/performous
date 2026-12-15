@@ -28,6 +28,12 @@ pub mod ffi {
         dance: u32,
     }
 
+    struct Buffers {
+        array: u32,
+        vertices: u32,
+        uniforms: u32,
+    }
+
     // SAFETY: the renderer owns this driver and uses it on the GL thread.
     // Uploads copy bytes before returning. Driver calls retain no borrows.
     unsafe extern "C++" {
@@ -35,7 +41,11 @@ pub mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Uniforms = crate::display::ffi::Uniforms;
+        #[namespace = "display"]
+        type VertexLayout = crate::display::ffi::VertexLayout;
         type Driver;
+        fn create_buffers(self: &Driver, layout: &VertexLayout) -> Result<Buffers>;
+        fn delete_buffers(self: &Driver, buffers: &Buffers);
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Installation = crate::assets::Installation;
@@ -51,10 +61,12 @@ pub mod ffi {
         fn linked(self: &Driver, id: u32) -> bool;
         fn info_size(self: &Driver, id: u32, stage: bool) -> i32;
         fn read_info(self: &Driver, id: u32, stage: bool, bytes: &mut [u8]) -> i32;
-        fn activate(self: &Driver, program: u32, blocks: bool);
+        fn activate(self: &Driver, program: u32);
+        fn bind_uniforms(self: &Driver, buffer: u32);
         fn bind_block(
             self: &Driver,
             program: u32,
+            buffer: u32,
             name: &str,
             slot: u32,
             offset: usize,

@@ -27,6 +27,8 @@ mod ffi {
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
         #[namespace = "display"]
+        type StereoBuffer = crate::display::ffi::StereoBuffer;
+        #[namespace = "display"]
         type Viewports = crate::display::ffi::Viewports;
         include!("performous-core/src/cli.rs.h");
         #[namespace = "cli"]
@@ -64,7 +66,7 @@ mod ffi {
         ) -> Result<PlatformInput>;
         fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
-        fn ready(self: &System) -> bool;
+        fn buffer(self: &mut System) -> &mut StereoBuffer;
         fn swap(self: &System);
         fn viewports(self: &System, split: bool) -> Viewports;
         fn screenshot(self: &System, surface: &Surface) -> Result<()>;
@@ -72,8 +74,10 @@ mod ffi {
 }
 
 pub struct System {
-    // Drop every linked program and its GL driver before the context.
-    programs: Box<crate::shader::Programs>,
+    // Field order releases the stereo textures, vertex buffers, shader
+    // programs and driver while their original GL context is still current.
+    buffer: ffi::StereoBuffer,
+    pub(crate) programs: Box<crate::shader::Programs>,
     pub(crate) context: Option<GLContext>,
     pub(crate) window: Option<Window>,
     pump: sdl2::EventPump,
@@ -90,6 +94,10 @@ pub fn initialize(driver: cxx::UniquePtr<ffi::Driver>) -> Result<Box<System>, St
         let joysticks = sdl.joystick()?;
         Ok(Box::new(System {
             pump: sdl.event_pump()?,
+            buffer: ffi::StereoBuffer {
+                resource: cxx::UniquePtr::null(),
+                size: Default::default(),
+            },
             programs: crate::shader::programs(driver)?,
             context: None,
             window: None,
@@ -106,8 +114,8 @@ impl System {
     pub fn fullscreen(&self) -> bool {
         self.state.fullscreen
     }
-    pub fn ready(&self) -> bool {
-        self.context.is_some()
+    pub(crate) fn buffer(&mut self) -> &mut ffi::StereoBuffer {
+        &mut self.buffer
     }
     pub fn build_shaders(
         &mut self,

@@ -2,7 +2,7 @@
 //! Reserve a place for each stage before creating it, including on an error path.
 use super::{
     diagnostic,
-    ffi::{Driver, Handles, Source, Stage, Uniforms},
+    ffi::{Buffers, Driver, Handles, Source, Stage, Uniforms},
     sources,
 };
 use crate::{
@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 
 pub struct Programs {
     driver: cxx::UniquePtr<Driver>,
+    buffers: Option<Buffers>,
     entries: BTreeMap<String, Program>,
 }
 
@@ -36,6 +37,7 @@ pub fn programs(driver: cxx::UniquePtr<Driver>) -> Result<Box<Programs>, &'stati
     }
     Ok(Box::new(Programs {
         driver,
+        buffers: None,
         entries: BTreeMap::new(),
     }))
 }
@@ -156,8 +158,9 @@ impl Program {
         Ok(())
     }
 
-    fn bind(&self, driver: &Driver, blocks: &Uniforms) -> Result<(), String> {
-        driver.activate(self.id, true);
+    fn bind(&self, driver: &Driver, buffer: u32, blocks: &Uniforms) -> Result<(), String> {
+        driver.activate(self.id);
+        driver.bind_uniforms(buffer);
         for (name, slot, offset, size) in [
             ("shaderMatrices", 7, 0, size_of::<Matrices>()),
             ("stereoParams", 8, blocks.stereo, size_of::<StereoParams>()),
@@ -165,7 +168,7 @@ impl Program {
             ("danceNote", 10, blocks.dance, size_of::<DanceNote>()),
         ] {
             driver
-                .bind_block(self.id, name, slot, offset, size)
+                .bind_block(self.id, buffer, name, slot, offset, size)
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
@@ -173,6 +176,21 @@ impl Program {
 }
 
 impl Programs {
+    // All programs in this context share the vertex layout and uniform
+    // buffer. Resetting shaders must not invalidate either binding.
+    pub(crate) fn init_buffers(&mut self) -> Result<u32, String> {
+        if let Some(buffers) = &self.buffers {
+            return Ok(buffers.uniforms);
+        }
+        let buffers = self
+            .driver
+            .create_buffers(&display::vertex_layout())
+            .map_err(|error| error.to_string())?;
+        let uniforms = buffers.uniforms;
+        self.buffers = Some(buffers);
+        Ok(uniforms)
+    }
+
     pub fn build(
         &mut self,
         stereo: bool,
@@ -180,13 +198,14 @@ impl Programs {
         assets: &Installation,
         theme: &str,
     ) -> Result<Handles, String> {
+        let buffer = self.init_buffers()?;
         for source in sources(stereo) {
             let program = self.entries.entry(source.program.clone()).or_default();
             let bytes = source.load(assets, theme).map_err(|e| e.to_string())?;
             program.compile(&self.driver, &source, &bytes)?;
             if source.stage == Stage::Fragment {
                 program.link(&self.driver, &source.program)?;
-                program.bind(&self.driver, blocks)?;
+                program.bind(&self.driver, buffer, blocks)?;
             }
         }
         // Pass a compact set of handles to the renderer once per rebuild.
@@ -202,7 +221,7 @@ impl Programs {
         let entry = self.entries.entry(program.to_owned()).or_default();
         {
             let _check = Check::enter(&self.driver, "Shader::bind");
-            self.driver.activate(entry.id, false);
+            self.driver.activate(entry.id);
         }
         if let Some(&id) = entry.uniforms.get(name) {
             return Ok(id);
@@ -233,6 +252,11 @@ impl Programs {
 
 impl Drop for Programs {
     fn drop(&mut self) {
+        if let Some(buffers) = &self.buffers {
+            if buffers.array != 0 {
+                self.driver.delete_buffers(buffers);
+            }
+        }
         self.reset();
     }
 }

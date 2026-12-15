@@ -1,13 +1,40 @@
 #include "glshader.hh"
 
 #include "performous-core/src/display.rs.h"
-#include "window.hh"
 #include <stdexcept>
 
 namespace {
 	static_assert(GL_GEOMETRY_SHADER == 0x8dd9 && GL_VERTEX_SHADER == 0x8b31 && GL_FRAGMENT_SHADER == 0x8b30);
 
 	struct OpenGL final: shaders::Driver {
+		shaders::Buffers create_buffers(display::VertexLayout const& layout) const override {
+			shaders::Buffers buffers{};
+			glutil::GLErrorChecker error("Initializing buffers");
+			glGenVertexArrays(1, &buffers.array);
+			glBindVertexArray(buffers.array);
+			glGenBuffers(1, &buffers.vertices);
+			glGenBuffers(1, &buffers.uniforms);
+			// resetShaders writes defaults before the first draw.
+			glBindBuffer(GL_UNIFORM_BUFFER, buffers.uniforms);
+			glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
+			glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
+			GLuint index = 0;
+			for (auto const& field : layout.attributes) {
+				glEnableVertexAttribArray(index);
+				glVertexAttribPointer(index, field.components, GL_FLOAT, GL_FALSE, layout.stride,
+				                      reinterpret_cast<void const*>(field.offset));
+				++index;
+			}
+			return buffers;
+		}
+		void delete_buffers(shaders::Buffers const& buffers) const noexcept override {
+			glBindBuffer(GL_ARRAY_BUFFER, 0);
+			glBindBuffer(GL_UNIFORM_BUFFER, 0);
+			glBindVertexArray(0);
+			glDeleteBuffers(1, &buffers.vertices);
+			glDeleteBuffers(1, &buffers.uniforms);
+			glDeleteVertexArrays(1, &buffers.array);
+		}
 		GLenum error() const noexcept override { return glGetError(); }
 		GLuint new_stage(GLenum type) const noexcept override { return glCreateShader(type); }
 		void upload(GLuint id, rust::Slice<std::uint8_t const> bytes) const override {
@@ -44,16 +71,14 @@ namespace {
 			else glGetProgramInfoLog(id, size, &length, out);
 			return length;
 		}
-		void activate(GLuint program, bool blocks) const noexcept override {
-			glUseProgram(program);
-			if (blocks) glBindBuffer(GL_UNIFORM_BUFFER, Window::UBO());
-		}
-		void bind_block(GLuint program, rust::Str name, GLuint slot, std::size_t offset, std::size_t size) const override {
+		void activate(GLuint program) const noexcept override { glUseProgram(program); }
+		void bind_uniforms(GLuint buffer) const noexcept override { glBindBuffer(GL_UNIFORM_BUFFER, buffer); }
+		void bind_block(GLuint program, GLuint buffer, rust::Str name, GLuint slot, std::size_t offset, std::size_t size) const override {
 			auto index = glGetUniformBlockIndex(program, std::string(name).c_str());
 			if (index == GL_INVALID_INDEX) return;
 			glutil::GLErrorChecker ec("Shader::bindUniformBlocks");
 			ec.check("glBindBufferRange()");
-			glBindBufferRange(GL_UNIFORM_BUFFER, slot, Window::UBO(), static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
+			glBindBufferRange(GL_UNIFORM_BUFFER, slot, buffer, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
 			ec.check("glUniformBlockBinding()");
 			glUniformBlockBinding(program, index, slot);
 		}

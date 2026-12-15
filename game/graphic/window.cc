@@ -15,10 +15,6 @@
 #include <SDL_hints.h>
 #include <SDL_video.h>
 
-GLuint Window::m_ubo = 0;
-GLuint Window::m_vao = 0;
-GLuint Window::m_vbo = 0;
-
 namespace {
 
 	// Check the SDL2 constants used in display::context and window_placement.
@@ -54,24 +50,6 @@ struct Window::Backend final: display::Surface {
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	bool viewport_array() const noexcept override { return epoxy_has_gl_extension("GL_ARB_viewport_array"); }
 	int gl_version() const noexcept override { return epoxy_gl_version(); }
-	void init_buffers(display::VertexLayout const& layout) const override {
-		glutil::GLErrorChecker error("Initializing buffers");
-		glGenVertexArrays(1, &m_vao);
-		glBindVertexArray(m_vao);
-		glGenBuffers(1, &m_vbo);
-		glGenBuffers(1, &m_ubo);
-		// resetShaders writes defaults before the first draw.
-		glBindBuffer(GL_UNIFORM_BUFFER, m_ubo);
-		glBufferData(GL_UNIFORM_BUFFER, glutil::uniforms().size, nullptr, GL_DYNAMIC_DRAW);
-		glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-		GLuint index = 0;
-		for (auto const& field : layout.attributes) {
-			glEnableVertexAttribArray(index);
-			glVertexAttribPointer(index, field.components, GL_FLOAT, GL_FALSE, layout.stride,
-			                      reinterpret_cast<void const*>(field.offset));
-			++index;
-		}
-	}
 	display::Uniforms const& uniform_blocks() const noexcept override { return glutil::uniforms(); }
 	void initialize_view(display::Viewports const& views, std::uint32_t program) const override {
 		owner.updateTransforms();
@@ -88,7 +66,6 @@ struct Window::Backend final: display::Surface {
 		auto size = frame.size();
 		glReadPixels(0, 0, size.width, size.height, GL_RGB, GL_UNSIGNED_BYTE, frame.pixels().data());
 	}
-	display::StereoBuffer& buffer() noexcept override { return owner.m_buffer; }
 };
 
 void Window::start() {
@@ -98,19 +75,6 @@ void Window::start() {
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
-}
-
-Window::~Window() {
-	// Window::start may have failed before OpenGL became available.
-	if (!m_system->ready() || !m_vao) return;
-	m_buffer.resource.reset();  // Release framebuffer objects while the context is current.
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glBindBuffer(GL_UNIFORM_BUFFER, 0);
-	glBindVertexArray(0);
-	glDeleteBuffers(1, &m_vbo);
-	glDeleteBuffers(1, &m_ubo);
-	glDeleteVertexArrays(1, &m_vao);
-	m_vao = m_vbo = m_ubo = 0;
 }
 
 void Window::resetShaders() {
@@ -193,7 +157,7 @@ struct Window::Painter final: display::RenderTarget {
 	}
 	void draw_banners(desktop::Layer layer) override { game.banners().draw(TextRenderer{}, window, layer); }
 
-	display::StereoBuffer& buffer() noexcept override { return window.m_buffer; }
+	display::StereoBuffer& buffer() noexcept override { return window.m_system->buffer(); }
 	display::StereoBuffer make_buffer(display::Extent size) override {
 		return {std::make_unique<FBO>(window, size), size};
 	}

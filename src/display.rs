@@ -84,12 +84,10 @@ pub mod ffi {
         fn setting(self: Pin<&mut Surface>, key: &str) -> Result<&mut Item>;
         fn viewport_array(self: &Surface) -> bool;
         fn gl_version(self: &Surface) -> i32;
-        fn init_buffers(self: &Surface, layout: &VertexLayout) -> Result<()>;
         fn uniform_blocks(self: &Surface) -> &Uniforms;
         fn initialize_view(self: &Surface, views: &Viewports, program: u32) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
         fn read_rgb(self: &Surface, frame: &mut Screenshot);
-        fn buffer(self: Pin<&mut Surface>) -> &mut StereoBuffer;
     }
 
     #[derive(Debug, Copy, Clone)]

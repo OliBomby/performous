@@ -18,6 +18,7 @@ namespace {
 
 	struct Calls {
 		std::vector<unsigned> logs;
+		unsigned created = 0, released = 0;
 		bool compile = true;
 		bool link = true;
 		unsigned stage = 0, program = 100, queries = 0;
@@ -56,8 +57,21 @@ namespace {
 			for (char ch : std::string("Vertex")) bytes.at(at++) = ch;
 			return 6;
 		}
-		void activate(unsigned, bool) const noexcept override {}
-		void bind_block(unsigned, rust::Str, unsigned slot, std::size_t offset, std::size_t size) const override {
+		shaders::Buffers create_buffers(display::VertexLayout const& layout) const override {
+			EXPECT_GT(layout.stride, 0);
+			++calls.created;
+			return {31, 32, 33};
+		}
+		void delete_buffers(shaders::Buffers const& buffers) const noexcept override {
+			EXPECT_EQ(buffers.array, 31u);
+			EXPECT_EQ(buffers.vertices, 32u);
+			EXPECT_EQ(buffers.uniforms, 33u);
+			++calls.released;
+		}
+		void activate(unsigned) const noexcept override {}
+		void bind_uniforms(unsigned buffer) const noexcept override { EXPECT_EQ(buffer, 33u); }
+		void bind_block(unsigned, unsigned buffer, rust::Str, unsigned slot, std::size_t offset, std::size_t size) const override {
+			EXPECT_EQ(buffer, 33u);
 			calls.bindings.push_back(slot);
 			EXPECT_EQ(offset, (slot - 7) * 256u);
 			EXPECT_GT(size, 0u);
@@ -78,6 +92,8 @@ TEST(ShaderPrograms, FailedCompileReleasesTheRejectedStage) {
 		auto programs = shaders::programs(std::make_unique<TestDriver>(calls));
 		EXPECT_THROW(programs->build(false, display::uniforms(256), resources(), "default"), rust::Error);
 	}
+	EXPECT_EQ(calls.created, 1u);
+	EXPECT_EQ(calls.released, 1u);
 	EXPECT_EQ(calls.stages, std::vector<unsigned>{1});
 	EXPECT_TRUE(calls.programs.empty());
 	EXPECT_TRUE(calls.logs.empty());
@@ -119,4 +135,6 @@ TEST(ShaderPrograms, StereoResetRebuildsProgramsAndDropsCachedLocations) {
 	EXPECT_EQ(handles.texture, 106u);
 	EXPECT_EQ(programs->uniform("texture", "test"), 7);
 	EXPECT_EQ(calls.queries, 3u);
+	EXPECT_EQ(calls.created, 1u);
+	EXPECT_EQ(calls.released, 0u);
 }

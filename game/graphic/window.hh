@@ -15,7 +15,6 @@ class Window {
 
   public:
 	Window();
-	~Window();
 
 	void start();
 
@@ -30,13 +29,6 @@ class Window {
 	void resize();
 	/// take a screenshot
 	void screenshot();
-
-	/// Return reference to Uniform Buffer Object.
-	static GLuint const& UBO() { return Window::m_ubo; }
-	/// Return reference to Vertex Array Object.
-	GLuint const& VAO() const { return Window::m_vao; }
-	/// Return reference to Vertex Buffer Object.
-	GLuint const& VBO() const { return Window::m_vbo; }
 
 	shaders::Handles const& programs() const { return m_handles; }
 	void resetShaders();
@@ -55,11 +47,7 @@ class Window {
 	struct Backend;
 	struct Painter;
 
-	static GLuint m_ubo;
-	static GLuint m_vao;
-	static GLuint m_vbo;
 	display::Transforms m_transforms = display::transforms();
 	rust::Box<desktop_sdl::System> m_system;
-	display::StereoBuffer m_buffer{};
 	shaders::Handles m_handles{};
 };
