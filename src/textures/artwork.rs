@@ -55,6 +55,42 @@ fn cache_name(source: &[u8], factor: f32) -> io::Result<Vec<u8>> {
     )
 }
 
+fn measure_svg(
+    path: &[u8],
+    bounds: &mut ffi::SvgBounds,
+    factor: f32,
+    view_box: impl FnOnce(&mut f64, &mut f64) -> bool,
+) -> Result<Size, String> {
+    if !bounds.intrinsic {
+        let path = label(path);
+        log(
+            Level::Warning,
+            format!("SVG file, path={path} has no defined size, falling back to viewbox."),
+        );
+        if !view_box(&mut bounds.width, &mut bounds.height) {
+            log(
+                Level::Error,
+                format!("SVG file, path={path} has no defined size nor a viewbox."),
+            );
+            return Err(format!("SVG file, path={path} can't be rendered."));
+        }
+    }
+    image::svg_size(bounds.width, bounds.height, factor, bounds.modern)
+        .map_err(|error| error.to_string())
+}
+
+fn render_svg(path: &[u8], factor: f32, frame: &mut Raster) -> Result<(), String> {
+    let mut bounds = ffi::SvgBounds::default();
+    let document = ffi::open_svg(path, &mut bounds).map_err(|e| e.to_string())?;
+    let document = document.as_ref().ok_or("Missing SVG renderer")?;
+    let size = measure_svg(path, &mut bounds, factor, |w, h| document.view_box(w, h))?;
+    frame.resize(size.width, size.height)?;
+    frame.format = Format::Argb;
+    document
+        .rasterize(&bounds, factor, frame)
+        .map_err(|e| e.to_string())
+}
+
 fn svg(
     source: &[u8],
     cache: io::Result<Vec<u8>>,
@@ -136,7 +172,7 @@ fn decode(path: &[u8]) -> Result<Raster, String> {
         Kind::Svg => {
             let factor = settings::svg_lod();
             svg(path, cache_name(path, factor), |frame| {
-                ffi::render_svg(path, factor, frame).map_err(|e| e.to_string())
+                render_svg(path, factor, frame)
             })
         }
         _ => {
@@ -161,6 +197,36 @@ pub(super) fn load(path: &[u8]) -> Raster {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn svg_measurement_only_uses_the_viewbox_when_intrinsic_size_is_missing() {
+        let mut bounds = ffi::SvgBounds {
+            width: 3.,
+            height: 7.,
+            modern: true,
+            intrinsic: true,
+        };
+        let size = measure_svg(b"icon.svg", &mut bounds, 1.5, |_, _| unreachable!()).unwrap();
+        assert_eq!((size.width, size.height), (5, 11));
+        bounds.modern = false;
+        let size = measure_svg(b"icon.svg", &mut bounds, 1.5, |_, _| unreachable!()).unwrap();
+        assert_eq!((size.width, size.height), (4, 10));
+        bounds.modern = true;
+        bounds.intrinsic = false;
+        let size = measure_svg(b"icon.svg", &mut bounds, 1.5, |w, h| {
+            *w = 8.5;
+            *h = 12.;
+            true
+        })
+        .unwrap();
+        assert_eq!((size.width, size.height), (13, 18));
+        assert_eq!((bounds.width, bounds.height), (8.5, 12.));
+        assert!(
+            measure_svg(b"icon.svg", &mut bounds, 1., |_, _| false)
+                .unwrap_err()
+                .ends_with("can't be rendered.")
+        );
+    }
 
     #[test]
     fn damaged_svg_cache_is_replaced_then_reused_without_rendering() {

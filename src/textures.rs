@@ -155,6 +155,14 @@ pub mod ffi {
         fn read_image(self: Pin<&mut FrameSource>) -> Result<Captured<'_>>;
     }
 
+    #[derive(Default)]
+    struct SvgBounds {
+        width: f64,
+        height: f64,
+        modern: bool,
+        intrinsic: bool,
+    }
+
     // SAFETY: the decoder is synchronous and retains neither the path
     // nor the raster. The worker exclusively owns the raster during I/O.
     // Uploads stay on the desktop thread. The texture unregisters before
@@ -163,7 +171,11 @@ pub mod ffi {
         include!("texturedecode.hh");
         type Upload;
         fn invoke(self: Pin<&mut Upload>, frame: &mut Raster) -> bool;
-        fn render_svg(path: &[u8], factor: f32, frame: &mut Raster) -> Result<()>;
+        type Svg;
+        fn open_svg(path: &[u8], bounds: &mut SvgBounds) -> Result<UniquePtr<Svg>>;
+        fn view_box(self: &Svg, width: &mut f64, height: &mut f64) -> bool;
+        fn rasterize(self: &Svg, bounds: &SvgBounds, factor: f32, frame: &mut Raster)
+        -> Result<()>;
         fn decode_jpeg(path: &[u8], data: &[u8], frame: &mut Raster) -> Result<()>;
         fn webp_info(data: &[u8], width: &mut i32, height: &mut i32) -> bool;
         fn webp_rgba(data: &[u8], pixels: &mut [u8], stride: i32) -> bool;

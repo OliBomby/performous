@@ -2,14 +2,9 @@
 
 #include "assets.hh"
 #include "performous-core/src/display.rs.h"
-#include "svg.hh"
 #include "texturedecode.hh"
 
 #include <stdexcept>
-
-void textures::render_svg(Bytes path, float factor, Raster& frame) {
-	loadSVG(frame, assets::path(path), factor);
-}
 
 void textures::unsupported_image(Bytes path, Raster&) {
 	auto name = assets::path(path);

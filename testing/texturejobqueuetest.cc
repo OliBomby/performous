@@ -71,8 +71,19 @@ namespace {
 // fixture callback before publishing any jobs and clear it after joining.
 static std::function<void(textures::Raster&, fs::path const&)> testDecoder;
 
-void textures::render_svg(Bytes path, float, Raster& frame) {
-	testDecoder(frame, assets::path(path));
+std::unique_ptr<textures::Svg> textures::open_svg(Bytes path, SvgBounds& bounds) {
+	struct Document final : Svg {
+		fs::path name;
+		bool view_box(double&, double&) const noexcept override { return false; }
+		void rasterize(SvgBounds const&, float, Raster& frame) const override {
+			frame = {};
+			testDecoder(frame, name);
+		}
+	};
+	bounds = {1., 1., true, true};
+	auto document = std::make_unique<Document>();
+	document->name = assets::path(path);
+	return document;
 }
 
 void textures::unsupported_image(Bytes path, Raster& frame) {

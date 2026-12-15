@@ -1,63 +1,68 @@
-﻿#include "svg.hh"
-
-#include "image.hh"
-#include "log.hh"
+#include "assets.hh"
+#include "texturedecode.hh"
+#include "performous-core/src/textures.rs.h"
 
 #include <librsvg/rsvg.h>
-#include <cstdint>
-#include <iostream>
-
-// Avoid deprecation messages with new versions since Ubuntu 12.10.
 #if LIBRSVG_MAJOR_VERSION * 10000 + LIBRSVG_MINOR_VERSION * 100 + LIBRSVG_MICRO_VERSION < 23602
 #include <librsvg/rsvg-cairo.h>
 #endif
 
-void loadSVG(textures::Raster& bitmap, fs::path const& filename, float factor) {
-	// Open the SVG file in librsvg
-#if !GLIB_CHECK_VERSION(2, 36, 0)   // Avoid deprecation warnings
-	g_type_init();
-#endif
-	GError* pError = nullptr;
-	std::shared_ptr<RsvgHandle> svgHandle(rsvg_handle_new_from_file(filename.string().c_str(), &pError), g_object_unref);
-	if (pError) {
-		g_error_free(pError);
-		throw std::runtime_error("Unable to load " + filename.string());
-	}
+namespace textures {
+	namespace {
+		struct Document final : Svg {
+			std::unique_ptr<RsvgHandle, decltype(&g_object_unref)> handle;
+
+			explicit Document(RsvgHandle* svg): handle(svg, g_object_unref) {}
+
+			bool view_box(double& width, double& height) const noexcept override {
 #if LIBRSVG_MAJOR_VERSION >= 2 && LIBRSVG_MINOR_VERSION >= 52
-	gdouble svg_width = 0.0, svg_height = 0.0;
-	gboolean svg_has_viewbox = FALSE;
-	gboolean svg_has_size = rsvg_handle_get_intrinsic_size_in_pixels(svgHandle.get(), &svg_width, &svg_height);
-	if (svg_has_size == FALSE) {
-		SpdLogger::warn(LogSystem::IMAGE, "SVG file, path={} has no defined size, falling back to viewbox.", filename);
-		RsvgRectangle svg_rect;
-		rsvg_handle_get_intrinsic_dimensions(svgHandle.get(), nullptr, nullptr, nullptr, nullptr, &svg_has_viewbox, &svg_rect);
-		if (svg_has_viewbox == FALSE) {
-			SpdLogger::error(LogSystem::IMAGE, "SVG file, path={} has no defined size nor a viewbox.", filename);
-			throw std::runtime_error(fmt::format("SVG file, path={} can't be rendered.", filename));
-		}
-		svg_width = svg_rect.width;
-		svg_height = svg_rect.height;
-	}
-	auto size = images::svg_size(svg_width, svg_height, factor, true);
-#else //functions are deprecated since 2.46
-	// Get SVG dimensions
-	RsvgDimensionData svgDimension;
-	rsvg_handle_get_dimensions(svgHandle.get(), &svgDimension);
-	auto size = images::svg_size(svgDimension.width, svgDimension.height, factor, false);
-#endif
-	bitmap.resize(size.width, size.height);
-	bitmap.format = pix::Format::INT_ARGB;
-	// Raster with Cairo
-	std::shared_ptr<cairo_surface_t> surface(
-	  cairo_image_surface_create_for_data(&bitmap.pixels[0], CAIRO_FORMAT_ARGB32, static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
-	  cairo_surface_destroy);
-	std::shared_ptr<cairo_t> dc(cairo_create(surface.get()), cairo_destroy);
-	cairo_scale(dc.get(), factor, factor);
-#if LIBRSVG_MAJOR_VERSION >= 2 && LIBRSVG_MINOR_VERSION >= 52
-	RsvgRectangle viewport = {0,0, svg_width, svg_height};
-	rsvg_handle_render_document(svgHandle.get(),dc.get(), &viewport, NULL);
+				gboolean defined = FALSE;
+				RsvgRectangle box{};
+				rsvg_handle_get_intrinsic_dimensions(handle.get(), nullptr, nullptr, nullptr, nullptr, &defined, &box);
+				width = box.width;
+				height = box.height;
+				return defined;
 #else
-	rsvg_handle_render_cairo(svgHandle.get(), dc.get());
+				return false;
 #endif
-	cairo_surface_flush(surface.get());
+			}
+
+			void rasterize(SvgBounds const& bounds, float factor, Raster& frame) const override {
+				auto image = cairo_image_surface_create_for_data(frame.pixels.data(), CAIRO_FORMAT_ARGB32,
+					static_cast<int>(frame.width), static_cast<int>(frame.height), static_cast<int>(frame.width * 4));
+				std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(image, cairo_surface_destroy);
+				std::unique_ptr<cairo_t, decltype(&cairo_destroy)> dc(cairo_create(image), cairo_destroy);
+				cairo_scale(dc.get(), factor, factor);
+#if LIBRSVG_MAJOR_VERSION >= 2 && LIBRSVG_MINOR_VERSION >= 52
+				RsvgRectangle viewport = {0, 0, bounds.width, bounds.height};
+				rsvg_handle_render_document(handle.get(), dc.get(), &viewport, nullptr);
+#else
+				rsvg_handle_render_cairo(handle.get(), dc.get());
+#endif
+				cairo_surface_flush(image);
+			}
+		};
+	}
+
+	std::unique_ptr<Svg> open_svg(Bytes path, SvgBounds& bounds) {
+#if !GLIB_CHECK_VERSION(2, 36, 0)
+		g_type_init();
+#endif
+		auto filename = assets::path(path).string();
+		GError* error = nullptr;
+		auto doc = std::make_unique<Document>(rsvg_handle_new_from_file(filename.c_str(), &error));
+		if (error || !doc->handle) {
+			if (error) g_error_free(error);
+			throw std::runtime_error("Unable to load " + filename);
+		}
+#if LIBRSVG_MAJOR_VERSION >= 2 && LIBRSVG_MINOR_VERSION >= 52
+		bounds.modern = true;
+		bounds.intrinsic = rsvg_handle_get_intrinsic_size_in_pixels(doc->handle.get(), &bounds.width, &bounds.height);
+#else
+		RsvgDimensionData size;
+		rsvg_handle_get_dimensions(doc->handle.get(), &size);
+		bounds = {double(size.width), double(size.height), false, true};
+#endif
+		return doc;
+	}
 }
