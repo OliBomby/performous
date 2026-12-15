@@ -25,22 +25,9 @@ struct PathCache {
 	/// Determine where the important system paths and most importantly the config schema are. Must be run before any of the functions below.
 	static void pathBootstrap();
 
-	/// Do full data dir (search path) init or re-init after config options have been modified.
-	/// - Full search path and themes will only be available after this.
-	/// - Logging and config must be running before pathInit (pathInit is first called from configuration.cc).
-	static void pathInit();
-
-	static fs::path getLogFilename();  ///< Get the log filename.
-	static fs::path getProfilerLogFilename();  ///< Profiler get its own log, or it obliterates everything else.
-	static fs::path getBaseDir();  ///< Get Performous base folder.
 	static fs::path getHomeDir();  ///< Get user's home folder.
 	static fs::path getConfigDir();  ///< Get user-writable Performous config folder.
-	static fs::path getSysConfigDir();  ///< Get root-writable Performous config folder.
-	static fs::path getDataDir();  ///< Get user-writable Performous data folder.
-	static fs::path getCacheDir();  ///< Get user-writable temporary folder.
-	static fs::path getShareDir();  ///< Get Performous system-level data folder.
 	static fs::path getLocaleDir();  ///< Get the system local folder.
-
 };
 
 std::string formatPath(const fs::path& target);

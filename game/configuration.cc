@@ -1,7 +1,7 @@
 #include "configuration.hh"
 
 #include "audio.hh"
-#include "fs.hh"
+#include "assets.hh"
 #include "game.hh"
 #include "i18n.hh"
 #include "xmlreader.hh"
@@ -67,7 +67,7 @@ void writeConfig(Game& game, bool system) {
 
 void readConfig() {
 	config.live->load(IcuXmlDecoder{});
-	PathCache::pathInit();
+	assets::installation().configure(*config.live);
 	auto& theme = config["game/theme"];
 	theme.ui();
 	theme.install_themes();

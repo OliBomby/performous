@@ -3,8 +3,22 @@
 #include "rust/cxx.h"
 #include <cstdint>
 #include <ctime>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 
 namespace logging {
+#ifdef _WIN32
+	// Desktop path messages use the filesystem's narrow string conversion.
+	inline rust::Vec<std::uint8_t> narrow_path(rust::Slice<std::uint8_t const> path) {
+		auto bytes = reinterpret_cast<char const*>(path.data());
+		auto text = std::filesystem::u8path(bytes, bytes + path.size()).string();
+		rust::Vec<std::uint8_t> out;
+		out.reserve(text.size());
+		for (auto ch: text) out.push_back(static_cast<std::uint8_t>(ch));
+		return out;
+	}
+#endif
 	// Use the same timezone and daylight saving rules as the desktop.
 	inline void local_clock(std::int64_t seconds, rust::Slice<std::uint8_t> text) noexcept {
 		std::time_t when = static_cast<std::time_t>(seconds);

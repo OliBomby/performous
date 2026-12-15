@@ -98,23 +98,13 @@ std::unique_ptr<StderrGrabber> SpdLogger::grabber;
 
 SpdLogger::SpdLogger(LogLevel consoleLevel) {
 	auto time = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
-	logging::start(assets::bytes(PathCache::getLogFilename().u8string()),
-		assets::bytes(PathCache::getProfilerLogFilename().u8string()),
-		PACKAGE, VERSION, timeFormat(time, "%Y/%m/%d @ %H:%M:%S"), consoleLevel);
+	logging::start_desktop(PACKAGE, VERSION, timeFormat(time, "%Y/%m/%d @ %H:%M:%S"), consoleLevel);
 	grabber = std::make_unique<StderrGrabber>();
 	std::atexit(onExit);
 }
 
 void SpdLogger::toggleProfilerLogger() {
-	switch (logging::profile(config["graphic/fps"].b())) {
-		case logging::ProfileAction::Start:
-			notice(LogSystem::LOGGER, "Starting profiler... saving log at={}", PathCache::getProfilerLogFilename());
-			break;
-		case logging::ProfileAction::Stop:
-			notice(LogSystem::LOGGER, "Stopping profiler...");
-			break;
-		case logging::ProfileAction::Unavailable: break;
-	}
+	logging::toggle_profile(config["graphic/fps"].b());
 }
 
 SpdLogger::~SpdLogger() {

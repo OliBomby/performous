@@ -64,21 +64,16 @@ pub mod ffi {
         include!("logplatform.hh");
         fn local_clock(seconds: i64, text: &mut [u8]);
         #[cfg(windows)]
+        fn narrow_path(path: &[u8]) -> Result<Vec<u8>>;
+        #[cfg(windows)]
         fn windows_console(error: bool, color: u16, line: &[u8], begin: usize, end: usize);
     }
 
     extern "Rust" {
         fn level(name: &str) -> Level;
-        fn start(
-            info: &[u8],
-            profiler: &[u8],
-            package: &str,
-            version: &str,
-            date: &str,
-            level: Level,
-        ) -> Result<()>;
+        fn start_desktop(package: &str, version: &str, date: &str, level: Level) -> Result<()>;
         fn record(system: System, level: Level, message: &[u8]);
-        fn profile(enabled: bool) -> ProfileAction;
+        fn toggle_profile(enabled: bool) -> Result<()>;
         fn finish();
 
         type Capture;
@@ -86,4 +81,37 @@ pub mod ffi {
         fn endpoint(self: &Capture) -> usize;
         fn connected(self: &mut Capture);
     }
+}
+
+fn start_desktop(
+    package: &str,
+    version: &str,
+    date: &str,
+    level: ffi::Level,
+) -> std::io::Result<()> {
+    let cache = crate::library::path(&crate::assets::locations().cache.bytes)?;
+    start(
+        cache.join("infolog.txt").as_os_str().as_encoded_bytes(),
+        cache.join("profiler.txt").as_os_str().as_encoded_bytes(),
+        package,
+        version,
+        date,
+        level,
+    )
+}
+
+fn toggle_profile(enabled: bool) -> std::io::Result<()> {
+    use ffi::{Level, ProfileAction, System};
+    match profile(enabled) {
+        ProfileAction::Start => {
+            let paths = crate::assets::locations();
+            let name = crate::library::path(&paths.cache.bytes)?.join("profiler.txt");
+            let mut message = b"Starting profiler... saving log at=".to_vec();
+            message.extend(paths.label(&name.into())?);
+            record(System::LOGGER, Level::Notice, &message);
+        }
+        ProfileAction::Stop => record(System::LOGGER, Level::Notice, b"Stopping profiler..."),
+        _ => {}
+    }
+    Ok(())
 }

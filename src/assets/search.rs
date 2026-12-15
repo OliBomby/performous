@@ -2,6 +2,10 @@
 //! can change after configuration is read. Hold a snapshot only for one
 //! operation, without locking out path changes during directory walks.
 use super::{Backgrounds, Lookup, Name, Roots, backgrounds, ffi::SystemPaths, roots, system_paths};
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
 use std::io;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -17,6 +21,7 @@ pub fn bootstrap(shared: &str, locale: &str, roaming: &[u8]) -> io::Result<bool>
         return Ok(false);
     }
     let app = Installation::new(system_paths(shared, locale, roaming)?)?;
+    app.refresh(Vec::new())?;
     Ok(INSTALLATION.set(app).is_ok())
 }
 
@@ -34,7 +39,86 @@ pub fn locations() -> &'static SystemPaths {
         .map_or_else(|| EMPTY.get_or_init(SystemPaths::default), |app| &app.paths)
 }
 
+const BRANCH: &[u8] = "\n             └---".as_bytes();
+
+impl SystemPaths {
+    pub(crate) fn label(&self, name: &Name) -> io::Result<Vec<u8>> {
+        let bytes = super::display_path(&name.bytes, &self.base.bytes)?.bytes;
+        #[cfg(windows)]
+        let bytes = crate::logging::ffi::narrow_path(&bytes)
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        Ok(bytes)
+    }
+
+    fn report(&self) -> io::Result<Vec<u8>> {
+        let mut lines = b"Found system paths:".to_vec();
+        for (prefix, dir) in [
+            ("base:          ", &self.base),
+            ("share:         ", &self.share),
+            ("locale:        ", &self.locale),
+            ("sysConf:       ", &self.system),
+            ("home           ", &self.home),
+            ("config:        ", &self.config),
+            ("data:          ", &self.data),
+            ("cache:         ", &self.cache),
+        ] {
+            lines.extend_from_slice(BRANCH);
+            lines.extend_from_slice(prefix.as_bytes());
+            lines.extend(self.label(dir)?);
+        }
+        Ok(lines)
+    }
+}
+
 impl Installation {
+    pub fn configure(
+        &self,
+        settings: &crate::settings::Registry,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let info = |message: &[u8]| record(System::FILESYSTEM, Level::Info, message);
+        info(&self.paths.report()?);
+        let mut blank = b"Testing a blank path: ".to_vec();
+        blank.extend(self.paths.label(&Name::default())?);
+        info(&blank);
+        if self.paths.migrated {
+            let mut message =
+                b"Successfully moved configuration files to their new location, path=".to_vec();
+            message.extend(self.paths.label(&self.paths.config)?);
+            info(&message);
+        }
+        let extra = settings.read("paths/system", |list| {
+            list.check_list()?;
+            Ok(list
+                .value
+                .text
+                .iter()
+                .map(|dir| Name {
+                    bytes: dir.bytes.clone(),
+                })
+                .collect())
+        })?;
+        let mut message = b"Determining data dirs (search path):".to_vec();
+        for dir in self.refresh(extra)? {
+            message.extend_from_slice(BRANCH);
+            message.extend(self.paths.label(&dir)?);
+        }
+        info(&message);
+        Ok(())
+    }
+
+    pub fn resource(&self, theme: &str, file: &[u8]) -> io::Result<Name> {
+        let result = self.lookup(theme, file)?;
+        if result.found.bytes.is_empty() {
+            let mut message = b"Unable to locate data file, tried:".to_vec();
+            for dir in &result.tried {
+                message.push(b'\n');
+                message.extend(self.paths.label(dir)?);
+            }
+            record(System::FILESYSTEM, Level::Error, &message);
+        }
+        Ok(result.found)
+    }
+
     fn new(paths: SystemPaths) -> io::Result<Self> {
         let initial = roots(&paths.home.bytes, Vec::new())?;
         Ok(Self {
@@ -91,6 +175,32 @@ mod tests {
     use std::path::PathBuf;
     fn name(s: &str) -> Name {
         PathBuf::from(s).into()
+    }
+
+    #[test]
+    fn path_diagnostics_preserve_blank_values_spacing_and_order() {
+        let paths = SystemPaths {
+            base: name("base"),
+            share: name("share"),
+            config: name("config"),
+            ..Default::default()
+        };
+        let report = String::from_utf8(paths.report().unwrap()).unwrap();
+        let fields: Vec<_> = report.split("\n             └---").collect();
+        assert_eq!(
+            fields,
+            [
+                "Found system paths:",
+                "base:          base",
+                "share:         share",
+                "locale:        <blank>",
+                "sysConf:       <blank>",
+                "home           <blank>",
+                "config:        config",
+                "data:          <blank>",
+                "cache:         <blank>",
+            ]
+        );
     }
 
     #[test]
