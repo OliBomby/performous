@@ -59,7 +59,6 @@ class ConfigItem {
 	void setDefaultValue(double value) { m_item.value.system = settings::scalar(m_item.kind, value); }
 	void setFactoryDefaultValue(double value) { m_item.value.factory = settings::scalar(m_item.kind, value); }
 	std::string const getValue() const; ///< Get a human-readable representation of the current value
-	void setOldValue(std::string const& value) { m_item.previous = value; } ///< Store the current value before changing it, for later comparison.
 	void addEnum(std::string const& name); ///< Dynamically adds an enum to all values
 	void selectEnum(std::string const& name); ///< Set integer value by enum name
 	std::string const getEnumName() const; ///< Returns the selected enum option's text
@@ -67,14 +66,14 @@ class ConfigItem {
 	unsigned short getSelection() const { return m_item.value.selection; }
 
 	void setBounds(settings::Bounds bounds) { m_item.bounds = bounds; }
-	using ValueFunction = std::string (*)(ConfigItem const&);
+	settings::Item& live() { return m_item; }
+	using ValueFunction = rust::String (*)(settings::Item const&);
 	void setGetValueFunction(ValueFunction f) { m_getValue = f; }
 
   private:
 	void verifyType(std::string_view type) const;
 	ConfigItem& incdec(int dir);
 
-	friend struct MenuSettings;
 	settings::Item m_item;
 	ValueFunction m_getValue = nullptr;
 };

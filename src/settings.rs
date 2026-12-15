@@ -1,4 +1,5 @@
 //! Schema, system defaults and user overrides in order of precedence.
+mod choices;
 mod control;
 mod item;
 mod language;
@@ -113,6 +114,11 @@ pub mod ffi {
         labels: Vec<String>,
         selection: u16,
     }
+    #[derive(Debug, Default)]
+    struct BackendChoice {
+        initialized: bool,
+        id: i32,
+    }
     #[derive(Debug)]
     struct Item {
         name: String,
@@ -190,6 +196,12 @@ pub mod ffi {
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
         fn add_enum(self: &mut Item, label: &str);
+        fn install_themes(self: &mut Item) -> Result<()>;
+        fn install_languages(self: &mut Item, languages: &[Language]) -> Result<()>;
+        fn add_backends(self: &mut Item, names: &[String]);
+        fn select_initial(self: &mut Item, label: &str) -> Result<()>;
+        fn resolve(self: &mut BackendChoice, item: &Item) -> Result<i32>;
+        fn backend_label(self: &BackendChoice, index: i32, available: bool, name: &str) -> String;
         fn enum_name(self: &Item) -> &str;
         fn display(self: &Item) -> Result<DisplayValue>;
         fn scalar(kind: &str, value: f64) -> Scalar;
@@ -198,7 +210,7 @@ pub mod ffi {
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
-        fn select_label(self: &mut Control, label: &str) -> bool;
+        fn select_enum(self: &mut Item, label: &str) -> Result<()>;
         fn select_option(self: &mut Control, index: u16);
         fn languages() -> Vec<Language>;
         fn language_key(name: &str, system: &str) -> String;

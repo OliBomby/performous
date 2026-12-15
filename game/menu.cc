@@ -10,7 +10,7 @@ ConfigItem& MenuSettings::setting(std::size_t binding) const {
 	return *bindings->at(binding);
 }
 
-settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding).m_item; }
+settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding).live(); }
 rust::String MenuSettings::display(std::size_t binding) const { return setting(binding).getValue(); }
 void MenuSettings::language(std::size_t binding) { TranslationEngine::setLanguage(setting(binding).getValue(), true); }
 void MenuSettings::reset_shaders() { game.getWindow().resetShaders(); }

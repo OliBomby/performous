@@ -105,9 +105,3 @@ Paths listFiles(fs::path const& dir) {
 	if (dir.is_absolute()) throw std::logic_error("listFiles expects a folder name without path.");
 	return nativePaths(assets::installation().files(config["game/theme"].getEnumName(), assets::bytes(dir.u8string())));
 }
-
-std::list<std::string> getThemes() {
-	std::list<std::string> themes;
-	for (auto const& name: assets::installation().themes()) themes.push_back(assets::path(name).u8string());
-	return themes;
-}

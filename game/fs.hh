@@ -56,8 +56,6 @@ struct fmt::formatter<std::filesystem::path>: formatter<std::string_view>
 	}
 };
 
-std::list<std::string> getThemes();  ///< Find all theme folders and return theme names.
-
 fs::path findFile(fs::path const& filename);  ///< Look for the specified file in theme and data folders.
 
 Paths listFiles(fs::path const& dir);  ///< List contents of specified folder in theme and data folders (omit duplicates).

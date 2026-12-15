@@ -55,12 +55,7 @@ impl PendingSave {
         }
         if effect != Effect::None {
             let label = item.enum_name().to_owned();
-            if !item.value.select_label(&label) {
-                return Err(format!(
-                    "Enum value {label} not found in {}",
-                    item.short_desc
-                ));
-            }
+            item.select_enum(&label)?;
         }
         self.values.push(entry);
         Ok(effect)

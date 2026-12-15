@@ -111,7 +111,7 @@ void ConfigItem::select(unsigned short index) {
 }
 
 std::string const ConfigItem::getValue() const {
-	if (m_getValue) return m_getValue(*this);
+	if (m_getValue) return std::string(m_getValue(m_item));
 	using settings::DisplayMode;
 	try {
 		auto display = m_item.display();
@@ -135,8 +135,8 @@ void ConfigItem::addEnum(std::string const& name) {
 
 void ConfigItem::selectEnum(std::string const& name) {
 	verifyType("uint");
-	if (!m_item.value.select_label(name))
-		throw std::runtime_error("Enum value " + name + " not found in " + getShortDesc());
+	try { m_item.select_enum(name); }
+	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
 }
 
 std::string const ConfigItem::getEnumName() const {

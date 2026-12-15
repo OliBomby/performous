@@ -7,42 +7,17 @@
 #include "xmlreader.hh"
 #include "performous-core/src/settings.rs.h"
 #include "log.hh"
-#include "screen_intro.hh"
-#include "util.hh"
 
-#include <fmt/format.h>
-
-#include <map>
 #include <stdexcept>
 #include <string>
 
 namespace {
-	std::string getValue_audio_backend(ConfigItem const& item) {
-		if (item.getName() != "audio/backend")
-			throw std::logic_error("getValue_audio_backend: item must be 'audio/backend' but is '" + item.getName() + "'");
-
-		static int val = item.ui();
-		if (val != item.ui())
-			val = PaHostApiNameToHostApiTypeId(item.getEnumName()); // In the case of the audio backend, val is the real value while the selection is the enum case for its cosmetic name.
-		int hostApi = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(val));
-		std::string bendInfo{"Trying the selected Portaudio backend..."};
-		if (val != portaudio::AutoBackendType) {
-			fmt::format_to(std::back_inserter(bendInfo), " found at index: {}", hostApi);
-		}
-		else {
-			bendInfo.append(" not found; but this is normal if 'Auto' is selected."); // Auto is not a real PaHostApiTypeId, so it will always return paHostApiNotFound
-		}
-		SpdLogger::info(LogSystem::AUDIO, bendInfo);
-		auto const* info = hostApi >= 0 ? Pa_GetHostApiInfo(hostApi) : nullptr;
-		if (info || val == portaudio::AutoBackendType) {
-			std::string backendName = (val != portaudio::AutoBackendType) ? info->name : "Auto";
-			SpdLogger::info(LogSystem::AUDIO, "Currently selected audio backend is: {}", backendName);
-			return backendName;
-		}
-		else {
-			SpdLogger::warn(LogSystem::AUDIO, "Currently selected audio backend is unavailable on this system, will default to Auto.");
-			return "Auto";
-		}
+	rust::String backendLabel(settings::Item const& item) {
+		static settings::BackendChoice choice{};
+		auto id = choice.resolve(item);
+		int index = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(id));
+		auto info = index >= 0 ? Pa_GetHostApiInfo(index) : nullptr;
+		return choice.backend_label(index, info != nullptr, info ? info->name : "");
 	}
 }
 
@@ -77,7 +52,7 @@ namespace {
 			std::string name(entry.name);
 			auto& item = config[name];
 			item = ConfigItem(std::move(entry));
-			if (name == "audio/backend") item.setGetValueFunction(getValue_audio_backend);
+			if (name == "audio/backend") item.setGetValueFunction(backendLabel);
 		}
 	}
 }
@@ -85,26 +60,20 @@ namespace {
 void readConfig() {
 	importSettings(settings::load_settings(IcuXmlDecoder{}));
 	PathCache::pathInit();
-	// Populate themes
-	ConfigItem& ci = config["game/theme"];
-	for (auto const& theme : getThemes())
-		ci.addEnum(theme);
-	if (ci.ui() == 1337)
-		ci.selectEnum("default");  // Select the default theme if nothing is selected
+	auto& theme = config["game/theme"];
+	theme.ui();
+	theme.live().install_themes();
 }
 
-void populateBackends(rust::Vec<rust::String> const& backendList) {
-	ConfigItem& backendConfig = config["audio/backend"];
-	for (auto const& backend : backendList) backendConfig.addEnum(std::string(backend));
-	backendConfig.selectEnum(backendConfig.getValue());
-	backendConfig.setOldValue(backendConfig.getEnumName());
+void populateBackends(rust::Vec<rust::String> const& names) {
+	auto& backend = config["audio/backend"];
+	backend.ui();
+	backend.live().add_backends({names.data(), names.size()});
+	backend.live().select_initial(backend.getValue());
 }
 
 void populateLanguages(rust::Slice<settings::Language const> languages) {
-	ConfigItem& languageConfig = config["game/language"];
-	for (auto const& language : languages) {
-		languageConfig.addEnum(std::string(language.name));
-	}
-	languageConfig.selectEnum(languageConfig.getValue());
-	languageConfig.setOldValue(languageConfig.getEnumName());
+	auto& language = config["game/language"];
+	language.ui();
+	language.live().install_languages(languages);
 }
