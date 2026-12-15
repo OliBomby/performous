@@ -71,7 +71,7 @@ impl JoyEvent {
 trait PortList {
     fn count(&self) -> i32;
     fn info(&self, id: i32) -> Result<PortInfo, String>;
-    fn open(&mut self, id: i32) -> Result<(), String>;
+    fn open(&mut self, id: i32) -> Result<cxx::UniquePtr<MidiInput>, String>;
 }
 
 impl PortList for Pin<&mut ControllerHost> {
@@ -81,12 +81,43 @@ impl PortList for Pin<&mut ControllerHost> {
     fn info(&self, id: i32) -> Result<PortInfo, String> {
         self.as_ref().get_ref().info(id).map_err(|e| e.to_string())
     }
-    fn open(&mut self, id: i32) -> Result<(), String> {
-        self.as_mut().open(id).map_err(|e| e.to_string())
+    fn open(&mut self, id: i32) -> Result<cxx::UniquePtr<MidiInput>, String> {
+        // An input may have disappeared or changed since enumeration.
+        if id < 0 || id >= self.count() {
+            return Err("Invalid PortMidi device ID".into());
+        }
+        let info = self.info(id)?;
+        info.check_input()?;
+        let stream = self.as_mut().open(id).map_err(|e| e.to_string())?;
+        if stream.is_null() {
+            return Err(info.error("Pm_OpenInput failed"));
+        }
+        Ok(stream)
     }
 }
 
 impl PortInfo {
+    fn error(&self, message: &str) -> String {
+        let name = if self.named {
+            self.name.as_slice()
+        } else {
+            b"Unknown MIDI device"
+        };
+        format!("{}: {message}", String::from_utf8_lossy(name))
+    }
+
+    fn check_input(&self) -> Result<(), String> {
+        if !self.valid {
+            Err("Invalid PortMidi device ID".into())
+        } else if !self.input {
+            Err(self.error("The PortMidi device is an output device (input device needed)"))
+        } else if self.opened {
+            Err(self.error("The PortMidi device is already open"))
+        } else {
+            Ok(())
+        }
+    }
+
     pub(super) fn label(self, id: i32) -> Vec<u8> {
         if !self.named {
             return b"Unknown MIDI device".to_vec();
@@ -99,11 +130,25 @@ impl PortInfo {
 
 pub(super) fn open_midi(mut host: Pin<&mut ControllerHost>) -> Result<Vec<MidiStream>, String> {
     let expression = host.as_mut().start_midi().map_err(|e| e.to_string())?;
-    connect_midi(&mut host, &expression)?;
-    host.inputs().map_err(|e| e.to_string())
+    let mut streams = connect_midi(&mut host, &expression)?;
+    if streams.len() < 2 {
+        return Ok(streams);
+    }
+    let order = midi_order(&streams).map_err(|e| e.to_string())?;
+    Ok(order
+        .into_iter()
+        .map(|slot| {
+            let port = &mut streams[slot];
+            MidiStream {
+                device: port.device,
+                stream: std::mem::replace(&mut port.stream, cxx::UniquePtr::null()),
+            }
+        })
+        .collect())
 }
 
-fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), String> {
+fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<Vec<MidiStream>, String> {
+    let mut streams = Vec::new();
     let filter = super::assignments::Filter::expression(expression)?;
     let mut id = 0;
     while id < ports.count() {
@@ -114,7 +159,10 @@ fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), Strin
             }
             let name = info.label(id);
             if filter.matches(&name)? {
-                ports.open(id)?;
+                streams.push(MidiStream {
+                    device: id as u32,
+                    stream: ports.open(id)?,
+                });
                 let mut message = Vec::from(b"MIDI device ");
                 message.extend_from_slice(&name);
                 message.extend_from_slice(b" opened.");
@@ -127,7 +175,7 @@ fn connect_midi(ports: &mut impl PortList, expression: &str) -> Result<(), Strin
         }
         id += 1;
     }
-    Ok(())
+    Ok(streams)
 }
 
 /// A note restarts the scan at the first port. Other messages and empty
@@ -265,6 +313,7 @@ mod midi_selection {
         }
         fn info(&self, id: i32) -> Result<PortInfo, String> {
             Ok(PortInfo {
+                valid: true,
                 named: true,
                 input: id != 0,
                 opened: id == 1,
@@ -275,12 +324,12 @@ mod midi_selection {
                 },
             })
         }
-        fn open(&mut self, id: i32) -> Result<(), String> {
+        fn open(&mut self, id: i32) -> Result<cxx::UniquePtr<MidiInput>, String> {
             self.0.push(id);
             if id == 3 {
                 Err("unavailable".into())
             } else {
-                Ok(())
+                Ok(cxx::UniquePtr::null())
             }
         }
     }
@@ -298,9 +347,37 @@ mod midi_selection {
     }
 
     #[test]
+    fn rechecks_port_status_immediately_before_opening() {
+        let mut info = PortInfo::default();
+        assert_eq!(
+            info.check_input().unwrap_err(),
+            "Invalid PortMidi device ID"
+        );
+        info.valid = true;
+        assert_eq!(
+            info.check_input().unwrap_err(),
+            "Unknown MIDI device: The PortMidi device is an output device (input device needed)"
+        );
+        info.input = true;
+        info.opened = true;
+        info.named = true;
+        info.name = b"Keys".to_vec();
+        assert_eq!(
+            info.check_input().unwrap_err(),
+            "Keys: The PortMidi device is already open"
+        );
+        info.opened = false;
+        assert!(info.check_input().is_ok());
+    }
+
+    #[test]
     fn only_unopened_inputs_matching_the_midi_setting_are_tried() {
         let mut ports = Ports::default();
-        connect_midi(&mut ports, "").unwrap();
+        let streams = connect_midi(&mut ports, "").unwrap();
+        assert_eq!(
+            streams.iter().map(|p| p.device).collect::<Vec<_>>(),
+            [2, 4, 5]
+        );
         assert_eq!(ports.0, [2, 3, 4, 5]);
         ports.0.clear();
         connect_midi(&mut ports, "Pad").unwrap();

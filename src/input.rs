@@ -191,6 +191,7 @@ pub mod ffi {
     }
     #[derive(Default)]
     struct PortInfo {
+        valid: bool,
         named: bool,
         input: bool,
         opened: bool,
@@ -209,8 +210,8 @@ pub mod ffi {
         fn start_midi(self: Pin<&mut ControllerHost>) -> Result<String>;
         fn count(self: &ControllerHost) -> i32;
         fn info(self: &ControllerHost, id: i32) -> Result<PortInfo>;
-        fn open(self: Pin<&mut ControllerHost>, id: i32) -> Result<()>;
-        fn inputs(self: Pin<&mut ControllerHost>) -> Result<Vec<MidiStream>>;
+        fn open(self: Pin<&mut ControllerHost>, id: i32) -> Result<UniquePtr<MidiInput>>;
+        fn midi_order(ports: &[MidiStream]) -> Result<Vec<usize>>;
         type MidiInput;
         fn read(self: Pin<&mut MidiInput>) -> u32;
         type NativePattern;

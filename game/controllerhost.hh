@@ -4,26 +4,35 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 namespace input {
 	struct PortInfo;
-	struct MidiStream;
+	// Only the index permutation depends on the platform STL. The stream
+	// handles stay with the Rust controller for their entire lifetime.
+	template<class Port>
+	rust::Vec<std::size_t> midi_order(rust::Slice<Port> ports) {
+		std::unordered_map<unsigned, std::size_t> slots;
+		for (std::size_t i = 0; i < ports.size(); ++i) slots.emplace(ports[i].device, i);
+		rust::Vec<std::size_t> order;
+		order.reserve(slots.size());
+		for (auto const& slot: slots) order.push_back(slot.second);
+		return order;
+	}
 
 	struct MidiInput {
 		virtual ~MidiInput() = default;
 		virtual std::uint32_t read() noexcept = 0;
 	};
 
-	// Only the SDL thread uses these handles. Transfer each opened input
-	// to Rust in the platform's historical polling order.
+	// Only the SDL thread uses these handles.
 	struct ControllerHost {
 		virtual ~ControllerHost() = default;
 		virtual rust::Vec<std::uint8_t> joystick_name(std::int32_t instance) const = 0;
 		virtual rust::String start_midi() = 0;
 		virtual std::int32_t count() const noexcept = 0;
 		virtual PortInfo info(std::int32_t id) const = 0;
-		virtual void open(std::int32_t id) = 0;
-		virtual rust::Vec<MidiStream> inputs() = 0;
+		virtual std::unique_ptr<MidiInput> open(std::int32_t id) = 0;
 	};
 
 	// Only custom expressions outside the portable byte regex subset.
