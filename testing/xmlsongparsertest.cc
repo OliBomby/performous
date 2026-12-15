@@ -10,7 +10,7 @@ TEST(UnitTest_XmlSongParser, missing_tempo_attribute_is_a_parser_error_not_a_cra
 		"<!--Title: b-->\n"
 		"<MELODY Resolution=\"Semiquaver\"/>\n";
 	auto song = library::empty_chart(std::rand());
-	EXPECT_THROW(parseChart(song, charts::Format::Xml, xml), SongParserException);
+	EXPECT_THROW(parseChart(song, charts::Format::Xml, xml), rust::Error);
 }
 
 TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {

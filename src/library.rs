@@ -228,11 +228,11 @@ pub mod ffi {
             host: &ChartText,
             report: &mut ParseReport,
         ) -> Result<Source>;
-        fn update_chart(
+        fn load_song(
             self: &mut Chart,
             host: &ChartText,
             pass: LoadPass,
-            report: &mut ParseReport,
+            ignore: bool,
         ) -> Result<()>;
         fn parse_song(
             self: &mut Chart,
@@ -248,7 +248,6 @@ pub mod ffi {
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
         fn empty_chart(random_index: i32) -> Chart;
         fn restore_chart(self: &Header, random_index: i32, locale: &ChartText) -> Result<Chart>;
-        fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
         fn cache_header(self: &Chart) -> Result<Header>;
         fn drop_notes(self: &mut Chart);

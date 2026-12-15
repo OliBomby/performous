@@ -57,10 +57,6 @@ namespace {
 	};
 }
 
-fs::path songFilename(Song const& song) {
-	return assets::path({song.filename.data(), song.filename.size()});
-}
-
 fs::path songFolder(Song const& song) {
 	return assets::path({song.folder.data(), song.folder.size()});
 }
@@ -68,20 +64,4 @@ fs::path songFolder(Song const& song) {
 library::ChartText const& chartLocale() noexcept {
 	static ChartLocale const instance;
 	return instance;
-}
-
-void loadSong(Song& chart, library::LoadPass pass, bool ignore) {
-	library::ParseReport report{};
-	try {
-		chart.update_chart(chartLocale(), pass, report);
-	} catch (rust::Error const& e) {
-		// Filesystem and collation failures still abort a scan.
-		if (report.platform_error) {
-			if (!ignore) throw std::runtime_error(e.what());
-			return;
-		}
-		// Ignoring an exception still appends visible warnings to the chart.
-		SongParserException error(chart, e.what(), report.line, report.warn);
-		if (!ignore) throw error;
-	}
 }

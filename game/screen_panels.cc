@@ -104,7 +104,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	void logo(bool show) override { game.showLogo(show); }
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
-		loadSong(*song, library::LoadPass::Notes);
+		song->load_song(chartLocale(), library::LoadPass::Notes, true);
 	}
 
 	playlist::ScreenHost& playlist_host() noexcept override { return *this; }

@@ -137,24 +137,24 @@ TEST(UnitTest_SongParserFactory, prefers_sm_over_txt_for_ambiguous_content) {
 
 TEST(UnitTest_SongParserFactory, rejects_content_too_small) {
     Song song = makeSong("tiny.txt", "#T:x\n");
-    EXPECT_THROW(readChart(song), SongParserException);
+    EXPECT_THROW(readChart(song), rust::Error);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_unrecognized_content) {
     Song song = makeSong("garbage.txt", "This is just some plain prose, not a song file at all.\n");
-    EXPECT_THROW(readChart(song), SongParserException);
+    EXPECT_THROW(readChart(song), rust::Error);
 }
 
 TEST(UnitTest_SongParserFactory, rejects_missing_file) {
     auto song = library::empty_chart(std::rand());
     setSource(song, fs::temp_directory_path(), fs::temp_directory_path() / "does-not-exist.txt");
-    EXPECT_THROW(readChart(song), SongParserException);
+    EXPECT_THROW(readChart(song), rust::Error);
 }
 
 // Verify the full path from format detection to populated header fields.
 TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
     Song song = makeSong("song.ini", INI_CONTENT);
-    loadSong(song, library::LoadPass::Parse, false);
+    song.load_song(chartLocale(), library::LoadPass::Parse, false);
 
     EXPECT_EQ("Pinball Wizard", std::string(song.info.title));
     EXPECT_EQ("The Who", std::string(song.info.artist));
@@ -165,12 +165,15 @@ TEST(UnitTest_SongParserFactory, parses_real_ini_header_fields) {
 TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) {
     auto song = makeSong("short.txt", "#T:x\n");
     auto check = [](Song& song, unsigned line, char const* message) {
+        auto filename = songFilename(song);
+        library::ParseReport report{};
+        EXPECT_THROW(song.read_source(chartLocale(), report), rust::Error);
+        EXPECT_EQ(report.line, line);
         try {
-            loadSong(song, library::LoadPass::Parse, false);
+            song.load_song(chartLocale(), library::LoadPass::Parse, false);
             FAIL() << "Invalid source accepted";
-        } catch (SongParserException const& e) {
-            EXPECT_EQ(e.file(), songFilename(song));
-            EXPECT_EQ(e.line(), line);
+        } catch (rust::Error const& e) {
+            EXPECT_EQ(songFilename(song), filename);
             EXPECT_STREQ(e.what(), message);
             EXPECT_EQ(std::string(song.warnings), message);
         }
@@ -188,9 +191,9 @@ TEST(UnitTest_SongParserFactory, missing_reload_keeps_a_playable_chart_intact) {
     song.status = library::LoadStatus::Full;
     auto random = song.random_index;
     ASSERT_TRUE(fs::remove(songFilename(song)));
-    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Notes, false));
-    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Reload));
-    EXPECT_THROW(loadSong(song, library::LoadPass::Reload, false), SongParserException);
+    EXPECT_NO_THROW(song.load_song(chartLocale(), library::LoadPass::Notes, false));
+    EXPECT_NO_THROW(song.load_song(chartLocale(), library::LoadPass::Reload, true));
+    EXPECT_THROW(song.load_song(chartLocale(), library::LoadPass::Reload, false), rust::Error);
     EXPECT_EQ(song.status, library::LoadStatus::Full);
     EXPECT_EQ(song.random_index, random);
     EXPECT_EQ(std::string(song.info.title), "Old title");
@@ -201,10 +204,10 @@ TEST(UnitTest_SongParserFactory, ignored_note_error_still_reaches_the_stage_warn
     auto song = makeSong("unavailable.txt", TXT_CONTENT);
     song.status = library::LoadStatus::Header;
     ASSERT_TRUE(fs::remove(songFilename(song)));
-    EXPECT_NO_THROW(loadSong(song, library::LoadPass::Notes));
+    EXPECT_NO_THROW(song.load_song(chartLocale(), library::LoadPass::Notes, true));
     ASSERT_FALSE(song.warnings.empty());
     auto warning = std::string(song.warnings);
-    EXPECT_THROW(loadSong(song, library::LoadPass::Notes, false), SongParserException);
+    EXPECT_THROW(song.load_song(chartLocale(), library::LoadPass::Notes, false), rust::Error);
     EXPECT_EQ(std::string(song.warnings), warning + "\n" + warning);
 }
 
@@ -227,7 +230,7 @@ TEST_F(SongReload, successful_reload_replaces_header_and_notes) {
     song.info.title = "Old title";
     song.warnings = "old warning";
     auto file = songFilename(song);
-    ASSERT_NO_THROW(loadSong(song, library::LoadPass::Reload, false));
+    ASSERT_NO_THROW(song.load_song(chartLocale(), library::LoadPass::Reload, false));
     EXPECT_EQ(songFilename(song), file);
     EXPECT_EQ(std::string(song.info.title), "Holiday");
     EXPECT_EQ(song.status, library::LoadStatus::Full);

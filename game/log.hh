@@ -54,7 +54,6 @@ class SpdLogger {
 	template <typename... Args>
 	static void trace(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Trace, std::forward<Args>(args)...); }
 
-	inline static const std::string newLineDec = "             └---"; // new line decorator.
   private:
 	static void vlog(LogSystem subsystem, LogLevel level, fmt::string_view format, fmt::format_args args);
 	static std::unique_ptr<StderrGrabber> grabber;

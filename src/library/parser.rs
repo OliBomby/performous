@@ -46,7 +46,27 @@ impl Chart {
             .map_err(message)
     }
 
-    pub fn update_chart(
+    /// Browsing tolerates failed note loads. Entering the stage reports
+    /// the same failure to the caller, with the warning already on the song.
+    pub fn load_song(
+        &mut self,
+        host: &ChartText,
+        pass: LoadPass,
+        ignore: bool,
+    ) -> Result<(), String> {
+        let mut report = ParseReport::default();
+        if let Err(message) = self.update_chart(host, pass, &mut report) {
+            if report.warn && !report.platform_error {
+                self.add_warning(&message);
+            }
+            if !ignore {
+                return Err(message);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn update_chart(
         &mut self,
         host: &ChartText,
         pass: LoadPass,
