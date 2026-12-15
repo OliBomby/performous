@@ -342,9 +342,16 @@ The most recent completed changes are as follows.
 * `44e55a46` schedules the stereo render passes. `378c9bac` moves
   artist ordering out of the locked song snapshot. `9b7a1691` drains
   guitar, drum and dance queues in their Rust sessions. The sessions
-  yield to the graph between inputs for immediate effects, reports
-  and track changes. The live replay probes in /tmp/drivegraph use
-  the new session interface.
+  yield to the graph between inputs for menu and track changes.
+* `516f0990` dispatches instrument menu commands in Rust. `8cfd147f`
+  drives the singing frame and its two pause reads. `3306f27c`
+  delivers guitar and drum sound and popup feedback inside the input
+  loop. `e440ef39` draws the fretboard from Rust through a temporary
+  OpenGL painter. `03756153` fixes the Windows build of ScreenSing.
+  The temporary live probes in /tmp/neckpaint use these interfaces.
+  The staff, duet and sample capture scripts in /tmp/framepass use a
+  separate deterministic clock in a temporary Rust build. Preserve the
+  real audio clock in the checkout.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -358,8 +365,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `9b7a1691`. All 725 files matched the staging copy. Linux release
-passed 230 CTest cases. Windows under Wine passed 229 GoogleTests. Desktop
+from `03756153`. All 725 files matched the staging copy. Linux release
+passed 232 CTest cases. Windows under Wine passed 231 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current

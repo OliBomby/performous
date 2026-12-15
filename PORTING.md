@@ -2788,3 +2788,62 @@ in that run. Native Windows hardware still needs a playback check.
   1–7. Both resumed after forward and backward seeks. Neither timed
   run logged an audio underrun or an FFmpeg error. These are Wine
   measurements. A native Windows run remains to be verified.
+
+### Instrument menus, singing frames and live feedback
+
+* `516f0990` sends menu commands from Rust in navigation and fret
+  order, then applies selection and refreshes the menu. Rejoining
+  clears the player's readiness and queues the neutral event after
+  existing input. The original and port matched across 114 instrument
+  menu frames and 300 live frames with their state records.
+* `8cfd147f` prepares video and controllers, handles stage events and
+  sequences the singing screen in Rust. Video preparation uses the
+  audio position. Only subtract the video delay for rendering. The
+  border depends on the video dimensions after rendering. Read the
+  paused state before the instrument pass for lyrics, and again
+  afterward for the timer and results. The C++ adapter keeps the
+  background transform scoped to one pass, including exception exits.
+* At `8cfd147f`, the desktop passed 232 Linux tests, 231 with native
+  sanitizers and the changing-format playback, seek and reload check.
+  The Rust desktop suites passed 483 tests each on stable, 1.88 and
+  release, with 477 under Wine. Clippy passed with warnings denied.
+  Both macOS slices matched the combined Rust archive. Controller
+  mapping and joystick output, 441 singing and device frames, 79
+  practice frames and 60 score frames matched the original. The
+  clock override used for captures now lives in a temporary Rust
+  build. Link that same build into the silent replay as well as the
+  pitch and forced-score probes. The autoplay patch applied and linked.
+* Timed Linux runs of both user AVIs at `8cfd147f` again showed all
+  75 consecutive frames at preview seconds 31–34 and all 150 at
+  gameplay seconds 1–7. Forward and backward seeking resumed playback
+  on both videos. Neither run logged an audio underrun or FFmpeg error.
+* `3306f27c` replaces numeric guitar effect payloads with a Rust enum.
+  Keep the original f32 precision for the timing meter. A missed pick
+  consumes one platform random value before the next device event.
+  A pad miss uses its own sample. Power, solo and streak popups stay
+  in emission order. The 114 instrument menu and 300 live frames and
+  all 300 recorded states matched. The Rust desktop suites passed 484
+  tests on each Linux configuration and 478 under Wine. The Linux
+  desktop passed 232 tests and the autoplay generator linked.
+* `e440ef39` drives the guitar and drum neck passes in Rust. Reuse the
+  session's visible notes, tail rows and vertices. Sample the live
+  audio position for each sustain and keep its texture binding until
+  the fret model is drawn. The original does not mirror drum fills
+  in lefty mode. The OpenGL adapter keeps the original depth clear,
+  texture lifetimes and shared random values for tail shake. The 114
+  menu frames, 300 live frames and 300 states matched the reference.
+  The Linux desktop passed 232 tests. The native sanitizer build
+  passed 231 and the seek and reload run. Desktop Rust suites passed
+  485 tests on stable, release and 1.88, with 479 under Wine. Clippy
+  passed with warnings denied. Both macOS slices matched the combined
+  Rust archive. The autoplay generator applied and linked.
+* `03756153` renamed the background transform to avoid a macro in the
+  Windows headers. The Linux rebuild passed 232 desktop tests.
+  At that revision the Windows portable build passed 231 desktop
+  tests under Wine. Launch with both logs locked, subsequent rotation
+  and Unicode paths reached gameplay and exited normally. All 725
+  entries matched the portable files. The Windows reader delivered
+  all 6,309 and 3,903 frames. Both AVIs again ran at 25 fps in the
+  timed preview and gameplay intervals under Wine and resumed after
+  seeking in both directions. Neither timed run logged an audio
+  underrun or FFmpeg error. Native Windows and macOS runs remain open.
