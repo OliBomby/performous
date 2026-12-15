@@ -659,3 +659,30 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	menus::paths_key(host, key);
 	EXPECT_EQ(host.calls, "shaders reset-system save-system save ");
 }
+
+TEST(Launch, LocaleCatalogFallsBackWithoutReplacingTheSelectedCollation) {
+	struct Catalog final: settings::LocaleHost {
+		unsigned warmed = 0;
+		std::vector<std::string> log;
+		void add_path(rust::Slice<std::uint8_t const> bytes) override { log.emplace_back(bytes.begin(), bytes.end()); }
+		void start_catalog() override { log.emplace_back("start"); }
+		void preload(rust::Str key) override { EXPECT_NE(std::string(key), "None"); ++warmed; }
+		rust::String system_locale() const override { return "nl_NL.UTF-8"; }
+		void configure(rust::Str key) override {
+			log.emplace_back("catalog " + std::string(key));
+			if (key == "nl_NL.UTF-8") throw std::runtime_error("missing locale");
+		}
+		void fallback(rust::Str key) override { log.emplace_back("fallback " + std::string(key)); }
+		void collators(rust::Str key) override { log.emplace_back("sort " + std::string(key)); }
+	} catalog;
+	auto language = settings::blank_item("uint");
+	language.name = "game/language";
+	settings::open_catalog(catalog, language, false, {}, {});
+	EXPECT_EQ(catalog.warmed, 17u);
+	EXPECT_THAT(catalog.log, ElementsAre(".", "./lang", "start", "catalog nl_NL.UTF-8", "fallback en_US.UTF-8", "sort nl_NL.UTF-8"));
+	EXPECT_EQ(std::string(settings::current_language()), "Dutch");
+	catalog.log.clear();
+	settings::set_language(catalog, "English", true);
+	EXPECT_THAT(catalog.log, ElementsAre("catalog en_US.UTF-8", "sort en_US.UTF-8"));
+	EXPECT_EQ(std::string(settings::current_language()), "English");
+}

@@ -11,6 +11,16 @@ namespace settings {
 		virtual rust::String item_count(std::size_t count) const = 0;
 		virtual BackendName backend(std::int32_t id) const = 0;
 	};
+	struct LocaleHost {
+		virtual ~LocaleHost() = default;
+		virtual void add_path(rust::Slice<std::uint8_t const>) = 0;
+		virtual void start_catalog() = 0;
+		virtual void preload(rust::Str key) = 0;
+		virtual rust::String system_locale() const = 0;
+		virtual void configure(rust::Str key) = 0;
+		virtual void fallback(rust::Str key) = 0;
+		virtual void collators(rust::Str key) = 0;
+	};
 	struct SaveHost {
 		virtual ~SaveHost() = default;
 		virtual Item& setting(rust::Str name) = 0;

@@ -28,7 +28,6 @@ std::string displayValue(settings::Item const& item);
 /** Read config schema and configuration from XML files **/
 void readConfig();
 void populateBackends(rust::Vec<rust::String> const& backendList);
-void populateLanguages(rust::Slice<settings::Language const> languages);
 
 class Game;
 

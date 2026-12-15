@@ -5,6 +5,7 @@ mod control;
 mod item;
 mod labels;
 mod language;
+use language::{current_language, open_catalog, set_language};
 mod live;
 mod pending;
 mod registry;
@@ -181,6 +182,19 @@ pub mod ffi {
         fn item_count(self: &Labels, count: usize) -> Result<String>;
         fn backend(self: &Labels, id: i32) -> Result<BackendName>;
     }
+    // SAFETY: the desktop owns the locale generator and ICU handles.
+    // These calls copy strings and never keep references to settings.
+    unsafe extern "C++" {
+        type LocaleHost;
+        fn add_path(self: Pin<&mut LocaleHost>, path: &[u8]) -> Result<()>;
+        fn start_catalog(self: Pin<&mut LocaleHost>) -> Result<()>;
+        fn preload(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
+        fn system_locale(self: &LocaleHost) -> Result<String>;
+        fn configure(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
+        fn fallback(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
+        fn collators(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
+    }
+
     // SAFETY: Saves run on the desktop thread. The adapter returns a live
     // item for one edit and never keeps references to names. That edit ends
     // before an audio restart or language change can access the registry.
@@ -234,7 +248,6 @@ pub mod ffi {
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
         fn install_themes(self: &mut Item) -> Result<()>;
-        fn install_languages(self: &mut Item, languages: &[Language]) -> Result<()>;
         fn add_backends(self: &mut Item, names: &[String]);
         fn select_initial(self: &mut Item, label: &str) -> Result<()>;
         fn enum_name(self: &Item) -> &str;
@@ -242,9 +255,16 @@ pub mod ffi {
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
-        fn languages() -> Vec<Language>;
-        fn language_key(name: &str, system: &str) -> String;
-        fn select_language(value: &str, from_settings: bool, system: &str) -> Language;
+        fn open_catalog(
+            host: Pin<&mut LocaleHost>,
+            setting: &mut Item,
+            has_root: bool,
+            root: &[u8],
+            locale: &[u8],
+        ) -> Result<()>;
+        fn set_language(host: Pin<&mut LocaleHost>, value: &str, from_settings: bool)
+        -> Result<()>;
+        fn current_language() -> String;
     }
 }
 

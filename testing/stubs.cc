@@ -3,5 +3,3 @@
 #include "configuration.hh"
 
 Config config;
-
-void populateLanguages(rust::Slice<settings::Language const>) {}

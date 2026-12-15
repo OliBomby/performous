@@ -53,7 +53,7 @@ void writeConfig(Game& game, bool system) {
 		Game& game;
 		explicit Host(Game& g): game(g) {}
 		settings::Item& setting(rust::Str name) override { return config[name]; }
-		rust::String language() const override { return TranslationEngine::currentName(); }
+		rust::String language() const override { return settings::current_language(); }
 		void change_language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
 		void restart_audio() override {
 			auto& audio = game.getAudio();
@@ -78,10 +78,4 @@ void populateBackends(rust::Vec<rust::String> const& names) {
 	backend.ui();
 	backend.add_backends({names.data(), names.size()});
 	backend.select_initial(displayValue(backend));
-}
-
-void populateLanguages(rust::Slice<settings::Language const> languages) {
-	auto& language = config["game/language"];
-	language.ui();
-	language.install_languages(languages);
 }

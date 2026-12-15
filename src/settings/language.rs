@@ -1,6 +1,12 @@
 //! Stable settings IDs follow the original locale-key order. Auto has its
 //! own sentinel in config.xml, independent of the selected system locale.
-use super::ffi::{Language, LanguageSetting};
+use super::ffi::{Item, Language, LanguageSetting, LocaleHost};
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
+use std::pin::Pin;
+use std::sync::{LazyLock, RwLock};
 
 const AUTO: u16 = 1337;
 const LANGUAGES: [(&str, &str); 18] = [
@@ -92,9 +98,134 @@ pub fn language_setting(current: &str, selected: &str, initialized: bool) -> Lan
     }
 }
 
+static CURRENT: LazyLock<RwLock<String>> = LazyLock::new(|| RwLock::new("English".into()));
+
+pub(super) fn current_language() -> String {
+    CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn catalog_paths<E>(
+    root: Option<&[u8]>,
+    locale: &[u8],
+    mut add: impl FnMut(&[u8]) -> Result<(), E>,
+) -> Result<(), E> {
+    add(b".")?;
+    add(b"./lang")?;
+    if let Some(root) = root {
+        add(root)?;
+        add(&[root, b"/lang"].concat())?;
+    }
+    if !locale.is_empty() {
+        add(locale)?;
+    }
+    Ok(())
+}
+
+pub(super) fn open_catalog(
+    mut host: Pin<&mut LocaleHost>,
+    setting: &mut Item,
+    has_root: bool,
+    root: &[u8],
+    locale: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    catalog_paths(has_root.then_some(root), locale, |path| {
+        record(
+            System::I18N,
+            Level::Debug,
+            &[b"Add locale path=".as_slice(), path].concat(),
+        );
+        host.as_mut().add_path(path)
+    })?;
+    host.as_mut().start_catalog()?;
+    let choices = languages();
+    for locale in &choices {
+        if locale.key != "None" {
+            host.as_mut().preload(&locale.key)?;
+        }
+    }
+    setting.count()?;
+    setting.install_languages(&choices)?;
+    let pref = setting.enum_name();
+    let key = if pref == "Auto" {
+        host.system_locale()?
+    } else {
+        language_key(pref, "")
+    };
+    record(
+        System::I18N,
+        Level::Debug,
+        format!("Checking if language is set in config... Language={key}").as_bytes(),
+    );
+    set_language(host, &key, false)?;
+    Ok(())
+}
+
+pub(super) fn set_language(
+    mut host: Pin<&mut LocaleHost>,
+    value: &str,
+    from_settings: bool,
+) -> Result<(), cxx::Exception> {
+    record(
+        System::I18N,
+        Level::Notice,
+        format!("Setting language to: {value}.").as_bytes(),
+    );
+    let automatic = if from_settings { "Auto" } else { "None" };
+    let system = if value == automatic {
+        host.system_locale()?
+    } else {
+        String::new()
+    };
+    let chosen = select_language(value, from_settings, &system);
+    CURRENT
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone_from(&chosen.name);
+    match host.as_mut().configure(&chosen.key) {
+        Ok(()) => record(
+            System::I18N,
+            Level::Notice,
+            format!("Current language: {}.", chosen.name).as_bytes(),
+        ),
+        Err(error) => {
+            record(System::I18N, Level::Warning, format!("Unable to configure locale, will try to fallback to en_US.UTF-8. Exception={error}").as_bytes());
+            host.as_mut().fallback("en_US.UTF-8")?;
+        }
+    }
+    // A fallback only changes the catalog. Keep the requested collation
+    // and case mapping for the browser and the chart loader.
+    host.collators(&chosen.key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_paths_preserve_native_bytes_empty_roots_and_lookup_order() {
+        let list = |root: Option<&[u8]>, locale: &[u8]| {
+            let mut paths = Vec::new();
+            catalog_paths(root, locale, |path| {
+                paths.push(path.to_vec());
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            paths
+        };
+        assert_eq!(list(None, b""), [b".".to_vec(), b"./lang".to_vec()]);
+        assert_eq!(
+            list(Some(b""), b".")[2..],
+            [b"".to_vec(), b"/lang".to_vec(), b".".to_vec()]
+        );
+        assert_eq!(
+            list(Some(b"/\xff/"), b"/locale")[2..],
+            [
+                b"/\xff/".to_vec(),
+                b"/\xff//lang".to_vec(),
+                b"/locale".to_vec()
+            ]
+        );
+    }
+
     #[test]
     fn config_ids_and_locale_keys_round_trip() {
         let options = languages();
