@@ -81,24 +81,19 @@ void InstrumentGraph::updateJoinMenu() {
 	m_menu.refresh(getTrack(), getDifficultyString(), leftyComment());
 }
 
-void InstrumentGraph::adjustSelection() {
-	auto change = m_tracks->adjust(m_menu, currentLevel());
-	using instrument::Choice;
-	switch (change.choice) {
-		case Choice::Track: finalizeTrackChange(); break;
-		case Choice::Level: selectLevel(change.level); break;
-		case Choice::Rejoin: {
-			unjoin();
-			resetPerformance();
-			setupJoinMenu();
-			input::InputEvent wake{};
-			wake.button = to_underlying(input::ButtonId::GENERIC_UNASSIGNED);
-			m_dev.events->push(wake);
-			break;
-		}
-		case Choice::Keep: break;
-	}
-	updateJoinMenu();
+void InstrumentGraph::activate(rust::Str screen) {
+	m_game.activateScreen(std::string(screen));
+}
+
+instrument::Change InstrumentGraph::adjustment() {
+	return m_tracks->adjust(m_menu, currentLevel());
+}
+
+void InstrumentGraph::rejoin() {
+	m_player.unjoin(m_menu);
+	resetPerformance();
+	setupJoinMenu();
+	m_dev.wake();
 }
 
 void InstrumentGraph::setupPauseMenu() {
@@ -114,38 +109,6 @@ void InstrumentGraph::setupPauseMenu() {
 void InstrumentGraph::doUpdates() {
 	if (m_player.show_pause_menu(menuOpen())) {
 		setupPauseMenu();
-	}
-}
-
-void InstrumentGraph::togglePause(int) {
-	m_audio.togglePause();
-}
-
-void InstrumentGraph::quit(int) {
-	m_game.activateScreen("Songs");
-}
-
-void InstrumentGraph::applyMenu(instrument::EventBatch const& batch) {
-	using instrument::PanelEffect;
-	for (auto const& response: batch.responses) {
-		switch (response.effect) {
-			case PanelEffect::Idle: break;
-			case PanelEffect::Changed:
-				SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", std::string(response.name));
-				break;
-			case PanelEffect::Report:
-				SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(response.name));
-				saveReport();
-				break;
-			case PanelEffect::Restart:
-				SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Sing...");
-				m_game.activateScreen("Sing");
-				break;
-			case PanelEffect::Quit:
-				SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Songs...");
-				m_game.activateScreen("Songs");
-				break;
-		}
 	}
 }
 
@@ -226,11 +189,6 @@ void InstrumentGraph::onBigStreak(int streak) {
 
 void InstrumentGraph::handleCountdown(double time, double firstNote) {
 	m_overlay->countdown(m_player, time, firstNote);
-}
-
-void InstrumentGraph::unjoin() {
-	m_player = instrument::participate(getNaN());
-	m_menu.rejoin = false;
 }
 
 void InstrumentGraph::writeReport(recording::Recorder const& recorder, fs::path const& notesFile,

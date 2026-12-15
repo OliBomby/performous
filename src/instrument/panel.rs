@@ -238,6 +238,53 @@ impl Panel {
     }
 }
 
+impl EventBatch {
+    /// Navigation can trigger a command before the same input's fret
+    /// action. Save the original selection before changing tracks.
+    pub fn deliver(
+        &self,
+        mut target: std::pin::Pin<&mut MenuActions>,
+    ) -> Result<(), cxx::Exception> {
+        use crate::logging::{
+            self,
+            ffi::{Level, System},
+        };
+        let debug = |line: String| logging::record(System::LOGGER, Level::Debug, line.as_bytes());
+        for response in &self.responses {
+            match response.effect {
+                PanelEffect::Changed => debug(format!(
+                    "Trying to change value for menu option={}",
+                    response.name
+                )),
+                PanelEffect::Report => {
+                    debug(format!("Selected menu option={}", response.name));
+                    target.as_mut().save_report()?;
+                }
+                PanelEffect::Restart | PanelEffect::Quit => {
+                    let screen = if response.effect == PanelEffect::Restart {
+                        "Sing"
+                    } else {
+                        "Songs"
+                    };
+                    debug(format!("Entering screen={screen}..."));
+                    target.as_mut().activate(screen)?;
+                }
+                _ => {}
+            }
+        }
+        let change = target.as_mut().adjustment()?;
+        match change.choice {
+            Choice::Track => target.as_mut().finalize_track_change()?,
+            Choice::Level => {
+                target.as_mut().select_level(change.level)?;
+            }
+            Choice::Rejoin => target.as_mut().rejoin()?,
+            _ => {}
+        }
+        target.update_join_menu()
+    }
+}
+
 impl Default for PanelEffect {
     fn default() -> Self {
         Self::Idle

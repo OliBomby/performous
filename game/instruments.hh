@@ -58,6 +58,18 @@ namespace microphone {
 }
 
 namespace instrument {
+	struct Change;
+	struct MenuActions {
+		virtual ~MenuActions() = default;
+		virtual void saveReport() = 0;
+		virtual void activate(rust::Str) = 0;
+		virtual Change adjustment() = 0;
+		virtual void finalizeTrackChange() = 0;
+		virtual bool selectLevel(int level) = 0;
+		virtual void rejoin() = 0;
+		virtual void updateJoinMenu() = 0;
+	};
+
 	struct BandSignals {
 		virtual ~BandSignals() = default;
 		virtual bool paused() const noexcept = 0;

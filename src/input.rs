@@ -244,6 +244,7 @@ pub mod ffi {
 
         type EventQueue;
         fn queue() -> Box<EventQueue>;
+        fn wake(self: &mut Claim);
         fn push(self: &mut EventQueue, event: InputEvent);
         fn pop(self: &mut EventQueue, event: &mut InputEvent) -> bool;
     }

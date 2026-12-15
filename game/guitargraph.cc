@@ -115,8 +115,7 @@ void GuitarGraph::engine() {
 			continue;
 		}
 		if (batch.end == BatchEnd::Adjust) {
-			applyMenu(batch);
-			adjustSelection();
+			batch.deliver(*this);
 		} else if (batch.end == BatchEnd::Reopen) {
 			setupJoinMenu();
 			m_menu.nav.open = true;

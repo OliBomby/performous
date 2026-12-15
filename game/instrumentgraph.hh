@@ -27,7 +27,7 @@ class Game;
 class Song;
 class ThemeInstrumentMenu;
 
-class InstrumentGraph: public sing::InstrumentView {
+class InstrumentGraph: public sing::InstrumentView, protected instrument::MenuActions {
 public:
 	/// Constructor
 	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev);
@@ -37,7 +37,6 @@ public:
 	// Interface functions
 	virtual void draw(double time) override = 0;
 	virtual void engine() override = 0;
-	virtual void process(input::InputEvent const&) {}
 	std::string getTrack() const;
 	std::string getDifficultyString() const;
 	rust::String trackLabel() const override { return getTrack(); }
@@ -49,13 +48,10 @@ public:
 	bool dead() const override { return m_player.dead(); }
 	void setupPauseMenu();
 	virtual bool canSaveReport() const { return false; } ///< Can this player's game be saved for a bug report?
-	virtual void saveReport() {}
+	void saveReport() override {}
 	void doUpdates();
 	void drawMenu() override;
 	void closeMenu() override { m_menu.nav.open = false; }
-	void togglePause(int);
-	void quit(int);
-	void unjoin();
 
 	// General getters
 	bool joining(double time) const override { return m_player.joining(time); }
@@ -79,20 +75,21 @@ public:
 
 	rust::Box<instrument::Tracks> m_tracks;
 	virtual int currentLevel() const = 0;
-	virtual bool selectLevel(int level) = 0;
-	virtual void finalizeTrackChange() = 0;
+	bool selectLevel(int level) override = 0;
+	void finalizeTrackChange() override = 0;
 	virtual void resetPerformance() = 0;
 	void setTrack(std::string const& name);
 	bool selectDifficulty(instrument::Search search, int delta = 0);
 	void setupJoinMenu();
 	std::string leftyComment() const;
-	void updateJoinMenu();
-	void adjustSelection();
+	void updateJoinMenu() override;
+	void activate(rust::Str screen) override;
+	instrument::Change adjustment() override;
+	void rejoin() override;
 
 	// Shared functions for derived classes
 	void drawPopups();
 	void onBigStreak(int streak);
-	void applyMenu(instrument::EventBatch const& batch);
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.
 	void writeReport(recording::Recorder const& recorder, fs::path const& notesFile,

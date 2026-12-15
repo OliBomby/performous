@@ -50,6 +50,10 @@ impl Panel {
 }
 
 impl Participation {
+    pub fn unjoin(&mut self, menu: &mut Panel) {
+        *self = super::participate(f64::NAN);
+        menu.rejoin = false;
+    }
     pub(crate) fn next_input(
         &mut self,
         device: &mut Claim,
@@ -149,4 +153,39 @@ impl Participation {
         }
         route
     }
+}
+
+#[test]
+fn rejoining_clears_the_player_and_queues_a_wake_after_pending_input() {
+    use crate::input::{self, ffi::Source};
+    let mut device = Claim {
+        device: DevType::GUITAR,
+        source: Source {
+            kind: SourceType::KEYBOARD,
+            device: 1,
+            channel: 0,
+        },
+        events: input::queue(),
+    };
+    let mut player = super::participate(1.);
+    player.ready = true;
+    player.countdown = 0;
+    let mut menu = super::panel();
+    menu.rejoin = true;
+    let mut event = device.source.raw(3, 0., 17);
+    event.button = GUITAR_RED;
+    device.events.push(event);
+    player.unjoin(&mut menu);
+    assert!(player.dead());
+    assert!(!player.ready && !menu.rejoin);
+    assert_eq!(player.countdown, 3);
+    device.wake();
+    assert_eq!(device.events.next_event().unwrap().button, GUITAR_RED);
+    let wake = device.events.next_event().unwrap();
+    assert_eq!(wake.source.kind, SourceType::NONE);
+    assert_eq!(wake.device, DevType::GENERIC);
+    assert_eq!(wake.button, input::GENERIC_UNASSIGNED);
+    assert_eq!(wake.nav, NavButton::NONE);
+    assert_eq!((wake.hw, wake.value, wake.time), (0, 0., 0));
+    assert!(device.events.next_event().is_none());
 }

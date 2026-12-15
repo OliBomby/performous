@@ -67,9 +67,8 @@ void DanceGraph::engine() {
 	for (;;) {
 		auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks);
 		if (batch.end != instrument::BatchEnd::Adjust) break;
-		applyMenu(batch);
+		batch.deliver(*this);
 		difficulty_changed = true;
-		adjustSelection();
 	}
 
 	handleCountdown(time, m_session->notes_begin());

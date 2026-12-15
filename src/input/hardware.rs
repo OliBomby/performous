@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::pin::Pin;
 
 impl Source {
-    fn raw(self, hw: u32, value: f64, time: i64) -> InputEvent {
+    pub(crate) fn raw(self, hw: u32, value: f64, time: i64) -> InputEvent {
         InputEvent {
             source: self,
             device: DevType::GENERIC,
@@ -281,5 +281,17 @@ mod midi_selection {
         ports.0.clear();
         assert!(connect_midi(&mut ports, "[").is_err());
         assert!(ports.0.is_empty());
+    }
+}
+
+impl Claim {
+    /// Queue the same neutral input as a freshly opened instrument.
+    pub fn wake(&mut self) {
+        let source = Source {
+            kind: SourceType::NONE,
+            device: 0,
+            channel: 0,
+        };
+        self.events.push(source.raw(0, 0., 0));
     }
 }

@@ -253,6 +253,20 @@ pub mod ffi {
         fn paused(self: &BandSignals) -> bool;
         fn noise(self: &BandSignals) -> f64;
         fn drum_hit(self: &BandSignals, time: f64, layer: u32, fret: u32) -> Result<()>;
+        // SAFETY: a batch owns its responses. No session, menu, or queue
+        // is borrowed when a callback replaces the track or rebuilds a menu.
+        type MenuActions;
+        #[cxx_name = "saveReport"]
+        fn save_report(self: Pin<&mut MenuActions>) -> Result<()>;
+        fn activate(self: Pin<&mut MenuActions>, screen: &str) -> Result<()>;
+        fn adjustment(self: Pin<&mut MenuActions>) -> Result<Change>;
+        #[cxx_name = "finalizeTrackChange"]
+        fn finalize_track_change(self: Pin<&mut MenuActions>) -> Result<()>;
+        #[cxx_name = "selectLevel"]
+        fn select_level(self: Pin<&mut MenuActions>, level: i32) -> Result<bool>;
+        fn rejoin(self: Pin<&mut MenuActions>) -> Result<()>;
+        #[cxx_name = "updateJoinMenu"]
+        fn update_join_menu(self: Pin<&mut MenuActions>) -> Result<()>;
         type MenuPainter;
         fn key_hint(self: Pin<&mut MenuPainter>, text: &[u8], area: &Layout) -> Result<()>;
         fn arrow(self: Pin<&mut MenuPainter>, index: usize, area: &Layout) -> Result<()>;
@@ -267,6 +281,8 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        fn deliver(self: &EventBatch, target: Pin<&mut MenuActions>) -> Result<()>;
+        fn unjoin(self: &mut Participation, menu: &mut Panel);
         type BandSession;
         fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession>;
         fn select_part(self: &mut BandSession, part: &Part, level: u32) -> bool;
