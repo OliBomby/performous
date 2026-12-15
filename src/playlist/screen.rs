@@ -66,19 +66,7 @@ impl List {
     }
 
     fn refresh(&mut self, host: &ScreenHost) -> Result<(), cxx::Exception> {
-        let songs = host.queue().snapshot();
-        let timeout = host.timeout()?;
-        let mut schedule = Schedule::default();
-        let mut titles = Vec::with_capacity(songs.items.len() + 1);
-        for (i, entry) in songs.items.iter().enumerate() {
-            let duration = host.duration(&entry.song)?;
-            let info = &entry.song.info;
-            let caption =
-                schedule.caption(i as u32 + 1, &info.artist, &info.title, duration, timeout);
-            titles.push(host.translate(&caption)?);
-        }
-        titles.push(host.translate("View more options")?);
-        self.rebuild(titles);
+        self.rebuild(screen_titles(host)?);
         Ok(())
     }
 
@@ -120,14 +108,31 @@ impl List {
         Ok(())
     }
 
-    pub fn draw(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
-        host.as_mut().background()?;
+    pub fn draw(
+        &mut self,
+        host: Pin<&mut ScreenHost>,
+        art: &mut super::Art,
+        painter: &super::ffi::Painter,
+        window: Pin<&mut super::ffi::Window>,
+        choices: &mut crate::assets::Backgrounds,
+    ) -> PaintResult {
+        self.present(&mut Canvas {
+            host,
+            art,
+            painter,
+            window,
+            choices,
+        })
+    }
+
+    fn present(&mut self, scene: &mut impl Presentation) -> PaintResult {
+        scene.paint(Layer::Background)?;
         // A successful advance draws the last frame of the outgoing screen.
-        if self.expired() && !play_next(host.as_mut())? {
+        if self.expired() && !scene.advance()? {
             return Ok(());
         }
-        host.as_mut().webcam()?;
-        host.as_mut().menu(&super::ffi::MenuFrame {
+        scene.paint(Layer::Camera)?;
+        scene.paint(Layer::Menu(&super::ffi::MenuFrame {
             layout: self.layout(),
             titles: self.titles(),
             captions: if self.choices().is_empty() {
@@ -136,13 +141,87 @@ impl List {
                 &self.captions
             },
             selected: self.selected() as usize,
-        })?;
-        if host.queue().take_edit() {
-            self.refresh(&host)?;
+        }))?;
+        if scene.queue().take_edit() {
+            self.rebuild(scene.titles()?);
         }
-        let songs = host.queue().snapshot();
-        host.covers(&songs, &covers(songs.items.len()))?;
-        Ok(())
+        let songs = scene.queue().snapshot();
+        scene.paint(Layer::Covers(&songs, covers(songs.items.len())))
+    }
+}
+
+fn titles(
+    queue: &super::Queue,
+    timeout: u32,
+    duration: impl Fn(&cxx::SharedPtr<super::ffi::Chart>) -> Result<f64, cxx::Exception>,
+    translate: impl Fn(&str) -> Result<String, cxx::Exception>,
+) -> Result<Vec<String>, cxx::Exception> {
+    let songs = queue.snapshot();
+    let mut schedule = Schedule::default();
+    let mut titles = Vec::with_capacity(songs.items.len() + 1);
+    for (i, entry) in songs.items.iter().enumerate() {
+        let duration = duration(&entry.song)?;
+        let info = &entry.song.info;
+        let caption = schedule.caption(i as u32 + 1, &info.artist, &info.title, duration, timeout);
+        titles.push(translate(&caption)?);
+    }
+    titles.push(translate("View more options")?);
+    Ok(titles)
+}
+
+fn screen_titles(host: &ScreenHost) -> Result<Vec<String>, cxx::Exception> {
+    titles(
+        host.queue(),
+        host.timeout()?,
+        |song| host.duration(song),
+        |s| host.translate(s),
+    )
+}
+
+type PaintResult = Result<(), Box<dyn std::error::Error>>;
+
+enum Layer<'a> {
+    Background,
+    Camera,
+    Menu(&'a super::ffi::MenuFrame<'a>),
+    Covers(&'a super::ffi::Snapshot, super::Covers),
+}
+
+trait Presentation {
+    fn queue(&self) -> &super::Queue;
+    fn advance(&mut self) -> Result<bool, cxx::Exception>;
+    fn titles(&self) -> Result<Vec<String>, cxx::Exception>;
+    fn paint(&mut self, layer: Layer<'_>) -> PaintResult;
+}
+
+struct Canvas<'a> {
+    host: Pin<&'a mut ScreenHost>,
+    art: &'a mut super::Art,
+    painter: &'a super::ffi::Painter,
+    window: Pin<&'a mut super::ffi::Window>,
+    choices: &'a mut crate::assets::Backgrounds,
+}
+
+impl Presentation for Canvas<'_> {
+    fn queue(&self) -> &super::Queue {
+        self.host.queue()
+    }
+    fn advance(&mut self) -> Result<bool, cxx::Exception> {
+        play_next(self.host.as_mut())
+    }
+    fn titles(&self) -> Result<Vec<String>, cxx::Exception> {
+        screen_titles(&self.host)
+    }
+
+    fn paint(&mut self, layer: Layer<'_>) -> PaintResult {
+        let window = self.window.as_mut();
+        let painter = self.painter;
+        match layer {
+            Layer::Background => self.art.background(painter, window, self.choices),
+            Layer::Camera => self.art.webcam(painter, window),
+            Layer::Menu(menu) => self.art.menu(painter, window, menu),
+            Layer::Covers(songs, positions) => self.art.covers(painter, window, songs, &positions),
+        }
     }
 }
 
@@ -161,4 +240,90 @@ fn cover_stack_only_draws_the_front_nine_in_back_to_front_order() {
     let indices: Vec<_> = positions.layers().map(|(index, _)| index).collect();
     assert_eq!(indices, [8, 7, 6, 5, 4, 3, 2, 1, 0]);
     assert!(super::covers(0).layers().next().is_none());
+}
+
+#[test]
+fn edits_change_covers_one_frame_before_the_titles() {
+    struct Frame {
+        queue: Box<super::Queue>,
+        log: Vec<String>,
+    }
+    impl Frame {
+        fn add(&self, title: &str) {
+            let mut song = crate::library::empty_chart(0);
+            song.info.artist = "artist".into();
+            song.info.title = title.into();
+            self.queue.push(cxx::SharedPtr::new(song));
+        }
+    }
+    impl Presentation for Frame {
+        fn queue(&self) -> &super::Queue {
+            &self.queue
+        }
+        fn advance(&mut self) -> Result<bool, cxx::Exception> {
+            self.log.push("advance".into());
+            Ok(false)
+        }
+        fn titles(&self) -> Result<Vec<String>, cxx::Exception> {
+            titles(self.queue(), 5, |_| Ok(3.75), |label| Ok(label.to_owned()))
+        }
+        fn paint(&mut self, layer: Layer<'_>) -> PaintResult {
+            match layer {
+                Layer::Background => self.log.push("background".into()),
+                Layer::Camera => self.log.push("camera".into()),
+                Layer::Menu(frame) => {
+                    for row in frame.layout.rows.iter().take(frame.layout.count) {
+                        self.log
+                            .push(frame.titles[row.index].split("  ").next().unwrap().into());
+                    }
+                }
+                Layer::Covers(songs, positions) => {
+                    assert_eq!(positions.count, songs.items.len());
+                    self.log.push(format!("covers {}", positions.count));
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut scene = Frame {
+        queue: super::new_queue(),
+        log: Vec::new(),
+    };
+    let mut viewer = super::list();
+    scene.add("first");
+    scene.add("second");
+    viewer.enter(5, false, false);
+    viewer.rebuild(scene.titles().unwrap());
+    scene.add("third");
+    scene.queue.notify_edit();
+    viewer.present(&mut scene).unwrap();
+    assert_eq!(
+        scene.log,
+        [
+            "background",
+            "camera",
+            "#1: artist - first +00:00:00",
+            "#2: artist - second +00:00:08",
+            "View more options",
+            "covers 3"
+        ]
+    );
+    scene.log.clear();
+    viewer.present(&mut scene).unwrap();
+    assert_eq!(
+        scene.log,
+        [
+            "background",
+            "camera",
+            "#1: artist - first +00:00:00",
+            "#2: artist - second +00:00:08",
+            "#3: artist - third +00:00:17",
+            "View more options",
+            "covers 3"
+        ]
+    );
+    scene.log.clear();
+    viewer.enter(0, true, true);
+    viewer.present(&mut scene).unwrap();
+    assert_eq!(scene.log, ["background", "advance"]);
 }

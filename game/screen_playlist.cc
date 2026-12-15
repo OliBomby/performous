@@ -53,16 +53,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	SongPtr pick(std::size_t index) const override { return screen.m_songs[index]; }
 	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
-	void background() override {
-		screen.m_art->background(TextRenderer{}, game.getWindow(), screen.m_backgrounds);
-	}
-	void webcam() override { screen.m_art->webcam(TextRenderer{}, game.getWindow()); }
-	void menu(playlist::MenuFrame const& frame) override {
-		screen.m_art->menu(TextRenderer{}, game.getWindow(), frame);
-	}
-	void covers(playlist::Snapshot const& songs, playlist::Covers const& positions) override {
-		screen.m_art->covers(TextRenderer{}, game.getWindow(), songs, positions);
-	}
+
 };
 
 ScreenPlaylist::ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, assets::Backgrounds& bgs):
@@ -90,5 +81,5 @@ void ScreenPlaylist::manageEvent(input::Action const& event) {
 
 void ScreenPlaylist::draw() {
 	Host host(*this);
-	m_viewer->draw(host);
+	m_viewer->draw(host, *m_art, TextRenderer{}, getGame().getWindow(), m_backgrounds);
 }

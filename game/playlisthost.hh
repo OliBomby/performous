@@ -18,9 +18,6 @@ namespace playlist {
 	}
 
 	struct Queue;
-	struct Snapshot;
-	struct MenuFrame;
-	struct Covers;
 	struct ScreenHost {
 		virtual ~ScreenHost() = default;
 		virtual void progress(rust::Str, float) = 0;
@@ -40,9 +37,5 @@ namespace playlist {
 		virtual std::shared_ptr<Song> pick(std::size_t) const = 0;
 		virtual void set_song(std::shared_ptr<Song>) = 0;
 		virtual void activate(rust::Str) = 0;
-		virtual void background() = 0;
-		virtual void webcam() = 0;
-		virtual void menu(MenuFrame const&) = 0;
-		virtual void covers(Snapshot const&, Covers const&) = 0;
 	};
 }

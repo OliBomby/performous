@@ -132,38 +132,14 @@ pub mod ffi {
         fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Chart>>;
         fn set_song(self: Pin<&mut ScreenHost>, song: SharedPtr<Chart>) -> Result<()>;
         fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
-        fn background(self: Pin<&mut ScreenHost>) -> Result<()>;
-        fn webcam(self: Pin<&mut ScreenHost>) -> Result<()>;
-        fn menu(self: Pin<&mut ScreenHost>, frame: &MenuFrame) -> Result<()>;
-        fn covers(self: Pin<&mut ScreenHost>, songs: &Snapshot, positions: &Covers) -> Result<()>;
     }
 
     extern "Rust" {
         type Art;
         fn art() -> Box<Art>;
         fn media(self: &mut Art) -> &mut Media;
-        fn background(
-            self: &mut Art,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            choices: &mut Backgrounds,
-        ) -> Result<()>;
-        fn webcam(self: &mut Art, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn reload(self: &mut Art, painter: &Painter) -> Result<()>;
         fn clear(self: &mut Art);
-        fn menu(
-            self: &mut Art,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            frame: &MenuFrame,
-        ) -> Result<()>;
-        fn covers(
-            self: &mut Art,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            songs: &Snapshot,
-            positions: &Covers,
-        ) -> Result<()>;
         type List;
         fn list() -> Box<List>;
         fn start(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
@@ -174,7 +150,14 @@ pub mod ffi {
             button: NavButton,
             axis: NavMenu,
         ) -> Result<()>;
-        fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
+        fn draw(
+            self: &mut List,
+            host: Pin<&mut ScreenHost>,
+            art: &mut Art,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            choices: &mut Backgrounds,
+        ) -> Result<()>;
         #[derive(ExternType)]
         type Queue;
         fn new_queue() -> Box<Queue>;

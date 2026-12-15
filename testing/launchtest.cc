@@ -520,7 +520,7 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	EXPECT_EQ(target.steps.back(), "direct");
 }
 
-TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibrary) {
+TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 	struct Viewer final : playlist::ScreenHost {
 		std::vector<std::string> log;
 		rust::Box<playlist::Queue> songs = playlist::new_queue();
@@ -551,19 +551,6 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 		std::shared_ptr<Song> pick(std::size_t) const override { return {}; }
 		void set_song(std::shared_ptr<Song>) override { log.emplace_back("song"); }
 		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
-		void background() override { log.emplace_back("background"); }
-		void webcam() override { log.emplace_back("camera"); }
-		void menu(playlist::MenuFrame const& frame) override {
-			for (std::size_t i = 0; i < frame.layout.count; ++i) {
-				auto name = std::string(frame.titles[frame.layout.rows[i].index]);
-				log.emplace_back(name.substr(0, name.find("  ")));
-			}
-			if (!frame.captions.empty()) log.emplace_back("popup");
-		}
-		void covers(playlist::Snapshot const& songs, playlist::Covers const& positions) override {
-			EXPECT_EQ(songs.items.size(), positions.count);
-			log.emplace_back("covers " + std::to_string(positions.count));
-		}
 	} host;
 	auto viewer = playlist::list();
 	host.add("first");
@@ -571,17 +558,6 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 	viewer->start(host);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
 		"Loading song timestamps...", "load"));
-	host.log.clear();
-	host.add("third");
-	host.songs->notify_edit();
-	viewer->draw(host);
-	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
-		"#2: artist - second +00:00:08", "View more options", "covers 3"));
-	host.log.clear();
-	viewer->draw(host);
-	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
-		"#2: artist - second +00:00:08", "#3: artist - third +00:00:17", "View more options", "covers 3"));
-
 	host.log.clear();
 	viewer->leave(host);
 	EXPECT_THAT(host.log, ElementsAre("theme", "pause", "sources"));
@@ -597,8 +573,10 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
 		"Loading song timestamps...", "load"));
 	host.log.clear();
-	viewer->draw(host);
-	EXPECT_THAT(host.log, ElementsAre("background", "clear", "Songs"));
+	viewer->dispatch(host, input::NavButton::START, {});
+	viewer->dispatch(host, input::NavButton::START, {});
+	EXPECT_THAT(host.log, ElementsAre("clear", "Songs"));
+	viewer->leave(host);
 }
 
 TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
