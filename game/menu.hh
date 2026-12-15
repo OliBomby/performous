@@ -5,14 +5,33 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace textures { struct Layout; }
 class Game;
 class ThemeInstrumentMenu;
 class Window;
 
-void menuSettingsKey(Game& game, menus::Style style, desktop::ScreenInput const& event, unsigned depth = 0, ConfigItem* value = nullptr);
-void changeMenuValue(Game& game, ConfigItem& value, int direction);
+class Audio;
+struct MenuSettings final: menus::Preferences {
+	Game& game;
+	Audio& audio;
+	std::vector<ConfigItem*> const* bindings;
+	MenuSettings(Game& g, Audio& a, std::vector<ConfigItem*> const* values = nullptr):
+		game(g), audio(a), bindings(values) {}
+
+	settings::Item& item(std::size_t binding) override;
+	rust::String display(std::size_t binding) const override;
+	void language(std::size_t binding) override;
+	void reset_shaders() override;
+	void save(bool system) override;
+	void reset_paths(bool system) override;
+	void pause() override;
+	void activate(rust::Str name) override;
+	void finish() override;
+private:
+	ConfigItem& setting(std::size_t binding) const;
+};
 
 void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,
 	std::size_t count, std::size_t selected, std::string const& comment,

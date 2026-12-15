@@ -46,3 +46,19 @@ namespace menus {
 		virtual void comment(rust::Str text) = 0;
 	};
 }
+
+namespace settings { struct Item; }
+namespace menus {
+	struct Preferences {
+		virtual ~Preferences() = default;
+		virtual settings::Item& item(std::size_t binding) = 0;
+		virtual rust::String display(std::size_t binding) const = 0;
+		virtual void language(std::size_t binding) = 0;
+		virtual void reset_shaders() = 0;
+		virtual void save(bool system) = 0;
+		virtual void reset_paths(bool system) = 0;
+		virtual void pause() = 0;
+		virtual void activate(rust::Str name) = 0;
+		virtual void finish() = 0;
+	};
+}

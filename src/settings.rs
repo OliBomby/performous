@@ -189,8 +189,6 @@ pub mod ffi {
         fn restore(self: &mut Item, factory: bool);
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
-        fn remembers(self: &Item) -> bool;
-        fn menu_change(self: &mut Item, direction: i32, previous: &str) -> Effect;
         fn add_enum(self: &mut Item, label: &str);
         fn enum_name(self: &Item) -> &str;
         fn display(self: &Item) -> Result<DisplayValue>;

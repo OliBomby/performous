@@ -1,0 +1,141 @@
+//! Apply settings on the input thread. A change to the stereo mode
+//! rebuilds the shaders immediately, even before preferences are saved.
+use super::{
+    Intro,
+    ffi::{IntroAction, ItemKind, NavButton, Preferences, ScreenInput, Shortcut, Style},
+    settings_key,
+};
+use crate::{
+    logging::{
+        ffi::{Level, System},
+        record,
+    },
+    settings::ffi::Effect,
+};
+use std::pin::Pin;
+
+fn shortcut(
+    mut host: Pin<&mut Preferences>,
+    event: &ScreenInput<'_>,
+    style: Style,
+    depth: u32,
+    binding: Option<usize>,
+) -> Result<(), cxx::Exception> {
+    if !event.pressed {
+        return Ok(());
+    }
+    let edit = settings_key(style, depth, event);
+    match edit.action {
+        Shortcut::Reset if style == Style::Paths => host.reset_paths(edit.system)?,
+        Shortcut::Reset => {
+            if let Some(binding) = binding {
+                host.as_mut().item(binding)?.restore(edit.system);
+            }
+        }
+        Shortcut::Save => host.save(edit.system)?,
+        _ => (),
+    }
+    Ok(())
+}
+
+pub(super) fn paths_key(
+    host: Pin<&mut Preferences>,
+    event: &ScreenInput<'_>,
+) -> Result<(), cxx::Exception> {
+    shortcut(host, event, Style::Paths, 0, None)
+}
+
+fn change(
+    mut host: Pin<&mut Preferences>,
+    binding: usize,
+    direction: i32,
+) -> Result<(), cxx::Exception> {
+    let item = host.as_mut().item(binding)?;
+    let title = if item.short_desc.is_empty() {
+        host.display(binding)?
+    } else {
+        item.short_desc.clone()
+    };
+    record(
+        System::LOGGER,
+        Level::Debug,
+        format!("Trying to change value for menu option={title}").as_bytes(),
+    );
+    let previous = if host.as_mut().item(binding)?.remembers() {
+        host.display(binding)?
+    } else {
+        String::new()
+    };
+    match host
+        .as_mut()
+        .item(binding)?
+        .menu_change(direction, &previous)
+    {
+        Effect::Language => host.language(binding)?,
+        Effect::Shaders => {
+            record(
+                System::OPENGL,
+                Level::Info,
+                b"Stereo 3D configuration changed, will reset shaders.",
+            );
+            if let Err(error) = host.as_mut().reset_shaders() {
+                record(
+                    System::OPENGL,
+                    Level::Error,
+                    format!("Stereo 3D disabled because shader creation failed. Exception={error}")
+                        .as_bytes(),
+                );
+                host.item(binding)?.value.current.flag = false;
+                return Err(error);
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
+impl Intro {
+    pub fn key(
+        &self,
+        host: Pin<&mut Preferences>,
+        event: &ScreenInput<'_>,
+    ) -> Result<(), cxx::Exception> {
+        let binding = self
+            .items()
+            .get(self.selected())
+            .filter(|item| item.kind == ItemKind::Setting)
+            .map(|item| item.binding);
+        shortcut(host, event, Style::Intro, self.level(), binding)
+    }
+
+    pub fn dispatch(
+        &mut self,
+        host: Pin<&mut Preferences>,
+        button: NavButton,
+    ) -> Result<(), cxx::Exception> {
+        let cmd = self.handle(button);
+        match cmd.action {
+            IntroAction::Pause => host.pause()?,
+            IntroAction::Enter => record(
+                System::LOGGER,
+                Level::Debug,
+                format!("Selected menu option={}", cmd.name).as_bytes(),
+            ),
+            IntroAction::Change => change(host, cmd.binding, cmd.direction)?,
+            IntroAction::Activate | IntroAction::Quit => {
+                record(
+                    System::LOGGER,
+                    Level::Debug,
+                    format!("Entering screen={}...", cmd.name).as_bytes(),
+                );
+                if cmd.action == IntroAction::Quit {
+                    host.finish()?;
+                } else {
+                    host.activate(&cmd.name)?;
+                }
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+}

@@ -1,43 +1,30 @@
 #include "menu.hh"
 
 #include "game.hh"
-#include "log.hh"
+#include "audio.hh"
 #include "texture.hh"
 #include "theme.hh"
 
-void menuSettingsKey(Game& game, menus::Style style, desktop::ScreenInput const& event, unsigned depth, ConfigItem* value) {
-	if (!event.pressed) return;
-	auto cmd = menus::settings_key(style, depth, event);
-	switch (cmd.action) {
-		case menus::Shortcut::Ignore: break;
-		case menus::Shortcut::Reset:
-			if (style == menus::Style::Paths) {
-				config["paths/songs"].reset(cmd.system);
-				config["paths/system"].reset(cmd.system);
-			} else if (value) value->reset(cmd.system);
-			break;
-		case menus::Shortcut::Save:
-			writeConfig(game, cmd.system);
-			game.flashMessage(cmd.system ? _("Settings saved as system defaults.") : _("Settings saved."));
-			break;
-	}
+ConfigItem& MenuSettings::setting(std::size_t binding) const {
+	if (!bindings) throw std::logic_error("No configuration page selected");
+	return *bindings->at(binding);
 }
 
-void changeMenuValue(Game& game, ConfigItem& value, int direction) {
-	auto effect = value.menuChange(direction);
-	if (effect == settings::Effect::Language) {
-		TranslationEngine::setLanguage(value.getValue(), true);
-	} else if (effect == settings::Effect::Shaders) {
-		try {
-			SpdLogger::info(LogSystem::OPENGL, "Stereo 3D configuration changed, will reset shaders.");
-			game.getWindow().resetShaders();
-		} catch (std::exception const& e) {
-			SpdLogger::error(LogSystem::OPENGL, "Stereo 3D disabled because shader creation failed. Exception={}", e.what());
-			value.b() = false;
-			throw;
-		}
-	}
+settings::Item& MenuSettings::item(std::size_t binding) { return setting(binding).m_item; }
+rust::String MenuSettings::display(std::size_t binding) const { return setting(binding).getValue(); }
+void MenuSettings::language(std::size_t binding) { TranslationEngine::setLanguage(setting(binding).getValue(), true); }
+void MenuSettings::reset_shaders() { game.getWindow().resetShaders(); }
+void MenuSettings::save(bool system) {
+	writeConfig(game, system);
+	game.flashMessage(system ? _("Settings saved as system defaults.") : _("Settings saved."));
 }
+void MenuSettings::reset_paths(bool system) {
+	config["paths/songs"].reset(system);
+	config["paths/system"].reset(system);
+}
+void MenuSettings::pause() { audio.togglePause(); }
+void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }
+void MenuSettings::finish() { game.finished(); }
 
 void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,
 	std::size_t count, std::size_t selected, std::string const& comment,

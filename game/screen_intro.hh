@@ -25,7 +25,6 @@ class ScreenIntro : public Screen {
 	struct Painter;
 	void draw_webserverNotice();
 	void populateMenu();
-	menus::IntroItem const& current() const;
 	ConfigItem* setting(menus::IntroItem const& item) const;
 	std::string title(menus::IntroItem const& item) const;
 

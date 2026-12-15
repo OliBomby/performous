@@ -5,6 +5,8 @@ mod folders;
 use folders::{FolderPicker, folder_picker};
 mod intro;
 mod paint;
+mod preferences;
+use preferences::paths_key;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "menus")]
@@ -21,6 +23,8 @@ pub mod ffi {
         type Menu = crate::settings::ffi::Menu;
         #[namespace = "settings"]
         type Control = crate::settings::ffi::Control;
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Matrix = crate::display::ffi::Matrix;
@@ -48,6 +52,21 @@ pub mod ffi {
         ) -> Result<f32>;
         fn value(self: Pin<&mut IntroPainter>, binding: usize, x: f32, y: f32) -> Result<()>;
         fn end_row(self: Pin<&mut IntroPainter>);
+    }
+
+    // SAFETY: A binding addresses one live configuration item. Its
+    // mutable borrow ends before any operation that can reload settings.
+    unsafe extern "C++" {
+        type Preferences;
+        fn item(self: Pin<&mut Preferences>, binding: usize) -> Result<&mut Item>;
+        fn display(self: &Preferences, binding: usize) -> Result<String>;
+        fn language(self: Pin<&mut Preferences>, binding: usize) -> Result<()>;
+        fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
+        fn save(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
+        fn reset_paths(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
+        fn pause(self: Pin<&mut Preferences>) -> Result<()>;
+        fn activate(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
+        fn finish(self: Pin<&mut Preferences>) -> Result<()>;
     }
 
     struct Location {
@@ -213,7 +232,10 @@ pub mod ffi {
         fn handle(self: &mut Intro, button: NavButton) -> IntroCommand;
         fn notice(self: &mut Intro, access: u32) -> bool;
         fn navigate(self: &mut State, style: Style, button: NavButton, count: usize) -> Action;
-        fn settings_key(style: Style, depth: u32, event: &ScreenInput) -> SettingsKey;
+        fn paths_key(host: Pin<&mut Preferences>, event: &ScreenInput) -> Result<()>;
+        fn key(self: &Intro, host: Pin<&mut Preferences>, event: &ScreenInput) -> Result<()>;
+        fn dispatch(self: &mut Intro, host: Pin<&mut Preferences>, button: NavButton)
+        -> Result<()>;
 
         fn state() -> State;
         fn reset(self: &mut State);

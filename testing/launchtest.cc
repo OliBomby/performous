@@ -634,3 +634,49 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 	view->dispatch(panel, input::NavButton::START);
 	EXPECT_EQ(panel.calls, "write restart music routes intro ");
 }
+
+TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
+	struct Preferences final : menus::Preferences {
+		settings::Item live = settings::blank_item("bool");
+		std::string calls;
+		settings::Item& item(std::size_t binding) override {
+			EXPECT_EQ(binding, 0u);
+			return live;
+		}
+		rust::String display(std::size_t) const override { return "Disabled"; }
+		void language(std::size_t) override { calls += "language "; }
+		void reset_shaders() override {
+			EXPECT_TRUE(live.value.current.flag);
+			calls += "shaders ";
+			throw std::runtime_error("shader failed");
+		}
+		void save(bool system) override { calls += system ? "save-system " : "save "; }
+		void reset_paths(bool system) override { calls += system ? "reset-system " : "reset "; }
+		void pause() override { calls += "pause "; }
+		void activate(rust::Str name) override { calls += std::string(name) + " "; }
+		void finish() override { calls += "finish "; }
+	} host;
+	host.live.name = "graphic/stereo3d";
+	auto intro = menus::intro();
+	settings::Menu section{};
+	section.items.push_back(rust::String("graphic/stereo3d"));
+	intro->configure({}, {&section, 1});
+	using Button = input::NavButton;
+	for (auto button : {Button::DOWN, Button::DOWN, Button::START, Button::START}) {
+		intro->dispatch(host, button);
+	}
+	EXPECT_THROW(intro->dispatch(host, Button::START), rust::Error);
+	EXPECT_FALSE(host.live.value.current.flag);
+	EXPECT_EQ(std::string(host.live.previous), "Disabled");
+	desktop::ScreenInput key{};
+	key.modified = key.alt = true;
+	key.code = 21;
+	menus::paths_key(host, key);
+	key.pressed = true;
+	menus::paths_key(host, key);
+	key.code = 22;
+	intro->key(host, key);
+	key.alt = false;
+	menus::paths_key(host, key);
+	EXPECT_EQ(host.calls, "shaders reset-system save-system save ");
+}

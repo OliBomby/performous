@@ -5,7 +5,6 @@
 #include "i18n.hh"
 #include "controllers.hh"
 #include "theme.hh"
-#include "log.hh"
 #include "game.hh"
 #include "graphic/color_trans.hh"
 
@@ -37,10 +36,6 @@ void ScreenIntro::exit() {
 	theme.reset();
 }
 
-menus::IntroItem const& ScreenIntro::current() const {
-	return m_intro->items().at(m_intro->selected());
-}
-
 ConfigItem* ScreenIntro::setting(menus::IntroItem const& item) const {
 	return item.kind == menus::ItemKind::Setting ? m_values.at(item.binding) : nullptr;
 }
@@ -54,29 +49,15 @@ std::string ScreenIntro::title(menus::IntroItem const& item) const {
 }
 
 void ScreenIntro::manageEvent(input::Action const& event) {
-	using menus::IntroAction;
-	auto cmd = m_intro->handle(event.button);
-	switch (cmd.action) {
-		case IntroAction::Idle: break;
-		case IntroAction::Pause: m_audio.togglePause(); break;
-		case IntroAction::Enter:
-			SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(cmd.name));
-			break;
-		case IntroAction::Change:
-			SpdLogger::debug(LogSystem::LOGGER, "Trying to change value for menu option={}", title(current()));
-			changeMenuValue(getGame(), *m_values.at(cmd.binding), cmd.direction);
-			break;
-		case IntroAction::Activate:
-		case IntroAction::Quit:
-			SpdLogger::debug(LogSystem::LOGGER, "Entering screen={}...", std::string(cmd.name));
-			if (cmd.action == IntroAction::Quit) getGame().finished();
-			else getGame().activateScreen(std::string(cmd.name));
-			break;
-	}
+	MenuSettings settings(getGame(), m_audio, &m_values);
+	try { m_intro->dispatch(settings, event.button); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenIntro::screenInput(desktop::ScreenInput const& event) {
-	menuSettingsKey(getGame(), menus::Style::Intro, event, m_intro->level(), setting(current()));
+	MenuSettings settings(getGame(), m_audio, &m_values);
+	try { m_intro->key(settings, event); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 struct ScreenIntro::Painter final: menus::IntroPainter {

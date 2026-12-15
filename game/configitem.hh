@@ -25,9 +25,7 @@ class ConfigItem {
 	ConfigItem& operator--() { return incdec(-1); } ///< decrements config value
 	/// Is the current value the same as the default value (factory setting or system setting)
 	bool isDefault(bool factory = false) const;
-	settings::Effect menuChange(int direction) {
-		return m_item.menu_change(direction, m_item.remembers() ? getValue() : std::string{});
-	}
+
 	settings::Effect collect(settings::PendingSave& save, std::string const& key, std::string const& language) {
 		return save.add(key, m_item, language);
 	}
@@ -76,6 +74,7 @@ class ConfigItem {
 	void verifyType(std::string_view type) const;
 	ConfigItem& incdec(int dir);
 
+	friend struct MenuSettings;
 	settings::Item m_item;
 	ValueFunction m_getValue = nullptr;
 };

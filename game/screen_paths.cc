@@ -95,7 +95,9 @@ void ScreenPaths::exit() {
 }
 
 void ScreenPaths::screenInput(desktop::ScreenInput const& event) {
-	menuSettingsKey(getGame(), menus::Style::Paths, event);
+	MenuSettings settings(getGame(), m_audio);
+	try { menus::paths_key(settings, event); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenPaths::manageEvent(input::Action const& ev) {
