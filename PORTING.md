@@ -2713,3 +2713,43 @@ in that run. Native Windows hardware still needs a playback check.
   seconds 1–7. Both resumed after forward and backward seeks. Neither
   run logged an audio underrun or an FFmpeg error. This measures the
   local Wine setup. Native Windows and macOS checks remain outstanding.
+
+### Stage drawing, browser captions and the desktop event loop
+
+* `65b971f8` finishes the results pass and controls the fade, automatic
+  part selection and overlay order in Rust. Grading creates the score
+  window for the following frame. A pending screen change skips the
+  remaining overlays. The 60 score window frames matched.
+* `8524bfc4` prepares title, order and score text, jukebox artwork bounds
+  and the instrument icon strip in Rust. The normal title puts the
+  artist first. Jukebox puts the song first, with a newline.
+* `43d513c8` handles keyboard input and drains controller actions from
+  Rust. All events in the frame share one timestamp. Continue sending
+  releases to the router even on screens that only use presses.
+  The original and port matched with default and overridden mappings
+  (2,247 and 2,013 output records, 4,531 and 4,332 log records). The
+  joystick utility matched on 14 keys. All 485 menu, browser, player,
+  input, dialog and stereo frames matched, as did four settings
+  snapshots and the saved player records.
+* `e913574b` stores both sets of views in the Rust stage. Release the
+  views before unloading notes and textures. Test the help cutoff
+  at −0.5 seconds and get the playback state before the instrument
+  pass can toggle pause. All 441 singing and device frames, 79 practice
+  frames, 76 search and selection frames and 60 results frames matched.
+  The autoplay generator patch applied and linked.
+* At `e913574b`, Linux passed 229 desktop tests. The sanitizer build
+  passed 228 tests and the changing-format playback, seek and reload run.
+  The desktop Rust suites passed 479 tests each on stable, 1.88 and
+  release, with 473 under Wine. Clippy passed with warnings denied.
+  Both architectures matched the universal Rust archive on the macOS
+  cross build. A native macOS run is still needed.
+* The Windows 11 x64 portable build at `e913574b` passed 228 desktop
+  tests under Wine. Launch with both logs locked, subsequent rotation
+  and Unicode song paths all reached gameplay and exited normally.
+  The Windows reader delivered 6,309 frames from video.avi and 3,903
+  from video2.avi. Neither clip is bundled. The 725 files in the ZIP
+  matched the portable directory and staging.
+  With no parallel builds, timed Wine runs showed all 75 consecutive
+  pictures at preview seconds 31–34 and all 150 at gameplay seconds
+  1–7 for each AVI. Both resumed after forward and backward seeks.
+  Neither run logged an audio underrun or an FFmpeg error.

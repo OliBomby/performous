@@ -332,6 +332,13 @@ The most recent completed changes are as follows.
   microphone results. `18c51f28` draws instrument menu rows and keyboard
   hints. Their tests include 79 exact practice frames and 114 exact
   instrument menu frames.
+* `65b971f8` finishes the result overlay and transitions in Rust.
+  `8524bfc4` prepares the browser and jukebox labels. `43d513c8`
+  moved keyboard dispatch and action delivery into the Rust event
+  loop. Pass through releases on every screen. `e913574b` stores the
+  singers and band in the Rust stage. Call clear_views before releasing
+  the chart, in the same order as ScreenSing::exit. The autoplay patch
+  now adds instruments on that stage.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -345,8 +352,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `18c51f28`. All 725 files matched the staging copy. Linux release
-passed 227 CTest cases. Windows under Wine passed 226 GoogleTests. Desktop
+from `e913574b`. All 725 files matched the staging copy. Linux release
+passed 229 CTest cases. Windows under Wine passed 228 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
