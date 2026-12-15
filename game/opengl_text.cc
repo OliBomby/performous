@@ -13,6 +13,7 @@
 
 #include <pango/pangocairo.h>
 
+#include <array>
 #include <cstdint>
 #include <cmath>
 #include <string_view>
@@ -59,41 +60,24 @@ void OpenGLText::draw(Window& window, Dimensions &_dim, TexCoords &_tex) {
 }
 
 namespace {
-	void parseTheme(fs::path const& themeFile, TextStyle &_theme, float &_width, float &_height, float &_x, float &_y, SvgTxtTheme::Align& _align) {
+	Color rgba(std::array<float, 4> const& c) {
+		return Color(c[0], c[1], c[2], c[3]);
+	}
+
+	notegraph::TextTheme parseTheme(fs::path const& themeFile) {
 		try {
 			auto style = notegraph::text_theme(readXmlText(themeFile));
-			_width = style.width;
-			_height = style.height;
-			_x = style.x;
-			_y = style.y;
-			_theme.fontsize = style.font_size;
-			_theme.fontfamily = std::string(style.font_family);
-			_theme.fontstyle = std::string(style.font_style);
-			_theme.fontweight = std::string(style.font_weight);
-			_theme.fontalign = std::string(style.anchor);
-			_theme.stroke_width = style.stroke_width;
-			_theme.stroke_miterlimit = style.miter_limit;
-			_theme.stroke_linejoin = std::string(style.join);
-			_theme.stroke_linecap = std::string(style.cap);
-			auto rgba = [](auto const& c) { return Color(c[0], c[1], c[2], c[3]); };
-			_theme.fill_col = rgba(style.fill);
-			_theme.stroke_col = rgba(style.stroke);
 			for (auto const& name: style.unknown_colors)
 				SpdLogger::warn(LogSystem::IMAGE, "Unknown color: {}; using magenta to highlight.", std::string(name));
-			if (_theme.fontalign == "start") _align = SvgTxtTheme::Align::LEFT;
-			else if (_theme.fontalign == "middle") _align = SvgTxtTheme::Align::CENTER;
-			else if (_theme.fontalign == "end") _align = SvgTxtTheme::Align::RIGHT;
+			return style;
 		} catch (rust::Error const& e) {
 			throw std::runtime_error(std::string(e.what()) + " in " + themeFile.string());
 		}
 	}
 }
 
-SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor) : m_factor(factor) {
-	SvgTxtTheme::Align a;
-	float tmp;
-	parseTheme(themeFile, m_text, tmp, tmp, tmp, tmp, a);
-}
+SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor):
+  m_text(parseTheme(themeFile)), m_factor(factor) {}
 
 void SvgTxtThemeSimple::render(std::string const& text) {
 	if (!m_opengl_text.get() || m_cache_text != text) {
@@ -109,15 +93,17 @@ void SvgTxtThemeSimple::draw(Window& window) {
 	m_opengl_text->draw(window);
 }
 
-SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor): m_align(), m_factor(factor), m_texture_width(0.0f), m_texture_height(0.0f) {
-	parseTheme(themeFile, m_textstyle, m_width, m_height, m_x, m_y, m_align);
-	dimensions.stretch(0.0f, 0.0f).middle(-0.5f + m_x / m_width).center((m_y - 0.5f * m_height) / m_width);
+SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor):
+  m_factor(factor), m_texture_width(0.0f), m_texture_height(0.0f), m_textstyle(parseTheme(themeFile)) {
+	auto origin = m_textstyle.origin();
+	m_align = origin.align;
+	dimensions.stretch(0.0f, 0.0f).middle(origin.x).center(origin.y);
 }
 
 void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
-	float a,b,c,d;
-	Align e;
-	parseTheme(themeFile, m_textstyle_highlight, a, b, c, d, e);
+	auto style = parseTheme(themeFile);
+	m_highlightFill = rgba(style.fill);
+	m_highlightStroke = rgba(style.stroke);
 }
 
 void SvgTxtTheme::draw(Window& window, std::string const& text) {
@@ -153,7 +139,7 @@ void SvgTxtTheme::drawRun(Window& window, bool changed) {
 		dim.stretch(part.width, part.height).middle(part.center).center(dimensions.y1());
 		TexCoords tex;
 		if (part.factor > 1.0f) {
-			LyricColorTrans lc(window, m_textstyle.fill_col, m_textstyle.stroke_col, m_textstyle_highlight.fill_col, m_textstyle_highlight.stroke_col);
+			LyricColorTrans lc(window, rgba(m_textstyle.fill), rgba(m_textstyle.stroke), m_highlightFill, m_highlightStroke);
 			m_opengl_text[i].draw(window, dim, tex);
 		} else {
 			m_opengl_text[i].draw(window, dim, tex);

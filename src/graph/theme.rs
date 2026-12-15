@@ -1,6 +1,10 @@
 //! Text templates use the first style, x and y attributes independently.
 //! They can belong to different text nodes in the same SVG.
-use super::{color, ffi::TextTheme};
+use super::{
+    color,
+    ffi::{Align, Font, Origin, TextTheme},
+    font,
+};
 use crate::number::{integer, number, numeric_prefix};
 use roxmltree::{Document, ParsingOptions};
 
@@ -36,7 +40,49 @@ fn css_float(value: &str) -> f32 {
         .unwrap_or_default()
 }
 
+// The adapter checks these numeric values against the Cairo enums.
+fn stroke_option(value: &str, alternative: &str) -> u8 {
+    let uppercase = || value.chars().flat_map(char::to_uppercase);
+    if uppercase().eq("ROUND".chars()) {
+        1
+    } else if uppercase().eq(alternative.chars()) {
+        2
+    } else {
+        0
+    }
+}
+
 impl TextTheme {
+    pub fn origin(&self) -> Origin {
+        // The SVG anchor and the Pango paragraph alignment are distinct.
+        // Pango also accepts "center", which leaves the SVG origin as-is.
+        let align = match self.anchor.as_str() {
+            "start" => Align::Left,
+            "middle" => Align::Center,
+            "end" => Align::Right,
+            _ => Align::AsIs,
+        };
+        Origin {
+            x: -0.5 + self.x / self.width,
+            y: (self.y - 0.5 * self.height) / self.width,
+            align,
+        }
+    }
+
+    pub fn raster_font(&self, factor: f32) -> Result<Font, String> {
+        let mut settings = font(
+            &self.anchor,
+            &self.font_weight,
+            &self.font_style,
+            self.font_size,
+            self.stroke_width,
+            factor,
+        )?;
+        settings.join = stroke_option(&self.join, "BEVEL");
+        settings.cap = stroke_option(&self.cap, "SQUARE");
+        Ok(settings)
+    }
+
     fn properties(&mut self, style: &str) {
         for token in style.split(';') {
             let Some((name, value)) = token.split_once(':') else {

@@ -7,6 +7,6 @@
 
 class TextRenderer {
 public:
-	OpenGLText render(std::string_view, const TextStyle&, float factor);
-	Size measure(const std::string&, const TextStyle&, float factor);
+	OpenGLText render(std::string_view, notegraph::TextTheme&, float factor);
+	Size measure(const std::string&, notegraph::TextTheme&, float factor);
 };

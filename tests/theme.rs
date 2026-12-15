@@ -157,3 +157,40 @@ fn cache_identity_includes_part_count_and_concatenated_bytes() {
     assert!(run.update_lyrics(&sung(&[]), &Line::default()));
     assert!(run.glyphs.is_empty());
 }
+
+#[test]
+fn svg_origin_and_stroke_options_preserve_desktop_alignment_and_cairo_codes() {
+    use performous_core::graph::ffi::{Align, TextTheme};
+    let mut style = TextTheme {
+        width: 800.,
+        height: 600.,
+        x: 200.,
+        y: 400.,
+        font_weight: "normal".into(),
+        font_style: "oblique".into(),
+        join: "BeVeL".into(),
+        cap: "SQUARE".into(),
+        ..Default::default()
+    };
+    for (anchor, align, pango) in [
+        ("start", Align::Left, 0),
+        ("middle", Align::Center, 1),
+        ("center", Align::AsIs, 1),
+        ("end", Align::Right, 2),
+    ] {
+        style.anchor = anchor.into();
+        let origin = style.origin();
+        assert_eq!((origin.x, origin.y, origin.align), (-0.25, 0.125, align));
+        let font = style.raster_font(2.).unwrap();
+        assert_eq!((font.alignment, font.join, font.cap), (pango, 2, 2));
+    }
+    for (value, code) in [("round", 1), ("ROUND", 1), ("unrecognized", 0)] {
+        style.join = value.into();
+        style.cap = value.into();
+        let font = style.raster_font(1.).unwrap();
+        assert_eq!((font.join, font.cap), (code, code));
+    }
+    style.anchor = "unrecognized".into();
+    assert_eq!(style.origin().align, Align::AsIs);
+    assert!(style.raster_font(1.).is_err());
+}

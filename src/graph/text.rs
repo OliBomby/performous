@@ -41,6 +41,8 @@ pub fn font(
         scale,
         absolute_size,
         border,
+        join: 0,
+        cap: 0,
     })
 }
 

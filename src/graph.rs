@@ -24,6 +24,8 @@ pub mod ffi {
         scale: f32,
         absolute_size: f32,
         border: f32,
+        join: u8,
+        cap: u8,
     }
     #[derive(Debug, Default, Copy, Clone)]
     struct Cell {
@@ -64,6 +66,21 @@ pub mod ffi {
     struct TextSize {
         width: f32,
         height: f32,
+    }
+
+    #[repr(u8)]
+    #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+    enum Align {
+        AsIs,
+        Left,
+        Center,
+        Right,
+    }
+
+    struct Origin {
+        x: f32,
+        y: f32,
+        align: Align,
     }
 
     #[derive(Debug)]
@@ -271,14 +288,8 @@ pub mod ffi {
             progressive: bool,
         );
         fn visible(self: &Lyrics) -> &[Line];
-        fn font(
-            anchor: &str,
-            weight: &str,
-            style: &str,
-            size: f32,
-            stroke: f32,
-            factor: f32,
-        ) -> Result<Font>;
+        fn origin(self: &TextTheme) -> Origin;
+        fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
         fn update_label(self: &mut TextRun, text: &[u8]) -> bool;

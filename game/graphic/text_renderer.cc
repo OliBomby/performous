@@ -9,6 +9,8 @@
 #include <string_view>
 
 namespace {
+	static_assert(CAIRO_LINE_JOIN_MITER == 0 && CAIRO_LINE_JOIN_ROUND == 1 && CAIRO_LINE_JOIN_BEVEL == 2);
+	static_assert(CAIRO_LINE_CAP_BUTT == 0 && CAIRO_LINE_CAP_ROUND == 1 && CAIRO_LINE_CAP_SQUARE == 2);
 	static_assert(PANGO_SCALE == 1024 && PANGO_WEIGHT_NORMAL == 400 && PANGO_WEIGHT_BOLD == 700 && PANGO_WEIGHT_ULTRABOLD == 800);
 	static_assert(PANGO_ALIGN_LEFT == 0 && PANGO_ALIGN_CENTER == 1 && PANGO_ALIGN_RIGHT == 2);
 	static_assert(PANGO_STYLE_NORMAL == 0 && PANGO_STYLE_OBLIQUE == 1 && PANGO_STYLE_ITALIC == 2);
@@ -17,14 +19,14 @@ namespace {
 		notegraph::Font font;
 		std::unique_ptr<PangoLayout, decltype(&g_object_unref)> layout{nullptr, g_object_unref};
 
-		Layout(TextStyle const& style, float factor):
-			font(notegraph::font(style.fontalign, style.fontweight, style.fontstyle, style.fontsize, style.stroke_width, factor))
+		Layout(notegraph::TextTheme& style, float factor):
+			font(style.raster_font(factor))
 		{
 			std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>
 				desc(pango_font_description_new(), pango_font_description_free);
 			pango_font_description_set_weight(desc.get(), static_cast<PangoWeight>(font.weight));
 			pango_font_description_set_style(desc.get(), static_cast<PangoStyle>(font.style));
-			pango_font_description_set_family(desc.get(), style.fontfamily.c_str());
+			pango_font_description_set_family(desc.get(), style.font_family.c_str());
 			pango_font_description_set_absolute_size(desc.get(), font.absolute_size);
 			std::unique_ptr<PangoContext, decltype(&g_object_unref)>
 				context(pango_font_map_create_context(pango_cairo_font_map_get_default()), g_object_unref);
@@ -42,7 +44,7 @@ namespace {
 			return {static_cast<float>(rect.width) + font.border, static_cast<float>(rect.height) + font.border};
 		}
 
-		void tabs(std::string_view text, TextStyle const& style) {
+		void tabs(std::string_view text, notegraph::TextTheme& style) {
 			if (text.find('\t') == std::string_view::npos) return;
 			// Column measurement historically applies the quality multiplier twice.
 			// Use a single measurement layout for all the cells and the spacer.
@@ -63,7 +65,7 @@ namespace {
 	};
 }
 
-OpenGLText TextRenderer::render(std::string_view text, TextStyle const& style, float m) {
+OpenGLText TextRenderer::render(std::string_view text, notegraph::TextTheme& style, float m) {
 	Layout shaped(style, m);
 	shaped.tabs(text, style);
 	auto& layout = shaped.layout;
@@ -88,18 +90,18 @@ OpenGLText TextRenderer::render(std::string_view text, TextStyle const& style, f
 	pango_cairo_update_layout(dc.get(), layout.get());
 	pango_cairo_layout_path(dc.get(), layout.get());
 	// Render text
-	if (style.fill_col.a > 0.0f) {
-		cairo_set_source_rgba(dc.get(), style.fill_col.r, style.fill_col.g, style.fill_col.b, style.fill_col.a);
+	if (style.fill[3] > 0.0f) {
+		cairo_set_source_rgba(dc.get(), style.fill[0], style.fill[1], style.fill[2], style.fill[3]);
 		cairo_fill_preserve(dc.get());
 	}
 	// Render text border
-	if (style.stroke_col.a > 0.0f) {
+	if (style.stroke[3] > 0.0f) {
 		// Use proper line-joins and caps.
-		cairo_set_line_join (dc.get(), style.LineJoin());
-		cairo_set_line_cap (dc.get(), style.LineCap());
-		cairo_set_miter_limit(dc.get(), style.stroke_miterlimit);
+		cairo_set_line_join (dc.get(), static_cast<cairo_line_join_t>(shaped.font.join));
+		cairo_set_line_cap (dc.get(), static_cast<cairo_line_cap_t>(shaped.font.cap));
+		cairo_set_miter_limit(dc.get(), style.miter_limit);
 		cairo_set_line_width(dc.get(), border);
-		cairo_set_source_rgba(dc.get(), style.stroke_col.r, style.stroke_col.g, style.stroke_col.b, style.stroke_col.a);
+		cairo_set_source_rgba(dc.get(), style.stroke[0], style.stroke[1], style.stroke[2], style.stroke[3]);
 		cairo_stroke(dc.get());
 	}
 	cairo_pop_group_to_source(dc.get());
@@ -116,7 +118,7 @@ OpenGLText TextRenderer::render(std::string_view text, TextStyle const& style, f
 	return OpenGLText(std::move(texture), width / shaped.font.scale, height / shaped.font.scale);
 }
 
-Size TextRenderer::measure(std::string const& text, TextStyle const& style, float m) {
+Size TextRenderer::measure(std::string const& text, notegraph::TextTheme& style, float m) {
 	Layout measurement(style, m);
 	auto size = measurement.extents(text);
 	return {size.width / measurement.font.scale, size.height / measurement.font.scale};
