@@ -3,6 +3,12 @@ use super::ffi::{Format, Raster, Storage, Transfer};
 use crate::image::MAX_DIMENSION;
 
 impl Raster {
+    pub fn jpeg_rows(&mut self, width: u32, height: u32) -> Result<usize, String> {
+        self.resize(width, height)?;
+        self.format = Format::Rgb;
+        Ok(crate::image::ffi::Size { width, height }.rgb_stride())
+    }
+
     /// JPEG writes padded RGB rows, still images and Cairo need four
     /// bytes per pixel. A failed resize leaves the previous image intact.
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
@@ -149,6 +155,17 @@ mod tests {
             assert!(text_raster(1., bad).is_err());
         }
         assert_eq!(text_raster(16384.9, 0.).unwrap().width, 16384);
+    }
+
+    #[test]
+    fn jpeg_rows_use_the_gl_rgb_alignment_within_the_raster_allocation() {
+        let mut raster = Raster::default();
+        for (width, stride) in [(1, 4), (2, 8), (3, 12), (4, 12), (5, 16), (641, 1924)] {
+            assert_eq!(raster.jpeg_rows(width, 3).unwrap(), stride);
+            assert_eq!(raster.format, Format::Rgb);
+            assert_eq!(raster.pixels.len(), width as usize * 3 * 4);
+            assert!(stride * 3 <= raster.pixels.len());
+        }
     }
 
     #[test]

@@ -76,9 +76,8 @@ void textures::decode_jpeg(Bytes path, Bytes data, Raster& bitmap) {
 			cinfo.out_color_space = JCS_RGB;  // Monochrome images will be promoted to RGB (wasteful, but simple)
 		}
 		jpeg_start_decompress(&cinfo);
-		bitmap.resize(cinfo.output_width, cinfo.output_height);
-		unsigned stride = (bitmap.width * 3 + 3) & ~3u;  // Number of bytes per row (word-aligned)
-		unsigned char* ptr = &bitmap.pixels[0];
+		auto stride = bitmap.jpeg_rows(cinfo.output_width, cinfo.output_height);
+		auto* ptr = bitmap.pixels.data();
 		while (cinfo.output_scanline < bitmap.height) {
 			jpeg_read_scanlines(&cinfo, &ptr, 1);
 			ptr += stride;

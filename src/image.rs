@@ -237,8 +237,8 @@ pub fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool {
 }
 
 impl Size {
-    // GL_PACK_ALIGNMENT defaults to four bytes for RGB readback.
-    fn rgb_stride(self) -> usize {
+    // RGB screenshots and JPEG uploads use the default four-byte GL alignment.
+    pub(crate) fn rgb_stride(self) -> usize {
         (self.width as usize * 3 + 3) & !3
     }
 

@@ -239,6 +239,7 @@ pub mod ffi {
         fn apply(self: &Loader) -> UniquePtr<Upload>;
         fn placeholder() -> Raster;
         fn resize(self: &mut Raster, width: u32, height: u32) -> Result<()>;
+        fn jpeg_rows(self: &mut Raster, width: u32, height: u32) -> Result<usize>;
     }
 }
 

@@ -161,10 +161,7 @@ fn decode(path: &[u8]) -> Result<Raster, String> {
         Kind::Png => png(path),
         Kind::Webp => webp(&encoded(path, "WEBP")?),
         Kind::Jpeg => {
-            let mut frame = Raster {
-                format: Format::Rgb,
-                ..Raster::default()
-            };
+            let mut frame = Raster::default();
             ffi::decode_jpeg(path, &encoded(path, "JPEG")?, &mut frame)
                 .map_err(|e| e.to_string())?;
             Ok(frame)
