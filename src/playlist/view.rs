@@ -19,6 +19,7 @@ pub struct List {
     titles: Vec<String>,
     list: State,
     choices: Vec<Choice>,
+    pub(super) captions: Vec<super::ffi::Caption>,
     popup: State,
     song: u32,
 }
@@ -30,6 +31,7 @@ pub fn list() -> Box<List> {
         titles: Vec::new(),
         list: menu::state(),
         choices: Vec::with_capacity(5),
+        captions: Vec::with_capacity(5),
         popup: menu::state(),
         song: 0,
     })
@@ -44,6 +46,7 @@ impl List {
     }
 
     pub fn clear(&mut self) {
+        self.captions.clear();
         self.titles.clear();
         self.list.reset();
         self.choices.clear();

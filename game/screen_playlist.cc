@@ -8,6 +8,87 @@
 #include "util.hh"
 #include "i18n.hh"
 
+#include "graphic/text_renderer.hh"
+#include <cstdlib>
+
+#if 0 // Translation keys selected by the Rust playlist.
+_("Continue") _("Continue playing")
+_("Add songs") _("Open the song browser to add more songs")
+_("Shuffle") _("Randomize the order of the playlist")
+_("Clear and exit") _("Remove all the songs from the list")
+_("Start the song already!")
+_("Play first") _("Ignore the playlist's order and play this song first")
+_("Remove") _("Remove this song from the list")
+_("Move up") _("Move this song up the list")
+_("Move down") _("Move this song down the list")
+_("Back") _("Back to playlist viewer")
+_("View more options")
+#endif
+
+struct ScreenPlaylist::Host final: playlist::ScreenHost {
+	ScreenPlaylist& screen;
+	Game& game;
+	PlayList& queue;
+	std::shared_ptr<PlayList::SongList const> songs;
+	explicit Host(ScreenPlaylist& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
+	std::size_t snapshot() override {
+		songs = queue.snapshot();
+		return songs->size();
+	}
+	playlist::TrackInfo track(std::size_t index) override {
+		auto& song = *songs->at(index);
+		auto duration = song.getDurationSeconds();
+		return {song.chart.info.artist, song.chart.info.title, duration};
+	}
+	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
+	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
+	void toggle_pause() override { screen.m_audio.togglePause(); }
+	void shuffle() override { queue.shuffle(); }
+	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
+	SongPtr take_next() override { return queue.getNext(); }
+	std::size_t reset_filter() override {
+		screen.m_songs.setFilter("");
+		return screen.m_songs.size();
+	}
+	std::uint32_t random_index() const noexcept override { return std::rand(); }
+	SongPtr pick(std::size_t index) const override { return screen.m_songs[index]; }
+	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
+	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
+	void background() override {
+		auto& image = screen.m_background;
+		if (!image || image->empty()) {
+			auto path = screen.m_backgrounds.getRandom();
+			if (!path.empty()) image = std::make_unique<Texture>(path);
+		}
+		if (image) image->draw(game.getWindow());
+	}
+	void webcam() override {
+		if (screen.m_cam && config["graphic/webcam"].b()) screen.m_cam->render();
+	}
+	void title(rust::Slice<std::uint8_t const> text, float x, menus::Row const& row) override {
+		auto& window = game.getWindow();
+		auto& theme = *screen.theme;
+		if (row.selected) {
+			theme.option_selected.dimensions.left_at(x).center(row.y);
+			theme.option_selected.drawBytes(window, text);
+		} else {
+			theme.options->draw_option(TextRenderer{}, window, text, textures::layout(0).left_at(x).center(row.y), virtH());
+		}
+	}
+	void popup(rust::Slice<menus::Caption const> captions, std::uint32_t selected) override {
+		drawMenuOverlay(game.getWindow(), *screen.m_menuTheme, screen.m_menuDimensions, captions.size(), selected,
+			std::string(captions.at(selected).comment), [&](std::size_t i) { return std::string(captions.at(i).name); });
+	}
+	bool edited() noexcept override { return queue.takeRemoteEdit(); }
+	void cover(std::size_t index, display::Matrix const& matrix) override {
+		auto& window = game.getWindow();
+		Texture& image = screen.m_covers.get(*songs->at(index));
+		Transform trans(window, matrix);
+		image.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
+		image.draw(window);
+	}
+};
+
 ScreenPlaylist::ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_songs(songs), m_backgrounds(bgs)
 {}
@@ -28,12 +109,9 @@ void ScreenPlaylist::enter() {
 		getGame().activateScreen("Songs");
 	}
 	getGame().loading(_("Loading song timestamps..."), 0.2f);
-	createSongListMenu();
+	Host host(*this);
+	m_viewer->refresh(host);
 	reloadGL();
-}
-
-void ScreenPlaylist::prepare() {
-	return;
 }
 
 void ScreenPlaylist::reloadGL() {
@@ -43,7 +121,6 @@ void ScreenPlaylist::reloadGL() {
 }
 
 void ScreenPlaylist::exit() {
-	m_options.clear();
 	m_viewer->clear();
 	m_menuTheme.reset();
 	theme.reset();
@@ -54,116 +131,12 @@ void ScreenPlaylist::exit() {
 
 
 void ScreenPlaylist::manageEvent(input::Action const& event) {
-	using playlist::Update;
-	auto& game = getGame();
-	auto& queue = game.getCurrentPlayList();
-	auto result = queue.dispatch(*m_viewer, event);
-	switch (result.update) {
-		case Update::Idle: break;
-		case Update::Pause: m_audio.togglePause(); break;
-		case Update::Show: showOptions(); break;
-		case Update::PlayNext: playNext(); break;
-		case Update::Play:
-			dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(result.song));
-			game.activateScreen("Sing");
-			break;
-		case Update::Shuffle: queue.shuffle(); [[fallthrough]];
-		case Update::Rebuild: createSongListMenu(); break;
-		case Update::Browse: game.activateScreen("Songs"); break;
-	}
-}
-
-bool ScreenPlaylist::playNext() {
-	auto* screen = dynamic_cast<ScreenSing*>(getGame().getScreen("Sing"));
-	if (!screen) return false;
-	auto next = getGame().getCurrentPlayList().getNext();
-	if (!next) {
-		m_songs.setFilter("");
-		if (m_songs.empty()) {
-			getGame().activateScreen("Songs");
-			return false;
-		}
-		next = m_songs[static_cast<std::size_t>(std::rand()) % m_songs.size()];
-	}
-	screen->setSong(next);
-	getGame().activateScreen("Sing");
-	return true;
+	Host host(*this);
+	auto selection = host.queue.dispatch(*m_viewer, event);
+	m_viewer->apply(host, std::move(selection));
 }
 
 void ScreenPlaylist::draw() {
-	auto& window = getGame().getWindow();
-	if (!m_background || m_background->empty()) {
-		auto path = m_backgrounds.getRandom();
-		if (!path.empty()) m_background = std::make_unique<Texture>(path);
-	}
-	if (m_background) m_background->draw(window);
-	if (m_viewer->expired() && !playNext()) return;
-	if (m_cam && config["graphic/webcam"].b()) m_cam->render();
-	draw_menu_options();
-	//menu on top of everything
-	if (!m_viewer->choices().empty()) {
-		auto selected = m_viewer->selected();
-		drawMenuOverlay(window, *m_menuTheme, m_menuDimensions, m_options.size(), selected,
-			std::string(m_options.at(selected).comment), [&](std::size_t i) { return std::string(m_options[i].name); });
-	}
-	if (getGame().getCurrentPlayList().takeRemoteEdit()) createSongListMenu();
-	auto snapshot = getGame().getCurrentPlayList().snapshot();
-	auto covers = playlist::covers(snapshot->size());
-	for (std::size_t i = covers.count; i > 0; --i) {
-		Texture& s = m_covers.get(*snapshot->at(i - 1));
-		Transform trans(window, display::cover_transform(covers.x[i - 1], 0.045f, 0.0f, -0.0f));
-		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
-		s.draw(window);
-	}
-}
-
-void ScreenPlaylist::showOptions() {
-	using playlist::Choice;
-	m_options.clear();
-	for (auto choice: m_viewer->choices()) {
-		switch (choice) {
-			case Choice::Continue: m_options.push_back({_("Continue"), _("Continue playing")}); break;
-			case Choice::Add: m_options.push_back({_("Add songs"), _("Open the song browser to add more songs")}); break;
-			case Choice::Shuffle: m_options.push_back({_("Shuffle"), _("Randomize the order of the playlist")}); break;
-			case Choice::Clear: m_options.push_back({_("Clear and exit"), _("Remove all the songs from the list")}); break;
-			case Choice::Start: m_options.push_back({_("Continue"), _("Start the song already!")}); break;
-			case Choice::PlayFirst: m_options.push_back({_("Play first"), _("Ignore the playlist's order and play this song first")}); break;
-			case Choice::Remove: m_options.push_back({_("Remove"), _("Remove this song from the list")}); break;
-			case Choice::MoveUp: m_options.push_back({_("Move up"), _("Move this song up the list")}); break;
-			case Choice::MoveDown: m_options.push_back({_("Move down"), _("Move this song down the list")}); break;
-			case Choice::Back: m_options.push_back({_("Back"), _("Back to playlist viewer")}); break;
-		}
-	}
-}
-
-void ScreenPlaylist::draw_menu_options() {
-	auto& window = getGame().getWindow();
-	auto titles = m_viewer->titles();
-	auto layout = m_viewer->layout();
-	for (std::size_t i = 0; i < layout.count; ++i) {
-		auto const& row = layout.rows[i];
-		auto title = std::string(titles.at(row.index));
-		if (row.selected) {
-			theme->option_selected.dimensions.left_at(layout.x).center(row.y);
-			theme->option_selected.draw(window, title);
-		} else {
-			drawOption(window, *theme->options, title, textures::layout(0).left_at(layout.x).center(row.y));
-		}
-	}
-}
-
-
-void ScreenPlaylist::createSongListMenu() {
-	auto currentList = getGame().getCurrentPlayList().snapshot();
-	playlist::Schedule schedule{};
-	auto timeout = config["game/playlist_screen_timeout"].ui();
-	rust::Vec<rust::String> titles;
-	titles.reserve(currentList->size() + 1);
-	unsigned count = 1;
-	for (auto const& song: *currentList) {
-		auto songinfo = schedule.caption(count++, song->chart.info.artist, song->chart.info.title, song->getDurationSeconds(), timeout);
-		titles.push_back(_(songinfo.c_str()));
-	}
-	titles.push_back(_("View more options"));
-	m_viewer->rebuild(std::move(titles));
+	Host host(*this);
+	m_viewer->draw(host);
 }

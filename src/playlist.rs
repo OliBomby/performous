@@ -1,6 +1,7 @@
 //! Queue operations from the song browser, playlist menu and web server.
 //! The host locks the queue and keeps song objects opaque to Rust.
 
+mod screen;
 mod view;
 pub use view::{List, list};
 
@@ -16,6 +17,13 @@ pub mod ffi {
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         type Layout = crate::menu::ffi::Layout;
+        #[namespace = "menus"]
+        type Caption = crate::menu::ffi::Caption;
+        #[namespace = "menus"]
+        type Row = crate::menu::ffi::Row;
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Matrix = crate::display::ffi::Matrix;
         include!("song_fwd.hh");
         #[namespace = ""]
         type Song;
@@ -79,32 +87,53 @@ pub mod ffi {
         count: usize,
     }
 
+    struct TrackInfo<'a> {
+        artist: &'a str,
+        title: &'a str,
+        duration: f64,
+    }
+
+    // SAFETY: track strings borrow the current snapshot and are consumed
+    // before the next host call. The adapter does not touch the List.
+    unsafe extern "C++" {
+        include!("playlisthost.hh");
+        type ScreenHost;
+        fn snapshot(self: Pin<&mut ScreenHost>) -> Result<usize>;
+        fn track<'a>(self: Pin<&'a mut ScreenHost>, index: usize) -> Result<TrackInfo<'a>>;
+        fn timeout(self: &ScreenHost) -> Result<u32>;
+        fn translate(self: &ScreenHost, key: &str) -> Result<String>;
+        fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn shuffle(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn has_stage(self: &ScreenHost) -> Result<bool>;
+        fn take_next(self: Pin<&mut ScreenHost>) -> Result<SharedPtr<Song>>;
+        fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
+        fn random_index(self: &ScreenHost) -> u32;
+        fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Song>>;
+        fn set_song(self: Pin<&mut ScreenHost>, song: SharedPtr<Song>) -> Result<()>;
+        fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
+        fn background(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn webcam(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn title(self: Pin<&mut ScreenHost>, title: &[u8], x: f32, row: &Row) -> Result<()>;
+        fn popup(self: Pin<&mut ScreenHost>, captions: &[Caption], selected: u32) -> Result<()>;
+        fn edited(self: Pin<&mut ScreenHost>) -> bool;
+        fn cover(self: Pin<&mut ScreenHost>, index: usize, transform: &Matrix) -> Result<()>;
+    }
+
     extern "Rust" {
         type List;
         fn list() -> Box<List>;
         fn enter(self: &mut List, timeout: u32, autoplay: bool, empty: bool) -> bool;
         fn clear(self: &mut List);
-        fn expired(self: &List) -> bool;
         fn rebuild(self: &mut List, titles: Vec<String>);
-        fn titles(self: &List) -> &[String];
-        fn choices(self: &List) -> &[Choice];
-        fn selected(self: &List) -> u32;
-        fn layout(self: &List) -> Layout;
+        fn refresh(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
+        fn apply(self: &mut List, host: Pin<&mut ScreenHost>, selection: Selection) -> Result<()>;
+        fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn dispatch(
             self: &mut Queue,
             list: &mut List,
             button: NavButton,
             axis: NavMenu,
         ) -> Selection;
-        fn caption(
-            self: &mut Schedule,
-            number: u32,
-            artist: &str,
-            title: &str,
-            duration: f64,
-            timeout: u32,
-        ) -> String;
-        fn covers(length: usize) -> Covers;
         type Queue;
         fn new_queue() -> Box<Queue>;
         fn push(self: &mut Queue, song: SharedPtr<Song>);

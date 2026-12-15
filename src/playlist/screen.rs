@@ -1,0 +1,138 @@
+//! Between-song screen. Menu labels describe a single queue snapshot.
+//! Deferred edits take effect after drawing the old menu and before covers.
+use super::{
+    List, covers,
+    ffi::{Caption, Choice, Schedule, ScreenHost, Selection, Update},
+};
+use std::pin::Pin;
+
+fn labels(choice: Choice) -> (&'static str, &'static str) {
+    match choice {
+        Choice::Continue => ("Continue", "Continue playing"),
+        Choice::Add => ("Add songs", "Open the song browser to add more songs"),
+        Choice::Shuffle => ("Shuffle", "Randomize the order of the playlist"),
+        Choice::Clear => ("Clear and exit", "Remove all the songs from the list"),
+        Choice::Start => ("Continue", "Start the song already!"),
+        Choice::PlayFirst => (
+            "Play first",
+            "Ignore the playlist's order and play this song first",
+        ),
+        Choice::Remove => ("Remove", "Remove this song from the list"),
+        Choice::MoveUp => ("Move up", "Move this song up the list"),
+        Choice::MoveDown => ("Move down", "Move this song down the list"),
+        Choice::Back => ("Back", "Back to playlist viewer"),
+        _ => ("", ""),
+    }
+}
+
+fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
+    if !host.has_stage()? {
+        return Ok(false);
+    }
+    let mut next = host.as_mut().take_next()?;
+    if next.is_null() {
+        let count = host.as_mut().reset_filter()?;
+        if count == 0 {
+            host.activate("Songs")?;
+            return Ok(false);
+        }
+        next = host.pick(host.random_index() as usize % count)?;
+    }
+    host.as_mut().set_song(next)?;
+    host.activate("Sing")?;
+    Ok(true)
+}
+
+impl List {
+    pub fn refresh(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+        let count = host.as_mut().snapshot()?;
+        let timeout = host.timeout()?;
+        let mut schedule = Schedule::default();
+        let mut titles = Vec::with_capacity(count + 1);
+        for i in 0..count {
+            let item = host.as_mut().track(i)?;
+            let caption = schedule.caption(
+                i as u32 + 1,
+                item.artist,
+                item.title,
+                item.duration,
+                timeout,
+            );
+            titles.push(host.translate(&caption)?);
+        }
+        titles.push(host.translate("View more options")?);
+        self.rebuild(titles);
+        Ok(())
+    }
+
+    pub fn apply(
+        &mut self,
+        mut host: Pin<&mut ScreenHost>,
+        selection: Selection,
+    ) -> Result<(), cxx::Exception> {
+        match selection.update {
+            Update::Pause => host.toggle_pause()?,
+            Update::Show => {
+                self.captions.clear();
+                for i in 0..self.choices().len() {
+                    let (name, comment) = labels(self.choices()[i]);
+                    self.captions.push(Caption {
+                        name: host.translate(name)?,
+                        comment: host.translate(comment)?,
+                    });
+                }
+            }
+            Update::PlayNext => {
+                play_next(host)?;
+            }
+            Update::Play => {
+                host.as_mut().set_song(selection.song)?;
+                host.activate("Sing")?;
+            }
+            Update::Shuffle | Update::Rebuild => {
+                if selection.update == Update::Shuffle {
+                    host.as_mut().shuffle()?;
+                }
+                self.refresh(host)?;
+            }
+            Update::Browse => host.activate("Songs")?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn draw(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+        host.as_mut().background()?;
+        // A successful advance draws the last frame of the outgoing screen.
+        if self.expired() && !play_next(host.as_mut())? {
+            return Ok(());
+        }
+        host.as_mut().webcam()?;
+        let layout = self.layout();
+        for row in &layout.rows[..layout.count] {
+            let title = &self.titles()[row.index];
+            host.as_mut().title(title.as_bytes(), layout.x, row)?;
+        }
+        if !self.choices().is_empty() {
+            host.as_mut().popup(&self.captions, self.selected())?;
+        }
+        if host.as_mut().edited() {
+            self.refresh(host.as_mut())?;
+        }
+        let positions = covers(host.as_mut().snapshot()?);
+        for i in (0..positions.count).rev() {
+            let matrix = crate::display::cover_transform(positions.x[i], 0.045, 0., -0.);
+            host.as_mut().cover(i, &matrix)?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn the_two_continue_options_have_distinct_help_text() {
+    assert_eq!(labels(Choice::Continue), ("Continue", "Continue playing"));
+    assert_eq!(
+        labels(Choice::Start),
+        ("Continue", "Start the song already!")
+    );
+}

@@ -27,25 +27,20 @@ class ScreenPlaylist : public Screen
 public:
 	ScreenPlaylist(Game& game, Audio& audio, Songs& songs, Backgrounds& bgs);
 	void manageEvent(input::Action const& event);
-	void prepare();
 	void draw();
 	void enter();
 	void exit();
 	void reloadGL();
 private:
-	rust::Vec<menus::Caption> m_options;
+	struct Host;
 	textures::Layout m_menuDimensions{};
 	Audio& m_audio;
 	Songs& m_songs;
-	void createSongListMenu();
-	void showOptions();
 	Backgrounds& m_backgrounds;
 	SongCovers m_covers;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	std::unique_ptr<ThemePlaylistScreen> theme;
 	std::unique_ptr<Texture> m_background;
-	void draw_menu_options();
-	bool playNext();
 	rust::Box<playlist::List> m_viewer = playlist::list();
 	std::unique_ptr<Webcam> m_cam;
 };

@@ -5,7 +5,9 @@
 
 #include "performous-core/src/playback.rs.h"
 #include "performous-core/src/sing.rs.h"
+#include "performous-core/src/playlist.rs.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -441,4 +443,51 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	display::render(target, true, true, 1, false);
 	EXPECT_THAT(target.steps, ElementsAre("mono", "direct", "warn", "mono", "direct", "mono", "direct",
 		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
+}
+
+TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibrary) {
+	struct Viewer final : playlist::ScreenHost {
+		std::vector<std::string> log;
+		std::size_t count = 2;
+		bool changed = false;
+		std::size_t snapshot() override { log.emplace_back("snapshot"); return count; }
+		playlist::TrackInfo track(std::size_t index) override {
+			return {"artist", index ? "second" : "first", 3.75};
+		}
+		std::uint32_t timeout() const override { return 5; }
+		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
+		void toggle_pause() override { log.emplace_back("pause"); }
+		void shuffle() override { log.emplace_back("shuffle"); }
+		bool has_stage() const override { return true; }
+		std::shared_ptr<Song> take_next() override { log.emplace_back("next"); return {}; }
+		std::size_t reset_filter() override { log.emplace_back("clear"); return 0; }
+		std::uint32_t random_index() const noexcept override { return 0; }
+		std::shared_ptr<Song> pick(std::size_t) const override { return {}; }
+		void set_song(std::shared_ptr<Song>) override { log.emplace_back("song"); }
+		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
+		void background() override { log.emplace_back("background"); }
+		void webcam() override { log.emplace_back("camera"); }
+		void title(rust::Slice<std::uint8_t const> text, float, menus::Row const&) override {
+			auto name = std::string(text.begin(), text.end());
+			log.emplace_back(name.substr(0, name.find("  ")));
+		}
+		void popup(rust::Slice<menus::Caption const>, std::uint32_t) override { log.emplace_back("popup"); }
+		bool edited() noexcept override { return std::exchange(changed, false); }
+		void cover(std::size_t index, display::Matrix const&) override { log.emplace_back(std::to_string(index)); }
+	} host;
+	auto viewer = playlist::list();
+	viewer->enter(60, false, false);
+	viewer->refresh(host);
+	host.log.clear();
+	host.count = 3;
+	host.changed = true;
+	viewer->draw(host);
+	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
+		"#2: artist - second +00:00:08", "View more options", "snapshot", "snapshot", "2", "1", "0"));
+
+	host.log.clear();
+	host.count = 0;
+	viewer->enter(0, true, true);
+	viewer->draw(host);
+	EXPECT_THAT(host.log, ElementsAre("background", "next", "clear", "Songs"));
 }
