@@ -256,6 +256,13 @@ The most recent completed changes are as follows.
   in Rust. `fec44fc6` delivers classified input and borrowed text to
   the screens. `0aa8384d` moves the live song snapshot, search fallback
   and selection across reloads into the Rust browser.
+* `100c36c8`, `ad85f7f2` and `cd4d6b50` move MIDI input setup, polling,
+  joystick identification and profile installation into Rust. Custom
+  expressions unsupported by Rust regex still use a native matcher.
+* `200f08d9` and `c73eefc3` move automatic previews and live browser
+  navigation into Rust. `45d2cf10` updates the replay recorder.
+  `e020f2bb` checks all players on every recorded frame in Rust,
+  including frames where the audio clock has yet to start.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -269,8 +276,9 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `fec44fc6`. All 725 files matched the staging copy. Linux release
-passed 213 CTest cases. Windows under Wine passed 212 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
+from `e020f2bb`. All 725 files matched the staging copy. Linux release
+passed 212 CTest cases. Windows under Wine passed 211 GoogleTests. Desktop
+test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the

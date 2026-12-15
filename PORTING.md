@@ -2365,3 +2365,51 @@ seek run exited cleanly. The local Rust suites passed 418 tests on stable,
 1.88 and release and 413 under Wine. Clippy passed with warnings denied.
 The universal macOS Rust archive matched the arm64 and x86_64 builds.
 The macOS game still needs native runtime testing.
+
+### Controller polling, the song browser and replay verification
+
+The Rust controller code in `100c36c8`, `ad85f7f2` and `cd4d6b50` enumerates
+and opens MIDI inputs, identifies joysticks, installs profiles and polls for
+notes. It examines one packet per port on each pass and restarts after
+delivering a note. The port order, ignored messages and timestamps matter.
+An absent device filter differs from an explicitly empty one. All shipped
+expressions run in Rust. Custom expressions outside the Rust regex syntax
+can use the desktop matcher in `game/controllerfilter.cc`.
+
+Each revision matched 4,260 simulated controller records, 8,863 log
+records across two configurations and 14 joystick utility key records.
+Physical MIDI interfaces and controllers still need checking.
+
+In `200f08d9` and `c73eefc3`, Rust selects automatic previews and applies
+navigation, searches, sort changes and settings to the live browser. The
+desktop keeps the song alive while previewing it. The search and picker
+comparison matched all 76 frames and states. The 512-song sort comparison
+again matched all 13,365 order and selection records and 10,240 time
+records. All 11 sort medians were lower in that run.
+
+The recorder in `45d2cf10` picks the chart by folder. In `e020f2bb` Rust
+verifies every player's state in every recorded frame, checks the original
+14 hashes and tests detection of altered guitar and dance scores. The
+first few frames of a new recording can precede the audio clock. The
+recorder writes those times as JSON null. Replay restores the missing
+clock as NaN. A fresh hard dance recording matched the original chart,
+settings and all 290 scripted inputs. Its frame rate differed from the
+checked-in recording, so the scores from the two recordings differ.
+Replaying the same new recording with the original and the port matched
+all 6,402 frames, including 34 before the clock started. The final score
+was 4,155 with a longest streak of 145.
+
+At `e020f2bb` the local Rust suites passed 424 tests on stable, 1.88 and
+release, and 419 Windows tests under Wine. Clippy passed with warnings
+denied. Linux passed 212 desktop tests and 211 with C++ ASan/UBSan.
+Playback with resolution changes, keyboard seeks and reload exited
+normally. The macOS universal Rust archive matched the two individual
+architectures. The Windows 11 x64 portable package passed 211 desktop
+tests under Wine. Its 725 files matched the staging copy. Startup with
+both log files held open, Unicode song paths, preview and gameplay with
+both user AVIs all worked. The Windows reader delivered every frame of
+both clips with its expected timestamp.
+A separate timed Windows build at the same revision delivered 75 of 75
+frames in preview seconds 31–34 and 150 of 150 in gameplay seconds 1–7
+on each clip. Both resumed after seeks. The idle run logged no audio
+underruns or FFmpeg errors.
