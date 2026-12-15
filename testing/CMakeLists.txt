@@ -10,8 +10,6 @@ set(SOURCE_FILES
 	"decoderreadertest.cc"
 	"fixednotegraphscalertest.cc"
 	"gamerecordertest.cc"
-	"gamereplay.cc"
-	"gamereplaytest.cc"
 	"guitarenginetest.cc"
 	"hiscoretest.cc"
 	"launchtest.cc"

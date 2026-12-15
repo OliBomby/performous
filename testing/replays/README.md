@@ -1,8 +1,15 @@
 # Recorded games for the replay test
 
-`gamereplaytest.cc` replays these games through the Rust band engine or
-the Rust dance engine and checks that every frame ends with the score, streak and star meter that the
-game recorded (see `src/recording.rs`).
+Run `cargo test --locked --lib replays` to check the recordings. The Rust
+tests in `src/replays.rs` run every player in every JSON report through the
+band or dance engine. Each frame must match the recorded score, streak,
+longest streak and star meter. Frames without a state change must retain
+the previous result. The original 14 recordings also have exact hashes
+of the state at every frame.
+
+When a song starts before the audio clock is ready, the recorder writes a
+JSON `null` for the unavailable song time. The replay restores that value
+to NaN and still processes every input during the frame.
 
 The first recordings were made with the gameplay code from before `GuitarEngine` and `DanceEngine`
 existed (where `GuitarGraph` and `DanceGraph` did everything), and proved that moving the rules out of

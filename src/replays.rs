@@ -36,8 +36,80 @@ fn index(v: &Value) -> usize {
     v.as_u64().unwrap() as usize
 }
 
-fn replay(report: &Value) -> (usize, u64) {
-    let player = &report["players"][0];
+// A decoder that has not acquired its audio clock yet reports NaN.
+// Both game recorders serialize that value as a JSON null.
+fn song_time(value: &Value) -> f64 {
+    if value.is_null() {
+        f64::NAN
+    } else {
+        number(value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct State {
+    score: f64,
+    streak: i32,
+    longest: i32,
+    meter: f64,
+}
+
+#[derive(Debug, Default)]
+struct Trace {
+    frames: usize,
+    hash: u64,
+    checks: usize,
+    mismatches: usize,
+    details: Vec<String>,
+    max_score_diff: f64,
+    max_meter_diff: f64,
+    actual: State,
+}
+
+impl Trace {
+    fn record(&mut self, state: State) {
+        self.actual = state;
+        for byte in state
+            .score
+            .to_le_bytes()
+            .into_iter()
+            .chain(state.streak.to_le_bytes())
+            .chain(state.longest.to_le_bytes())
+            .chain(state.meter.to_le_bytes())
+        {
+            self.hash = (self.hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+        self.frames += 1;
+    }
+
+    fn compare(&mut self, expected: State, dancing: bool, entry: usize, time: f64) {
+        self.checks += 1;
+        let actual = self.actual;
+        let scale = expected.score.abs().max(1.);
+        let score = (actual.score - expected.score).abs();
+        let meter_scale = expected.meter.abs().max(1.);
+        let meter = (actual.meter - expected.meter).abs();
+        self.max_score_diff = self.max_score_diff.max(score / scale);
+        self.max_meter_diff = self.max_meter_diff.max(meter / meter_scale);
+        // Held fret scores depend on the precise instant correctness was read.
+        let tolerance = if dancing { 1e-12 } else { 1e-5 };
+        if score <= tolerance * scale
+            && meter <= 1e-12 * meter_scale
+            && actual.streak == expected.streak
+            && actual.longest == expected.longest
+        {
+            return;
+        }
+        self.mismatches += 1;
+        if self.details.len() < 5 {
+            self.details.push(format!(
+                "entry {entry} at {time:.3}s, got {actual:?}, expected {expected:?}"
+            ));
+        }
+    }
+}
+
+fn check_player(report: &Value, player: &Value) -> Trace {
     let song = &report["song"];
     let config = &player["settings"];
     let penalty = config["game/instrument_miss_penalty"].as_bool().unwrap();
@@ -64,10 +136,20 @@ fn replay(report: &Value) -> (usize, u64) {
         ..Default::default()
     };
     let mut frame = None;
-    let mut frames = 0;
-    let mut hash = 0xcbf29ce484222325u64;
+    let mut trace = Trace {
+        hash: 0xcbf29ce484222325u64,
+        ..Default::default()
+    };
+    let mut expected = State::default();
+    let mut frame_time = 0.;
     let end = serde_json::json!(["end"]);
-    for event in player["events"].as_array().unwrap().iter().chain([&end]) {
+    for (entry, event) in player["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain([&end])
+        .enumerate()
+    {
         let kind = event[0].as_str().unwrap();
         if matches!(kind, "f" | "s" | "d" | "end")
             && let Some(time) = frame.take()
@@ -81,16 +163,18 @@ fn replay(report: &Value) -> (usize, u64) {
                 let s = guitar.state();
                 (s.score, s.streak, s.longest, s.meter)
             };
-            for b in score
-                .to_le_bytes()
-                .into_iter()
-                .chain(streak.to_le_bytes())
-                .chain(longest.to_le_bytes())
-                .chain(meter.to_le_bytes())
-            {
-                hash = (hash ^ u64::from(b)).wrapping_mul(0x100000001b3);
+            frame_time = time;
+            trace.record(State {
+                score,
+                streak,
+                longest,
+                meter,
+            });
+            // Only state changes are written. A frame without an explicit
+            // state must still match the previously recorded result.
+            if kind != "s" {
+                trace.compare(expected, dancing, entry, time);
             }
-            frames += 1;
         }
         match kind {
             "c" => {
@@ -135,10 +219,10 @@ fn replay(report: &Value) -> (usize, u64) {
                     assert!(guitar.select(&lanes, level as u32));
                 }
             }
-            "f" if dancing => frame = Some(dance.begin_frame(number(&event[1])).time),
+            "f" if dancing => frame = Some(dance.begin_frame(song_time(&event[1])).time),
             "f" => {
                 WALL.set((number(&event[2]) * 1e9) as i64);
-                let t = number(&event[1]);
+                let t = song_time(&event[1]);
                 guitar.begin_frame(t);
                 frame = Some(t);
             }
@@ -166,11 +250,20 @@ fn replay(report: &Value) -> (usize, u64) {
             }
             "j" if dancing => dance.reset_score(),
             "j" => guitar.reset_score(),
-            "s" | "end" => {}
+            "s" => {
+                expected = State {
+                    score: number(&event[1]),
+                    streak: i32::try_from(event[2].as_i64().unwrap()).unwrap(),
+                    longest: i32::try_from(event[3].as_i64().unwrap()).unwrap(),
+                    meter: if dancing { 0. } else { number(&event[4]) },
+                };
+                trace.compare(expected, dancing, entry, frame_time);
+            }
+            "end" => {}
             _ => panic!("unexpected event {event}"),
         }
     }
-    (frames, hash)
+    trace
 }
 
 #[test]
@@ -178,6 +271,60 @@ fn matches_every_cpp_frame() {
     for &(name, frames, hash) in RECORDINGS {
         let bytes = fs::read(format!("testing/replays/{name}")).unwrap();
         let report = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(replay(&report), (frames, hash), "{name}");
+        let trace = check_player(&report, &report["players"][0]);
+        assert_eq!((trace.frames, trace.hash), (frames, hash), "{name}");
     }
+}
+
+fn report_file(path: impl AsRef<std::path::Path>) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn recorded_states_match_after_every_update() {
+    let mut paths: Vec<_> = fs::read_dir("testing/replays")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    paths.sort();
+    assert!(paths.len() >= 14);
+    for path in paths {
+        let report = report_file(&path);
+        for player in report["players"].as_array().unwrap() {
+            let trace = check_player(&report, player);
+            eprintln!("{} {trace:?}", path.display());
+            assert!(trace.frames > 500);
+            assert!(trace.checks >= trace.frames);
+            assert_eq!(trace.mismatches, 0, "{} {trace:?}", path.display());
+        }
+    }
+}
+
+#[test]
+fn a_changed_note_score_is_detected_in_both_engines() {
+    for (name, delta) in [
+        ("A-bass-medium-sloppy.json", 50.),
+        ("D-dance-single-hard-fast.json", 1.),
+    ] {
+        let mut report = report_file(format!("testing/replays/{name}"));
+        let events = report["players"][0]["events"].as_array_mut().unwrap();
+        let event = events
+            .iter_mut()
+            .find(|e| e[0] == "s" && number(&e[1]) > 1000.)
+            .unwrap();
+        event[1] = Value::from(number(&event[1]) + delta);
+        assert!(check_player(&report, &report["players"][0]).mismatches > 0);
+    }
+}
+
+#[test]
+fn frames_before_the_audio_clock_starts_round_trip_through_json() {
+    let mut report = report_file("testing/replays/D-dance-single-hard-fast.json");
+    let events = report["players"][0]["events"].as_array_mut().unwrap();
+    let first = events.iter().position(|e| e[0] == "f").unwrap();
+    events.insert(first, serde_json::json!(["f", null, 0.0]));
+    let trace = check_player(&report, &report["players"][0]);
+    assert_eq!(trace.frames, 909);
+    assert_eq!(trace.mismatches, 0);
 }
