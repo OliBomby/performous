@@ -7,6 +7,7 @@
 #include "performous-core/src/encoding.rs.h"
 #include <stdexcept>
 #include <unicode/unistr.h>
+#include <unicode/stsearch.h>
 #include <unicode/ucnv.h>
 #include <unicode/ubidi.h>
 #include "compact_enc_det/compact_enc_det.h"
@@ -123,4 +124,15 @@ std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist
 	std::pair<std::string, std::string> keys;
 	encoding::sort_keys(Icu{}, *config.live, raw(artist), raw(title), keys.first, keys.second);
 	return keys;
+}
+
+void UnicodeSearch::set_term(rust::Str text) {
+	error.reset();
+	term = icu::UnicodeString::fromUTF8({text.data(), static_cast<std::int32_t>(text.size())});
+}
+
+bool UnicodeSearch::matches(encoding::Bytes bytes) {
+	auto text = icu::UnicodeString::fromUTF8(view(bytes));
+	icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
+	return search.first(error) != USEARCH_DONE;
 }

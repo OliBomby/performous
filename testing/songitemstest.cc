@@ -218,7 +218,7 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 }
 
 namespace {
-	struct BrowserAccess final : browser::SongAccess {
+	struct BrowserAccess final : browser::SongAccess, encoding::Search {
 		BrowserAccess() {
 			config["songs/sort-order"] = settings::blank_item("uint");
 			config["game/case-sorting"] = settings::blank_item("bool");
@@ -231,7 +231,10 @@ namespace {
 		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }
 		void reload() override { ++reloads; }
 		library::Store const& library_store() const noexcept override { return *store; }
-		void prepare_filter(rust::Str) override {}
+		std::string term;
+		encoding::Search& matcher() noexcept override { return *this; }
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
+		void set_term(rust::Str text) override { term = std::string(text); }
 
 		std::vector<std::string> queries;
 		bool matches(rust::Slice<std::uint8_t const> text) override {
@@ -270,6 +273,17 @@ TEST_F(SongCatalog, CollectionValidatesSongPathsBeforeLaunchingAScan) {
 	config["paths/system-songs"] = settings::blank_item("string_list");
 	config["paths/songs"] = settings::blank_item("string");
 	EXPECT_THROW(browser::collection(*config.live, *index, {}), rust::Error);
+}
+
+TEST_F(SongCatalog, SearchStripsOneSignatureAndPreservesTheEntireQuery) {
+	BrowserAccess source;
+	auto view = browser::new_browser(0);
+	std::string name("a\0b", 3);
+	std::string bom = "\xef\xbb\xbf";
+	view->search(source, bom + name);
+	EXPECT_EQ(source.term, name);
+	view->search(source, bom + bom + name);
+	EXPECT_EQ(source.term, bom + name);
 }
 
 TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacement) {

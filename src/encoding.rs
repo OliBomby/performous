@@ -44,6 +44,10 @@ pub mod ffi {
         ) -> Result<()>;
         fn compile(self: Pin<&mut SortLocale>, pattern: &str) -> Result<()>;
         fn replace(self: &SortLocale, value: Pin<&mut CxxString>, format: &str) -> Result<()>;
+        type Search;
+        fn codecs(self: &Search) -> &Codecs;
+        fn set_term(self: Pin<&mut Search>, text: &str) -> Result<()>;
+        fn matches(self: Pin<&mut Search>, text: &[u8]) -> Result<bool>;
         type Codecs;
         type Converter;
         fn open(self: &Codecs, name: &str) -> Result<SharedPtr<Converter>>;
@@ -65,6 +69,8 @@ pub mod ffi {
         ) -> Result<bool>;
         fn rtl(self: &Codecs, text: &[u8], decoder: &Converter) -> Result<bool>;
     }
+    impl UniquePtr<Search> {}
+
     extern "Rust" {
         fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<String>;
         fn sort_keys(
@@ -190,6 +196,15 @@ pub(crate) fn decode<'a>(
         decoded.drain(..BOM.len());
     }
     Ok(Cow::Owned(decoded))
+}
+
+impl ffi::Search {
+    // Normalize only the query. The candidate text is already UTF-8 except
+    // for native folder bytes, which ICU handles directly as before.
+    pub(crate) fn prepare(self: Pin<&mut Self>, query: &str) -> Result<(), String> {
+        let term = decode(self.codecs(), query.as_bytes(), &[])?;
+        self.set_term(&term).map_err(|error| error.to_string())
+    }
 }
 
 pub(crate) fn convert(

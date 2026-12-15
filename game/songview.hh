@@ -14,6 +14,7 @@ namespace library {
 }
 
 namespace settings { struct Registry; struct Item; }
+namespace encoding { struct Search; }
 namespace highscores { struct Book; }
 namespace browser {
 	struct Key;
@@ -31,8 +32,7 @@ namespace browser {
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual void reload() = 0;
 		virtual library::Store const& library_store() const noexcept = 0;
-		virtual void prepare_filter(rust::Str query) = 0;
-		virtual bool matches(rust::Slice<std::uint8_t const>) = 0;
+		virtual encoding::Search& matcher() noexcept = 0;
 		virtual void set_strength(bool caseSensitive) const = 0;
 		virtual highscores::Book const& score_book() const noexcept = 0;
 		virtual std::int64_t file_time(Song const&) const = 0;

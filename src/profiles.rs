@@ -22,9 +22,10 @@ pub mod ffi {
         #[namespace = "catalog"]
         type Text = crate::catalog::ffi::Text;
         type Resources;
-        type NameSearch;
-        fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
-        fn matches(self: Pin<&mut NameSearch>, name: &str) -> Result<bool>;
+        include!("performous-core/src/encoding.rs.h");
+        #[namespace = "encoding"]
+        type Search = crate::encoding::ffi::Search;
+        fn matcher(self: &Resources) -> Result<UniquePtr<Search>>;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
@@ -300,31 +301,40 @@ impl Profiles {
     }
 
     fn filter_by<E>(&mut self, mut matches: impl FnMut(&str) -> Result<bool, E>) {
-        let mut visible = Vec::with_capacity(self.by_id.len());
-        for &i in self.by_id.values() {
-            match matches(&self.entries[i].name) {
-                Ok(true) => visible.push(i),
-                Ok(false) => (),
-                Err(_) => return self.show_all(),
+        self.refill(|entries, by_id, visible| {
+            visible.reserve(by_id.len());
+            for &i in by_id.values() {
+                match matches(&entries[i].name) {
+                    Ok(true) => visible.push(i),
+                    Ok(false) => (),
+                    Err(_) => {
+                        visible.clear();
+                        visible.extend(by_id.values().copied());
+                        break;
+                    }
+                }
             }
-        }
-        self.apply_filter(&visible);
+        });
     }
 
     fn filter(&mut self, text: &str, resources: &ffi::Resources) {
         if text.is_empty() {
             return self.show_all();
         }
-        match resources.search(text) {
-            Ok(mut search) if !search.is_null() => {
-                self.filter_by(|name| search.pin_mut().matches(name));
-            }
-            _ => self.show_all(),
+        let Ok(mut search) = resources.matcher() else {
+            return self.show_all();
+        };
+        let Some(mut search) = search.as_mut() else {
+            return self.show_all();
+        };
+        if search.as_mut().prepare(text).is_err() {
+            return self.show_all();
         }
+        self.filter_by(|name| search.as_mut().matches(name.as_bytes()));
     }
 
     pub fn show_all(&mut self) {
-        self.apply_filter(&self.ordered());
+        self.refill(|_, by_id, visible| visible.extend(by_id.values().copied()));
     }
 
     pub fn dirty(&self) -> bool {
@@ -357,15 +367,24 @@ impl Profiles {
             .map_or(&[], |&i| std::slice::from_ref(&self.entries[i]))
     }
 
-    // Restore the selection by display name, taking the first match on ties.
     pub fn apply_filter(&mut self, indices: &[usize]) -> usize {
+        self.refill(|entries, _, visible| {
+            visible.extend(indices.iter().copied().filter(|&i| i < entries.len()));
+        })
+    }
+
+    // Reuse the visible list on each keystroke. Keep the selected name
+    // borrowed from the entries so the first matching ID wins on ties.
+    fn refill(
+        &mut self,
+        fill: impl FnOnce(&[Profile], &BTreeMap<u32, usize>, &mut Vec<usize>),
+    ) -> usize {
         let old = self
             .visible
             .get(self.selection)
             .map(|&i| self.entries[i].name.as_str());
         self.visible.clear();
-        self.visible
-            .extend(indices.iter().copied().filter(|&i| i < self.entries.len()));
+        fill(&self.entries, &self.by_id, &mut self.visible);
         self.selection = old
             .filter(|s| !s.is_empty())
             .and_then(|name| {

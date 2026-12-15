@@ -186,8 +186,9 @@ pub mod ffi {
         fn settings(self: &SongAccess) -> &Registry;
         fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
         fn library_store(self: &SongAccess) -> &Store;
-        fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
-        fn matches(self: Pin<&mut SongAccess>, text: &[u8]) -> Result<bool>;
+        #[namespace = "encoding"]
+        type Search = crate::encoding::ffi::Search;
+        fn matcher(self: Pin<&mut SongAccess>) -> Pin<&mut Search>;
         fn set_strength(self: &SongAccess, case_sensitive: bool) -> Result<()>;
         fn score_book(self: &SongAccess) -> &Book;
         fn file_time(self: &SongAccess, song: &Chart) -> Result<i64>;

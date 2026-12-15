@@ -10,8 +10,6 @@
 #include "platform.hh"
 #include "song.hh"
 
-#include <unicode/stsearch.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
@@ -27,8 +25,7 @@ void Songs::reload() {
 struct Songs::SongAccess final : browser::SongAccess {
 	explicit SongAccess(Songs& collection) : songs(collection) {}
 	Songs& songs;
-	icu::UnicodeString term;
-	icu::ErrorCode error;
+	UnicodeSearch search;
 
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
@@ -36,16 +33,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 
 	library::Store const& library_store() const noexcept override { return songs.progress().songs(); }
 
-	void prepare_filter(rust::Str query) override {
-		error.reset();
-		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
-	}
-
-	bool matches(rust::Slice<std::uint8_t const> bytes) override {
-		auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
-		icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
-		return search.first(error) != USEARCH_DONE;
-	}
+	encoding::Search& matcher() noexcept override { return search; }
 
 	void set_strength(bool caseSensitive) const override {
 		UnicodeUtil::m_sortCollator->setStrength(caseSensitive ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);

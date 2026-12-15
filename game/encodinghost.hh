@@ -36,6 +36,14 @@ namespace encoding {
 	};
 	inline std::unique_ptr<SortLocale> sort_locale() { return std::make_unique<SortLocale>(); }
 
+	struct Codecs;
+	struct Search {
+		virtual ~Search() = default;
+		virtual Codecs const& codecs() const noexcept = 0;
+		virtual void set_term(rust::Str term) = 0;
+		virtual bool matches(Bytes text) = 0;
+	};
+
 	struct Converter;
 	using Decoder = std::shared_ptr<Converter>;
 	struct Codecs {
