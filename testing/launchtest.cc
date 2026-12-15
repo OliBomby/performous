@@ -23,7 +23,16 @@ namespace {
 		unsigned frames = 0;
 		rust::Box<library::Progress> progress = library::progress();
 	public:
-		explicit TestDesktop(std::vector<std::string>& log): calls(log) {}
+		rust::Box<settings::Registry> config = settings::registry();
+		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
+			for (auto key: {"graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
+					"game/keyboard_drumkit", "game/keyboard_dancepad"})
+				*config->setting(key) = settings::blank_item("bool");
+			auto preview = config->setting("audio/preview_volume");
+			*preview = settings::blank_item("uint");
+			preview->bounds = {0, 100, 5};
+			preview->set_count(70);
+		}
 		~TestDesktop() override { calls.emplace_back("drop"); }
 		void loading(desktop::LoadStep step, float progress) noexcept override {
 			calls.emplace_back("step " + std::to_string(static_cast<unsigned>(step)) + " " + std::to_string(int(progress * 100)));
@@ -75,11 +84,15 @@ namespace {
 		void forward(desktop::ScreenInput const& event) override {
 			if (event.typed) calls.emplace_back(event.text.begin(), event.text.end());
 		}
-		void fullscreen() override { calls.emplace_back("fullscreen"); }
+		settings::Registry const& settings() const noexcept override { return *config; }
+		settings::Item& setting(rust::Str key) override {
+			if (key == "graphic/fullscreen") calls.emplace_back("fullscreen");
+			return *config->setting(key);
+		}
 		input::Router& router() noexcept override { return *controls; }
-		input::Modes keyboard_modes() const override { return {}; }
-		void adjust_volume(desktop::Volume volume) override {
-			calls.emplace_back(std::string(volume.music ? "music " : "preview ") + std::to_string(volume.direction));
+		void flash_setting(rust::Str key) override {
+			EXPECT_TRUE(config->setting("graphic/fullscreen")->b());
+			calls.emplace_back(std::string(key) + " " + std::to_string(config->setting(key)->ui()));
 		}
 		void navigate(input::Action const& action) override {
 			EXPECT_EQ(action.time, 123);
@@ -177,7 +190,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
 		"create 0", "create 1", "create 2", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"step 2 80", "enter 0", "step 3 100", "ready", "begin", "leave 0", "enter 1", "draw", "upload", "prepare",
-		"fullscreen", "ok", "preview -1", "start", "resize",
+		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
 		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "upload", "prepare", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",

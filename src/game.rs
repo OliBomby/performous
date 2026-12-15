@@ -22,8 +22,11 @@ pub mod ffi {
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Router = crate::input::Router;
-        #[namespace = "input"]
-        type Modes = crate::input::ffi::Modes;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
     }
     #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
     struct Slot {
@@ -58,11 +61,6 @@ pub mod ffi {
         shift: bool,
         backspace: bool,
         text: &'a [u8],
-    }
-    #[derive(Debug, Default)]
-    struct Volume {
-        direction: i32,
-        music: bool,
     }
     #[derive(Debug, Default)]
     struct Loading {
@@ -145,10 +143,10 @@ pub mod ffi {
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
         fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
-        fn fullscreen(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn settings(self: &FrameHost) -> &Registry;
+        fn setting(self: Pin<&mut FrameHost>, key: &str) -> Result<&mut Item>;
+        fn flash_setting(self: Pin<&mut FrameHost>, key: &str) -> Result<()>;
         fn router(self: Pin<&mut FrameHost>) -> &mut Router;
-        fn keyboard_modes(self: &FrameHost) -> Result<Modes>;
-        fn adjust_volume(self: Pin<&mut FrameHost>, volume: Volume) -> Result<()>;
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
         fn frame_error(self: Pin<&mut FrameHost>, message: &str);
@@ -393,20 +391,22 @@ impl Desktop {
         std::mem::take(&mut self.screenshot)
     }
 
-    pub fn volume(&self, button: NavButton) -> Volume {
+    fn volume(&self, button: NavButton) -> Option<(&'static str, i32)> {
         let direction = match button {
             NavButton::VOLUME_UP => 1,
             NavButton::VOLUME_DOWN => -1,
-            _ => return Volume::default(),
+            _ => return None,
         };
         let screen = self
             .active
             .and_then(|i| self.screens.get(i))
             .map(|entry| entry.name.as_str());
-        Volume {
-            direction,
-            music: matches!(screen, Some("Sing" | "Practice")),
-        }
+        let key = if matches!(screen, Some("Sing" | "Practice")) {
+            "audio/music_volume"
+        } else {
+            "audio/preview_volume"
+        };
+        Some((key, direction))
     }
 }
 
@@ -561,13 +561,19 @@ mod tests {
         game.entered(next);
         assert_eq!(game.current(), next);
         assert!(std::ptr::eq(game.current_screen(), game.screen(next.index)));
-        assert!(game.volume(NavButton::VOLUME_DOWN).music);
+        assert_eq!(
+            game.volume(NavButton::VOLUME_DOWN),
+            Some(("audio/music_volume", -1))
+        );
         let pending = game.next_screen();
         assert!(pending.present);
         game.entered(Slot::default());
         assert!(!game.current().present);
         game.entered(pending);
-        assert!(!game.volume(NavButton::VOLUME_UP).music);
+        assert_eq!(
+            game.volume(NavButton::VOLUME_UP),
+            Some(("audio/preview_volume", 1))
+        );
         assert!(!game.next_screen().present);
     }
 

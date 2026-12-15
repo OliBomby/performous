@@ -171,20 +171,10 @@ public:
 	}
 
 	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
-	void fullscreen() override {
-		auto& enabled = config["graphic/fullscreen"];
-		enabled.set_flag(!enabled.b());
-	}
+	settings::Registry const& settings() const noexcept override { return *config.live; }
+	settings::Item& setting(rust::Str key) override { return config[key]; }
+	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
 	input::Router& router() noexcept override { return gm.controllers->router(); }
-	input::Modes keyboard_modes() const override {
-		return {true, config["game/keyboard_guitar"].b(), config["game/keyboard_keytar"].b(),
-			config["game/keyboard_drumkit"].b(), config["game/keyboard_dancepad"].b()};
-	}
-	void adjust_volume(desktop::Volume volume) override {
-		auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];
-		item.change(volume.direction > 0 ? 1 : -1);
-		gm.flashMessage(std::string(item.short_desc) + ": " + displayValue(item));
-	}
 	void navigate(input::Action const& action) override {
 		gm.closeDialog();
 		gm.getCurrentScreen()->manageEvent(action);

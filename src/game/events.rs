@@ -57,7 +57,7 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::err
             // Only read the preferences at the start of a chord. Releases
             // reach the keyboard even when a screen ignores key-up events.
             let modes = if host.as_mut().router().needs_modes() {
-                host.keyboard_modes()?
+                host.settings().keyboard_modes()?
             } else {
                 Default::default()
             };
@@ -68,7 +68,10 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::err
         }
         let input = raw.classify(host.as_mut().runtime());
         match input.action {
-            Key::Fullscreen => host.as_mut().fullscreen()?,
+            Key::Fullscreen => {
+                let item = host.as_mut().setting("graphic/fullscreen")?;
+                item.set_flag(!item.flag()?)?;
+            }
             Key::Forward => host.as_mut().forward(&input)?,
             _ => {}
         }
@@ -77,9 +80,9 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::err
     // Drop the queue borrow before calling a screen. A callback can
     // change the active screen and queue more actions in the same frame.
     while let Some(action) = host.as_mut().router().pop_action() {
-        let volume = host.as_mut().runtime().volume(action.button);
-        if volume.direction != 0 {
-            host.as_mut().adjust_volume(volume)?;
+        if let Some((key, direction)) = host.as_mut().runtime().volume(action.button) {
+            host.as_mut().setting(key)?.change(direction);
+            host.as_mut().flash_setting(key)?;
         } else {
             host.as_mut().navigate(&action)?;
         }

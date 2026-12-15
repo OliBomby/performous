@@ -60,6 +60,11 @@ void Game::flashMessage(std::string const& message, float fadeIn, float hold, fl
 	m_banners->flash_message(assets::bytes(message), fadeIn, hold, fadeOut);
 }
 
+void Game::flashSetting(rust::Str key) {
+	auto& option = config[key];
+	flashMessage(std::string(option.short_desc) + ": " + displayValue(option));
+}
+
 void Game::dialog(std::string const& text) {
 	m_banners->open_dialog(TextRenderer{}, assets::bytes(text));
 }

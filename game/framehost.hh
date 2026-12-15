@@ -6,7 +6,8 @@
 
 class Screen;
 
-namespace input { struct Action; struct Router; struct Modes; }
+namespace input { struct Action; struct Router; }
+namespace settings { struct Registry; struct Item; }
 namespace playback { struct Output; }
 namespace library { struct Progress; }
 
@@ -14,7 +15,6 @@ namespace desktop {
 	struct Desktop;
 	struct PlatformInput;
 	struct ScreenInput;
-	struct Volume;
 	enum class ScreenKind: std::uint8_t;
 	enum class LoadStep: std::uint8_t;
 	enum class FrameOp: std::uint8_t;
@@ -44,10 +44,10 @@ namespace desktop {
 		virtual Desktop& runtime() noexcept = 0;
 		virtual PlatformInput poll_input(bool keys_only) = 0;
 		virtual void forward(ScreenInput const&) = 0;
-		virtual void fullscreen() = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
+		virtual settings::Item& setting(rust::Str key) = 0;
+		virtual void flash_setting(rust::Str key) = 0;
 		virtual input::Router& router() noexcept = 0;
-		virtual input::Modes keyboard_modes() const = 0;
-		virtual void adjust_volume(Volume) = 0;
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;
 		virtual void frame_error(rust::Str message) noexcept = 0;

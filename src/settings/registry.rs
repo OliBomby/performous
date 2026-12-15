@@ -37,6 +37,23 @@ impl Registry {
         }
     }
 
+    /// Sample all four instrument switches when the keyboard is idle.
+    /// No handles need to outlive this read or be cloned for each key.
+    pub(crate) fn keyboard_modes(&self) -> Result<crate::input::ffi::Modes, String> {
+        let items = self.items.read().unwrap_or_else(|e| e.into_inner());
+        let flag = |name: &str| match items.get(name) {
+            Some(item) => item.flag(),
+            None => Item::default().flag(),
+        };
+        Ok(crate::input::ffi::Modes {
+            enabled: true,
+            guitar: flag("game/keyboard_guitar")?,
+            keytar: flag("game/keyboard_keytar")?,
+            drumkit: flag("game/keyboard_drumkit")?,
+            dancepad: flag("game/keyboard_dancepad")?,
+        })
+    }
+
     pub fn menus(&self) -> &[Menu] {
         &self.menus
     }
@@ -113,6 +130,37 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_modes_follow_each_instrument_and_validate_the_settings() {
+        let mut config = Registry::default();
+        assert!(config.keyboard_modes().is_err());
+        let keys = ["guitar", "keytar", "drumkit", "dancepad"];
+        for i in 0..4 {
+            config.install(DocumentData {
+                items: keys
+                    .iter()
+                    .enumerate()
+                    .map(|(index, name)| Entry {
+                        name: format!("game/keyboard_{name}"),
+                        kind: "bool".into(),
+                        current: Value {
+                            numeric: f64::from(index == i),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            });
+            let modes = config.keyboard_modes().unwrap();
+            assert!(modes.enabled);
+            assert_eq!(
+                [modes.guitar, modes.keytar, modes.drumkit, modes.dancepad],
+                std::array::from_fn(|j| i == j)
+            );
+        }
+    }
 
     #[test]
     fn save_visits_new_later_bindings_after_restart() {

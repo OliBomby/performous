@@ -135,10 +135,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		players->setSong(screen.m_song);
 	}
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
-	void flash(rust::Str key) override {
-		auto& option = config[std::string(key)];
-		game.flashMessage(std::string(option.short_desc) + ": " + displayValue(option));
-	}
+	void flash(rust::Str key) override { game.flashSetting(key); }
 	void pause_camera(bool paused) override { screen.m_cam->pause(paused); }
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
