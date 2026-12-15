@@ -104,6 +104,10 @@ namespace {
 		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 }
+void TextRenderer::fill_background(Window& window, textures::Quad const& quad) const {
+	bindShader(window.programs().texture);
+	glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
+}
 void TextRenderer::solid_triangles(Window& window, rust::Slice<textures::Vertex const> vertices) const {
 	UseShader shader(window.programs().color);
 	drawTriangles(vertices);

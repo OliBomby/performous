@@ -6,8 +6,6 @@
 #include "assets.hh"
 #include "database.hh"
 #include "fs.hh"
-#include "graphic/glutil.hh"
-#include "graphic/transform.hh"
 #include "instruments.hh"
 #include "i18n.hh"
 #include "menu.hh"
@@ -15,9 +13,7 @@
 #include "util.hh"
 #include "webcam.hh"
 #include "screen_songs.hh"
-#include "performous-core/src/display.rs.h"
 
-#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -48,31 +44,13 @@ ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, 
 struct ScreenSing::Host final: sing::StageHost {
 	ScreenSing& screen;
 	Game& game;
-	// Unwind the background transform even if a texture or camera fails.
-	std::optional<Transform> backdropTransform;
 	sing::Stage const& state() const noexcept override { return *screen.m_stage; }
 	void prepare_video(double time) override {
 		runtime().media().prepare(TextRenderer{}, time);
 	}
 	double video_delay() const override { return config["audio/video_delay"].f(); }
-	sing::Layers begin_background() override {
-		backdropTransform.emplace(game.getWindow(), display::configured_background(*config.live));
-		auto& media = runtime().media();
-		media.fallback(TextRenderer{}, screen.m_backgrounds);
-		return {media.has_picture(), media.picture_aspect(TextRenderer{}), media.has_movie(), media.has_camera(), virtH()};
-	}
-	void fill_background(textures::Quad const& quad) override {
-		bindShader(game.getWindow().programs().texture);
-		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
-	}
-	void draw_background() override { runtime().media().draw_picture(TextRenderer{}, game.getWindow()); }
-	void draw_camera() override { runtime().media().draw_camera(TextRenderer{}, game.getWindow()); }
-	float draw_video(double time) override {
-		return runtime().media().draw_movie(TextRenderer{}, game.getWindow(), time);
-	}
-	void finish_background(float offset) override {
-		state().borders(TextRenderer{}, game.getWindow(), offset);
-		backdropTransform.reset();
+	void draw_backdrop(double time) override {
+		runtime().draw_backdrop(TextRenderer{}, game.getWindow(), screen.m_backgrounds, time);
 	}
 	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
 	std::uint32_t karaoke_mode() const override { return config["game/karaoke_mode"].ui(); }

@@ -26,6 +26,11 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Backgrounds = crate::assets::Backgrounds;
+        #[namespace = "notegraph"]
+        type Media = crate::graph::Media;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
         include!("performous-core/src/library.rs.h");
@@ -136,6 +141,14 @@ pub mod ffi {
     extern "Rust" {
         type Art;
         fn art() -> Box<Art>;
+        fn media(self: &mut Art) -> &mut Media;
+        fn background(
+            self: &mut Art,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            choices: &mut Backgrounds,
+        ) -> Result<()>;
+        fn webcam(self: &mut Art, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn reload(self: &mut Art, painter: &Painter) -> Result<()>;
         fn clear(self: &mut Art);
         fn menu(

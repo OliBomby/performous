@@ -221,15 +221,7 @@ namespace {
 		sing::Stage const& state() const noexcept override { return *stage; }
 		void prepare_video(double) override { events.emplace_back("prepare"); }
 		double video_delay() const override { return 0.1; }
-		sing::Layers begin_background() override { return {true, 2.4f, true, true, 0.5625f}; }
-		void fill_background(textures::Quad const&) override { events.emplace_back("fill"); }
-		void draw_background() override { events.emplace_back("background"); }
-		void draw_camera() override { events.emplace_back("webcam"); }
-		float draw_video(double) override { events.emplace_back("movie"); return 2.0f; }
-		void finish_background(float offset) override {
-			EXPECT_FLOAT_EQ(offset, 0.45f);
-			events.emplace_back("border");
-		}
+		void draw_backdrop(double) override { events.emplace_back("backdrop"); }
 		void update_scores() override { events.emplace_back("scoring"); }
 		std::uint32_t karaoke_mode() const override { return 2; }
 		bool progressive() const override { return true; }
@@ -451,8 +443,8 @@ TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 	host.events.clear();
 	sing::prepare_stage(host);
 	sing::render_stage(host);
-	EXPECT_THAT(host.events, ElementsAre("join", "prepare", "fill", "background", "webcam",
-		"movie", "border", "mix", "scoring", "singers", "timer", "instruments", "title"));
+	EXPECT_THAT(host.events, ElementsAre("join", "prepare", "backdrop",
+		"mix", "scoring", "singers", "timer", "instruments", "title"));
 }
 
 TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {

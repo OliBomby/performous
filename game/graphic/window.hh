@@ -57,7 +57,6 @@ class Window {
 	void updateTransforms();
 
   private:
-	friend class Transform;
 	friend class ViewTrans;
 	friend struct ColorTrans;
 	friend struct TextRenderer;

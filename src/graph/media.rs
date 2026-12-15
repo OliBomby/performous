@@ -38,10 +38,6 @@ impl Default for Media {
     }
 }
 
-pub fn media() -> Box<Media> {
-    Box::default()
-}
-
 fn levels(painter: &Painter, width: u32) -> Result<u8> {
     let stereo = painter.settings().read("graphic/stereo3d", Item::flag)?;
     Ok(textures::video_levels(
@@ -126,7 +122,14 @@ impl Media {
         }
     }
 
-    pub fn draw_camera(&mut self, painter: &Painter, window: Pin<&mut Window>) -> Result<()> {
+    pub(crate) fn webcam(&mut self, painter: &Painter, window: Pin<&mut Window>) -> Result<()> {
+        if self.has_camera() && painter.settings().read("graphic/webcam", Item::flag)? {
+            self.draw_camera(painter, window)?;
+        }
+        Ok(())
+    }
+
+    fn draw_camera(&mut self, painter: &Painter, window: Pin<&mut Window>) -> Result<()> {
         let Some(camera) = &self.camera else {
             return Ok(());
         };

@@ -41,9 +41,9 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Quad = crate::textures::ffi::Quad;
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Backgrounds = crate::assets::Backgrounds;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -104,12 +104,7 @@ pub mod ffi {
         fn state(self: &StageHost) -> &Stage;
         fn prepare_video(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn video_delay(self: &StageHost) -> Result<f64>;
-        fn begin_background(self: Pin<&mut StageHost>) -> Result<Layers>;
-        fn fill_background(self: Pin<&mut StageHost>, fill: &Quad) -> Result<()>;
-        fn draw_background(self: Pin<&mut StageHost>) -> Result<()>;
-        fn draw_camera(self: Pin<&mut StageHost>) -> Result<()>;
-        fn draw_video(self: Pin<&mut StageHost>, time: f64) -> Result<f32>;
-        fn finish_background(self: Pin<&mut StageHost>, offset: f32) -> Result<()>;
+        fn draw_backdrop(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn update_scores(self: Pin<&mut StageHost>) -> Result<()>;
         fn karaoke_mode(self: &StageHost) -> Result<u32>;
         fn progressive(self: &StageHost) -> Result<bool>;
@@ -360,13 +355,6 @@ pub mod ffi {
         action: MenuAction,
         player: usize,
     }
-    struct Layers {
-        image: bool,
-        aspect: f32,
-        video: bool,
-        camera: bool,
-        height: f32,
-    }
     struct Backdrop {
         aspect: f32,
         fill: bool,
@@ -453,11 +441,12 @@ pub mod ffi {
             banners: &mut Banners,
         ) -> Result<()>;
         fn reset_lyrics(self: &mut Stage);
-        fn borders(
-            self: &Stage,
+        fn draw_backdrop(
+            self: &mut Stage,
             painter: &Painter,
             window: Pin<&mut Window>,
-            offset: f32,
+            choices: &mut Backgrounds,
+            time: f64,
         ) -> Result<()>;
         fn draw_voices(
             self: &mut Stage,

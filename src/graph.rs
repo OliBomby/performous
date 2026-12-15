@@ -2,7 +2,7 @@
 //! while using double precision song time, just as in the original renderer.
 mod layers;
 mod media;
-pub use media::{Media, media};
+pub use media::Media;
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
 pub(crate) use skins::{
@@ -225,6 +225,7 @@ pub mod ffi {
             image: &SharedPtr<Texture>,
             area: &Layout,
         ) -> Result<()>;
+        fn fill_background(self: &Painter, window: Pin<&mut Window>, quad: &Quad) -> Result<()>;
         fn solid_triangles(
             self: &Painter,
             window: Pin<&mut Window>,
@@ -478,27 +479,12 @@ pub mod ffi {
     extern "Rust" {
         #[derive(ExternType)]
         type Media;
-        fn media() -> Box<Media>;
         fn clear(self: &mut Media);
         fn open_movie(self: &mut Media, painter: &Painter, chart: &Chart) -> Result<()>;
-        fn has_movie(self: &Media) -> bool;
         fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
-        fn draw_movie(
-            self: &mut Media,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            time: f64,
-        ) -> Result<f32>;
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
-        fn has_camera(self: &Media) -> bool;
         fn pause_camera(self: &Media, paused: bool);
-        fn draw_camera(self: &mut Media, painter: &Painter, window: Pin<&mut Window>)
-        -> Result<()>;
         fn load_picture(self: &mut Media, painter: &Painter, file: &[u8]) -> Result<()>;
-        fn has_picture(self: &Media) -> bool;
-        fn picture_aspect(self: &Media, painter: &Painter) -> f32;
-        fn fallback(self: &mut Media, painter: &Painter, choices: &mut Backgrounds) -> Result<()>;
-        fn draw_picture(self: &Media, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;

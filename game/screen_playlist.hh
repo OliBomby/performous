@@ -32,7 +32,6 @@ private:
 	Songs& m_songs;
 	assets::Backgrounds& m_backgrounds;
 	rust::Box<playlist::Art> m_art = playlist::art();
-	rust::Box<notegraph::Media> m_media = notegraph::media();
 	rust::Box<playlist::List> m_viewer = playlist::list();
 };
 

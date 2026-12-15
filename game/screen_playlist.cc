@@ -33,13 +33,13 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
 	bool camera() override {
 		if (!config["graphic/webcam"].b() || !Webcam::enabled()) return false;
-		screen.m_media->open_camera(TextRenderer{});
+		screen.m_art->media().open_camera(TextRenderer{});
 		return true;
 	}
 	bool autoplay() const override { return config["game/autoplay"].b(); }
 	void graphics() override { screen.reloadGL(); }
 	void release_theme() noexcept override { screen.m_art->clear(); }
-	void release_sources() noexcept override { screen.m_media->clear(); }
+	void release_sources() noexcept override { screen.m_art->media().clear(); }
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
@@ -54,14 +54,9 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void background() override {
-		screen.m_media->fallback(TextRenderer{}, screen.m_backgrounds);
-		screen.m_media->draw_picture(TextRenderer{}, game.getWindow());
+		screen.m_art->background(TextRenderer{}, game.getWindow(), screen.m_backgrounds);
 	}
-	void webcam() override {
-		if (screen.m_media->has_camera() && config["graphic/webcam"].b()) {
-			screen.m_media->draw_camera(TextRenderer{}, game.getWindow());
-		}
-	}
+	void webcam() override { screen.m_art->webcam(TextRenderer{}, game.getWindow()); }
 	void menu(playlist::MenuFrame const& frame) override {
 		screen.m_art->menu(TextRenderer{}, game.getWindow(), frame);
 	}

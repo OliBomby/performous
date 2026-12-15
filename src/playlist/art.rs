@@ -20,6 +20,7 @@ pub struct Art {
     theme: Option<PlaylistScreenTheme>,
     popup: Popup,
     cache: CoverCache,
+    media: graph::Media,
 }
 
 pub fn art() -> Box<Art> {
@@ -27,6 +28,24 @@ pub fn art() -> Box<Art> {
 }
 
 impl Art {
+    pub fn media(&mut self) -> &mut graph::Media {
+        &mut self.media
+    }
+
+    pub fn background(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        choices: &mut crate::assets::Backgrounds,
+    ) -> Result<()> {
+        self.media.fallback(painter, choices)?;
+        self.media.draw_picture(painter, window)
+    }
+
+    pub fn webcam(&mut self, painter: &Painter, window: Pin<&mut Window>) -> Result<()> {
+        self.media.webcam(painter, window)
+    }
+
     pub fn reload(&mut self, painter: &Painter) -> Result<()> {
         self.theme = Some(graph::playlist_screen_theme(painter)?);
         self.popup.reload(painter)?;

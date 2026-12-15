@@ -4,7 +4,32 @@ use super::{Stage, advance, ffi::*, select_menu, timer};
 use crate::textures::ffi::Layout;
 use std::pin::Pin;
 
+#[derive(Debug, PartialEq, Eq)]
+enum BackgroundLayer {
+    Fill,
+    Picture,
+    Camera,
+    Movie,
+}
+
 impl Backdrop {
+    fn layers(
+        &self,
+        image: bool,
+        camera: bool,
+        video: bool,
+    ) -> impl Iterator<Item = BackgroundLayer> {
+        use BackgroundLayer::*;
+        [
+            self.fill.then_some(Fill),
+            image.then_some(Picture),
+            camera.then_some(Camera),
+            video.then_some(Movie),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     fn fill_quad(&self, height: f32) -> crate::textures::ffi::Quad {
         let mut area = crate::textures::layout(self.fill_aspect);
         area.fixed_width(1.);
@@ -50,25 +75,35 @@ pub fn prepare_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception
     Ok(())
 }
 
-fn background(mut host: Pin<&mut StageHost>, time: f64) -> Result<(), cxx::Exception> {
-    let layers = host.as_mut().begin_background()?;
-    let bg = super::backdrop(layers.image, layers.aspect, layers.video);
-    if bg.fill {
-        host.as_mut()
-            .fill_background(&bg.fill_quad(layers.height))?;
+impl Stage {
+    pub fn draw_backdrop(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        choices: &mut Backgrounds,
+        time: f64,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::display::{self, ffi::Layer};
+        use BackgroundLayer::*;
+        let transform = display::configured_background(painter.settings())?;
+        painter.transformed(window, Layer::Model, &transform, |mut window| {
+            self.media.fallback(painter, choices)?;
+            let image = self.media.has_picture();
+            let video = self.media.has_movie();
+            let bg = super::backdrop(image, self.media.picture_aspect(painter), video);
+            let mut aspect = 0.;
+            for layer in bg.layers(image, self.media.has_camera(), video) {
+                match layer {
+                    Fill => painter
+                        .fill_background(window.as_mut(), &bg.fill_quad(painter.screen_height()))?,
+                    Picture => self.media.draw_picture(painter, window.as_mut())?,
+                    Camera => self.media.webcam(painter, window.as_mut())?,
+                    Movie => aspect = self.media.draw_movie(painter, window.as_mut(), time)?,
+                }
+            }
+            self.borders(painter, window, bg.border(aspect))
+        })
     }
-    if layers.image {
-        host.as_mut().draw_background()?;
-    }
-    if layers.camera && host.option("graphic/webcam")? {
-        host.as_mut().draw_camera()?;
-    }
-    let aspect = if layers.video {
-        host.as_mut().draw_video(time)?
-    } else {
-        0.
-    };
-    host.finish_background(bg.border(aspect))
 }
 
 pub fn render_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
@@ -77,7 +112,7 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception>
     }
     let length = host.output().duration();
     let time = host.output().position() - host.video_delay()?;
-    background(host.as_mut(), time)?;
+    host.as_mut().draw_backdrop(time)?;
 
     // Instruments can toggle pause. Lyrics see the value before the
     // instrument pass, but the timer and end-of-song logic see it after.
@@ -225,6 +260,23 @@ impl Stage {
 mod tests {
     use super::*;
     use crate::{animation::WALL, library::empty_chart};
+
+    #[test]
+    fn background_layers_use_the_video_aspect_only_after_the_movie_draw() {
+        use BackgroundLayer::*;
+        let backdrop = crate::sing::backdrop(true, 2.4, true);
+        assert_eq!(
+            backdrop.layers(true, true, true).collect::<Vec<_>>(),
+            [Fill, Picture, Camera, Movie]
+        );
+        assert_eq!(backdrop.border(2.), 0.45);
+        assert_eq!(backdrop.border(0.), 0.5 / 2.35 + 0.2);
+        let empty = crate::sing::backdrop(false, 0., false);
+        assert_eq!(
+            empty.layers(false, true, false).collect::<Vec<_>>(),
+            [Camera]
+        );
+    }
 
     #[test]
     fn widescreen_fill_extends_past_the_letterbox_and_centers_on_screen() {
