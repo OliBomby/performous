@@ -80,7 +80,7 @@ impl Artwork {
                                     .middle(row.x)
                                     .fixed_height(row.height)
                                     .screen_bottom(row.bottom);
-                                target.draw_simple(window)?;
+                                target.draw_simple(painter, window)?;
                                 Ok(())
                             },
                         )?;

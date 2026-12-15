@@ -268,7 +268,7 @@ impl Feedback {
                     .area()
                     .centered(x, y)
                     .stretch(self.width, self.height);
-                art.popup.draw_simple(window)?;
+                art.popup.draw_simple(painter, window)?;
                 Ok(())
             })
         })

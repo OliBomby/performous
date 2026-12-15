@@ -52,25 +52,13 @@ namespace {
 			pango_layout_set_tabs(layout.get(), tabs.get());
 		}
 	};
-
-	struct TextImage final: notegraph::TextImage {
-		Texture texture;
-
-		void paint(Window& window, textures::Layout const& area, rust::Slice<display::LyricColors const> colors) override {
-			texture.dimensions = area;
-			texture.tex = fullTexture;
-			if (colors.empty()) return texture.draw(window);
-			window.updateLyricHighlight(colors[0]);
-			struct ClearHighlight {
-				Window& window;
-				~ClearHighlight() { window.clearLyricHighlight(); }
-			} restore{window};
-			texture.draw(window);
-		}
-	};
 }
 
-std::unique_ptr<notegraph::TextImage> TextRenderer::render(rust::Slice<std::uint8_t const> bytes,
+void TextRenderer::lyric_colors(Window& window, display::LyricColors const& colors) const noexcept {
+	window.updateLyricHighlight(colors);
+}
+
+std::shared_ptr<Texture> TextRenderer::render(rust::Slice<std::uint8_t const> bytes,
 	notegraph::TextTheme const& style, float m, notegraph::TextSize& size, textures::Layout& area) const {
 	Layout native;
 	auto shaped = style.shape(native, bytes, m);
@@ -115,9 +103,9 @@ std::unique_ptr<notegraph::TextImage> TextRenderer::render(rust::Slice<std::uint
 	if (cairo_status(dc.get()) != CAIRO_STATUS_SUCCESS)
 		throw std::runtime_error(cairo_status_to_string(cairo_status(dc.get())));
 	cairo_surface_flush(surface.get());
-	auto image = std::make_unique<TextImage>();
-	image->texture.load(bitmap, true);
-	area = image->texture.dimensions;
+	auto image = std::make_shared<Texture>();
+	image->load(bitmap, true);
+	area = image->dimensions;
 	size = shaped.size;
 	return image;
 }

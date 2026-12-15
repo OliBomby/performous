@@ -1,6 +1,6 @@
 //! Texture reuse across labels, sung phrases and highlight-only updates.
 use super::ffi::{
-    Align, Layout, Line, LyricColors, Painter, TextImage, TextRun, TextSize, TextTheme, VocalLine,
+    Align, Layout, Line, LyricColors, Painter, TextRun, TextSize, TextTheme, Texture, VocalLine,
     Window,
 };
 use crate::textures::{layout, rectangle};
@@ -65,7 +65,7 @@ pub struct Text {
     colors: LyricColors,
     area: Layout,
     run: TextRun,
-    images: Vec<cxx::UniquePtr<TextImage>>,
+    images: Vec<cxx::SharedPtr<Texture>>,
 }
 
 pub fn text(style: TextTheme, factor: f32) -> Box<Text> {
@@ -88,6 +88,26 @@ pub fn text(style: TextTheme, factor: f32) -> Box<Text> {
         run: TextRun::default(),
         images: Vec::new(),
     })
+}
+
+// Draw the active syllable with the replacement colors, then restore
+// the shader even when drawing the texture fails.
+fn paint_part<T, E>(
+    target: &mut T,
+    factor: f32,
+    colors: &LyricColors,
+    set: impl Fn(&mut T, &LyricColors),
+    draw: impl FnOnce(&mut T) -> Result<(), E>,
+) -> Result<(), E> {
+    let highlighted = factor > 1.;
+    if highlighted {
+        set(target, colors);
+    }
+    let result = draw(target);
+    if highlighted {
+        set(target, &crate::display::no_highlight());
+    }
+    result
 }
 
 fn rebuild<T, E>(
@@ -149,9 +169,13 @@ impl Text {
         self.upload(painter, changed)
     }
 
-    pub fn draw_simple(&mut self, window: Pin<&mut Window>) -> Result<(), cxx::Exception> {
-        if let Some(image) = self.images.first_mut() {
-            image.pin_mut().paint(window, &self.area, &[])?;
+    pub fn draw_simple(
+        &self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+    ) -> Result<(), cxx::Exception> {
+        if let Some(image) = self.images.first() {
+            painter.image_at(window, image, &self.area)?;
         }
         Ok(())
     }
@@ -165,7 +189,7 @@ impl Text {
         height: f32,
     ) -> Result<TextSize, String> {
         self.prepare(painter, bytes)?;
-        self.draw(window, area, height)
+        self.draw(painter, window, area, height)
     }
 
     pub fn song_line(
@@ -179,31 +203,31 @@ impl Text {
     ) -> Result<TextSize, String> {
         let changed = self.run.update_lyrics(track, line);
         self.upload(painter, changed)?;
-        self.draw(window, area, height)
+        self.draw(painter, window, area, height)
     }
 
     fn draw(
         &mut self,
+        painter: &Painter,
         mut window: Pin<&mut Window>,
         area: &Layout,
         height: f32,
     ) -> Result<TextSize, String> {
         let size = self.run.place_text(area.left(), self.align.repr, 1366.);
         let y = area.top(height);
-        for (part, image) in self.run.parts.iter().zip(&mut self.images) {
+        for (part, image) in self.run.parts.iter().zip(&self.images) {
             if part.width == 0. || part.height == 0. {
                 continue;
             }
             let bounds = rectangle(part.center, y, part.width, part.height);
-            let colors = if part.factor > 1. {
-                std::slice::from_ref(&self.colors)
-            } else {
-                &[]
-            };
-            image
-                .pin_mut()
-                .paint(window.as_mut(), &bounds, colors)
-                .map_err(|e| e.to_string())?;
+            paint_part(
+                &mut window,
+                part.factor,
+                &self.colors,
+                |window, colors| painter.lyric_colors(window.as_mut(), colors),
+                |window| painter.image_at(window.as_mut(), image, &bounds),
+            )
+            .map_err(|e| e.to_string())?;
         }
         Ok(size)
     }
@@ -228,6 +252,27 @@ mod tests {
             ],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn only_active_syllables_upload_colors_and_failure_clears_the_highlight() {
+        let mut colors = crate::display::no_highlight();
+        colors.new_fill = [0.5; 4];
+        let mut writes = Vec::new();
+        for factor in [0.5, 1., 1.01] {
+            let result = paint_part(
+                &mut writes,
+                factor,
+                &colors,
+                |log, colors| log.push(colors.new_fill[0]),
+                |log| {
+                    log.push(1.);
+                    Err::<(), _>("draw failed")
+                },
+            );
+            assert_eq!(result, Err("draw failed"));
+        }
+        assert_eq!(writes, [1., 1., 0.5, 1., -1.]);
     }
 
     #[test]

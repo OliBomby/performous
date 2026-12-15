@@ -35,11 +35,6 @@ namespace notegraph {
 		virtual void tabs(TabStops const&) = 0;
 	};
 
-	struct TextImage {
-		virtual ~TextImage() = default;
-		virtual void paint(Window&, textures::Layout const&, rust::Slice<display::LyricColors const>) = 0;
-	};
-
 	struct Painter {
 		virtual ~Painter() = default;
 		virtual xml::Decoder const& decoder() const noexcept = 0;
@@ -67,6 +62,7 @@ namespace notegraph {
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual rust::String title_case(rust::Str) const = 0;
 		virtual float screen_height() const noexcept = 0;
-		virtual std::unique_ptr<TextImage> render(rust::Slice<std::uint8_t const>, TextTheme const&, float, TextSize&, textures::Layout&) const = 0;
+		virtual void lyric_colors(Window&, display::LyricColors const&) const noexcept = 0;
+		virtual std::shared_ptr<Texture> render(rust::Slice<std::uint8_t const>, TextTheme const&, float, TextSize&, textures::Layout&) const = 0;
 	};
 }

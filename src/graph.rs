@@ -10,9 +10,9 @@ pub(crate) use skins::{
     playlist_screen_theme, popup_text, result_text, sing_theme, songs_theme,
 };
 pub(crate) type AssetResult<T> = Result<T, Box<dyn std::error::Error>>;
-mod skins;
 mod glyphs;
 mod lyrics;
+mod skins;
 pub use glyphs::{MenuLabels, Text, menu_labels, text};
 mod run;
 mod staff;
@@ -218,7 +218,6 @@ pub mod ffi {
         fn font_map() -> Result<String>;
         fn uses_freetype() -> bool;
         fn switch_to_freetype() -> Result<String>;
-        type TextImage;
         type Painter;
         #[namespace = ""]
         type Texture;
@@ -288,19 +287,14 @@ pub mod ffi {
             factor: f32,
             size: &mut TextSize,
             area: &mut Layout,
-        ) -> Result<UniquePtr<TextImage>>;
+        ) -> Result<SharedPtr<Texture>>;
         // A layout is borrowed from the renderer for a single upload. Pango
         // copies the family, text and stops before returning from each call.
         type TextLayout;
         fn configure(self: Pin<&mut TextLayout>, font: &Font, family: &str) -> Result<()>;
         fn extents(self: Pin<&mut TextLayout>, bytes: &[u8]) -> Result<TextSize>;
         fn tabs(self: Pin<&mut TextLayout>, stops: &TabStops) -> Result<()>;
-        fn paint(
-            self: Pin<&mut TextImage>,
-            window: Pin<&mut Window>,
-            area: &Layout,
-            colors: &[LyricColors],
-        ) -> Result<()>;
+        fn lyric_colors(self: &Painter, window: Pin<&mut Window>, colors: &LyricColors);
     }
 
     struct Counters {
@@ -502,7 +496,6 @@ pub mod ffi {
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
-        fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;
         fn color(name: &str) -> Color;
         type Graph;
         fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;

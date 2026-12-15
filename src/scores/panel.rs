@@ -85,10 +85,10 @@ impl ScorePanel {
             .paint(painter, window.as_mut(), row.bar.fraction, true)?;
         self.text.prepare(painter, row.text.as_bytes())?;
         row.bar.place_score(self.text.area());
-        self.text.draw_simple(window.as_mut())?;
+        self.text.draw_simple(painter, window.as_mut())?;
         self.text.prepare(painter, row.label.as_bytes())?;
         row.bar.place_label(self.text.area());
-        self.text.draw_simple(window)?;
+        self.text.draw_simple(painter, window)?;
         Ok(())
     }
 }

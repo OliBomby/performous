@@ -115,7 +115,7 @@ impl Overlay {
                 let depth = display::translation(0., 0., row.frame.depth);
                 painter.transformed(window.as_mut(), Layer::Model, &depth, |window| {
                     art.popup.area().centered(0., row.frame.y).stretch(0.2, 0.2);
-                    art.popup.draw_simple(window)
+                    art.popup.draw_simple(painter, window)
                 })?;
                 if !row.info.is_empty() {
                     art.detail.dimensions.screen_bottom(-0.02).middle(-0.12);

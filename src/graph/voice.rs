@@ -146,7 +146,7 @@ impl VocalArt {
             layout.place_score(&mut area, score.area());
             painter.tinted(window.as_mut(), color, |mut window| {
                 painter.image_at(window.as_mut(), &self.icon, &area)?;
-                score.draw_simple(window)
+                score.draw_simple(painter, window)
             })?;
             if let Some(key) = rank_text(layout.rank) {
                 let rank = &mut self.labels.ranks[slot];
@@ -154,7 +154,9 @@ impl VocalArt {
                 layout.place_rank(rank.area());
                 let mut tint = color;
                 tint.a = layout.rank_alpha;
-                painter.tinted(window.as_mut(), tint, |window| rank.draw_simple(window))?;
+                painter.tinted(window.as_mut(), tint, |window| {
+                    rank.draw_simple(painter, window)
+                })?;
             }
         }
         Ok(())
