@@ -134,6 +134,15 @@ pub(super) fn launch(
             );
         }
     } else {
+        logging::record(System::LOGGER, Level::Info, b"Loading assets...");
+        {
+            let mut catalog = app.as_mut().catalog()?;
+            crate::settings::open_desktop_catalog(
+                catalog.host.pin_mut(),
+                app.as_mut().setting("game/language")?,
+                catalog.root.as_ref().map(cxx::CxxString::as_bytes),
+            )?;
+        }
         crate::game::run(app.open_game(&options.songlist.bytes))?;
     }
     logging::record(System::LOGGER, Level::Info, b"Exiting normally.");

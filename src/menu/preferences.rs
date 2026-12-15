@@ -88,7 +88,7 @@ fn change(
     {
         Effect::Language => {
             let name = display(&host)?;
-            host.language(&name)?;
+            crate::settings::set_language(host.catalog()?.pin_mut(), &name, true)?;
         }
         Effect::Shaders => {
             record(

@@ -5,7 +5,8 @@ mod control;
 mod item;
 mod labels;
 mod language;
-use language::{current_language, open_catalog, set_language};
+use language::{current_language, open_catalog};
+pub(crate) use language::{open_desktop_catalog, set_language};
 mod live;
 mod pending;
 mod registry;
@@ -186,6 +187,8 @@ mod native {
         fn collators(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
     }
 
+    impl UniquePtr<LocaleHost> {}
+
     extern "C++" {
         include!("streamhost.hh");
         #[namespace = "devices"]
@@ -206,7 +209,7 @@ mod native {
     unsafe extern "C++" {
         type SaveHost;
         fn setting(self: Pin<&mut SaveHost>, name: &str) -> Result<&mut Item>;
-        fn change_language(self: Pin<&mut SaveHost>, name: &str) -> Result<()>;
+        fn catalog(self: Pin<&mut SaveHost>) -> Result<UniquePtr<LocaleHost>>;
         fn audio(self: Pin<&mut SaveHost>) -> AudioAccess<'_>;
     }
 

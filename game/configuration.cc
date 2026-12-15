@@ -42,7 +42,7 @@ void writeConfig(Game& game, bool system) {
 		Game& game;
 		explicit Host(Game& g): game(g) {}
 		settings::Item& setting(rust::Str name) override { return config[name]; }
-		void change_language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
+		std::unique_ptr<settings::LocaleHost> catalog() override { return i18n::catalog(); }
 		settings::AudioAccess audio() noexcept override {
 			return {game.getAudio(), portaudio::apis(), configLabels()};
 		}

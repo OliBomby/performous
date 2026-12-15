@@ -2,6 +2,7 @@
 
 #include "rust/cxx.h"
 #include <array>
+#include <memory>
 #include <cstddef>
 #include <cstdint>
 
@@ -12,7 +13,7 @@ namespace playlist { struct ScreenHost; }
 namespace devices { struct Panel; struct Session; }
 namespace desktop { struct Banners; }
 namespace profiles { struct EntryHost; }
-namespace settings { struct Item; struct Labels; }
+namespace settings { struct Item; struct Labels; struct LocaleHost; }
 
 namespace menus {
 	struct PracticeAccess;
@@ -42,7 +43,7 @@ namespace menus {
 		virtual ~Preferences() = default;
 		virtual settings::Item& item(rust::Str binding) = 0;
 		virtual settings::Labels const& labels() const noexcept = 0;
-		virtual void language(rust::Str name) = 0;
+		virtual std::unique_ptr<settings::LocaleHost> catalog() = 0;
 		virtual void reset_shaders() = 0;
 		virtual void save_config(bool system) = 0;
 		virtual void flash(rust::Str key) = 0;

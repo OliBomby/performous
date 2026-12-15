@@ -29,8 +29,6 @@ std::string formatPath(const fs::path& target) {
 	return assets::path(label).string();
 }
 
-fs::path PathCache::getLocaleDir() { return assets::path(assets::locations().locale); }
-
 fs::path findFile(fs::path const& filename) {
 	if (filename.empty()) throw std::logic_error("findFile expects a filename.");
 	if (filename.is_absolute()) throw std::logic_error("findFile expects a filename without path.");

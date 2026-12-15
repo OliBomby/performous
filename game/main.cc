@@ -47,7 +47,6 @@ class DesktopHost final: public desktop::FrameHost {
 	// The Rust launcher owns one of these for the session. Declaration
 	// order keeps all resources used by screen destructors alive.
 	Window window;
-	TranslationEngine localization;
 	rust::Box<textures::DisplayLoader> loader = textures::display_loader();
 	rust::Box<assets::Backgrounds> backgrounds = assets::installation().backgrounds();
 	rust::Box<highscores::Store> database = highscores::open_history(chartLocale(), profiles::resources(), UnicodeUtil::codecs());
@@ -55,10 +54,6 @@ class DesktopHost final: public desktop::FrameHost {
 	Game gm;
 	std::optional<WebServer> server;
 
-	static TranslationEngine startLocale() {
-		SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
-		return TranslationEngine{};
-	}
 	Window& startWindow() {
 		loadFonts();
 		window.start();
@@ -67,7 +62,7 @@ class DesktopHost final: public desktop::FrameHost {
 
 public:
 	explicit DesktopHost(std::string const& songlist):
-	  localization(startLocale()), songs(*database, songlist), gm(startWindow()) {}
+	  songs(*database, songlist), gm(startWindow()) {}
 
 	void loading(rust::Str key, float progress) noexcept override {
 		gm.loading(_(std::string(key)), progress);
@@ -238,6 +233,11 @@ public:
 
 	void configure() noexcept override {
 		config.live->load(UnicodeUtil::codecs());
+	}
+
+	cli::CatalogSetup catalog() override {
+		auto const* root = std::getenv("PERFORMOUS_ROOT");
+		return {i18n::catalog(), root ? std::make_unique<std::string>(root) : nullptr};
 	}
 
 	cli::AudioProbe audio_probe() noexcept override {

@@ -50,6 +50,8 @@ pub mod ffi {
         type Registry = crate::settings::Registry;
         #[namespace = "settings"]
         type Labels = crate::settings::ffi::Labels;
+        #[namespace = "settings"]
+        type LocaleHost = crate::settings::ffi::LocaleHost;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type JoyEvent = crate::input::ffi::JoyEvent;
@@ -78,6 +80,12 @@ pub mod ffi {
         labels: &'a Labels,
         config: &'a Registry,
     }
+    struct CatalogSetup {
+        host: UniquePtr<LocaleHost>,
+        // Preserve the CRT byte encoding and distinguish an unset root
+        // from an explicitly empty root, which also adds /lang.
+        root: UniquePtr<CxxString>,
+    }
     struct Features {
         midi: bool,
         webcam: bool,
@@ -98,6 +106,7 @@ pub mod ffi {
         fn finish_platform(self: Pin<&mut Application>);
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
+        fn catalog(self: Pin<&mut Application>) -> Result<CatalogSetup>;
         // Only the backend item is mutable during discovery. The other
         // settings supply routes and levels, never another backend handle.
         fn audio_probe(self: Pin<&mut Application>) -> AudioProbe<'_>;

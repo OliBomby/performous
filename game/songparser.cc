@@ -22,7 +22,7 @@ namespace {
 		}
 
 		rust::String together() const override { return _("Together"); }
-		rust::String language() const override { return TranslationEngine::getIcuLocale()->getLanguage(); }
+		rust::String language() const override { return i18n::locale()->getLanguage(); }
 	};
 }
 

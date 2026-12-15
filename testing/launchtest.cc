@@ -149,6 +149,21 @@ namespace {
 	};
 
 
+	struct Catalog final: settings::LocaleHost {
+		unsigned warmed = 0;
+		std::vector<std::string> log;
+		void add_path(rust::Slice<std::uint8_t const> bytes) override { log.emplace_back(bytes.begin(), bytes.end()); }
+		void start_catalog() override { log.emplace_back("start"); }
+		void preload(rust::Str key) override { EXPECT_NE(std::string(key), "None"); ++warmed; }
+		rust::String system_locale() const override { return "nl_NL.UTF-8"; }
+		void configure(rust::Str key) override {
+			log.emplace_back("catalog " + std::string(key));
+			if (key == "nl_NL.UTF-8") throw std::runtime_error("missing locale");
+		}
+		void fallback(rust::Str key) override { log.emplace_back("fallback " + std::string(key)); }
+		void collators(rust::Str key) override { log.emplace_back("sort " + std::string(key)); }
+	};
+
 	class TestApplication final : public cli::Application {
 		using Bytes = rust::Slice<std::uint8_t const>;
 	public:
@@ -177,6 +192,9 @@ namespace {
 		cli::Features features() const noexcept override { return {true, false, false}; }
 		void configure() noexcept override {
 			calls.emplace_back("read");
+			auto& language = *config->setting("game/language");
+			language = settings::blank_item("uint");
+			language.name = "game/language";
 			for (auto key: {"paths/songs", "audio/devices"}) {
 				auto& item = *config->setting(key);
 				item = settings::blank_item("string_list");
@@ -228,6 +246,10 @@ namespace {
 			calls.emplace_back("test");
 			return std::make_unique<TestWindow>(calls);
 		}
+		cli::CatalogSetup catalog() override {
+			calls.emplace_back("catalog");
+			return {std::make_unique<Catalog>(), nullptr};
+		}
 		std::unique_ptr<desktop::FrameHost> open_game(Bytes path) noexcept override {
 			calls.emplace_back("game " + std::string(path.begin(), path.end()));
 			auto host = std::make_unique<TestDesktop>(calls);
@@ -268,7 +290,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("a", "b"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "game out",
+	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "catalog", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
@@ -872,7 +894,7 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 		}
 		rust::String item_count(std::size_t) const override { return {}; }
 		settings::BackendName backend(std::int32_t) const override { return {}; }
-		void language(rust::Str) override { calls += "language "; }
+		std::unique_ptr<settings::LocaleHost> catalog() override { calls += "language "; return std::make_unique<Catalog>(); }
 		void reset_shaders() override {
 			EXPECT_TRUE(live.value.current.flag);
 			calls += "shaders ";
@@ -923,20 +945,7 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 }
 
 TEST(Launch, LocaleCatalogFallsBackWithoutReplacingTheSelectedCollation) {
-	struct Catalog final: settings::LocaleHost {
-		unsigned warmed = 0;
-		std::vector<std::string> log;
-		void add_path(rust::Slice<std::uint8_t const> bytes) override { log.emplace_back(bytes.begin(), bytes.end()); }
-		void start_catalog() override { log.emplace_back("start"); }
-		void preload(rust::Str key) override { EXPECT_NE(std::string(key), "None"); ++warmed; }
-		rust::String system_locale() const override { return "nl_NL.UTF-8"; }
-		void configure(rust::Str key) override {
-			log.emplace_back("catalog " + std::string(key));
-			if (key == "nl_NL.UTF-8") throw std::runtime_error("missing locale");
-		}
-		void fallback(rust::Str key) override { log.emplace_back("fallback " + std::string(key)); }
-		void collators(rust::Str key) override { log.emplace_back("sort " + std::string(key)); }
-	} catalog;
+	Catalog catalog;
 	auto language = settings::blank_item("uint");
 	language.name = "game/language";
 	settings::open_catalog(catalog, language, false, {}, {});

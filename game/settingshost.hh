@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rust/cxx.h"
+#include <memory>
 
 namespace devices { struct Session; struct Discovery; }
 
@@ -27,7 +28,7 @@ namespace settings {
 	struct SaveHost {
 		virtual ~SaveHost() = default;
 		virtual Item& setting(rust::Str name) = 0;
-		virtual void change_language(rust::Str name) = 0;
+		virtual std::unique_ptr<LocaleHost> catalog() = 0;
 		virtual AudioAccess audio() noexcept = 0;
 	};
 }

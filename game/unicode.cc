@@ -68,9 +68,9 @@ namespace {
 		void mapped(Bytes bytes, Decoder const& decoder, Mapping mapping, std::string& out) const override {
 			auto text = unicode(bytes, decoder);
 			switch (mapping) {
-				case Mapping::Lower: text.toLower(*TranslationEngine::getIcuLocale()); break;
-				case Mapping::Upper: text.toUpper(*TranslationEngine::getIcuLocale()); break;
-				case Mapping::Title: text.toTitle(nullptr, *TranslationEngine::getIcuLocale(), 0); break;
+				case Mapping::Lower: text.toLower(*i18n::locale()); break;
+				case Mapping::Upper: text.toUpper(*i18n::locale()); break;
+				case Mapping::Title: text.toTitle(nullptr, *i18n::locale(), 0); break;
 				case Mapping::Keep: break;
 			}
 			text.toUTF8String(out);

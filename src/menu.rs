@@ -40,6 +40,8 @@ pub mod ffi {
         #[namespace = "settings"]
         type Labels = crate::settings::ffi::Labels;
         #[namespace = "settings"]
+        type LocaleHost = crate::settings::ffi::LocaleHost;
+        #[namespace = "settings"]
         type Registry = crate::settings::Registry;
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
@@ -111,7 +113,7 @@ pub mod ffi {
         type Preferences;
         fn item(self: Pin<&mut Preferences>, binding: &str) -> Result<&mut Item>;
         fn labels(self: &Preferences) -> &Labels;
-        fn language(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
+        fn catalog(self: Pin<&mut Preferences>) -> Result<UniquePtr<LocaleHost>>;
         fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
         fn save_config(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
         fn flash(self: Pin<&mut Preferences>, key: &str) -> Result<()>;

@@ -202,7 +202,7 @@ impl Registry {
                 }
                 Effect::Language => {
                     let chosen = current.enum_name().to_owned();
-                    host.as_mut().change_language(&chosen)?;
+                    super::set_language(host.as_mut().catalog()?.pin_mut(), &chosen, true)?;
                 }
                 _ => {}
             }

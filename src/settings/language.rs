@@ -121,6 +121,23 @@ fn catalog_paths<E>(
     Ok(())
 }
 
+pub(crate) fn open_desktop_catalog(
+    host: Pin<&mut LocaleHost>,
+    setting: &mut Item,
+    root: Option<&[u8]>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let locale = &crate::assets::locations().locale.bytes;
+    #[cfg(windows)]
+    let locale = crate::logging::ffi::narrow_path(locale)?;
+    open_catalog(
+        host,
+        setting,
+        root.is_some(),
+        root.unwrap_or_default(),
+        locale.as_slice(),
+    )
+}
+
 pub(super) fn open_catalog(
     mut host: Pin<&mut LocaleHost>,
     setting: &mut Item,
@@ -160,7 +177,7 @@ pub(super) fn open_catalog(
     Ok(())
 }
 
-pub(super) fn set_language(
+pub(crate) fn set_language(
     mut host: Pin<&mut LocaleHost>,
     value: &str,
     from_settings: bool,

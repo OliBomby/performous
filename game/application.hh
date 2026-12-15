@@ -13,6 +13,7 @@ namespace cli {
 	std::unique_ptr<Application> start_desktop(Build&) noexcept;
 	struct AudioInit;
 	struct AudioProbe;
+	struct CatalogSetup;
 	struct Features;
 	struct TestEvent;
 
@@ -34,6 +35,7 @@ namespace cli {
 		virtual void finish_platform() noexcept = 0;
 		virtual Features features() const noexcept = 0;
 		virtual void configure() noexcept = 0;
+		virtual CatalogSetup catalog() = 0;
 		virtual AudioProbe audio_probe() noexcept = 0;
 		virtual settings::Item& setting(rust::Str name) = 0;
 		virtual std::unique_ptr<TestWindow> joystick_test() = 0;

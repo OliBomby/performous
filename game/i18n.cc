@@ -1,18 +1,15 @@
 #include "i18n.hh"
 
-#include "assets.hh"
 #include "config.hh"
 #include "configuration.hh"
 #include "unicode.hh"
 
 #include <boost/locale/generator.hpp>
 #include <boost/locale/util.hpp>
-#include <cstdlib>
 #include <stdexcept>
 
-std::shared_ptr<icu::Locale const> TranslationEngine::m_icuLocale = std::make_shared<icu::Locale>(icu::Locale::getEnglish());
-
 namespace {
+	std::shared_ptr<icu::Locale const> active = std::make_shared<icu::Locale>(icu::Locale::getEnglish());
 	boost::locale::generator generator;
 
 	void check(icu::ErrorCode& error, std::string const& operation) {
@@ -31,8 +28,6 @@ namespace {
 	}
 
 	struct Catalog final: settings::LocaleHost {
-		explicit Catalog(std::shared_ptr<icu::Locale const>& current): active(current) {}
-		std::shared_ptr<icu::Locale const>& active;
 		icu::Locale search;
 		icu::Locale sort;
 
@@ -79,14 +74,10 @@ namespace {
 	};
 }
 
-TranslationEngine::TranslationEngine() {
-	Catalog catalog(m_icuLocale);
-	auto const* root = std::getenv("PERFORMOUS_ROOT");
-	settings::open_catalog(catalog, config["game/language"], root != nullptr,
-		assets::bytes(root ? root : ""), assets::bytes(PathCache::getLocaleDir().string()));
+std::unique_ptr<settings::LocaleHost> i18n::catalog() {
+	return std::make_unique<Catalog>();
 }
 
-void TranslationEngine::setLanguage(std::string const& language, bool fromSettings) {
-	Catalog catalog(m_icuLocale);
-	settings::set_language(catalog, language, fromSettings);
+std::shared_ptr<icu::Locale const> i18n::locale() {
+	return std::atomic_load(&active);
 }

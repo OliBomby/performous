@@ -85,7 +85,7 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	menus::Preferences& options() noexcept override { return *this; }
 	settings::Item& item(rust::Str binding) override { return config[binding]; }
 	settings::Labels const& labels() const noexcept override { return configLabels(); }
-	void language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
+	std::unique_ptr<settings::LocaleHost> catalog() override { return i18n::catalog(); }
 	void reset_shaders() override { game.getWindow().resetShaders(); }
 	void save_config(bool system) override { writeConfig(game, system); }
 	void flash(rust::Str key) override { game.banners().notice(assets::bytes(_(std::string(key)))); }
