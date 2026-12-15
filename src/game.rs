@@ -8,6 +8,9 @@ mod session;
 mod views;
 use views::View;
 mod events;
+#[cfg(feature = "desktop-sdl")]
+pub(crate) use events::Source;
+pub(crate) use events::{EventSource, queued_input};
 mod frames;
 pub(crate) use frames::run;
 
@@ -44,6 +47,12 @@ pub mod ffi {
         Forward,
         Fullscreen,
         Handled,
+    }
+    struct InputBatch<'a> {
+        events: &'a mut EventSource,
+        controls: &'a mut ControllerState,
+        settings: &'a Registry,
+        desktop: &'a Desktop,
     }
     #[derive(Debug, Default)]
     struct PlatformInput {
@@ -125,14 +134,8 @@ pub mod ffi {
         fn sync_gpu(self: Pin<&mut FrameHost>);
         fn swap(self: Pin<&mut FrameHost>);
         fn flash(self: Pin<&mut FrameHost>, text: &str) -> Result<()>;
-        fn controller_state(self: Pin<&mut FrameHost>) -> &mut ControllerState;
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
-        fn poll_input(
-            self: Pin<&mut FrameHost>,
-            time: i64,
-            keys_only: bool,
-        ) -> Result<PlatformInput>;
-        fn settings(self: &FrameHost) -> &Registry;
+        fn input_batch(self: Pin<&mut FrameHost>) -> InputBatch<'_>;
         fn flash_setting(self: Pin<&mut FrameHost>, key: &str) -> Result<()>;
         fn close_dialog(self: Pin<&mut FrameHost>);
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
@@ -174,6 +177,9 @@ pub mod ffi {
 
         #[derive(ExternType)]
         type Desktop;
+        #[derive(ExternType)]
+        type EventSource;
+        fn queued_input(events: Vec<PlatformInput>) -> Box<EventSource>;
         fn desktop() -> Box<Desktop>;
         fn close_screen(self: &Desktop) -> Result<()>;
         fn reload_screen(self: &Desktop) -> Result<()>;
@@ -183,14 +189,6 @@ pub mod ffi {
         fn activate(self: &Desktop, name: &str) -> Result<()>;
         fn finish(self: &Desktop);
         fn has_stage(self: &Desktop) -> Result<bool>;
-        fn classify(
-            self: &Desktop,
-            kind: u32,
-            code: u32,
-            modifiers: u16,
-            shortcut: u16,
-            event: &mut ScreenInput,
-        );
     }
 }
 use ffi::*;
@@ -318,17 +316,6 @@ impl Desktop {
     }
     pub fn finished(&self) -> bool {
         self.finished.get()
-    }
-
-    fn classify(
-        &self,
-        kind: u32,
-        code: u32,
-        modifiers: u16,
-        shortcut: u16,
-        event: &mut ScreenInput<'_>,
-    ) {
-        *event = self.screen_input(kind, code, modifiers, shortcut, event.text);
     }
 
     /// Controllers see every event first. Screens still receive releases,

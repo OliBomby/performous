@@ -1,4 +1,3 @@
-#include "assets.hh"
 #include "song.hh"
 #include "unicode.hh"
 
@@ -9,11 +8,6 @@
 namespace {
 	struct FolderVisitor final : library::Visitor {
 		std::unique_ptr<icu::Collator> collator;
-
-		bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const override {
-			// Preserve the platform-specific file clock used in existing caches.
-			return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;
-		}
 
 		library::ChartText const& chart_text() const noexcept override { return chartLocale(); }
 

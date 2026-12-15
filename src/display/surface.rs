@@ -64,6 +64,14 @@ fn with_attributes<T>(
     result
 }
 
+#[cfg(any(feature = "desktop-sdl", test))]
+fn logical_pixels(hint: &str) -> Result<bool, String> {
+    // Window sizing, viewports and screenshots all use std::stoi(hint) == 1.
+    crate::number::integer(hint.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']))
+        .map(|value| value == 1)
+        .map_err(|_| "stoi".to_owned())
+}
+
 fn dimensions((w, h): (i32, i32), (nw, nh): (i32, i32), canvas: Extent) -> String {
     let extra = if w != nw {
         format!(" (HiDPI {nw}x{nh})")
@@ -145,7 +153,6 @@ impl crate::sdl::System {
             .map_err(|e| format!("SDL_GL_CreateContext failed with error: {e}"))?;
         self.context = Some(context);
         self.window = Some(window);
-        self.logical_pixels = surface.logical_pixels();
         if surface.gl_version() < setup.version {
             return Err("Performous needs at least OpenGL 3.3+ Core profile to run.".into());
         }
@@ -170,9 +177,10 @@ impl crate::sdl::System {
             },
             |id, value| surface.get_attribute(id, value),
         )?;
+        self.logical_pixels = logical_pixels(hint::get(DPI_HINT).as_deref().unwrap_or("0"))?;
         let window = self.window.as_mut().ok_or("SDL window unavailable")?;
         let _ = window.set_minimum_size(setup.min_width as u32, setup.min_height as u32);
-        (self.state.x, self.state.y) = window.position();
+        (self.events.window.x, self.events.window.y) = window.position();
 
         // These are driver strings. Preserve their bytes in the log.
         let mut info = Vec::new();
@@ -194,7 +202,7 @@ impl crate::sdl::System {
         surface: std::pin::Pin<&mut Surface>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let fullscreen = surface.settings().read("graphic/fullscreen", Item::flag)?;
-        let plan = self.state.resize(fullscreen);
+        let plan = self.events.window.resize(fullscreen);
         if !plan.update && !plan.toggle && !plan.restore {
             return Ok(());
         }
@@ -219,8 +227,8 @@ impl crate::sdl::System {
         }
         if plan.restore {
             let mut win = surface.window_settings()?;
-            win.x = self.state.x;
-            win.y = self.state.y;
+            win.x = self.events.window.x;
+            win.y = self.events.window.y;
             log(
                 Level::Debug,
                 format!(
@@ -251,7 +259,7 @@ impl crate::sdl::System {
                 .setting("graphic/window_height")
                 .edit()
                 .set_integer(height)?;
-            (self.state.x, self.state.y) = window.position();
+            (self.events.window.x, self.events.window.y) = window.position();
         }
         let (nw, nh) = self.native_size();
         let canvas = drawable(nw, nh);
@@ -299,6 +307,19 @@ mod tests {
                 .chain(ids.into_iter().rev())
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn dpi_hint_uses_the_integer_prefix_instead_of_boolean_truthiness() {
+        for hint in ["1", "01", "  +1px", "1.5", "\x0b1"] {
+            assert_eq!(logical_pixels(hint), Ok(true), "{hint}");
+        }
+        for hint in ["0", "-1", "2", "10"] {
+            assert_eq!(logical_pixels(hint), Ok(false), "{hint}");
+        }
+        for hint in ["", "false", "2147483648"] {
+            assert!(logical_pixels(hint).is_err(), "{hint}");
+        }
     }
 
     #[test]

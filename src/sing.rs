@@ -81,6 +81,8 @@ pub mod ffi {
         include!("performous-core/src/playlist.rs.h");
         #[namespace = "playlist"]
         type Queue = crate::playlist::Queue;
+        #[namespace = "playlist"]
+        type NowPlaying = crate::playlist::NowPlaying;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -199,13 +201,12 @@ pub mod ffi {
         fn mix_inputs(self: Pin<&mut StageHost>) -> MixInputs<'_>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
-        fn play_instruments(self: Pin<&mut StageHost>, stage: &mut Stage, time: f64) -> Result<()>;
-        fn add_instrument(self: Pin<&mut StageHost>, stage: &mut Stage, claim: Claim)
-        -> Result<()>;
+        fn painter(self: &StageHost) -> Result<&Painter>;
+        fn band_canvas(self: Pin<&mut StageHost>) -> Result<BandCanvas<'_>>;
         fn empty_results(self: &StageHost, stage: &Stage) -> Result<bool>;
         fn mark_broken(self: Pin<&mut StageHost>, broken: bool) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
-        fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
+        fn playing(self: Pin<&mut StageHost>) -> &mut NowPlaying;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
     }
 
@@ -434,11 +435,13 @@ pub mod ffi {
     }
 
     extern "C++" {
-        include!("performous-core/src/instrument.rs.h");
-        #[namespace = "instrument"]
-        type Primitives = crate::instrument::ffi::Primitives;
         #[namespace = "desktop"]
         type Desktop = crate::game::Desktop;
+    }
+
+    struct BandCanvas<'a> {
+        window: Pin<&'a mut Window>,
+        frame: BandFrame<'a>,
     }
 
     struct BandFrame<'a> {
@@ -479,25 +482,13 @@ pub mod ffi {
             event: &Action,
             timeout: u32,
         ) -> Result<()>;
-        #[derive(ExternType)]
-        type Band;
-        fn instruments(self: &mut Stage) -> &mut Band;
-        fn add(
-            self: &mut Band,
+        fn add_player(
+            self: &mut Stage,
             painter: &Painter,
             output: &Output,
             chart: &Chart,
             device: Claim,
         ) -> Result<()>;
-        fn draw_band(
-            self: &mut Stage,
-            window: Pin<&mut Window>,
-            gpu: Pin<&mut Primitives>,
-            frame: BandFrame,
-            time: f64,
-        ) -> Result<()>;
-        fn size(self: &Band) -> usize;
-        fn empty(self: &Band) -> bool;
         fn prepare_stage(stage: &mut Stage, host: Pin<&mut StageHost>) -> Result<()>;
         fn render_stage(stage: &mut Stage, host: Pin<&mut StageHost>) -> Result<()>;
         fn stage_event(stage: &mut Stage, host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
@@ -539,10 +530,6 @@ pub fn stage() -> Box<Stage> {
 }
 
 impl Stage {
-    pub fn instruments(&mut self) -> &mut Band {
-        &mut self.instruments
-    }
-
     pub fn singers(&mut self) -> &mut VocalViews {
         &mut self.singers
     }

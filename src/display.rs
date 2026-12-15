@@ -84,7 +84,6 @@ pub mod ffi {
         fn composite(self: Pin<&mut RenderTarget>, params: &StereoParams) -> Result<()>;
         fn draw_eye(self: Pin<&mut RenderTarget>, eye: &Eye) -> Result<()>;
         type Surface;
-        fn logical_pixels(self: &Surface) -> bool;
         fn set_attribute(self: &Surface, id: u32, value: i32) -> bool;
         fn get_attribute(self: &Surface, id: u32, value: &mut i32) -> bool;
         fn settings(self: &Surface) -> &Registry;

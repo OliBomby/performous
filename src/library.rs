@@ -50,7 +50,7 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songloader.hh");
         type ChartText;
-        fn folder_time(self: &ChartText, folder: &[u8]) -> Result<i64>;
+        fn write_time(self: &ChartText, path: &[u8]) -> Result<i64>;
         #[namespace = "catalog"]
         type Text = crate::catalog::ffi::Text;
         fn locale(self: &ChartText) -> &Text;
@@ -62,7 +62,6 @@ pub mod ffi {
         fn make_visitor() -> Result<UniquePtr<Visitor>>;
         fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
         fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
-        fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
         fn chart_text(self: &Visitor) -> &ChartText;
     }
 

@@ -2,7 +2,9 @@
 
 #include "rust/cxx.h"
 
-namespace input { struct Router; struct Claim; }
+namespace input { struct Router; }
+namespace playlist { struct NowPlaying; }
+namespace notegraph { struct Painter; }
 namespace settings { struct Item; struct Registry; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
@@ -12,6 +14,7 @@ namespace devices { struct Session; }
 namespace highscores { struct Board; struct Store; }
 
 namespace sing {
+	struct BandCanvas;
 	struct StagePass;
 	struct StageUpdate;
 	struct VocalScoring;
@@ -39,12 +42,12 @@ namespace sing {
 		virtual MixInputs mix_inputs() noexcept = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
-		virtual void play_instruments(Stage&, double) = 0;
-		virtual void add_instrument(Stage&, input::Claim) = 0;
+		virtual notegraph::Painter const& painter() const = 0;
+		virtual BandCanvas band_canvas() = 0;
 		virtual bool empty_results(Stage const&) const = 0;
 		virtual void mark_broken(bool) = 0;
 		virtual bool post_scores() = 0;
-		virtual void player_song() = 0;
+		virtual playlist::NowPlaying& playing() noexcept = 0;
 		virtual void flash(rust::Str) = 0;
 	};
 }

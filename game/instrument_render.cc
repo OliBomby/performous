@@ -1,13 +1,7 @@
 #include "instruments.hh"
 
-#include "song.hh"
-#include "config.hh"
-#include "game.hh"
 #include "graphic/glutil.hh"
-#include "graphic/text_renderer.hh"
-#include "i18n.hh"
 #include "opengl_text.hh"
-#include "performous-core/src/sing.rs.h"
 #include "texture.hh"
 
 #include <optional>
@@ -67,7 +61,6 @@ namespace {
 
 }
 
-void drawInstruments(Game& game, sing::Stage& stage, playback::Output const& output, library::Chart const& chart, double time) {
-	Batch batch;
-	stage.draw_band(game.getWindow(), batch, {TextRenderer{}, output, chart, chartLocale(), game.runtime(), game.banners(), VERSION}, time);
+std::unique_ptr<instrument::Primitives> instrument::primitives() {
+	return std::make_unique<Batch>();
 }

@@ -35,8 +35,9 @@ mod native {
         type Vertex = crate::textures::ffi::Vertex;
         include!("instruments.hh");
         // SAFETY: draw calls consume the slices synchronously. A binding
-        // stores GL state only and the stack adapter restores it on error.
+        // stores GL state only. Dropping the batch unwinds outstanding guards.
         type Primitives;
+        fn primitives() -> Result<UniquePtr<Primitives>>;
         fn check_draw(self: Pin<&mut Primitives>, drawing: bool) -> Result<()>;
         fn bind(
             self: Pin<&mut Primitives>,
@@ -55,6 +56,7 @@ mod native {
 /// Player state and drawing parameters shared across the instrument views.
 pub mod ffi {
     pub use super::Artwork;
+    pub(crate) use super::native::primitives;
     pub use super::native::{Primitives, Texture, Vertex, Window};
     pub use crate::{
         graph::ffi::Painter,

@@ -95,7 +95,7 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +				auto kind = p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK;
 +				auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
 +					p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
-+				stage.instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
++				stage.add_player(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
 +			}
 +		}
  		request.apply({stage, TextRenderer{}, *song(), m_audio,

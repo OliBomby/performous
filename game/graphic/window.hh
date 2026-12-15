@@ -23,7 +23,7 @@ class Window {
 	void blank();
 	/// swaps buffers
 	void swap();
-	desktop::PlatformInput pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly);
+	desktop::EventSource& events() noexcept { return m_system->events(); }
 	cli::TestEvent pollTest() { return m_system->poll_test(); }
 	/// Resize window (contents) / toggle full screen according to config.
 	void resize();

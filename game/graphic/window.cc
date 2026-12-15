@@ -13,7 +13,6 @@
 #include <optional>
 
 #include <SDL.h>
-#include <SDL_hints.h>
 #include <SDL_video.h>
 
 namespace {
@@ -38,9 +37,6 @@ Window::Window(): m_system(desktop_sdl::initialize(shaderDriver())) {}
 struct Window::Backend final: display::Surface {
 	Window& owner;
 	explicit Backend(Window& window): owner(window) {}
-	bool logical_pixels() const noexcept override {
-		return SDL_GetHintBoolean("SDL_HINT_VIDEO_HIGHDPI_DISABLED", SDL_FALSE) != SDL_FALSE;
-	}
 	bool set_attribute(std::uint32_t id, int value) const noexcept override {
 		return SDL_GL_SetAttribute(static_cast<SDL_GLattr>(id), value) == 0;
 	}
@@ -224,11 +220,6 @@ void Window::applyView(display::Viewports const& views, bool split, GLuint progr
 
 void Window::swap() {
 	m_system->swap();
-}
-
-desktop::PlatformInput Window::pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly) {
-	Backend backend(*this);
-	return m_system->poll_input(backend, controllers, time, keysOnly);
 }
 
 void Window::resize() {

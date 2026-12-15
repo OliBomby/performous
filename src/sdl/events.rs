@@ -3,7 +3,7 @@
 use super::System;
 use crate::{
     cli::ffi::{TestEvent, TestKind},
-    display::ffi::{Surface, WindowAction},
+    display::ffi::{WindowAction, WindowState},
     game::ffi::PlatformInput,
     input::{
         ControllerState,
@@ -77,78 +77,74 @@ fn translate(event: Event, time: i64) -> PlatformInput {
     input
 }
 
+fn window_event(
+    state: &mut WindowState,
+    settings: &crate::settings::Registry,
+    event: WindowEvent,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use WindowEvent as W;
+    let id = match event {
+        W::Shown => 1,
+        W::Moved(..) => 4,
+        W::Resized(..) => 5,
+        W::SizeChanged(..) => 6,
+        W::Maximized => 8,
+        W::Restored => 9,
+        _ => return Ok(()),
+    };
+    match state.event(id, cfg!(target_os = "macos")) {
+        WindowAction::SavePosition => {
+            if let W::Moved(x, y) = event {
+                settings
+                    .setting("graphic/window_pos_x")
+                    .edit()
+                    .set_integer(x)?;
+                settings
+                    .setting("graphic/window_pos_y")
+                    .edit()
+                    .set_integer(y)?;
+            }
+        }
+        WindowAction::Maximize => settings
+            .setting("graphic/fullscreen")
+            .edit()
+            .set_flag(true)?,
+        WindowAction::Restore => settings
+            .setting("graphic/fullscreen")
+            .edit()
+            .set_flag(false)?,
+        _ => (),
+    }
+    Ok(())
+}
+
+pub(crate) fn poll_input(
+    pump: &mut sdl2::EventPump,
+    state: &mut WindowState,
+    settings: &crate::settings::Registry,
+    controls: &mut ControllerState,
+    time: i64,
+    keys_only: bool,
+) -> Result<PlatformInput, String> {
+    while let Some(event) = pump.poll_event() {
+        if let Some(joy) = joystick(&event) {
+            controls.joystick(joy, time)?;
+        } else if let Event::Window { win_event, .. } = event {
+            window_event(state, settings, win_event).map_err(|e| e.to_string())?;
+        }
+        if !keys_only
+            || matches!(
+                event,
+                Event::Quit { .. } | Event::KeyDown { .. } | Event::KeyUp { .. }
+            )
+        {
+            return Ok(translate(event, time));
+        }
+    }
+    Ok(PlatformInput::default())
+}
+
 impl System {
-    fn window_event(
-        &mut self,
-        surface: std::pin::Pin<&mut Surface>,
-        event: WindowEvent,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        use WindowEvent as W;
-        let id = match event {
-            W::Shown => 1,
-            W::Moved(..) => 4,
-            W::Resized(..) => 5,
-            W::SizeChanged(..) => 6,
-            W::Maximized => 8,
-            W::Restored => 9,
-            _ => return Ok(()),
-        };
-        match self.state.event(id, cfg!(target_os = "macos")) {
-            WindowAction::SavePosition => {
-                if let W::Moved(x, y) = event {
-                    surface
-                        .settings()
-                        .setting("graphic/window_pos_x")
-                        .edit()
-                        .set_integer(x)?;
-                    surface
-                        .settings()
-                        .setting("graphic/window_pos_y")
-                        .edit()
-                        .set_integer(y)?;
-                }
-            }
-            WindowAction::Maximize => surface
-                .settings()
-                .setting("graphic/fullscreen")
-                .edit()
-                .set_flag(true)?,
-            WindowAction::Restore => surface
-                .settings()
-                .setting("graphic/fullscreen")
-                .edit()
-                .set_flag(false)?,
-            _ => (),
-        }
-        Ok(())
-    }
-
-    pub fn poll_input(
-        &mut self,
-        mut surface: std::pin::Pin<&mut Surface>,
-        controls: &mut ControllerState,
-        time: i64,
-        keys_only: bool,
-    ) -> Result<PlatformInput, String> {
-        while let Some(event) = self.pump.poll_event() {
-            if let Some(joy) = joystick(&event) {
-                controls.joystick(joy, time)?;
-            } else if let Event::Window { win_event, .. } = event {
-                self.window_event(surface.as_mut(), win_event)
-                    .map_err(|e| e.to_string())?;
-            }
-            if !keys_only
-                || matches!(
-                    event,
-                    Event::Quit { .. } | Event::KeyDown { .. } | Event::KeyUp { .. }
-                )
-            {
-                return Ok(translate(event, time));
-            }
-        }
-        Ok(PlatformInput::default())
-    }
-
     pub fn poll_test(&mut self) -> TestEvent {
         let mut result = TestEvent {
             kind: TestKind::Idle,
@@ -162,7 +158,10 @@ impl System {
                 value: 0,
             },
         };
-        match self.pump.poll_event() {
+        let crate::game::Source::Live(pump) = &mut self.events.source else {
+            return result;
+        };
+        match pump.poll_event() {
             None => (),
             Some(Event::Quit { .. }) => result.kind = TestKind::Close,
             Some(Event::KeyDown {

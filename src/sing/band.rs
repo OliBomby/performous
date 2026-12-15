@@ -1,16 +1,20 @@
 //! Players stay in join order, including equal scores and shared stems.
 use super::{
     Stage,
-    ffi::{BandAction, BandFrame, Chart, Claim, Output, Painter, Primitives, StageHost, Window},
+    ffi::{BandAction, BandCanvas, Chart, Claim, Output, Painter, StageHost, Window},
     lane,
 };
-use crate::instrument::Player;
+use crate::instrument::{
+    Player,
+    ffi::{Primitives, primitives},
+};
 use std::pin::Pin;
 type DrawResult = Result<(), Box<dyn std::error::Error>>;
 
 #[derive(Default)]
 pub struct Band {
     pub(crate) views: Vec<Player>,
+    gpu: Option<cxx::UniquePtr<Primitives>>,
 }
 
 /// Read mute before running any graph. Graph callbacks can change the
@@ -32,7 +36,7 @@ pub fn play_stage(
             _ => {}
         }
         if !stage.instruments.empty() {
-            host.as_mut().play_instruments(stage, time)?;
+            stage.draw_band(host.as_mut().band_canvas()?, time)?;
         }
     }
     let mix = host.mix_inputs();
@@ -40,19 +44,21 @@ pub fn play_stage(
     Ok(())
 }
 
-impl Band {
-    pub fn add(
+impl Stage {
+    pub fn add_player(
         &mut self,
         painter: &Painter,
         output: &Output,
         chart: &Chart,
         device: Claim,
     ) -> DrawResult {
-        let player = Player::new(painter, output, chart, device, self.size())?;
-        self.views.push(player);
+        let player = Player::new(painter, output, chart, device, self.instruments.size())?;
+        self.instruments.views.push(player);
         Ok(())
     }
+}
 
+impl Band {
     pub fn size(&self) -> usize {
         self.views.len()
     }
@@ -101,24 +107,32 @@ impl Stage {
         self.band_action(time, !self.instruments.empty(), open, paused)
     }
 
-    pub fn draw_band(
+    fn draw_band(
         &mut self,
-        mut window: Pin<&mut Window>,
-        mut gpu: Pin<&mut Primitives>,
-        mut frame: BandFrame,
+        BandCanvas {
+            mut window,
+            mut frame,
+        }: BandCanvas<'_>,
         time: f64,
     ) -> DrawResult {
+        // Only a completed pass may reuse the batch. On an error its
+        // destructor restores shader, texture and depth state immediately.
+        let mut gpu = match self.instruments.gpu.take() {
+            Some(batch) => batch,
+            None => primitives()?,
+        };
         let count = self.instruments.size();
         for index in 0..count {
             let view = &mut self.instruments.views[index];
             view.engine(&mut frame)?;
             let lane = lane(index, count);
             view.position(lane.center, lane.width);
-            view.draw(&frame, window.as_mut(), gpu.as_mut(), time)?;
+            view.draw(&frame, window.as_mut(), gpu.pin_mut(), time)?;
             let track = frame.painter.translate(view.track())?;
             let (correctness, whammy) = view.mix();
             self.instrument(&track, correctness, whammy);
         }
+        self.instruments.gpu = Some(gpu);
         Ok(())
     }
 }

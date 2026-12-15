@@ -1,5 +1,11 @@
-// Test-only stand-ins for functions whose real implementations (configuration.cc) pull in
-// dependencies (audio/graphics stack) that aren't needed to test song parsing.
+// The headless desktop tests link without configuration.cc or the GL renderer.
 #include "configuration.hh"
+#include "instruments.hh"
+
+#include <stdexcept>
 
 Config config;
+
+std::unique_ptr<instrument::Primitives> instrument::primitives() {
+	throw std::logic_error("unexpected GL instrument batch in a headless test");
+}

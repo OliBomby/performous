@@ -48,7 +48,7 @@ pub fn select_menu(
     stage: &mut Stage,
     mut host: Pin<&mut StageHost>,
     decrease: bool,
-) -> Result<(), cxx::Exception> {
+) -> super::StageResult {
     let next = stage.activate_menu(decrease);
     if next.begin {
         host.as_mut()
@@ -72,7 +72,7 @@ pub fn advance(mut host: Pin<&mut StageHost>) -> super::StageResult {
     if host.karaoke()? {
         host.activate("Playlist")?;
     } else {
-        host.as_mut().player_song()?;
+        host.as_mut().playing().begin_entry();
         host.activate("Players")?;
     }
     Ok(())
@@ -82,7 +82,7 @@ fn try_join(
     stage: &mut Stage,
     mut host: Pin<&mut StageHost>,
     event: &Action,
-) -> Result<(), cxx::Exception> {
+) -> super::StageResult {
     let Ok(mut claim) = host.as_mut().router().claim(event.source) else {
         return Ok(());
     };
@@ -90,11 +90,12 @@ fn try_join(
         Join::Hint => {
             let keys = event.source.kind == SourceType::KEYBOARD;
             let message = stage.prompts.join_hint(claim.device, keys).to_owned();
-            host.join_hint(&message)
+            host.join_hint(&message)?
         }
-        Join::Accept => host.add_instrument(stage, claim),
-        _ => Ok(()),
+        Join::Accept => stage.add_player(host.painter()?, host.output(), host.chart(), claim)?,
+        _ => {}
     }
+    Ok(())
 }
 
 impl Prompts {

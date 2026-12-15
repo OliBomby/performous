@@ -2,17 +2,55 @@
 //! A screen callback may change the next action or the active screen.
 use super::{
     Desktop,
-    ffi::{FrameHost, Key, PlatformInput, ScreenInput},
+    ffi::{FrameHost, InputBatch, Key, PlatformInput, ScreenInput},
 };
 use crate::{
     graph::AssetResult,
-    input::{
-        ControllerState,
-        ffi::{Action, KeyPress},
-    },
-    settings::Registry,
+    input::ffi::{Action, KeyPress},
 };
 use std::pin::Pin;
+
+pub struct EventSource {
+    #[cfg(feature = "desktop-sdl")]
+    pub(crate) window: crate::display::ffi::WindowState,
+    pub(crate) source: Source,
+}
+
+pub(crate) enum Source {
+    #[cfg(feature = "desktop-sdl")]
+    Live(sdl2::EventPump),
+    Recorded(std::vec::IntoIter<PlatformInput>),
+}
+
+pub(crate) fn queued_input(events: Vec<PlatformInput>) -> Box<EventSource> {
+    Box::new(EventSource {
+        #[cfg(feature = "desktop-sdl")]
+        window: crate::display::window_state(),
+        source: Source::Recorded(events.into_iter()),
+    })
+}
+
+impl InputBatch<'_> {
+    fn poll(&mut self, time: i64, keys_only: bool) -> AssetResult<PlatformInput> {
+        match &mut self.events.source {
+            #[cfg(feature = "desktop-sdl")]
+            Source::Live(pump) => Ok(crate::sdl::events::poll_input(
+                pump,
+                &mut self.events.window,
+                self.settings,
+                self.controls,
+                time,
+                keys_only,
+            )?),
+            Source::Recorded(events) => {
+                let _ = time; // Recorded keys carry their own timestamps.
+                Ok(events
+                    .find(|e| !keys_only || matches!(e.kind, 0x100 | 0x300 | 0x301))
+                    .unwrap_or_default())
+            }
+        }
+    }
+}
 
 impl PlatformInput {
     fn key_press(&self) -> Option<KeyPress> {
@@ -59,10 +97,7 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>, time: i64) -> AssetResult<()> 
 }
 
 trait EventHost {
-    fn controllers(&mut self) -> &mut ControllerState;
-    fn poll(&mut self, time: i64, keys_only: bool) -> AssetResult<PlatformInput>;
-    fn desktop(&self) -> &Desktop;
-    fn settings(&self) -> &Registry;
+    fn batch(&mut self) -> InputBatch<'_>;
     fn show_setting(&mut self, key: &str) -> AssetResult<()>;
     fn forward(&mut self, event: &ScreenInput<'_>) -> AssetResult<()>;
     fn navigate(&mut self, action: &Action) -> AssetResult<()>;
@@ -70,20 +105,8 @@ trait EventHost {
 }
 
 impl EventHost for Pin<&mut FrameHost> {
-    fn controllers(&mut self) -> &mut ControllerState {
-        self.as_mut().controller_state()
-    }
-
-    fn poll(&mut self, time: i64, keys_only: bool) -> AssetResult<PlatformInput> {
-        Ok(self.as_mut().poll_input(time, keys_only)?)
-    }
-
-    fn desktop(&self) -> &Desktop {
-        self.views()
-    }
-
-    fn settings(&self) -> &Registry {
-        self.as_ref().get_ref().settings()
+    fn batch(&mut self) -> InputBatch<'_> {
+        self.as_mut().input_batch()
     }
 
     fn show_setting(&mut self, key: &str) -> AssetResult<()> {
@@ -107,48 +130,53 @@ impl EventHost for Pin<&mut FrameHost> {
 fn route(host: &mut impl EventHost, time: i64) -> AssetResult<()> {
     // A single clock sample drives MIDI, repeat timers, joystick motion
     // and keyboard events, even when a screen callback takes a long time.
-    host.controllers().poll(time)?;
-    let keys_only = host.desktop().keys_only();
+    let mut batch = host.batch();
+    batch.controls.poll(time)?;
+    let keys_only = batch.desktop.keys_only();
     loop {
-        let raw = host.poll(time, keys_only)?;
+        let raw = batch.poll(time, keys_only)?;
         if !raw.present {
             break;
         }
         if let Some(key) = raw.key_press() {
             // Only read the preferences at the start of a chord. Releases
             // reach the keyboard even when a screen ignores key-up events.
-            let modes = if host.controllers().router().needs_modes() {
-                host.settings().keyboard_modes()?
+            let modes = if batch.controls.router().needs_modes() {
+                batch.settings.keyboard_modes()?
             } else {
                 Default::default()
             };
-            host.controllers().router().dispatch_key(key, modes)?;
+            batch.controls.router().dispatch_key(key, modes)?;
             if keys_only && !key.down {
                 continue;
             }
         }
-        let input = raw.classify(host.desktop());
+        let input = raw.classify(batch.desktop);
         match input.action {
             Key::Fullscreen => {
-                let binding = host.settings().setting("graphic/fullscreen");
+                let binding = batch.settings.setting("graphic/fullscreen");
                 let mut item = binding.edit();
                 let enabled = item.flag()?;
                 item.set_flag(!enabled)?;
             }
-            Key::Forward => host.forward(&input)?,
+            Key::Forward => {
+                host.forward(&input)?;
+                batch = host.batch();
+            }
             _ => {}
         }
     }
 
     // Drop the queue borrow before calling a screen. A callback can
     // change the active screen and queue more actions in the same frame.
-    while let Some(action) = host.controllers().router().pop_action() {
-        if let Some((key, direction)) = host.desktop().volume(action.button) {
-            host.settings().setting(key).edit().change(direction);
+    while let Some(action) = batch.controls.router().pop_action() {
+        if let Some((key, direction)) = batch.desktop.volume(action.button) {
+            batch.settings.setting(key).edit().change(direction);
             host.show_setting(key)?;
         } else {
             host.navigate(&action)?;
         }
+        batch = host.batch();
     }
 
     host.resize_window()
@@ -157,7 +185,11 @@ fn route(host: &mut impl EventHost, time: i64) -> AssetResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{desktop, ffi::Key};
+    use crate::{
+        game::{desktop, ffi::Key},
+        input::ControllerState,
+        settings::Registry,
+    };
 
     #[test]
     fn shortcuts_precede_screen_text_and_navigation_follows_all_input() {
@@ -169,23 +201,17 @@ mod tests {
             desktop: Box<Desktop>,
             settings: Box<Registry>,
             controls: Box<ControllerState>,
-            events: std::vec::IntoIter<PlatformInput>,
+            events: Box<EventSource>,
             calls: Vec<&'static str>,
         }
         impl EventHost for Host {
-            fn controllers(&mut self) -> &mut ControllerState {
-                &mut self.controls
-            }
-            fn desktop(&self) -> &Desktop {
-                &self.desktop
-            }
-            fn settings(&self) -> &Registry {
-                &self.settings
-            }
-            fn poll(&mut self, time: i64, keys_only: bool) -> AssetResult<PlatformInput> {
-                assert_eq!(time, 124);
-                assert!(!keys_only);
-                Ok(self.events.next().unwrap_or_default())
+            fn batch(&mut self) -> InputBatch<'_> {
+                InputBatch {
+                    desktop: &self.desktop,
+                    settings: &self.settings,
+                    controls: &mut self.controls,
+                    events: &mut self.events,
+                }
             }
             fn forward(&mut self, event: &ScreenInput<'_>) -> AssetResult<()> {
                 if event.typed {
@@ -196,7 +222,9 @@ mod tests {
                 Ok(())
             }
             fn show_setting(&mut self, key: &str) -> AssetResult<()> {
-                assert_eq!(self.events.len(), 0);
+                assert!(
+                    matches!(&self.events.source, Source::Recorded(events) if events.len() == 0)
+                );
                 assert_eq!(key, "audio/preview_volume");
                 assert_eq!(self.settings.setting(key).get().count()?, 65);
                 self.calls.push("volume");
@@ -253,13 +281,12 @@ mod tests {
             event(0x300, 81, 0x40),
             event(0x301, 81, 0),
             event(0x300, 40, 0),
-        ]
-        .into_iter();
+        ];
         let mut host = Host {
             desktop,
             settings,
             controls: idle_controllers(),
-            events,
+            events: queued_input(events),
             calls: vec![],
         };
         route(&mut host, 124).unwrap();

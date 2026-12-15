@@ -14,7 +14,6 @@ namespace library {
 	// captures metadata while holding the browser lock for a repeated song.
 	struct Visitor {
 		virtual ~Visitor() = default;
-		virtual bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const = 0;
 		virtual ChartText const& chart_text() const noexcept = 0;
 		virtual void copy_collator() = 0;
 		virtual rust::Vec<std::size_t> export_order(rust::Slice<ExportSong const>) const = 0;
@@ -40,7 +39,7 @@ namespace catalog {
 namespace library {
 	struct ChartText: catalog::Text {
 		catalog::Text const& locale() const noexcept { return *this; }
-		virtual std::int64_t folder_time(rust::Slice<std::uint8_t const> folder) const = 0;
+		virtual std::int64_t write_time(rust::Slice<std::uint8_t const> path) const = 0;
 		virtual rust::String together() const = 0;
 		virtual rust::String language() const = 0;
 		virtual rust::String decimal(double value, bool single) const = 0;

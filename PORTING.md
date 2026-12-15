@@ -3561,3 +3561,32 @@ in that run. Native Windows hardware still needs a playback check.
   Sixteen focused Rust cases and two desktop cases passed, including
   recovery from a missed draw. Reset and save with live keyboard input
   matched the reference XML and 16 audio device and menu events.
+
+### Instrument frames, cached charts and SDL input
+
+* Rust creates players from controller claims, draws them in join order
+  and reuses the GL batch only after a successful frame. Unwinding drops
+  outstanding GL guards. The desktop supplies a painter and a borrowed
+  canvas. Six Rust checks and three stage checks passed. Sending 1 and
+  Enter on an instrument chart joined one guitarist, drew 175 instrument
+  frames and exited normally. The replay patch now uses Stage.add_player.
+* The loader checks the platform file clock for every cache hit, even
+  when the stored value is zero. Only a matching nonzero value reuses a
+  song. A filesystem error stops that root and preserves later roots.
+  Header creation still checks the parent as in the original constructor.
+  Seven Rust and four desktop checks passed. Cold, warm and repeated-root
+  Linux scans matched all six reference XML and JSON files (32, 32, 64
+  entries). Removing a cached chart left the same error and one playable
+  song from the next root in both versions.
+* Rust borrows the SDL event pump, settings and controllers together and
+  releases them before every screen callback. The SDL and headless tests
+  share a recorded event source. Ten Rust checks, four without SDL and
+  two launch checks passed. The live keyboard run reproduced the settings
+  XML and all 16 route and menu events. On a 100-frame menu sample the
+  original and Rust medians were 10.091 and 10.088 ms. Their 95th
+  percentiles were 10.106 and 10.093 ms.
+* The high-DPI hint uses the numeric prefix and compares it to one.
+  Two tests passed. All four loading frames matched with 01, including
+  resize and shader resets. Score entry now retains the graded song in
+  Rust before requesting Players. Three desktop checks passed, including
+  retention when the next karaoke song skips player selection.

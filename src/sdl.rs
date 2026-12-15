@@ -1,7 +1,7 @@
 //! SDL and its window belong to the display thread. Drop the OpenGL context
 //! before the native window, then release the subsystem references.
-mod events;
-use crate::display::ffi::{Viewports, WindowState};
+pub(crate) mod events;
+use crate::display::ffi::Viewports;
 use crate::logging::{
     ffi::{Level, System as Log},
     record,
@@ -35,9 +35,7 @@ mod ffi {
         type TestEvent = crate::cli::ffi::TestEvent;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
-        type PlatformInput = crate::game::ffi::PlatformInput;
-        #[namespace = "input"]
-        type ControllerState = crate::input::ControllerState;
+        type EventSource = crate::game::EventSource;
     }
     extern "Rust" {
         type System;
@@ -52,13 +50,7 @@ mod ffi {
             handles: &mut Handles,
         ) -> Result<()>;
         fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
-        fn poll_input(
-            self: &mut System,
-            surface: Pin<&mut Surface>,
-            controls: &mut ControllerState,
-            time: i64,
-            keys_only: bool,
-        ) -> Result<PlatformInput>;
+        fn events(self: &mut System) -> &mut EventSource;
         fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
         fn buffer(self: &mut System) -> &mut StereoBuffer;
@@ -75,10 +67,9 @@ pub struct System {
     pub(crate) programs: Box<crate::shader::Programs>,
     pub(crate) context: Option<GLContext>,
     pub(crate) window: Option<Window>,
-    pump: sdl2::EventPump,
+    pub(crate) events: crate::game::EventSource,
     pub(crate) joysticks: JoystickSubsystem,
     pub(crate) video: VideoSubsystem,
-    pub(crate) state: WindowState,
     pub(crate) logical_pixels: bool,
 }
 
@@ -88,7 +79,10 @@ pub fn initialize(driver: cxx::UniquePtr<ffi::Driver>) -> Result<Box<System>, St
         let video = sdl.video()?;
         let joysticks = sdl.joystick()?;
         Ok(Box::new(System {
-            pump: sdl.event_pump()?,
+            events: crate::game::EventSource {
+                source: crate::game::Source::Live(sdl.event_pump()?),
+                window: crate::display::window_state(),
+            },
             buffer: ffi::StereoBuffer {
                 resource: cxx::UniquePtr::null(),
                 texture_program: 0,
@@ -99,7 +93,6 @@ pub fn initialize(driver: cxx::UniquePtr<ffi::Driver>) -> Result<Box<System>, St
             window: None,
             joysticks,
             video,
-            state: crate::display::window_state(),
             logical_pixels: false,
         }))
     };
@@ -107,8 +100,12 @@ pub fn initialize(driver: cxx::UniquePtr<ffi::Driver>) -> Result<Box<System>, St
 }
 
 impl System {
+    fn events(&mut self) -> &mut crate::game::EventSource {
+        &mut self.events
+    }
+
     pub fn fullscreen(&self) -> bool {
-        self.state.fullscreen
+        self.events.window.fullscreen
     }
     pub(crate) fn buffer(&mut self) -> &mut ffi::StereoBuffer {
         &mut self.buffer

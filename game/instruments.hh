@@ -3,15 +3,10 @@
 #include "rust/cxx.h"
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 
-class Game;
 class Window;
 class Texture;
-namespace library { struct Chart; }
-namespace sing { struct Stage; }
-namespace playback { struct Output; }
-void drawInstruments(Game&, sing::Stage&, playback::Output const&, library::Chart const&, double);
-
 namespace textures { struct Layout; struct Vertex; }
 
 namespace instrument {
@@ -27,7 +22,7 @@ namespace instrument {
 		virtual void triangles(Vertices) const = 0;
 		virtual void object(Window&, Vertices) const = 0;
 	};
-
+	std::unique_ptr<Primitives> primitives();
 }
 
 namespace dance {

@@ -71,7 +71,7 @@ fn parse_warning(path: &[u8], line: u32, reason: &str) -> Vec<u8> {
 
 trait Host {
     fn display_path(&self, path: &[u8]) -> io::Result<Vec<u8>>;
-    fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool>;
+    fn write_time(&self, path: &[u8]) -> io::Result<i64>;
     fn publish_file(
         &mut self,
         path: &[u8],
@@ -103,8 +103,11 @@ impl Host for DesktopScan<'_> {
         crate::assets::locations().label_bytes(path)
     }
 
-    fn unchanged(&self, path: &[u8], mtime: i64) -> io::Result<bool> {
-        self.native.unchanged(path, mtime).map_err(io::Error::other)
+    fn write_time(&self, path: &[u8]) -> io::Result<i64> {
+        self.native
+            .chart_text()
+            .write_time(path)
+            .map_err(io::Error::other)
     }
 
     fn publish_file(
@@ -209,7 +212,7 @@ fn visit(
     headers: &mut Vec<Header>,
 ) -> io::Result<bool> {
     let path = &entry.path;
-    let hit = match entry.event {
+    match entry.event {
         Event::DepthLimit => {
             report(
                 System::SONGS,
@@ -232,10 +235,13 @@ fn visit(
             return Ok(false);
         }
         Event::File => match cached {
-            Some(row) if row.header.mtime != 0 && host.unchanged(path, row.header.mtime)? => {
-                Some(row)
-            }
-            Some(_) => {
+            Some(row) => {
+                // Even a zero timestamp requires a stat. A file may have
+                // disappeared between directory enumeration and this visit.
+                let current = host.write_time(path)?;
+                if row.header.mtime != 0 && current == row.header.mtime {
+                    return host.publish_file(path, Some(row), headers);
+                }
                 report(
                     System::SONGS,
                     Level::Info,
@@ -243,7 +249,6 @@ fn visit(
                     &host.display_path(path)?,
                     " has been modified on disk, re-reading.",
                 );
-                None
             }
             None => {
                 report(
@@ -253,12 +258,11 @@ fn visit(
                     &host.display_path(path)?,
                     ", which was not present in the cache.",
                 );
-                None
             }
         },
         Event::Error | Event::Continue | Event::Done => return Ok(false),
     };
-    host.publish_file(path, hit, headers)
+    host.publish_file(path, None, headers)
 }
 
 #[expect(clippy::boxed_local, reason = "CXX transfers the opaque Reload by Box")]
@@ -364,29 +368,26 @@ impl Progress {
             let name = host.display_path(root)?;
             let mut count = 0usize;
             let result = match native_path(root)?.metadata() {
-                Ok(meta) if meta.is_dir() => index.walk(root, self, |entry, cached, rows| {
-                    if entry.event == Event::Error {
+                Ok(meta) if meta.is_dir() => {
+                    // A platform error ends only this root. Malformed charts
+                    // are handled by publish_file and leave the walk running.
+                    if let Err(error) = index.walk(root, self, |entry, cached, rows| {
+                        if entry.event == Event::Error {
+                            return Err(io::Error::other(entry.message.clone()));
+                        }
+                        count += usize::from(visit(host, entry, cached, rows)?);
+                        Ok(())
+                    }) {
                         report(
                             System::SONGS,
                             Level::Error,
                             "Error accessing ",
                             &name,
-                            &format!(". Exception={}", entry.message),
+                            &format!(". Exception={error}"),
                         );
-                    } else {
-                        match visit(host, entry, cached, rows) {
-                            Ok(loaded) => count += usize::from(loaded),
-                            Err(error) => report(
-                                System::SONGS,
-                                Level::Warning,
-                                "Error loading song in ",
-                                &name,
-                                &format!(": {error}"),
-                            ),
-                        }
                     }
                     Ok(())
-                }),
+                }
                 Err(error)
                     if !matches!(
                         error.kind(),
@@ -469,9 +470,11 @@ mod tests {
             Ok(root.to_vec())
         }
 
-        fn unchanged(&self, _path: &[u8], mtime: i64) -> io::Result<bool> {
-            assert_ne!(mtime, 0);
-            Ok(mtime == 42)
+        fn write_time(&self, path: &[u8]) -> io::Result<i64> {
+            if path == b"removed.txt" {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            Ok(42)
         }
 
         fn publish_file(
@@ -551,6 +554,35 @@ mod tests {
             parse_warning(b"x.txt", 0, "Missing"),
             "Error parsing songfile=x.txt:\n             └---Missing".as_bytes()
         );
+    }
+
+    #[test]
+    fn cached_file_removed_during_a_scan_reports_the_error_even_for_zero_mtime() {
+        let state = progress();
+        let mut reader = Reader {
+            state: &state,
+            stop: false,
+            rows: 0,
+            exported: false,
+        };
+        let mut cached = Cached {
+            header: Header::default(),
+            random_index: 7,
+            live: cxx::SharedPtr::null(),
+        };
+        let file = Entry {
+            event: Event::File,
+            path: b"removed.txt".to_vec(),
+            message: String::new(),
+        };
+        let mut headers = Vec::new();
+        for mtime in [0, 41, 42] {
+            cached.header.mtime = mtime;
+            let result = visit(&mut reader, &file, Some(&mut cached), &mut headers);
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+        }
+        assert!(headers.is_empty());
+        assert_eq!(reader.rows, 0);
     }
 
     #[test]

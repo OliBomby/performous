@@ -7,7 +7,7 @@
 #include "assets.hh"
 #include "performous-core/src/scores.rs.h"
 #include "fs.hh"
-#include "instruments.hh"
+#include "config.hh"
 #include "i18n.hh"
 #include "menu.hh"
 #include "util.hh"
@@ -42,6 +42,7 @@ struct ScreenSing final: sing::StageHost {
 	devices::Session& m_audio;
 	highscores::Store& m_database;
 	assets::Backgrounds& m_backgrounds;
+	TextRenderer text;
 
 	ScreenSing(Game& owner, highscores::Store& database, assets::Backgrounds& images):
 	  game(owner), m_audio(owner.getAudio()), m_database(database), m_backgrounds(images) {}
@@ -72,11 +73,9 @@ struct ScreenSing final: sing::StageHost {
 	sing::MixInputs mix_inputs() noexcept override { return {*song(), output()}; }
 	input::Router& router() noexcept override { return game.controllers().router(); }
 	void join_hint(rust::Str message) override { game.banners().join_hint(message); }
-	void play_instruments(sing::Stage& stage, double time) override {
-		drawInstruments(game, stage, output(), chart(), time);
-	}
-	void add_instrument(sing::Stage& stage, input::Claim device) override {
-		stage.instruments().add(TextRenderer{}, output(), chart(), std::move(device));
+	notegraph::Painter const& painter() const override { return text; }
+	sing::BandCanvas band_canvas() override {
+		return {game.getWindow(), {text, output(), chart(), chartLocale(), game.runtime(), game.banners(), VERSION}};
 	}
 	bool empty_results(sing::Stage const& stage) const override { return stage.empty_results(m_database.scores()); }
 	profiles::SongScores song_scores() noexcept {
@@ -84,7 +83,7 @@ struct ScreenSing final: sing::StageHost {
 	}
 	void mark_broken(bool broken) override { song_scores().mark_broken(broken); }
 	bool post_scores() override { return song_scores().post_scores(); }
-	void player_song() override { game.playing().begin_entry(); }
+	playlist::NowPlaying& playing() noexcept override { return game.playing(); }
 	void flash(rust::Str key) override { game.flashSetting(key); }
 };
 

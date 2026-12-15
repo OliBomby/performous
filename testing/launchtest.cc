@@ -23,9 +23,21 @@ namespace {
 	class TestDesktop final : public desktop::FrameHost {
 		std::vector<std::string>& calls;
 		rust::Box<desktop::Desktop> state = desktop::desktop();
-		unsigned inputIndex = 0;
+		static rust::Box<desktop::EventSource> recordedInput() {
+			rust::Vec<desktop::PlatformInput> batch;
+			batch.push_back({true, 0x300, 68, 0, 0x40, {}, 123});
+			batch.push_back({true, 0x301, 68, 0, 0x40, {}, 123});
+			batch.push_back({true, 0x300, 70, 0, 0x40, {}, 123});
+			batch.push_back({true, 0x301, 70, 0, 0x40, {}, 123});
+			batch.push_back({true, 0x303, 0, 0, 0, {'o', 'k'}, 123});
+			batch.push_back({true, 0x300, 81, 0x40, 0x40, {}, 123});
+			batch.push_back({true, 0x301, 81, 0, 0x40, {}, 123});
+			batch.push_back({true, 0x300, 40, 0, 0x40, {}, 123});
+			return desktop::queued_input(std::move(batch));
+		}
+		rust::Box<desktop::EventSource> events = recordedInput();
 		rust::Box<input::ControllerState> controls = input::idle_controllers();
-		std::optional<std::int64_t> batchTime;
+		bool polling = false;
 		unsigned count = 0;
 		unsigned frames = 0;
 		rust::Box<library::Progress> progress = library::progress();
@@ -70,7 +82,7 @@ namespace {
 			state->activate(frames == 0 ? "Songs" : "Sing");
 			if (++frames == 2) state->finish();
 			calls.emplace_back("begin");
-			batchTime.reset();
+			polling = false;
 			return *config;
 		}
 		void draw() override {
@@ -80,27 +92,11 @@ namespace {
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
 		void swap() noexcept override { calls.emplace_back("swap"); }
 		void flash(rust::Str message) override { calls.emplace_back(std::string(message)); }
-		input::ControllerState& controller_state() noexcept override { return *controls; }
 		desktop::Desktop& runtime() noexcept override { return *state; }
-		desktop::PlatformInput poll_input(std::int64_t time, bool) override {
-			if (!batchTime) {
-				batchTime = time;
-				calls.emplace_back("controllers");
-			}
-			EXPECT_EQ(time, *batchTime);
-			switch (inputIndex++) {
-				case 0: return {true, 0x300, 68, 0, 0x40, {}, 123};
-				case 1: return {true, 0x301, 68, 0, 0x40, {}, 123};
-				case 2: return {true, 0x300, 70, 0, 0x40, {}, 123};
-				case 3: return {true, 0x301, 70, 0, 0x40, {}, 123};
-				case 4: return {true, 0x303, 0, 0, 0, {'o', 'k'}, 123};
-				case 5: return {true, 0x300, 81, 0x40, 0x40, {}, 123};
-				case 6: return {true, 0x301, 81, 0, 0x40, {}, 123};
-				case 7: return {true, 0x300, 40, 0, 0x40, {}, 123};
-				default: return {};
-			}
+		desktop::InputBatch input_batch() noexcept override {
+			if (!std::exchange(polling, true)) calls.emplace_back("controllers");
+			return {*events, *controls, *config, *state};
 		}
-		settings::Registry const& settings() const noexcept override { return *config; }
 		void flash_setting(rust::Str key) override {
 			EXPECT_TRUE(config->snapshot("graphic/fullscreen").b());
 			calls.emplace_back(std::string(key) + " " + std::to_string(config->snapshot(key).ui()));
@@ -412,13 +408,17 @@ namespace {
 			}
 			return {song, chartLocale()};
 		}
-		void activate(rust::Str name) override { events.emplace_back(name); }
+		void activate(rust::Str name) override {
+			if (name == "Players") EXPECT_EQ(currentSong->score_song(), currentSong->stage_song());
+			events.emplace_back(name);
+		}
 		void warning(rust::Str message) override { events.emplace_back(message); }
 		rust::String label(rust::Str name) const override {
 			events.emplace_back(name);
 			return rust::String(std::string(name));
 		}
 		bool highscore = false;
+		rust::Box<playlist::NowPlaying> currentSong = playlist::now_playing();
 		bool resumeDuringMix = false;
 		sing::MixInputs mix_inputs() noexcept override {
 			if (resumeDuringMix) sound->pause(false);
@@ -428,15 +428,16 @@ namespace {
 		rust::Box<input::Router> devices = input::empty_router();
 		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
 		void join_hint(rust::Str message) override { events.emplace_back(message); }
-		void play_instruments(sing::Stage&, double) override { events.emplace_back("play"); }
-		void add_instrument(sing::Stage&, input::Claim claim) override {
-			events.emplace_back(claim.device == input::DevType::DANCEPAD ? "dance" : "instrument");
-		}
+		notegraph::Painter const& painter() const override { throw std::logic_error("unexpected player creation"); }
+		sing::BandCanvas band_canvas() override { throw std::logic_error("unexpected instrument draw"); }
 		bool empty = false;
 		bool empty_results(sing::Stage const&) const override { return empty; }
 		void mark_broken(bool value) override { events.emplace_back(value ? "broken" : "restored"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
-		void player_song() override { events.emplace_back("player song"); }
+		playlist::NowPlaying& playing() noexcept override {
+			events.emplace_back("player song");
+			return *currentSong;
+		}
 		void flash(rust::Str name) override {
 			if (name == "game/karaoke_mode") EXPECT_EQ(config->snapshot(name).ui(), 1u);
 			events.push_back("flash " + std::string(name));
@@ -493,20 +494,26 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 
 TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {
 	TestSongHost host;
+	auto graded = std::make_shared<Song>(library::empty_chart(42));
+	host.currentSong->select_song(graded);
 	input::Action event{};
 	event.button = input::NavButton::START;
 	sing::Playback state{};
 	state.results = state.playing = true;
 	sing::stage_action(*host.stage, host, state, event, 5);  // Fade on the first press.
 	EXPECT_TRUE(host.events.empty());
+	EXPECT_FALSE(host.currentSong->score_song());
 	sing::stage_action(*host.stage, host, state, event, 5);
+	EXPECT_EQ(host.currentSong->score_song(), graded);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist", "player song", "Players"}));
 
 	host.events.clear();
 	host.highscore = true;
+	host.currentSong->select_song(std::make_shared<Song>(library::empty_chart(77)));
 	host.config->setup_item("game/karaoke_mode").value.current.count = 1;
 	sing::stage_action(*host.stage, host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist"}));
+	EXPECT_EQ(host.currentSong->score_song(), graded);
 }
 
 TEST(Launch, StageJoinAndPauseReadTheOriginalButtonAndPlaybackState) {
