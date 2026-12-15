@@ -175,32 +175,8 @@ public:
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
 
 	desktop::PlatformInput poll_input(bool keysOnly) override {
-		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_KEYUP == 0x301 && SDL_TEXTINPUT == 0x303);
-		static_assert(SDL_SCANCODE_BACKSPACE == 42 && KMOD_ALT == 0x300 && KMOD_SHIFT == 3);
-		SDL_Event event;
-		while (true) {
-			if (SDL_PollEvent(&event) != 1) return {};
-			if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) break;
-			if (event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP)
-				gm.controllers.joystick(input::joystickEvent(event), eventTime);
-			if (event.type == SDL_WINDOWEVENT)
-				window.event(event.window.event, event.window.data1, event.window.data2);
-			if (!keysOnly || event.type == SDL_QUIT) break;
-		}
-		desktop::PlatformInput input{};
-		input.present = true;
-		input.kind = event.type;
-		if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
-			input.time = std::chrono::duration_cast<std::chrono::nanoseconds>(eventTime.time_since_epoch()).count();
-			input.code = event.key.keysym.scancode;
-			input.modifiers = event.key.keysym.mod;
-			input.shortcut = Platform::defaults().modifier;
-		} else if (event.type == SDL_TEXTINPUT) {
-			static_assert(sizeof(event.text.text) == sizeof(input.text));
-			for (std::size_t i = 0; i < input.text.size() && event.text.text[i]; ++i)
-				input.text[i] = static_cast<std::uint8_t>(event.text.text[i]);
-		}
-		return input;
+		auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(eventTime.time_since_epoch()).count();
+		return window.pollInput(gm.controllers, time, keysOnly);
 	}
 
 	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
@@ -243,25 +219,7 @@ public:
 		controllers->enableEvents(true);
 	}
 
-	cli::TestEvent poll() override {
-		static_assert(SDL_SCANCODE_ESCAPE == 41);
-		SDL_Event event;
-		cli::TestEvent result{};
-		if (SDL_PollEvent(&event) != 1) return result;
-		if (event.type == SDL_QUIT) {
-			result.kind = cli::TestKind::Close;
-		} else if (event.type == SDL_KEYDOWN) {
-			auto const& key = event.key.keysym;
-			result.kind = cli::TestKind::Key;
-			result.code = key.scancode;
-			result.mods = key.mod;
-			if (auto name = SDL_GetScancodeName(key.scancode)) result.label = name;
-		} else {
-			result.kind = cli::TestKind::Joystick;
-			result.joystick = input::joystickEvent(event);
-		}
-		return result;
-	}
+	cli::TestEvent poll() override { return window.pollTest(); }
 
 	void refresh() override {
 		window.blank();

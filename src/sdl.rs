@@ -1,6 +1,7 @@
 //! SDL and its window belong to the display thread. Drop the OpenGL context
 //! before the native window, then release the subsystem references.
-use crate::display::ffi::{WindowAction, WindowState};
+mod events;
+use crate::display::ffi::WindowState;
 use crate::logging::{
     ffi::{Level, System as Log},
     record,
@@ -18,15 +19,31 @@ mod ffi {
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
-        #[namespace = "display"]
-        type WindowAction = crate::display::ffi::WindowAction;
+        include!("performous-core/src/cli.rs.h");
+        #[namespace = "cli"]
+        type TestEvent = crate::cli::ffi::TestEvent;
+        include!("performous-core/src/game.rs.h");
+        #[namespace = "desktop"]
+        type PlatformInput = crate::game::ffi::PlatformInput;
+        #[namespace = "input"]
+        type ControllerState = crate::input::ControllerState;
+        #[namespace = "input"]
+        type ControllerHost = crate::input::ffi::ControllerHost;
     }
     extern "Rust" {
         type System;
         fn initialize() -> Result<Box<System>>;
         fn open(self: &mut System, surface: &Surface, title: &str, high_dpi: bool) -> Result<()>;
         fn apply_mode(self: &mut System, surface: &Surface, fullscreen: bool) -> Result<()>;
-        fn event(self: &mut System, id: u8) -> WindowAction;
+        fn poll_input(
+            self: &mut System,
+            surface: &Surface,
+            controls: &mut ControllerState,
+            ports: &ControllerHost,
+            time: i64,
+            keys_only: bool,
+        ) -> Result<PlatformInput>;
+        fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
         fn ready(self: &System) -> bool;
         fn show(self: &mut System);
@@ -38,6 +55,7 @@ mod ffi {
 pub struct System {
     pub(crate) context: Option<GLContext>,
     pub(crate) window: Option<Window>,
+    pump: sdl2::EventPump,
     pub(crate) joysticks: JoystickSubsystem,
     pub(crate) video: VideoSubsystem,
     pub(crate) state: WindowState,
@@ -50,6 +68,7 @@ pub fn initialize() -> Result<Box<System>, String> {
         let video = sdl.video()?;
         let joysticks = sdl.joystick()?;
         Ok(Box::new(System {
+            pump: sdl.event_pump()?,
             context: None,
             window: None,
             joysticks,
@@ -62,9 +81,6 @@ pub fn initialize() -> Result<Box<System>, String> {
 }
 
 impl System {
-    pub fn event(&mut self, id: u8) -> WindowAction {
-        self.state.event(id, cfg!(target_os = "macos"))
-    }
     pub fn fullscreen(&self) -> bool {
         self.state.fullscreen
     }

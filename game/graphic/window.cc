@@ -7,6 +7,7 @@
 
 #include "color_trans.hh"
 #include "configuration.hh"
+#include "controllers.hh"
 #include "game.hh"
 #include "log.hh"
 #include "view_trans.hh"
@@ -73,6 +74,13 @@ struct Window::Backend final: display::Surface {
 		auto text = glGetString(field);
 		if (text) for (; *text; ++text) result.push_back(*text);
 		return result;
+	}
+	void save_position(int x, int y) const override {
+		config["graphic/window_pos_x"].set_integer(x);
+		config["graphic/window_pos_y"].set_integer(y);
+	}
+	void save_fullscreen(bool enabled) const override {
+		config["graphic/fullscreen"].set_flag(enabled);
 	}
 	void save_size(int w, int h) const override {
 		config["graphic/window_width"].set_integer(w);
@@ -288,20 +296,8 @@ void Window::swap() {
 	m_system->swap();
 }
 
-void Window::event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data2) {
-	static_assert(SDL_WINDOWEVENT_SHOWN == 1 && SDL_WINDOWEVENT_MOVED == 4 &&
-		SDL_WINDOWEVENT_RESIZED == 5 && SDL_WINDOWEVENT_SIZE_CHANGED == 6 &&
-		SDL_WINDOWEVENT_MAXIMIZED == 8 && SDL_WINDOWEVENT_RESTORED == 9);
-	using display::WindowAction;
-	switch (m_system->event(eventID)) {
-		case WindowAction::SavePosition:
-			config["graphic/window_pos_x"].set_integer(data1);
-			config["graphic/window_pos_y"].set_integer(data2);
-			break;
-		case WindowAction::Maximize: config["graphic/fullscreen"].set_flag(true); break;
-		case WindowAction::Restore: config["graphic/fullscreen"].set_flag(false); break;
-		case WindowAction::Ignore: break;
-	}
+desktop::PlatformInput Window::pollInput(input::Controllers& controllers, std::int64_t time, bool keysOnly) {
+	return m_system->poll_input(Backend(*this), controllers.state(), controllers.ports(), time, keysOnly);
 }
 
 FBO& Window::getFBO() {

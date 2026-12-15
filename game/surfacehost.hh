@@ -30,6 +30,8 @@ namespace display {
 		virtual std::int32_t gl_version() const noexcept = 0;
 		virtual void init_buffers() const = 0;
 		virtual rust::Vec<std::uint8_t> gl_info(std::uint32_t field) const = 0;
+		virtual void save_position(std::int32_t x, std::int32_t y) const = 0;
+		virtual void save_fullscreen(bool enabled) const = 0;
 		virtual void save_size(std::int32_t width, std::int32_t height) const = 0;
 		virtual void set_canvas(Extent extent) const = 0;
 	};

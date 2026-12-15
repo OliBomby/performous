@@ -2,7 +2,7 @@
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
 mod context;
 mod render;
-#[cfg(any(performous_desktop, test))]
+#[cfg(any(feature = "desktop-sdl", test))]
 mod surface;
 pub use context::{composite_eye, context, window_placement};
 pub use render::render;
@@ -47,6 +47,8 @@ pub mod ffi {
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
+        fn save_position(self: &Surface, x: i32, y: i32) -> Result<()>;
+        fn save_fullscreen(self: &Surface, enabled: bool) -> Result<()>;
         fn save_size(self: &Surface, width: i32, height: i32) -> Result<()>;
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
     }

@@ -4,11 +4,10 @@
 #include "glutil.hh"
 #include "performous-core/src/sdl.rs.h"
 
-#include <SDL_events.h>
-
 #include <functional>
 #include <memory>
 
+namespace input { class Controllers; }
 class FBO;
 class Game;
 
@@ -33,8 +32,8 @@ class Window {
 	void initBuffers();
 	/// swaps buffers
 	void swap();
-	/// Handle window events
-	void event(Uint8 const& eventID, Sint32 const& data1, Sint32 const& data2);
+	desktop::PlatformInput pollInput(input::Controllers& controllers, std::int64_t time, bool keysOnly);
+	cli::TestEvent pollTest() { return m_system->poll_test(); }
 	/// Resize window (contents) / toggle full screen according to config.
 	void resize();
 	/// take a screenshot

@@ -34,7 +34,7 @@ pub mod profiler;
 pub mod profiles;
 pub mod recording;
 pub mod scores;
-#[cfg(performous_desktop)]
+#[cfg(feature = "desktop-sdl")]
 mod sdl;
 pub mod settings;
 pub mod shader;

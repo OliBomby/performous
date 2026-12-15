@@ -5,7 +5,8 @@ pub use assignments::{Bindings, bindings};
 mod devices;
 mod dispatch;
 pub use devices::{EventQueue, queue};
-use dispatch::{ControllerState, controllers};
+pub(crate) use dispatch::ControllerState;
+use dispatch::controllers;
 mod hardware;
 use hardware::open_midi;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
@@ -225,6 +226,7 @@ pub mod ffi {
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
         fn open_midi(host: Pin<&mut MidiHost>, expression: &str) -> Result<()>;
+        #[derive(ExternType)]
         type ControllerState;
         fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>>;
         #[derive(ExternType)]
@@ -232,12 +234,6 @@ pub mod ffi {
         fn router(self: &mut ControllerState) -> &mut Router;
         fn poll(self: &mut ControllerState, now: i64, host: Pin<&mut ControllerHost>)
         -> Result<()>;
-        fn joystick(
-            self: &mut ControllerState,
-            event: JoyEvent,
-            now: i64,
-            host: &ControllerHost,
-        ) -> Result<bool>;
         fn enable_devices(self: &mut Router, enabled: bool);
         #[cxx_name = "empty_router"]
         fn router() -> Box<Router>;

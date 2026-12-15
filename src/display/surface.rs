@@ -1,12 +1,12 @@
 //! Window creation and resize sequencing on the SDL thread.
 use super::ffi::*;
-#[cfg(performous_desktop)]
+#[cfg(feature = "desktop-sdl")]
 use super::{context, drawable, window_placement};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
-#[cfg(performous_desktop)]
+#[cfg(feature = "desktop-sdl")]
 use sdl2::{
     hint::{self, Hint},
     video::{FullscreenType, WindowBuildError},
@@ -59,7 +59,7 @@ fn dimensions((w, h): (i32, i32), (nw, nh): (i32, i32), canvas: Extent) -> Strin
     )
 }
 
-#[cfg(performous_desktop)]
+#[cfg(feature = "desktop-sdl")]
 impl crate::sdl::System {
     fn create(&mut self, surface: &Surface, setup: &Context, title: &str) -> Result<(), String> {
         let requested = surface.window_settings().map_err(|e| e.to_string())?;

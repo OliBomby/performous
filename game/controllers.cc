@@ -4,6 +4,7 @@
 #include "xmlreader.hh"
 #include "rust/cxx.h"
 
+#include <SDL_joystick.h>
 #include <stdexcept>
 #include <string>
 
@@ -23,8 +24,16 @@ namespace input {
 
 		rust::Vec<std::uint8_t> device_name(Source source) const override {
 			auto id = static_cast<int>(source.device);
-			if (source.kind == SourceType::MIDI && !midi) throw std::runtime_error("Controller backend unavailable");
-			auto name = source.kind == SourceType::MIDI ? midi->getName(id) : joystickName(id);
+			std::string name;
+			if (source.kind == SourceType::MIDI) {
+				if (!midi) throw std::runtime_error("Controller backend unavailable");
+				name = midi->getName(id);
+			} else {
+				// Look up the instance ID after hotplug and keep the raw profile bytes.
+				auto joy = SDL_JoystickFromInstanceID(id);
+				auto label = joy ? SDL_JoystickName(joy) : nullptr;
+				name = label ? label : "Unknown joystick";
+			}
 			rust::Vec<std::uint8_t> result;
 			result.reserve(name.size());
 			for (auto byte : name) result.push_back(static_cast<std::uint8_t>(byte));
@@ -37,9 +46,7 @@ namespace input {
 	}
 	Controllers::~Controllers() = default;
 
-	void Controllers::joystick(JoyEvent event, Time now) {
-		m_controls->joystick(event, ticks(now), *m_ports);
-	}
+	ControllerHost const& Controllers::ports() const { return *m_ports; }
 
 	void Controllers::enableEvents(bool state) { m_controls->router().enable_devices(state); }
 	void Controllers::process(Time now) { m_controls->poll(ticks(now), *m_ports); }

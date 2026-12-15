@@ -24,7 +24,7 @@ fn processed(event: &InputEvent) -> Result<(), &'static str> {
 pub struct ControllerState {
     router: Router,
     bindings: Bindings,
-    #[cfg(performous_desktop)]
+    #[cfg(feature = "desktop-sdl")]
     joysticks: Vec<sdl2::joystick::Joystick>,
 }
 
@@ -44,7 +44,7 @@ pub(super) fn controllers(decoder: &Decoder) -> Result<Box<ControllerState>, Str
             state.bindings.install(profiles)?;
         }
     }
-    #[cfg(performous_desktop)]
+    #[cfg(feature = "desktop-sdl")]
     {
         state.joysticks = crate::sdl::open_joysticks()?;
     }

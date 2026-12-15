@@ -5,8 +5,6 @@
 #include "log.hh"
 #include "util.hh"
 
-#include <SDL_events.h>
-
 #include <climits>
 #include <cstdint>
 #include "performous-core/src/input.rs.h"
@@ -35,7 +33,8 @@ namespace input {
 		Router& router() { return m_controls->router(); }
 		/// Internally poll for new events. The current time is passed for reference.
 		void process(Time now);
-		void joystick(JoyEvent event, Time now);
+		ControllerState& state() { return *m_controls; }
+		ControllerHost const& ports() const;
 	private:
 		struct Ports;
 		rust::Box<ControllerState> m_controls;
@@ -56,7 +55,5 @@ namespace input {
 		using ptr = std::unique_ptr<Hardware>;
 	};
 	
-	JoyEvent joystickEvent(SDL_Event const& event);
-	std::string joystickName(int instance);
 	Hardware::ptr constructMidi();
 }
