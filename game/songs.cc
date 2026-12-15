@@ -66,35 +66,30 @@ struct Songs::FolderVisitor final : library::Visitor {
 		return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;
 	}
 
-	bool publish_file(rust::Slice<std::uint8_t const> path, rust::Slice<library::Cached> match, rust::Vec<library::Header>& headers) override {
-		try {
-			auto p = assets::path(path);
-			SongPtr song;
-			std::unique_lock<std::mutex> duplicateLock;
-			if (!match.empty()) {
-				auto& cached = match[0];
-				// A repeated root may share a song already used by the browser.
-				if (cached.live) duplicateLock = songs.lockBrowser();
-				else cached.live = std::make_shared<Song>(cached.header, cached.random_index);
-				song = cached.live;
-			}
-			if (!song) song = std::make_shared<Song>(p.parent_path(), p);
+	library::ChartText const& chart_text() const noexcept override { return Song::locale(); }
 
-			// Capture the parsed header before the UI can start filling in notes,
-			// preview timestamps or audio metadata on the live Song.
-			try {
-				headers.push_back(song->chart.cache_header());
-			} catch (std::exception const& e) {
-				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
-			}
-			songs.m_database.addSong(song);
-			std::unique_lock lock(songs.m_mutex);
-			songs.m_store->publish(std::move(song));
-			return true;
-		} catch (SongParserException const& e) {
-			SpdLogger::warn(LogSystem::SONGS, "{}", e);
+	SongPtr publish_chart(library::Chart chart, rust::Vec<library::Header>& headers) override {
+		auto song = std::make_shared<Song>(std::move(chart));
+		publish(song, headers);
+		return song;
+	}
+
+	void publish_again(SongPtr const& song, rust::Vec<library::Header>& headers) override {
+		auto lock = songs.lockBrowser();
+		publish(song, headers);
+	}
+
+private:
+	void publish(SongPtr const& song, rust::Vec<library::Header>& headers) {
+		// Take the header before the browser can change this song.
+		try {
+			headers.push_back(song->chart.cache_header());
+		} catch (std::exception const& e) {
+			SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", song->filename(), e.what());
 		}
-		return false;
+		songs.m_database.addSong(song);
+		std::unique_lock lock(songs.m_mutex);
+		songs.m_store->publish(song);
 	}
 };
 

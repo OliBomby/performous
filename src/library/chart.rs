@@ -29,6 +29,17 @@ pub fn empty_chart(random_index: i32) -> Chart {
 }
 
 impl Header {
+    pub fn restore_chart(
+        &self,
+        random_index: i32,
+        locale: &super::ffi::ChartText,
+    ) -> Result<Chart, cxx::Exception> {
+        let mut chart = self.restore(random_index);
+        // Cached keys can belong to a different language or ignore list.
+        locale.collate_chart(&mut chart)?;
+        Ok(chart)
+    }
+
     pub fn restore(&self, random_index: i32) -> Chart {
         let mut timeline = charts::timeline();
         timeline.preview = self.preview_start;

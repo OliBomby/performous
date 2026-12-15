@@ -2,7 +2,7 @@
 //! from an earlier scan until it is ready to switch to the new snapshot.
 use super::{
     Entry, Event, Progress,
-    ffi::{Cached, Header, Visitor, song_random_index},
+    ffi::{Cached, Chart, Header, LoadPass, ParseReport, Visitor, song_random_index},
     native_path, read_cache,
 };
 use crate::{
@@ -14,6 +14,30 @@ use crate::{
     profiler::ffi::Profile,
 };
 use std::{io, path::Path, pin::Pin, time::Instant};
+
+fn fresh_chart(path: &[u8], random_index: i32) -> io::Result<Chart> {
+    let folder = native_path(path)?.parent().unwrap_or_else(|| Path::new(""));
+    let mut chart = super::empty_chart(random_index);
+    chart.set_source(folder.as_os_str().as_encoded_bytes(), path);
+    Ok(chart)
+}
+
+fn parse_warning(path: &[u8], line: u32, reason: &str) -> Vec<u8> {
+    let location = if line == 0 {
+        String::new()
+    } else {
+        format!(", line={line}")
+    };
+    [
+        b"Error parsing songfile=".as_slice(),
+        path,
+        location.as_bytes(),
+        b":\n",
+        super::diagnostics::CONTINUE.as_bytes(),
+        reason.as_bytes(),
+    ]
+    .concat()
+}
 
 trait Host {
     fn display_path(&self, path: &[u8]) -> io::Result<Vec<u8>>;
@@ -48,9 +72,44 @@ impl Host for Pin<&mut Visitor> {
         cached: Option<&mut Cached>,
         headers: &mut Vec<Header>,
     ) -> io::Result<bool> {
-        self.as_mut()
-            .publish_file(path, cached.map_or(&mut [], std::slice::from_mut), headers)
-            .map_err(io::Error::other)
+        let locale = self.as_ref().get_ref().chart_text();
+        let chart = if let Some(row) = cached.as_deref() {
+            if !row.live.is_null() {
+                // A second visit must reuse the live object, whose preview
+                // position or note state may already have changed in the UI.
+                self.as_mut()
+                    .publish_again(&row.live, headers)
+                    .map_err(io::Error::other)?;
+                return Ok(true);
+            }
+            row.header
+                .restore_chart(row.random_index, locale)
+                .map_err(io::Error::other)?
+        } else {
+            let mut chart = fresh_chart(path, song_random_index())?;
+            let mut report = ParseReport::default();
+            if let Err(error) = chart.update_chart(locale, LoadPass::Header, &mut report) {
+                if report.platform_error {
+                    return Err(io::Error::other(error));
+                }
+                let label = Host::display_path(self, path)?;
+                record(
+                    System::SONGS,
+                    Level::Warning,
+                    &parse_warning(&label, report.line, &error),
+                );
+                return Ok(false);
+            }
+            chart
+        };
+        let live = self
+            .as_mut()
+            .publish_chart(chart, headers)
+            .map_err(io::Error::other)?;
+        if let Some(row) = cached {
+            row.live = live;
+        }
+        Ok(true)
     }
 
     fn export_list(&mut self) -> io::Result<()> {
@@ -331,6 +390,38 @@ mod tests {
             self.exported = true;
             Ok(())
         }
+    }
+
+    #[test]
+    fn header_load_keeps_the_native_path_and_takes_one_random_index() {
+        let path = b"Music/Zo\xc3\xab/song.txt";
+        let chart = fresh_chart(path, -78).unwrap();
+        assert_eq!(chart.random_index, -78);
+        assert_eq!(chart.folder, b"Music/Zo\xc3\xab");
+        assert_eq!(chart.filename, path);
+        #[cfg(unix)]
+        {
+            let chart = fresh_chart(b"/a/\xff/song.ini", 15).unwrap();
+            assert_eq!(chart.folder, b"/a/\xff");
+            assert_eq!(chart.filename, b"/a/\xff/song.ini");
+        }
+    }
+
+    #[test]
+    fn bad_chart_reports_the_parse_line_but_an_open_failure_omits_it() {
+        let message = parse_warning(b"Music/\xfe.txt", 7, "Bad note");
+        assert_eq!(
+            message,
+            [
+                b"Error parsing songfile=Music/\xfe.txt, line=7:\n".as_slice(),
+                "             └---Bad note".as_bytes()
+            ]
+            .concat()
+        );
+        assert_eq!(
+            parse_warning(b"x.txt", 0, "Missing"),
+            "Error parsing songfile=x.txt:\n             └---Missing".as_bytes()
+        );
     }
 
     #[test]

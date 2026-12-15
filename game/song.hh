@@ -70,6 +70,8 @@ public:
 #else
 	fs::path folder() const;
 #endif
+	static library::ChartText const& locale() noexcept;
+	explicit Song(library::Chart&& data);
 	Song(library::Header const& cached, int randomIndex);
 	Song(fs::path const& path, fs::path const& filename);  ///< Parse a song file's header from disk.
 	Song();  ///< Empty, unparsed song; callers populate fields directly (used by tests).
@@ -100,7 +102,6 @@ private:
 	fs::path m_nativeFolder;
 #endif
 	void load(library::LoadPass pass, bool ignore);
-	void collateUpdate();   ///< Rebuild collate variables (used for sorting) from other strings
 };
 
 /// Thrown by song parsers when there is an error

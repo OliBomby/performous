@@ -8,7 +8,7 @@ use crate::logging::{
 };
 use std::{cell::OnceCell, io::Write};
 
-const CONTINUE: &str = "             └---";
+pub(super) const CONTINUE: &str = "             └---";
 
 pub struct Adjustment {
     pub summary: Summary,

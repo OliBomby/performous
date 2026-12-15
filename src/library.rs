@@ -69,12 +69,17 @@ pub mod ffi {
         fn display_path(self: &Visitor, path: &[u8]) -> Result<Vec<u8>>;
         fn export_list(self: Pin<&mut Visitor>) -> Result<()>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
-        fn publish_file(
+        fn chart_text(self: &Visitor) -> &ChartText;
+        fn publish_chart(
             self: Pin<&mut Visitor>,
-            path: &[u8],
-            cached: &mut [Cached],
+            chart: Chart,
             headers: &mut Vec<Header>,
-        ) -> Result<bool>;
+        ) -> Result<SharedPtr<Song>>;
+        fn publish_again(
+            self: Pin<&mut Visitor>,
+            song: &SharedPtr<Song>,
+            headers: &mut Vec<Header>,
+        ) -> Result<()>;
     }
 
     #[derive(Clone)]
@@ -272,7 +277,7 @@ pub mod ffi {
         );
         fn export_songs(folder: &[u8], songs: &[ExportSong]) -> Result<Vec<CoverError>>;
         fn empty_chart(random_index: i32) -> Chart;
-        fn restore(self: &Header, random_index: i32) -> Chart;
+        fn restore_chart(self: &Header, random_index: i32, locale: &ChartText) -> Result<Chart>;
         fn add_warning(self: &mut Chart, message: &str);
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
         fn cache_header(self: &Chart) -> Result<Header>;

@@ -17,11 +17,12 @@ fs::path Song::folder() const { return assets::path({chart.folder.data(), chart.
 #endif
 
 Song::Song(library::Header const& h, int randomIndex):
-  chart(h.restore(randomIndex)) {
+  Song(h.restore_chart(randomIndex, locale())) {}
+
+Song::Song(library::Chart&& data): chart(std::move(data)) {
 #ifdef _WIN32
-	m_nativeFolder = fs::u8path(std::string(h.folder));
+	m_nativeFolder = assets::path({chart.folder.data(), chart.folder.size()});
 #endif
-	collateUpdate();
 }
 
 Song::Song(fs::path const& path, fs::path const& filename):

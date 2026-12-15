@@ -78,7 +78,7 @@ namespace {
 library::Source Song::readChart() {
 	library::ParseReport report{};
 	try {
-		return chart.read_source(ChartLocale{}, report);
+		return chart.read_source(locale(), report);
 	} catch (rust::Error const& e) {
 		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}
@@ -87,21 +87,22 @@ library::Source Song::readChart() {
 void Song::parseChart(charts::Format format, std::string_view bytes) {
 	library::ParseReport report{};
 	try {
-		chart.parse_song(ChartLocale{}, format,
+		chart.parse_song(locale(), format,
 			{reinterpret_cast<std::uint8_t const*>(bytes.data()), bytes.size()}, report);
 	} catch (rust::Error const& e) {
 		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}
 }
 
-void Song::collateUpdate() {
-	ChartLocale{}.collate_chart(chart);
+library::ChartText const& Song::locale() noexcept {
+	static ChartLocale const instance;
+	return instance;
 }
 
 void Song::load(library::LoadPass pass, bool ignore) {
 	library::ParseReport report{};
 	try {
-		chart.update_chart(ChartLocale{}, pass, report);
+		chart.update_chart(locale(), pass, report);
 	} catch (rust::Error const& e) {
 		// Filesystem and collation failures still abort a scan.
 		if (report.platform_error) {
