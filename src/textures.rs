@@ -4,6 +4,7 @@ mod camera;
 mod capture;
 pub use capture::{Capture, open_camera};
 mod geometry;
+pub(crate) use geometry::append_quad;
 pub use geometry::{solid, song_icon};
 mod mesh;
 mod upload;
@@ -171,7 +172,6 @@ pub mod ffi {
         fn left(self: &Layout) -> f32;
         fn top(self: &Layout, virtual_height: f32) -> f32;
         fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad;
-        fn song_icon(sprite: u8, left: f32, top: f32, right: f32, bottom: f32) -> Quad;
         fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
 
         fn load_obj(filename: &[u8], scale: f32, out: &mut Vec<Vertex>) -> Result<()>;

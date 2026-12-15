@@ -289,15 +289,11 @@ void ScreenSongs::drawCovers() {
 	}
 }
 
-void ScreenSongs::drawInstruments(Dimensions dim) const {
+void ScreenSongs::drawInstruments(Dimensions const& dim) {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
-	auto layout = browser::icons(song->chart, dim.x1(), dim.w());
+	m_picker->prepare_icons(song->chart, dim.x1(), dim.w(), dim.y1(), dim.y2());
+	auto vertices = m_picker->icon_vertices();
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
-	for (std::size_t i = 0; i < layout.count; ++i) {
-		auto const& icon = layout.entries[i];
-		dim.left(icon.x);
-		auto quad = textures::song_icon(icon.sprite, dim.x1(), dim.y1(), dim.x2(), dim.y2());
-		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
-	}
+	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
 }

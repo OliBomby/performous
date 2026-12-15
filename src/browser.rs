@@ -95,6 +95,9 @@ pub mod ffi {
         playlist: [String; 5],
     }
     extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
         include!("performous-core/src/playback.rs.h");
         #[namespace = "playback"]
         type Output = crate::playback::Output;
@@ -233,7 +236,15 @@ pub mod ffi {
         fn cover_art(chart: &Chart) -> CoverArt;
         fn carousel(self: &Screen, layout: Carousel, beats: &[f64]) -> Covers;
         fn queued_cover(index: usize, count: usize) -> Cover;
-        fn icons(chart: &Chart, x: f32, width: f32) -> Icons;
+        fn prepare_icons(
+            self: &mut Screen,
+            chart: &Chart,
+            x: f32,
+            width: f32,
+            top: f32,
+            bottom: f32,
+        );
+        fn icon_vertices(self: &Screen) -> &[Vertex];
         fn jukebox_title(position: f64, length: f64, has_background: bool) -> bool;
 
         type Browser;

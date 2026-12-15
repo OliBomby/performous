@@ -8,6 +8,9 @@ pub(crate) use frames::run;
 #[cxx::bridge(namespace = "desktop")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
         include!("screen.hh");
         #[namespace = ""]
         type Screen;
@@ -117,7 +120,8 @@ pub mod ffi {
         fn show_logo(self: &mut Desktop, show: bool);
         fn logo_y(self: &Desktop) -> f32;
         fn loading(self: &mut Desktop, message: &str, progress: f32) -> String;
-        fn loading_bar(self: &Desktop) -> Loading;
+        fn loading_vertices(self: &Desktop) -> &[Vertex];
+        fn loading_alpha(self: &Desktop) -> f32;
         fn flash(self: &mut Desktop, fade_in: f32, hold: f32, fade_out: f32);
         fn message(self: &mut Desktop) -> Flash;
         fn dialog(self: &mut Desktop);
@@ -193,6 +197,7 @@ pub struct Desktop {
     finished: bool,
     screenshot: bool,
     progress: f32,
+    markers: Vec<Vertex>,
     popup: Animation,
     fade_in: f64,
     fade_out: f64,
@@ -209,6 +214,7 @@ pub fn desktop() -> Box<Desktop> {
         finished: false,
         screenshot: false,
         progress: 0.0,
+        markers: Vec::with_capacity(21 * 6),
         popup: Animation::new(0.0, 1.0),
         fade_in: 0.0,
         fade_out: 0.0,
@@ -329,7 +335,22 @@ impl Desktop {
 
     pub fn loading(&mut self, message: &str, progress: f32) -> String {
         self.progress = progress;
+        let bar = self.loading_bar();
+        self.markers.clear();
+        let r = bar.radius;
+        for x in &bar.centers[..bar.count] {
+            let square = crate::textures::solid(x - r, r, x + r, -r);
+            crate::textures::append_quad(&mut self.markers, square.vertices);
+        }
         format!("{message} {}%", (progress * 100.0).round() as i32)
+    }
+
+    pub fn loading_vertices(&self) -> &[Vertex] {
+        &self.markers
+    }
+
+    pub fn loading_alpha(&self) -> f32 {
+        (self.progress + 1.) * 0.5
     }
 
     pub fn loading_bar(&self) -> Loading {
@@ -338,7 +359,7 @@ impl Desktop {
         const SIZE: f32 = (2.0 * WIDTH - 19.0 * SPACING) / 20.0;
         let mut bar = Loading {
             radius: SIZE / 2.0,
-            alpha: (self.progress + 1.0) * 0.5,
+            alpha: self.loading_alpha(),
             ..Default::default()
         };
         // The native progress loop includes both endpoints.
@@ -604,8 +625,21 @@ mod tests {
         let mut game = desktop();
         assert_eq!(game.loading("Loading", 0.125), "Loading 13%");
         assert_eq!(game.loading_bar().count, 3);
+        assert_eq!(game.loading_vertices().len(), 18);
         game.loading("Done", 1.0);
         let bar = game.loading_bar();
+        assert_eq!(game.loading_vertices().len(), 126);
+        for (x, group) in bar
+            .centers
+            .iter()
+            .zip(game.loading_vertices().chunks_exact(6))
+        {
+            let r = bar.radius;
+            let old = crate::textures::solid(x - r, r, x + r, -r);
+            for (next, i) in group.iter().zip([0, 1, 2, 2, 1, 3]) {
+                assert_eq!(next.position, old.vertices[i].position);
+            }
+        }
         assert_eq!(bar.count, 21);
         assert_eq!(bar.centers[0], -0.3);
         assert_eq!(bar.alpha, 1.0);

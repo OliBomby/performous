@@ -2,6 +2,12 @@
 //! textured triangle strip. Preserve the order of the original f32 operations.
 use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex};
 
+/// Expand independent four-vertex strips into one triangle list. The second
+/// triangle reverses the shared edge and keeps the final provoking vertex.
+pub(crate) fn append_quad(out: &mut Vec<Vertex>, [a, b, c, d]: [Vertex; 4]) {
+    out.extend_from_slice(&[a, b, c, c, b, d]);
+}
+
 impl Vertex {
     pub(crate) fn flat(x: f32, y: f32, u: f32, v: f32) -> Self {
         Self {

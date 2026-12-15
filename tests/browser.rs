@@ -290,6 +290,25 @@ fn covers_and_overlapping_instrument_sprites() {
     }
     let full = icons(&chart, 0.4, 0.1);
     assert_eq!(full.count, 8);
+    let mut screen = performous_core::browser::screen();
+    screen.prepare_icons(&chart, 0.4, 0.1, -0.5, 0.8);
+    let vertices = screen.icon_vertices();
+    assert_eq!(vertices.len(), 48);
+    for (icon, group) in full.entries.iter().zip(vertices.as_chunks::<6>().0) {
+        let old =
+            performous_core::textures::song_icon(icon.sprite, icon.x, -0.5, icon.x + 0.1, 0.8);
+        for (next, i) in group.iter().zip([0, 1, 2, 2, 1, 3]) {
+            assert_eq!(next.position, old.vertices[i].position);
+            assert_eq!(next.uv, old.vertices[i].uv);
+            assert_eq!(next.color, old.vertices[i].color);
+            assert_eq!(next.normal, old.vertices[i].normal);
+        }
+    }
+    let previous = vertices.as_ptr();
+    screen.prepare_icons(&empty_chart(0), 0., 0., 0., 0.);
+    assert!(screen.icon_vertices().is_empty());
+    screen.prepare_icons(&chart, 0.4, 0.1, -0.5, 0.8);
+    assert_eq!(screen.icon_vertices().as_ptr(), previous);
     assert_eq!(full.entries.map(|i| i.sprite), [6, 4, 2, 2, 2, 3, 1, 1]);
     assert_eq!(pulse(0.0, 0.5, &[0.0, 0.5], true, 0.0), 2.0);
     assert_eq!(pulse(0.0, 0.25, &[0.0, 0.5], true, 0.0), 1.0);

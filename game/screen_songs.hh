@@ -35,7 +35,7 @@ public:
 	void drawCovers(); ///< draw the cover browser
 	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
 private:
-	void drawInstruments(Dimensions dim) const;
+	void drawInstruments(Dimensions const& dim);
 	void drawMultimedia();
 	void update();
 	bool addSong(); ///< Add current song to playlist. Returns true if the playlist was empty.

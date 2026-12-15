@@ -28,9 +28,8 @@ namespace {
 		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 
-	void drawQuads(rust::Vec<textures::Vertex> const& vertices) {
-		for (std::size_t i = 0; i + 4 <= vertices.size(); i += 4)
-			glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + i, 4);
+	void drawTriangles(rust::Vec<textures::Vertex> const& vertices) {
+		glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
 }
 
@@ -209,13 +208,13 @@ void GuitarGraph::drawNeckStuff(double time) {
 		m_session->effects().flames(fret, m_drums, m_menu.lefty, m_vertices);
 		if (!m_vertices.empty()) {
 			UseTexture texture(window, powered ? m_flame_godmode : m_flame);
-			drawQuads(m_vertices);
+			drawTriangles(m_vertices);
 		}
 	}
 
 	UseShader us(getShader(window, "color"));
 	m_session->effects().meter(m_vertices);
-	drawQuads(m_vertices);
+	drawTriangles(m_vertices);
 }
 
 /// Main drawing function (projection, neck, cursor...)

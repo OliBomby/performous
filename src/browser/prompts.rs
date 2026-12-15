@@ -4,6 +4,7 @@ use super::{ffi::Labels, preview::Timers};
 
 #[derive(Default)]
 pub struct Screen {
+    pub(super) sprites: Vec<crate::textures::ffi::Vertex>,
     pub(super) cue: super::preview::Cue,
     pub(super) playing: crate::library::ffi::Music,
     pub(super) timers: Timers,

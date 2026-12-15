@@ -36,6 +36,20 @@ pub fn pulse(idle: f64, seconds: f64, beats: &[f64], controllers: bool, quarter:
 }
 
 impl Screen {
+    pub fn prepare_icons(&mut self, chart: &Chart, x: f32, width: f32, top: f32, bottom: f32) {
+        let icons = icons(chart, x, width);
+        self.sprites.clear();
+        self.sprites.reserve(icons.count * 6);
+        for icon in &icons.entries[..icons.count] {
+            let quad = crate::textures::song_icon(icon.sprite, icon.x, top, icon.x + width, bottom);
+            crate::textures::append_quad(&mut self.sprites, quad.vertices);
+        }
+    }
+
+    pub fn icon_vertices(&self) -> &[crate::textures::ffi::Vertex] {
+        &self.sprites
+    }
+
     pub fn carousel(&self, layout: Carousel, beats: &[f64]) -> Covers {
         // The BPM fallback reads the clock again after computing the default pulse.
         let mut idle = self.timers.idle.get();

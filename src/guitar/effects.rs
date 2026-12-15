@@ -160,16 +160,22 @@ impl Effects {
             if f == 1. {
                 return false;
             }
-            for (z, v) in [(0., 1.), (f * 4. * 0.5, 0.)] {
-                for (dx, u) in [(-0.5, 0.), (0.5, 1.)] {
-                    out.push(Vertex {
-                        position: [x + dx, fret_y(0.), z],
-                        uv: [u, v],
-                        normal: [0.; 3],
-                        color: [1., 1., 1., 1. - f],
-                    });
-                }
-            }
+            let vertex = |dx, z, u, v| Vertex {
+                position: [x + dx, fret_y(0.), z],
+                uv: [u, v],
+                normal: [0.; 3],
+                color: [1., 1., 1., 1. - f],
+            };
+            let z = f * 4. * 0.5;
+            crate::textures::append_quad(
+                out,
+                [
+                    vertex(-0.5, 0., 0., 1.),
+                    vertex(0.5, 0., 1., 1.),
+                    vertex(-0.5, z, 0., 0.),
+                    vertex(0.5, z, 1., 0.),
+                ],
+            );
             true
         });
     }
@@ -190,16 +196,21 @@ impl Effects {
         let y = fret_y(0.);
         let x = -2.5 - 0.12;
         let mut strip = |a: f32, b: f32, color: [f32; 4]| {
-            for dy in [a, b] {
-                for x in [x - 0.12, x] {
-                    out.push(Vertex {
-                        position: [x, y + dy, 0.],
-                        uv: [0.; 2],
-                        normal: [0.; 3],
-                        color,
-                    });
-                }
-            }
+            let vertex = |x, dy| Vertex {
+                position: [x, y + dy, 0.],
+                uv: [0.; 2],
+                normal: [0.; 3],
+                color,
+            };
+            crate::textures::append_quad(
+                out,
+                [
+                    vertex(x - 0.12, a),
+                    vertex(x, a),
+                    vertex(x - 0.12, b),
+                    vertex(x, b),
+                ],
+            );
         };
         strip(1.5, -1.5, [bg, bg, bg, 0.6 * alpha]);
         let error = self.error.get() as f32;
@@ -495,11 +506,11 @@ mod tests {
         fx.flames(0, true, false, &mut vertices);
         assert!(vertices.is_empty());
         fx.flames(1, true, true, &mut vertices);
-        assert_eq!(vertices.len(), 8);
+        assert_eq!(vertices.len(), 12);
         assert_eq!(vertices[0].position, [1., fret_y(0.), 0.]);
-        assert_eq!(vertices[3].position, [2., fret_y(0.), 1.2]);
-        assert_eq!(vertices[7].position, [2., fret_y(0.), 0.6]);
-        assert_eq!(vertices[7].color, [1., 1., 1., 0.7]);
+        assert_eq!(vertices[5].position, [2., fret_y(0.), 1.2]);
+        assert_eq!(vertices[11].position, [2., fret_y(0.), 0.6]);
+        assert_eq!(vertices[11].color, [1., 1., 1., 0.7]);
         WALL.set(500_000_000);
         fx.flames(1, true, true, &mut vertices);
         assert!(vertices.is_empty());
@@ -512,20 +523,20 @@ mod tests {
         let mut vertices = Vec::new();
         fx.timing(0.075);
         fx.meter(&mut vertices);
-        assert_eq!(vertices.len(), 8);
-        assert_eq!(vertices[4].color, [0., 1., 0., 1.]);
-        assert_eq!(vertices[7].position[1], fret_y(0.) - 0.75);
+        assert_eq!(vertices.len(), 12);
+        assert_eq!(vertices[6].color, [0., 1., 0., 1.]);
+        assert_eq!(vertices[11].position[1], fret_y(0.) - 0.75);
         fx.kick();
         WALL.set(100_000_000);
         assert_eq!(fx.jump(), -0.01);
         WALL.set(300_000_000);
         assert_eq!(fx.jump(), 0.);
         fx.meter(&mut vertices);
-        assert_eq!(vertices.len(), 4);
+        assert_eq!(vertices.len(), 6);
         fx.timing(-0.005);
         fx.meter(&mut vertices);
         assert_eq!(vertices[0].color, [1., 1., 1., 0.6]);
-        assert_eq!(vertices[5].color, [1., 0., 0., 1.]);
+        assert_eq!(vertices[7].color, [1., 0., 0., 1.]);
     }
 
     #[test]

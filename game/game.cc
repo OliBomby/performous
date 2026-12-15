@@ -70,15 +70,10 @@ void Game::loading(std::string const& message, float progress) {
 void Game::drawLoading() {
 	drawLogo();
 	drawNotifications();
-	auto bar = m_state->loading_bar();
-	ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, bar.alpha));
+	auto markers = m_state->loading_vertices();
+	ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, m_state->loading_alpha()));
 	UseShader shader(getShader(m_window, "color"));
-	for (std::size_t i = 0; i < bar.count; ++i) {
-		float cx = bar.centers[i];
-		float r = bar.radius;
-		auto marker = textures::solid(cx - r, r, cx + r, -r);
-		glutil::drawVertices(GL_TRIANGLE_STRIP, marker.vertices.data(), 4);
-	}
+	glutil::drawVertices(GL_TRIANGLES, markers.data(), static_cast<GLsizei>(markers.size()));
 }
 
 void Game::fatalError(std::string const& message) {
