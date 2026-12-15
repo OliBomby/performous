@@ -522,6 +522,16 @@ The most recent completed changes are as follows.
   fixture. `bdcf52f6` delivers decoded artwork through weak image handles.
   The display and desktop queue tests use the same Rust loader.
 
+* `ad32c6a8` puts stereo framebuffer reuse and eye parameters in Rust.
+  `44de7125` configures optional camera recording from Rust. The Windows
+  package includes these changes and `d83800c0` for chart filename handling.
+* After that build, `6b50354e` shared ICU search between songs and players.
+  `7848494d` applies stage shortcuts and groups live settings in Rust.
+  `e6ac47aa` removes the abstract C++ Screen class. Desktop owns views in
+  `src/game/views.rs`. Screen callbacks may queue transitions through a
+  shared desktop reference. Keep window, audio and chart borrows local
+  to each operation. Loading draws only banners while entering a screen.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
@@ -535,7 +545,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `3a23a1be1`. All 725 files matched staging. Under Wine, 18 focused
+from `d83800c0a`. All 725 files matched staging. Under Wine, 15 focused
 tests passed and the game reached singing and exited normally. The
 `5cd2a665` build with the `35311a38` link fix also reached gameplay with
 a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux

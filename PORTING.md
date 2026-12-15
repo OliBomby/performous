@@ -3470,3 +3470,29 @@ in that run. Native Windows hardware still needs a playback check.
   images through before the first error is returned. The 28 focused queue
   and image cases passed and 38 typed browser frames and their selection
   states matched C++.
+
+### Desktop views and stage controls
+
+* `ad32c6a8` lets the Rust display pass request a stereo buffer on demand,
+  reuse it across frames and replace it on resize. The desktop test checks
+  creation, reuse, loading, draw order and failure cleanup. All 59 stereo
+  frames matched the Linux C++ recording.
+* `44de7125` prepares recording paths, codec, frame rates and dimensions in
+  Rust. Two native camera cases and the Rust recording case passed. The
+  Windows OpenCV recording path compiled. Live recording remains untested.
+* The Windows 11 x64 package through `d83800c0` matched all 725 staged files.
+  Under Wine, 15 targeted tests passed and the game reached singing and
+  exited normally. Later commits are outside that build.
+* `6b50354e` prepares the query in Rust and reuses the ICU search object
+  for both browser and player filtering. Five desktop cases and four Rust
+  selection tests passed. All 38 typed browser states and images matched.
+* `7848494d` applies in-song edits to live controls in Rust. Related controls
+  share a registry read lock. The timer takes fresh inputs after vocals
+  have drawn. Four desktop cases, 14 Rust tests and all 52 duet frames
+  passed, including menu state and microphone count.
+* `e6ac47aa` stores each panel with its resources and dispatches all eight
+  views in Rust. A screen borrows its own state while pending transitions
+  and quit requests can still change. Removed the C++ Screen hierarchy.
+  The replay generator now attaches instruments during the first prepare
+  pass. Seventeen Rust and ten desktop cases passed. The 52 Linux duet
+  frames and matching menu and input states remained identical to C++.
