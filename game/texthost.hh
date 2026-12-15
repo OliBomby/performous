@@ -58,7 +58,6 @@ namespace notegraph {
 		virtual display::Transforms& layers(Window&) const noexcept = 0;
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;
-		virtual rust::String title_case(rust::Str) const = 0;
 		virtual void lyric_colors(Window&, display::LyricColors const&) const noexcept = 0;
 		virtual std::unique_ptr<TextLayout> text_layout() const = 0;
 		virtual std::shared_ptr<Texture> upload_text(textures::Raster const&) const = 0;

@@ -6,6 +6,7 @@
 #include "performous-core/src/animation.rs.h"
 #include <chrono>
 #include "game/unicode.hh"
+#include "performous-core/src/encoding.rs.h"
 #include "performous-core/src/game.rs.h"
 #include "performous-core/src/browser.rs.h"
 #include "performous-core/src/library.rs.h"
@@ -154,6 +155,12 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 	EXPECT_TRUE(old.expired());
 }
 
+static std::pair<std::string, std::string> articleKeys(std::string const& artist, std::string const& title) {
+	std::pair<std::string, std::string> keys;
+	encoding::sort_keys(UnicodeUtil::codecs(), *config.live, assets::bytes(artist), assets::bytes(title), keys.first, keys.second);
+	return keys;
+}
+
 TEST_F(SongCatalog, ChangingLocaleRebuildsTheArticleTableWithoutChangingTheWords) {
 	struct Lowercase final: std::ctype<char> {
 		char do_tolower(char c) const override {
@@ -164,7 +171,7 @@ TEST_F(SongCatalog, ChangingLocaleRebuildsTheArticleTableWithoutChangingTheWords
 		std::locale original;
 		~RestoreLocale() { std::locale::global(original); }
 	};
-	auto keys = [] { return UnicodeUtil::collate("Zhe Band", "THE Title"); };
+	auto keys = [] { return articleKeys("Zhe Band", "THE Title"); };
 	auto original = keys();
 	EXPECT_EQ("Zhe Band", original.first);
 	{
@@ -179,7 +186,7 @@ TEST_F(SongCatalog, ChangingLocaleRebuildsTheArticleTableWithoutChangingTheWords
 
 TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {
 	auto& terms = config.live->setup_item("game/sorting_ignore");
-	auto keys = [] { return UnicodeUtil::collate("The Band", "LA Song"); };
+	auto keys = [] { return articleKeys("The Band", "LA Song"); };
 	auto original = keys();
 	EXPECT_EQ("Band,The", original.first);
 	EXPECT_EQ("LA Song", original.second);

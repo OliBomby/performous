@@ -100,7 +100,10 @@ pub mod ffi {
         include!("application.hh");
         type Application;
         fn print(self: Pin<&mut Application>, error: bool, bytes: &[u8]);
-        fn upper_level(self: Pin<&mut Application>, level: &[u8]) -> String;
+        include!("performous-core/src/encoding.rs.h");
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
+        fn codecs(self: &Application) -> &Codecs;
         fn initialize_audio(self: Pin<&mut Application>) -> AudioInit;
         fn bootstrap_paths(self: Pin<&mut Application>);
         fn start_logging(self: Pin<&mut Application>, level: Level);

@@ -51,7 +51,7 @@ namespace encoding {
 		virtual rust::String guess(Bytes, bool& reliable) const = 0;
 		virtual Decoder open(rust::Str name) const = 0;
 		virtual rust::String decode(Bytes, Converter const&) const = 0;
-		virtual void mapped(Bytes, Decoder const&, Mapping, std::string&) const = 0;
+		virtual rust::String mapped(Bytes, Decoder const&, Mapping) const = 0;
 		virtual bool equal(Bytes, Decoder const&, Bytes, Decoder const&) const = 0;
 		virtual bool rtl(Bytes, Converter const&) const = 0;
 	};

@@ -1,4 +1,5 @@
 #include "common.hh"
+#include "game/unicode.hh"
 #include "game/song.hh"
 #include "performous-core/src/display.rs.h"
 #include "performous-core/src/cli.rs.h"
@@ -178,11 +179,7 @@ namespace {
 		void print(bool error, Bytes bytes) noexcept override {
 			calls.emplace_back((error ? "error " : "out ") + std::string(bytes.begin(), bytes.end()));
 		}
-		rust::String upper_level(Bytes level) noexcept override {
-			std::string name(level.begin(), level.end());
-			calls.emplace_back("level " + name);
-			return rust::String(name == "info" ? "INFO" : "DEBUG");
-		}
+		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 		cli::AudioInit initialize_audio() noexcept override {
 			calls.emplace_back("audio");
 			return audioAvailable ? cli::AudioInit{} : cli::AudioInit{-9985, "Pa_Initialize failed: Device unavailable"};
@@ -291,7 +288,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("a", "b"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "catalog", "game out",
+	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "catalog", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
@@ -300,7 +297,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "test", "devices",
+	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "test", "devices",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "clear", "swap", "close"));
 }
 
@@ -319,14 +316,14 @@ TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
 TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "--audiohelp", "--jstest", "--audio", "line", "dir"}));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "devices",
+	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "devices",
 	    ::testing::StartsWith("out PortAudio backends:\n"
 	        "             └---#0: ALSA (1 devices):\n"
 	        "                   └---#0: Test device (2 in, 2 out)\n"
 	        "Example --audio parameters\n")));
 	app.audioAvailable = false;
 	ASSERT_FALSE(app.run({"--log", "debug"}));
-	EXPECT_THAT(app.calls, ElementsAre("level debug", "audio", "error Pa_Initialize failed: Device unavailable (-9985)\n"));
+	EXPECT_THAT(app.calls, ElementsAre("audio", "error Pa_Initialize failed: Device unavailable (-9985)\n"));
 	ASSERT_TRUE(app.run({"--log", "debug", "--version", "--help"}));
 	EXPECT_THAT(app.calls, ElementsAre("out Game v\n"));
 }

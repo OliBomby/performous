@@ -278,7 +278,6 @@ pub mod ffi {
         fn layers<'w>(self: &Painter, window: Pin<&'w mut Window>) -> &'w mut Transforms;
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;
-        fn title_case(self: &Painter, key: &str) -> Result<String>;
         fn text_layout(self: &Painter) -> Result<UniquePtr<TextLayout>>;
         fn upload_text(self: &Painter, bitmap: &Raster) -> Result<SharedPtr<Texture>>;
         // Pango copies the family, text and stops. Cairo releases its surface

@@ -1,6 +1,5 @@
 #include "unicode.hh"
 
-#include "configuration.hh"
 #include "i18n.hh"
 #include "log.hh"
 
@@ -65,7 +64,7 @@ namespace {
 			decoder.convert(view(bytes)).toUTF8String(out);
 			return out;
 		}
-		void mapped(Bytes bytes, Decoder const& decoder, Mapping mapping, std::string& out) const override {
+		rust::String mapped(Bytes bytes, Decoder const& decoder, Mapping mapping) const override {
 			auto text = unicode(bytes, decoder);
 			switch (mapping) {
 				case Mapping::Lower: text.toLower(*i18n::locale()); break;
@@ -73,7 +72,9 @@ namespace {
 				case Mapping::Title: text.toTitle(nullptr, *i18n::locale(), 0); break;
 				case Mapping::Keep: break;
 			}
+			std::string out;
 			text.toUTF8String(out);
+			return out;
 		}
 
 		bool equal(Bytes left, Decoder const& a, Bytes right, Decoder const& b) const override {
@@ -108,23 +109,7 @@ std::string UnicodeUtil::convertToUTF8(std::string_view text, std::string_view f
 	return mappedText(text, Mapping::Keep, filename);
 }
 
-bool UnicodeUtil::caseEqual(std::string_view lhs, std::string_view rhs, bool assumeUTF8) {
-	return encoding::case_equal(Icu{}, raw(lhs), raw(rhs), assumeUTF8);
-}
-
-bool UnicodeUtil::isRTL(std::string_view text) {
-	return encoding::right_to_left(Icu{}, raw(text));
-}
-
 std::string UnicodeUtil::toLower(std::string_view text) { return mappedText(text, Mapping::Lower); }
-std::string UnicodeUtil::toUpper(std::string_view text) { return mappedText(text, Mapping::Upper); }
-std::string UnicodeUtil::toTitle(std::string_view text) { return mappedText(text, Mapping::Title); }
-
-std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist, std::string_view title) {
-	std::pair<std::string, std::string> keys;
-	encoding::sort_keys(Icu{}, *config.live, raw(artist), raw(title), keys.first, keys.second);
-	return keys;
-}
 
 void UnicodeSearch::set_term(rust::Str text) {
 	error.reset();

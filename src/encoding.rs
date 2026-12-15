@@ -58,8 +58,7 @@ pub mod ffi {
             text: &[u8],
             decoder: &SharedPtr<Converter>,
             mapping: Mapping,
-            out: Pin<&mut CxxString>,
-        ) -> Result<()>;
+        ) -> Result<String>;
         fn equal(
             self: &Codecs,
             left: &[u8],
@@ -88,6 +87,7 @@ pub mod ffi {
             mapping: Mapping,
             out: Pin<&mut CxxString>,
         ) -> Result<()>;
+        fn map_case(host: &Codecs, bytes: &[u8], mapping: Mapping) -> Result<String>;
         fn case_equal(host: &Codecs, left: &[u8], right: &[u8], assume_utf8: bool) -> Result<bool>;
         fn right_to_left(host: &Codecs, bytes: &[u8]) -> Result<bool>;
     }
@@ -224,14 +224,31 @@ pub(crate) fn convert(
     } else {
         log_charset(filename, &charset);
     }
-    host.mapped(text, &decoder(host, &charset)?, mapping, out.as_mut())?;
-    // A legacy decoder may emit its own leading signature.
-    if let Some(stripped) = out.as_bytes().strip_prefix(BOM) {
-        let bytes = stripped.to_vec();
-        out.as_mut().clear();
-        out.push_bytes(&bytes);
-    }
+    out.push_str(&mapped_text(host, text, &charset, mapping)?);
     Ok(())
+}
+
+fn mapped_text(
+    host: &Codecs,
+    text: &[u8],
+    charset: &str,
+    mapping: Mapping,
+) -> Result<String, cxx::Exception> {
+    let mut mapped = host.mapped(text, &decoder(host, charset)?, mapping)?;
+    // A legacy decoder may emit its own leading signature.
+    if mapped.as_bytes().starts_with(BOM) {
+        mapped.drain(..BOM.len());
+    }
+    Ok(mapped)
+}
+
+pub(crate) fn map_case(
+    host: &Codecs,
+    bytes: &[u8],
+    mapping: Mapping,
+) -> Result<String, cxx::Exception> {
+    let (text, charset) = source(host, bytes)?;
+    mapped_text(host, text, &charset, mapping)
 }
 
 pub(crate) fn case_equal(

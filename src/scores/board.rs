@@ -104,7 +104,11 @@ impl Board {
             self.instrument(
                 view.score(),
                 view.device(),
-                painter.title_case(&view.mode_name())?,
+                crate::encoding::map_case(
+                    painter.codecs(),
+                    view.mode_name().as_bytes(),
+                    crate::encoding::ffi::Mapping::Title,
+                )?,
                 &painter.translate(view.track())?,
             );
         }

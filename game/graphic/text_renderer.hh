@@ -23,7 +23,6 @@ struct TextRenderer final: notegraph::Painter {
 	display::Transforms& layers(Window&) const noexcept override;
 	void sync_layers(Window&, bool colorOnly) const noexcept override;
 	rust::String translate(rust::Str) const override;
-	rust::String title_case(rust::Str) const override;
 	void lyric_colors(Window&, display::LyricColors const&) const noexcept override;
 	std::unique_ptr<notegraph::TextLayout> text_layout() const override;
 	std::shared_ptr<Texture> upload_text(textures::Raster const&) const override;

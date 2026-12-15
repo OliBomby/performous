@@ -183,10 +183,6 @@ class NativeApplication final : public cli::Application {
 	std::optional<Platform> platform;
 #endif
 
-	static std::string text(rust::Slice<std::uint8_t const> bytes) {
-		return {bytes.begin(), bytes.end()};
-	}
-
 public:
 	void print(bool error, rust::Slice<std::uint8_t const> bytes) noexcept override {
 		auto& out = error ? std::cerr : std::cout;
@@ -194,9 +190,7 @@ public:
 		out.flush();
 	}
 
-	rust::String upper_level(rust::Slice<std::uint8_t const> level) noexcept override {
-		return UnicodeUtil::toUpper(text(level));
-	}
+	encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 	cli::AudioInit initialize_audio() noexcept override {
 		try {
 			audioSystem.emplace();

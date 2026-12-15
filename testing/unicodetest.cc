@@ -5,27 +5,33 @@
 #include <thread>
 #include <future>
 
+namespace {
+	std::string mapped(std::string const& input, encoding::Mapping mode) {
+		return std::string(encoding::map_case(UnicodeUtil::codecs(), assets::bytes(input), mode));
+	}
+}
+
 TEST(SongText, BomAndEmbeddedNul) {
 	std::string bom = "\xef\xbb\xbf";
 	std::string name("a\0b", 3);
 	EXPECT_EQ(UnicodeUtil::convertToUTF8(bom + name), name);
 	EXPECT_EQ(UnicodeUtil::convertToUTF8(bom + bom + name), bom + name);
-	EXPECT_EQ(UnicodeUtil::toUpper(bom + bom + name), std::string("A\0B", 3));
+	EXPECT_EQ(mapped(bom + bom + name, encoding::Mapping::Upper), std::string("A\0B", 3));
 	EXPECT_EQ(UnicodeUtil::convertToUTF8(bom + "\xff"), "\xff");
-	EXPECT_TRUE(UnicodeUtil::caseEqual(bom + name, std::string("A\0B", 3), true));
-	EXPECT_FALSE(UnicodeUtil::caseEqual(bom + name, "a", true));
+	EXPECT_TRUE(encoding::case_equal(UnicodeUtil::codecs(), assets::bytes(bom + name), assets::bytes(std::string("A\0B", 3)), true));
+	EXPECT_FALSE(encoding::case_equal(UnicodeUtil::codecs(), assets::bytes(bom + name), assets::bytes("a"), true));
 }
 
 TEST(SongText, IcuCaseAndDirection) {
 	std::string bom = "\xef\xbb\xbf";
 	std::string street = "Stra\xc3\x9f" "e";
-	EXPECT_TRUE(UnicodeUtil::caseEqual(bom + street, "STRASSE"));
-	EXPECT_EQ(UnicodeUtil::toUpper(bom + street), "STRASSE");
-	EXPECT_EQ(UnicodeUtil::toTitle(bom + "red BLUE"), "Red Blue");
-	EXPECT_EQ(UnicodeUtil::toLower(bom + "ABC"), "abc");
-	EXPECT_FALSE(UnicodeUtil::isRTL(bom + "abc"));
-	EXPECT_TRUE(UnicodeUtil::isRTL(bom + "\xd7\x90\xd7\x91"));
-	EXPECT_TRUE(UnicodeUtil::isRTL(bom + "a \xd7\x90"));
+	EXPECT_TRUE(encoding::case_equal(UnicodeUtil::codecs(), assets::bytes(bom + street), assets::bytes("STRASSE"), false));
+	EXPECT_EQ(mapped(bom + street, encoding::Mapping::Upper), "STRASSE");
+	EXPECT_EQ(mapped(bom + "red BLUE", encoding::Mapping::Title), "Red Blue");
+	EXPECT_EQ(mapped(bom + "ABC", encoding::Mapping::Lower), "abc");
+	EXPECT_FALSE(encoding::right_to_left(UnicodeUtil::codecs(), assets::bytes(bom + "abc")));
+	EXPECT_TRUE(encoding::right_to_left(UnicodeUtil::codecs(), assets::bytes(bom + "\xd7\x90\xd7\x91")));
+	EXPECT_TRUE(encoding::right_to_left(UnicodeUtil::codecs(), assets::bytes(bom + "a \xd7\x90")));
 }
 
 TEST(SongText, ConcurrentLegacyConversion) {

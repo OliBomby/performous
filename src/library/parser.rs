@@ -15,18 +15,10 @@ fn message(error: impl std::fmt::Display) -> String {
 
 impl ChartText {
     fn section_title(&self, bytes: &[u8]) -> Result<String, String> {
-        cxx::let_cxx_string!(out = "");
-        encoding::convert(
-            self.locale().codecs(),
-            bytes,
-            &[],
-            encoding::ffi::Mapping::Title,
-            out.as_mut(),
-        )
-        .map_err(message)?;
-        out.to_str()
-            .map(|name| name.replace('_', " "))
-            .map_err(|_| "data for rust::String is not utf-8".into())
+        let title =
+            encoding::map_case(self.locale().codecs(), bytes, encoding::ffi::Mapping::Title)
+                .map_err(message)?;
+        Ok(title.replace('_', " "))
     }
 }
 

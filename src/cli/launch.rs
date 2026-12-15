@@ -46,18 +46,20 @@ fn feature_report(package: &str, version: &str, midi: bool, webcam: bool, server
 // Windows has already attached its console before parsing the arguments.
 // PortAudio must precede configuration, and a failure still goes to stderr
 // before the log redirect or any file initialization.
-fn initialize(mut app: Pin<&mut Application>, level: &[u8]) -> bool {
-    let console = logging::level(&app.as_mut().upper_level(level));
+fn initialize(mut app: Pin<&mut Application>, level: &[u8]) -> Result<bool, cxx::Exception> {
+    let upper =
+        crate::encoding::map_case(app.codecs(), level, crate::encoding::ffi::Mapping::Upper)?;
+    let console = logging::level(&upper);
     let audio = app.as_mut().initialize_audio();
     if audio.code != 0 {
         let message = format!("{} ({})\n", audio.message, audio.code);
         app.print(true, message.as_bytes());
-        return false;
+        return Ok(false);
     }
     app.as_mut().bootstrap_paths();
     app.as_mut().start_logging(console);
     app.finish_platform();
-    true
+    Ok(true)
 }
 
 pub(super) fn launch(
@@ -79,7 +81,7 @@ pub(super) fn launch(
             }
         });
     }
-    if !initialize(app.as_mut(), &options.log.bytes) {
+    if !initialize(app.as_mut(), &options.log.bytes)? {
         return Ok(false);
     }
     let features = app.features();
