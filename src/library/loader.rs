@@ -90,8 +90,8 @@ struct DesktopScan<'a> {
 
 impl DesktopScan<'_> {
     fn publish(&self, chart: &cxx::SharedPtr<Chart>) -> io::Result<()> {
-        self.native
-            .link_song(self.index, chart)
+        self.index
+            .link(chart.clone(), self.native.chart_text().locale())
             .map_err(io::Error::other)?;
         self.progress.songs().publish(chart.clone());
         Ok(())

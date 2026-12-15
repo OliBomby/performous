@@ -50,7 +50,7 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		song->info.title = "Title";
 		song->collate(assets::bytes("Band"), assets::bytes("Title"), {});
 		database.addSong(song);
-		EXPECT_EQ(database.book().live_panel(song, catalog::locale(), 0, "%%  Date", profiles::resources()),
+		EXPECT_EQ(database.book().live_panel(song, chartLocale(), 0, "%%  Date", profiles::resources()),
 			"Bass:\n      2500\tRiver\n\nVocals:\n      5000\tRiver \t%\t\tDate\n"
 			"      5000\tUnknown player ID: 9\n\n");
 		EXPECT_EQ(database.book().live_top(song, 0), 5000u);
@@ -59,7 +59,7 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		EXPECT_FALSE(database.submit(song, *profiles::score_entry()));
 		EXPECT_EQ(database.book().live_count(song, 0), 3u);
 		auto other = std::make_shared<Song>(library::empty_chart(std::rand()));
-		EXPECT_TRUE(database.book().live_panel(other, catalog::locale(), 0, "", profiles::resources()).empty());
+		EXPECT_TRUE(database.book().live_panel(other, chartLocale(), 0, "", profiles::resources()).empty());
 	}
 	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.scores.size(), 4u);

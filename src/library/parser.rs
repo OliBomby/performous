@@ -338,6 +338,7 @@ mod reload_tests {
         song.set_source(b"folder", b"folder/entry.txt");
         let file = song.filename.as_ptr();
         song.status = LoadStatus::Full;
+        song.set_broken(true);
         song.info.title = "Original".into();
         song.warnings = "previous".into();
         song.timeline.beats.push(1.);
@@ -354,6 +355,7 @@ mod reload_tests {
         assert_eq!(song.timeline.beats, [1.]);
         assert_eq!(song.status, LoadStatus::Full);
         assert_eq!(song.random_index, 11);
+        assert!(song.is_broken());
         song.replace_header(13, |chart| {
             assert_eq!(chart.folder, b"folder");
             assert_eq!(chart.filename.as_ptr(), file);
@@ -368,5 +370,6 @@ mod reload_tests {
         assert!(song.warnings.is_empty());
         assert!(song.timeline.beats.is_empty());
         assert_eq!(song.random_index, 13);
+        assert!(!song.is_broken());
     }
 }

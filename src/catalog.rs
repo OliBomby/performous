@@ -60,7 +60,7 @@ pub mod ffi {
             text: &Text,
         ) -> Result<u32>;
         fn lookup(self: &SongIndex, chart: &Chart, text: &Text) -> Result<SongMatch>;
-        fn link(self: &SongIndex, song: SharedPtr<Chart>, text: &Text) -> Result<bool>;
+        fn link(self: &SongIndex, song: SharedPtr<Chart>, text: &Text) -> Result<()>;
         fn identify(self: &SongIndex, song: &SharedPtr<Chart>) -> Result<u32>;
     }
 }
@@ -144,7 +144,7 @@ impl SongIndex {
         self.read().lookup(chart, text)
     }
 
-    pub fn link(&self, song: SharedPtr<Chart>, text: &Text) -> Result<bool, String> {
+    pub fn link(&self, song: SharedPtr<Chart>, text: &Text) -> Result<(), String> {
         self.write().link(song, text)
     }
 
@@ -278,8 +278,8 @@ impl Catalog {
         })
     }
 
-    /// Return the persistent broken flag for the newly linked chart.
-    pub fn link(&mut self, song: SharedPtr<Chart>, text: &Text) -> Result<bool, String> {
+    /// Attach the live chart and restore its flag under the same write lock.
+    pub fn link(&mut self, song: SharedPtr<Chart>, text: &Text) -> Result<(), String> {
         let chart = song.as_ref().ok_or("Cannot link a null song")?;
         let id = match self.matching_id(chart, |key, value| text.equal(key, value))? {
             Some(id) => id,
@@ -288,7 +288,7 @@ impl Catalog {
         if !self.attach(id, song) {
             return Err("Failed to link song".into());
         }
-        Ok(self.records[self.by_id[&id]].broken)
+        Ok(())
     }
 
     fn next_id(&self) -> Result<u32, &'static str> {
@@ -344,6 +344,7 @@ impl Catalog {
         let record = &mut self.records[index];
         self.linked.remove(&(record.song.as_ptr() as usize, id));
         self.linked.insert((song.as_ptr() as usize, id));
+        song.set_broken(record.broken);
         record.song = song;
         true
     }
@@ -351,6 +352,8 @@ impl Catalog {
     /// Replaced songs can still be active on the singing screen. A change
     /// on that old object must not affect a newer load of the same chart.
     pub fn set_broken(&mut self, song: &SharedPtr<Chart>, broken: bool) {
+        let Some(chart) = song.as_ref() else { return };
+        chart.set_broken(broken);
         let address = song.as_ptr() as usize;
         for &(_, id) in self.linked.range((address, 0)..=(address, u32::MAX)) {
             self.records[self.by_id[&id]].broken = broken;
@@ -403,10 +406,33 @@ mod tests {
         });
         let index = book.song_index();
         assert_eq!(index.identify(&live), Ok(3));
+        assert!(!live.is_broken());
         index.set_broken(&live, true);
+        assert!(live.is_broken());
         let saved = book.snapshot();
         assert_eq!(saved.songs[0].id, 3);
         assert!(saved.songs[0].broken);
+    }
+
+    #[test]
+    fn marking_a_replaced_selection_only_updates_the_detached_chart() {
+        let index = SongIndex::default();
+        let old = SharedPtr::new(empty_chart(1));
+        let current = SharedPtr::new(empty_chart(2));
+        let mut rows = index.write();
+        rows.insert("Band".into(), "Title".into(), true, true, 7)
+            .unwrap();
+        assert!(rows.attach(7, old.clone()));
+        assert!(old.is_broken());
+        assert!(rows.attach(7, current.clone()));
+        drop(rows);
+        index.set_broken(&old, false);
+        assert!(!old.is_broken());
+        assert!(current.is_broken());
+        assert!(index.read().saved_songs()[0].broken);
+        index.set_broken(&current, false);
+        assert!(!current.is_broken());
+        assert!(!index.read().saved_songs()[0].broken);
     }
 
     #[test]

@@ -7,7 +7,7 @@ mod worker;
 use store::BrowserGuard;
 pub(crate) use worker::{Loader, loader};
 mod parser;
-pub use chart::empty_chart;
+pub use chart::{BrokenFlag, empty_chart};
 mod diagnostics;
 pub use diagnostics::Adjustment;
 mod directory;
@@ -58,15 +58,12 @@ pub mod ffi {
         fn language(self: &ChartText) -> Result<String>;
         fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
-        #[namespace = "catalog"]
-        type SongIndex = crate::catalog::SongIndex;
         type Visitor;
         fn make_visitor() -> Result<UniquePtr<Visitor>>;
         fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
         fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;
         fn chart_text(self: &Visitor) -> &ChartText;
-        fn link_song(self: &Visitor, index: &SongIndex, chart: &SharedPtr<Chart>) -> Result<()>;
     }
 
     #[derive(Clone)]
@@ -123,7 +120,7 @@ pub mod ffi {
         random_index: i32,
         mtime: i64,
         has_bre: bool,
-        broken: bool,
+        broken: Box<BrokenFlag>,
         warnings: String,
         info: SongInfo,
         music: Music,
@@ -220,6 +217,8 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        type BrokenFlag;
+        fn is_broken(self: &Chart) -> bool;
         fn set_source(self: &mut Chart, folder: &[u8], filename: &[u8]);
         fn read_source(
             self: &mut Chart,

@@ -2,6 +2,22 @@
 use super::ffi::{Chart, Collation, ExportSong, Format, Header, LoadStatus};
 use crate::{charts, guitar};
 use std::str::{self, Utf8Error};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The scanner and the current performance can hold the same chart.
+/// Changing its flag must not require an exclusive borrow of all notes.
+#[derive(Default)]
+pub struct BrokenFlag(AtomicBool);
+
+impl Chart {
+    pub fn is_broken(&self) -> bool {
+        self.broken.0.load(Ordering::Relaxed)
+    }
+
+    pub fn set_broken(&self, broken: bool) {
+        self.broken.0.store(broken, Ordering::Relaxed);
+    }
+}
 
 pub fn empty_chart(random_index: i32) -> Chart {
     Chart {
@@ -13,7 +29,7 @@ pub fn empty_chart(random_index: i32) -> Chart {
         random_index,
         mtime: 0,
         has_bre: false,
-        broken: false,
+        broken: Box::default(),
         warnings: String::new(),
         info: Default::default(),
         music: Default::default(),
@@ -56,7 +72,7 @@ impl Header {
             random_index,
             mtime: self.mtime,
             has_bre: false,
-            broken: false,
+            broken: Box::default(),
             warnings: String::new(),
             info: self.info.clone(),
             music: super::ffi::Music::restore(&self.music),

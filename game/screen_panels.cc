@@ -107,7 +107,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	browser::PickerHost& picker_host() noexcept override { return *this; }
 	browser::PickerFrame browse() override {
 		if (!access) access = songs.makeAccess();
-		return {songs.editable(), *access, *this, game.getAudio(), catalog::locale(), profiles::resources()};
+		return {songs.editable(), *access, *this, game.getAudio(), chartLocale(), profiles::resources()};
 	}
 	notegraph::Painter const& painter() const override { return renderer; }
 	void notice(rust::Str message) override { game.dialog(_(std::string(message))); }

@@ -91,7 +91,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
 		screen.song()->load_song(chartLocale(), library::LoadPass::Reload, true);
-		screen.m_database.setBroken(screen.song(), chart().broken);
+		screen.m_database.setBroken(screen.song(), chart().is_broken());
 	}
 	void reenter() override { screen.enter(); }
 };

@@ -5,8 +5,6 @@
 #include <memory>
 #include <cstdint>
 
-namespace catalog { struct SongIndex; }
-
 namespace library {
 	struct ChartText;
 	struct ExportSong;
@@ -18,7 +16,6 @@ namespace library {
 		virtual ~Visitor() = default;
 		virtual bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const = 0;
 		virtual ChartText const& chart_text() const noexcept = 0;
-		virtual void link_song(catalog::SongIndex const&, std::shared_ptr<Chart> const&) const = 0;
 		virtual void copy_collator() = 0;
 		virtual rust::Vec<std::size_t> export_order(rust::Slice<ExportSong const>) const = 0;
 	};

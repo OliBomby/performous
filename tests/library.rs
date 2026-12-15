@@ -506,7 +506,7 @@ fn chart_state_survives_detection_errors_and_repeated_play() {
     chart.finish_header();
     assert_eq!(chart.status, LoadStatus::Header);
     chart.has_bre = true;
-    chart.broken = true;
+    chart.set_broken(true);
     for _ in 0..2 {
         chart.status = LoadStatus::Full;
         chart.add_warning("first");
@@ -515,7 +515,7 @@ fn chart_state_survives_detection_errors_and_repeated_play() {
         chart.drop_notes();
         assert_eq!(chart.status, LoadStatus::Header);
         assert!(chart.warnings.is_empty());
-        assert!(chart.broken && chart.has_bre);
+        assert!(chart.is_broken() && chart.has_bre);
         assert_eq!(chart.random_index, 23);
     }
     chart.status = LoadStatus::ParserError;

@@ -1,5 +1,5 @@
 #include "assets.hh"
-#include "songitems.hh"
+#include "song.hh"
 #include "unicode.hh"
 
 #include <algorithm>
@@ -16,10 +16,6 @@ namespace {
 		}
 
 		library::ChartText const& chart_text() const noexcept override { return chartLocale(); }
-
-		void link_song(catalog::SongIndex const& index, SongPtr const& song) const override {
-			catalog::linkSong(index, song);
-		}
 
 		void copy_collator() override {
 			collator.reset(UnicodeUtil::m_sortCollator->clone());
