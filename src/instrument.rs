@@ -14,9 +14,8 @@ use crate::input::ffi::DevType;
 use ffi::{Menu, Participation, Popup};
 pub use tracks::{Tracks, level_name, tracks};
 
-fn band_settings(registry: &crate::settings::Registry) -> Result<ffi::Settings, String> {
-    registry.band_settings()
-}
+mod player;
+pub(crate) use player::Player;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
@@ -30,8 +29,6 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        #[namespace = "settings"]
-        type Registry = crate::settings::Registry;
         #[namespace = ""]
         type Texture = crate::graph::ffi::Texture;
         #[namespace = ""]
@@ -281,6 +278,7 @@ pub mod ffi {
         // SAFETY: draw calls consume the slices synchronously. A binding
         // stores GL state only and the stack adapter restores it on error.
         type Primitives;
+        fn check_draw(self: Pin<&mut Primitives>, drawing: bool) -> Result<()>;
         fn bind(
             self: Pin<&mut Primitives>,
             window: Pin<&mut Window>,
@@ -303,47 +301,17 @@ pub mod ffi {
         fn sample(self: &BandSignals, name: &str) -> Result<()>;
         fn message(self: &BandSignals, key: &str) -> Result<String>;
         fn drum_hit(self: &BandSignals, time: f64, layer: u32, fret: u32) -> Result<()>;
-        // SAFETY: a batch owns its responses. No session, menu, or queue
-        // is borrowed when a callback replaces the track or rebuilds a menu.
-        type MenuActions;
-        #[cxx_name = "saveReport"]
-        fn save_report(self: Pin<&mut MenuActions>) -> Result<()>;
-        fn activate(self: Pin<&mut MenuActions>, screen: &str) -> Result<()>;
-        fn adjustment(self: Pin<&mut MenuActions>) -> Result<Change>;
-        #[cxx_name = "finalizeTrackChange"]
-        fn finalize_track_change(self: Pin<&mut MenuActions>) -> Result<()>;
-        #[cxx_name = "selectLevel"]
-        fn select_level(self: Pin<&mut MenuActions>, level: i32) -> Result<bool>;
-        fn rejoin(self: Pin<&mut MenuActions>) -> Result<()>;
-        #[cxx_name = "updateJoinMenu"]
-        fn update_join_menu(self: Pin<&mut MenuActions>) -> Result<()>;
+        // SAFETY: these commands only queue a screen change or post a
+        // notification. They never access the stage or store borrowed data.
+        type Commands;
+        fn activate(self: &Commands, screen: &str) -> Result<()>;
+        fn saved(self: &Commands, path: &[u8]) -> Result<()>;
+        fn failed(self: &Commands, error: &str) -> Result<()>;
     }
 
     extern "Rust" {
         #[derive(ExternType)]
         type Artwork;
-        fn controls(painter: &Painter, output: &Output) -> Result<Controls>;
-        type Neck;
-        fn neck(
-            painter: &Painter,
-            tracks: &mut Tracks,
-            band: &Band,
-            slot: usize,
-            drums: bool,
-        ) -> Result<Box<Neck>>;
-        fn choose(self: &mut Neck, painter: &Painter, tracks: &Tracks) -> Result<()>;
-        fn has_skin(self: &Neck) -> bool;
-        fn draw(
-            self: &mut Neck,
-            gpu: Pin<&mut Primitives>,
-            window: Pin<&mut Window>,
-            session: &mut BandSession,
-            art: &mut Artwork,
-            overlay: &mut Overlay,
-            frame: NeckScene,
-        ) -> Result<()>;
-        fn deliver(self: &EventBatch, target: Pin<&mut MenuActions>) -> Result<()>;
-        fn unjoin(self: &mut Participation, menu: &mut Panel);
         type BandSession;
         fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession>;
         fn select_part(self: &mut BandSession, part: &Part, level: u32) -> bool;
@@ -369,56 +337,13 @@ pub mod ffi {
         fn rejoin(self: &mut BandSession);
         fn displayed_score(self: &BandSession) -> u32;
         fn panel() -> Panel;
-        fn setup_join(
-            self: &mut Panel,
-            painter: &Painter,
-            tracks: &Tracks,
-            level: i32,
-        ) -> Result<bool>;
-        fn setup_pause(self: &mut Panel, painter: &Painter, report: bool) -> Result<()>;
-        fn refresh_join(
-            self: &mut Panel,
-            painter: &Painter,
-            tracks: &Tracks,
-            level: i32,
-        ) -> Result<()>;
-        fn adjust(self: &mut Tracks, panel: &Panel, current: i32) -> Change;
-
         #[derive(ExternType)]
         type Tracks;
         fn tracks(device: DevType) -> Box<Tracks>;
-        fn cycle(self: &mut Tracks, delta: i32);
-        fn choose(self: &mut Tracks, name: &str) -> bool;
-        fn index(self: &Tracks) -> usize;
-        fn entries(self: &Tracks) -> &[Track];
-        fn current(self: &Tracks) -> &str;
-        fn levels(self: &Tracks) -> &[i32];
-        fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
-        fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
-        fn band_settings(registry: &Registry) -> Result<Settings>;
         fn participate(time: f64) -> Participation;
-        fn dead(self: &Participation) -> bool;
-        fn joining(self: &Participation, time: f64) -> bool;
-        fn note_passed(self: &mut Participation, time: f64);
-        fn active(self: &mut Participation);
-        fn show_pause_menu(self: &mut Participation, open: bool) -> bool;
-        fn displayed_score(raw: f64, factor: f64) -> u32;
         #[derive(ExternType)]
         type Overlay;
         fn overlay() -> Box<Overlay>;
-        fn position(self: &mut Overlay, center: f32, width: f32);
-        fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
-        fn stopped(self: &mut Overlay, message: String);
-        fn streak(self: &mut Overlay, count: u32, label: &str);
-        fn draw(
-            self: &mut Panel,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            art: &mut Artwork,
-            overlay: &Overlay,
-            device: DevType,
-            keyboard: bool,
-        ) -> Result<()>;
     }
 }
 

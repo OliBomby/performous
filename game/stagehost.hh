@@ -56,7 +56,7 @@ namespace sing {
 		virtual void mix(bool mute) = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
-		virtual void add_dancer(input::Claim) = 0;
+		virtual void play_instruments(double) = 0;
 		virtual void add_instrument(input::Claim) = 0;
 		virtual void grade() = 0;
 		virtual std::uint32_t results_timeout() const = 0;

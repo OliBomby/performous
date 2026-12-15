@@ -379,13 +379,18 @@ impl Panel {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Command {
+    Activate(&'static str),
+    Report,
+    Adjust,
+    Refresh,
+}
+
 impl EventBatch {
     /// Navigation can trigger a command before the same input's fret
     /// action. Save the original selection before changing tracks.
-    pub fn deliver(
-        &self,
-        mut target: std::pin::Pin<&mut MenuActions>,
-    ) -> Result<(), cxx::Exception> {
+    pub(super) fn deliver(&self, mut run: impl FnMut(Command) -> DrawResult) -> DrawResult {
         use crate::logging::{
             self,
             ffi::{Level, System},
@@ -399,7 +404,7 @@ impl EventBatch {
                 )),
                 PanelEffect::Report => {
                     debug(format!("Selected menu option={}", response.name));
-                    target.as_mut().save_report()?;
+                    run(Command::Report)?;
                 }
                 PanelEffect::Restart | PanelEffect::Quit => {
                     let screen = if response.effect == PanelEffect::Restart {
@@ -408,21 +413,13 @@ impl EventBatch {
                         "Songs"
                     };
                     debug(format!("Entering screen={screen}..."));
-                    target.as_mut().activate(screen)?;
+                    run(Command::Activate(screen))?;
                 }
                 _ => {}
             }
         }
-        let change = target.as_mut().adjustment()?;
-        match change.choice {
-            Choice::Track => target.as_mut().finalize_track_change()?,
-            Choice::Level => {
-                target.as_mut().select_level(change.level)?;
-            }
-            Choice::Rejoin => target.as_mut().rejoin()?,
-            _ => {}
-        }
-        target.update_join_menu()
+        run(Command::Adjust)?;
+        run(Command::Refresh)
     }
 }
 
@@ -470,4 +467,34 @@ fn keyboard_hints_are_edge_aligned_while_arrow_textures_are_centered() {
         (Anchor::Center, 0.05, 0.05)
     );
     assert_eq!((area.x, area.y), (0.5, 0.125));
+}
+
+#[test]
+fn commands_precede_selection_and_refresh() {
+    use Command::*;
+    let commands = |first, second| {
+        let mut batch = EventBatch::done(BatchEnd::Adjust);
+        batch.responses[0].effect = first;
+        batch.responses[1].effect = second;
+        let mut log = Vec::new();
+        batch
+            .deliver(|command| {
+                log.push(command);
+                Ok(())
+            })
+            .unwrap();
+        log
+    };
+    assert_eq!(
+        commands(PanelEffect::Report, PanelEffect::Report),
+        [Report, Report, Adjust, Refresh]
+    );
+    assert_eq!(
+        commands(PanelEffect::Changed, PanelEffect::Idle),
+        [Adjust, Refresh]
+    );
+    assert_eq!(
+        commands(PanelEffect::Restart, PanelEffect::Quit),
+        [Activate("Sing"), Activate("Songs"), Adjust, Refresh]
+    );
 }

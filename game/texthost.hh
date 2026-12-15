@@ -45,6 +45,7 @@ namespace notegraph {
 		virtual display::Transforms& layers(Window&) const noexcept = 0;
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;
+		virtual rust::String title_case(rust::Str) const = 0;
 		virtual TextTheme style(rust::Str name) const = 0;
 		virtual float text_lod() const = 0;
 		virtual float screen_height() const noexcept = 0;

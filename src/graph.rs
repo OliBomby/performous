@@ -259,6 +259,7 @@ pub mod ffi {
         fn layers<'w>(self: &Painter, window: Pin<&'w mut Window>) -> &'w mut Transforms;
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;
+        fn title_case(self: &Painter, key: &str) -> Result<String>;
         fn style(self: &Painter, name: &str) -> Result<TextTheme>;
         fn text_lod(self: &Painter) -> Result<f32>;
         fn screen_height(self: &Painter) -> f32;

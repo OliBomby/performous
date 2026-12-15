@@ -285,39 +285,3 @@ TEST(GuitarEngine, DrumChordCountsEachPadOnce) {
 	EXPECT_EQ(p.game().chords()[0].status, 1u);
 	EXPECT_EQ(p.misses.size(), 2u);  // The wrong pad and the second kick
 }
-
-TEST(InstrumentMenu, CommandsPrecedeSelectionAndRefresh) {
-	using namespace instrument;
-	struct PlayerMenu final: MenuActions {
-		std::vector<std::string> log;
-		Change change{Choice::Level, 3};
-		void saveReport() override { log.emplace_back("report"); }
-		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
-		Change adjustment() override { log.emplace_back("adjust"); return change; }
-		void finalizeTrackChange() override { log.emplace_back("track"); }
-		bool selectLevel(int level) override { log.emplace_back(std::to_string(level)); return false; }
-		void rejoin() override { log.emplace_back("rejoin"); }
-		void updateJoinMenu() override { log.emplace_back("refresh"); }
-	} menu;
-	EventBatch batch{};
-	batch.end = BatchEnd::Adjust;
-	batch.responses[0].effect = PanelEffect::Report;
-	batch.responses[1].effect = PanelEffect::Report;
-	batch.deliver(menu);
-	EXPECT_EQ(menu.log, (std::vector<std::string>{"report", "report", "adjust", "3", "refresh"}));
-
-	menu.log.clear();
-	menu.change.choice = Choice::Rejoin;
-	batch.responses[0].effect = PanelEffect::Changed;
-	batch.responses[1].effect = PanelEffect::Idle;
-	batch.deliver(menu);
-	EXPECT_EQ(menu.log, (std::vector<std::string>{"adjust", "rejoin", "refresh"}));
-
-	menu.log.clear();
-	menu.change.choice = Choice::Keep;
-	batch.responses[0].effect = PanelEffect::Restart;
-	batch.deliver(menu);
-	batch.responses[0].effect = PanelEffect::Quit;
-	batch.deliver(menu);
-	EXPECT_EQ(menu.log, (std::vector<std::string>{"Sing", "adjust", "refresh", "Songs", "adjust", "refresh"}));
-}

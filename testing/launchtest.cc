@@ -297,8 +297,10 @@ namespace {
 		rust::Box<input::Router> devices = input::empty_router();
 		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
 		void join_hint(rust::Str message) override { events.emplace_back(message); }
-		void add_dancer(input::Claim) override { events.emplace_back("dance"); }
-		void add_instrument(input::Claim) override { events.emplace_back("instrument"); }
+		void play_instruments(double) override { events.emplace_back("play"); }
+		void add_instrument(input::Claim claim) override {
+			events.emplace_back(claim.device == input::DevType::DANCEPAD ? "dance" : "instrument");
+		}
 		void grade() override { events.emplace_back("grade"); }
 		bool empty = false;
 		std::uint32_t results_timeout() const override { events.emplace_back("timeout"); return 5; }

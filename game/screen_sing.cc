@@ -1,11 +1,14 @@
 #include "screen_sing.hh"
 
-#include "dancegraph.hh"
+#include "game.hh"
+#include "graphic/text_renderer.hh"
+#include "song.hh"
 #include "assets.hh"
 #include "database.hh"
 #include "fs.hh"
 #include "graphic/glutil.hh"
-#include "guitargraph.hh"
+#include "graphic/transform.hh"
+#include "instruments.hh"
 #include "i18n.hh"
 #include "menu.hh"
 #include "screen_players.hh"
@@ -94,14 +97,11 @@ struct ScreenSing::Host final: sing::StageHost {
 	void mix(bool mute) override { output().mix_stage(runtime(), *screen.m_song, mute); }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
-	void add_dancer(input::Claim device) override {
-		auto graph = std::make_unique<DanceGraph>(game, screen.m_audio, *screen.m_song, std::move(device));
-		runtime().instruments().add(std::move(graph));
+	void play_instruments(double time) override {
+		drawInstruments(game, runtime(), output(), chart(), time);
 	}
 	void add_instrument(input::Claim device) override {
-		auto slot = runtime().instruments().size();
-		auto graph = std::make_unique<GuitarGraph>(game, screen.m_audio, *screen.m_song, std::move(device), slot);
-		runtime().instruments().add(std::move(graph));
+		runtime().instruments().add(TextRenderer{}, output(), chart(), std::move(device));
 	}
 	void grade() override { screen.grade(); }
 	std::uint32_t results_timeout() const override { return config["game/results_timeout"].ui(); }
@@ -110,7 +110,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		if (auto& panel = screen.m_score_window)
 			(*panel)->draw(TextRenderer{}, game.getWindow(), *screen.m_database.scores);
 	}
-	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
+	void draw_instrument_menus() override { runtime().instruments().draw_menus(TextRenderer{}, game.getWindow()); }
 	void draw_stage_menu() override {
 		runtime().paint_menu(TextRenderer{}, game.getWindow(), screen.m_audio.inputs());
 	}

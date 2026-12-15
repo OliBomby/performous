@@ -91,7 +91,6 @@ fn try_join(mut host: Pin<&mut StageHost>, event: &Action) -> Result<(), cxx::Ex
                 .to_owned();
             host.join_hint(&message)
         }
-        Join::Accept if claim.device == DevType::DANCEPAD => host.add_dancer(claim),
         Join::Accept => host.add_instrument(claim),
         _ => Ok(()),
     }

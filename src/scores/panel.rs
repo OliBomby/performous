@@ -46,7 +46,7 @@ impl ScorePanel {
         band: &mut Band,
     ) -> Result<(), cxx::Exception> {
         board.collect(singers);
-        board.collect_band(band)?;
+        board.collect_band(painter, band)?;
         self.caption = painter.translate(board.rank().caption())?;
         Ok(())
     }

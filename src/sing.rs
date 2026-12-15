@@ -126,7 +126,7 @@ pub mod ffi {
         fn mix(self: Pin<&mut StageHost>, mute: bool) -> Result<()>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
-        fn add_dancer(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
+        fn play_instruments(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn grade(self: Pin<&mut StageHost>) -> Result<()>;
         fn results_timeout(self: &StageHost) -> Result<u32>;
@@ -378,34 +378,25 @@ pub mod ffi {
         pitch: bool,
     }
 
-    // SAFETY: The band owns its instruments on the display thread.
-    // Instrument callbacks never store a reference to the band or stage.
-    unsafe extern "C++" {
-        include!("instruments.hh");
-        type InstrumentView;
-        fn dead(self: &InstrumentView) -> bool;
-        fn joining(self: &InstrumentView, time: f64) -> bool;
-        #[cxx_name = "menuOpen"]
-        fn menu_open(self: &InstrumentView) -> bool;
-        #[cxx_name = "closeMenu"]
-        fn close_menu(self: Pin<&mut InstrumentView>);
-        #[cxx_name = "drawMenu"]
-        fn draw_menu(self: Pin<&mut InstrumentView>) -> Result<()>;
-        fn engine(self: Pin<&mut InstrumentView>) -> Result<()>;
-        fn position(self: Pin<&mut InstrumentView>, center: f32, width: f32);
-        fn draw(self: Pin<&mut InstrumentView>, time: f64) -> Result<()>;
-        fn correctness(self: &InstrumentView) -> f64;
-        #[cxx_name = "getWhammy"]
-        fn whammy(self: &InstrumentView) -> f64;
-        #[cxx_name = "trackLabel"]
-        fn track_label(self: &InstrumentView) -> Result<String>;
-        #[cxx_name = "modeTitle"]
-        fn mode_title(self: &InstrumentView) -> Result<String>;
-        #[cxx_name = "getScore"]
-        fn score(self: &InstrumentView) -> u32;
-        #[cxx_name = "getGraphType"]
-        fn device(self: &InstrumentView) -> DevType;
+    extern "C++" {
+        include!("performous-core/src/instrument.rs.h");
+        #[namespace = "instrument"]
+        type Primitives = crate::instrument::ffi::Primitives;
+        #[namespace = "instrument"]
+        type BandSignals = crate::instrument::ffi::BandSignals;
+        #[namespace = "instrument"]
+        type Commands = crate::instrument::ffi::Commands;
     }
+
+    struct BandFrame<'a> {
+        painter: &'a Painter,
+        output: &'a Output,
+        chart: &'a Chart,
+        signals: &'a BandSignals,
+        commands: &'a Commands,
+        version: &'a str,
+    }
+
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
@@ -479,14 +470,27 @@ pub mod ffi {
         type Band;
         fn instruments(self: &mut Stage) -> &mut Band;
         fn clear_views(self: &mut Stage);
-        fn add(self: &mut Band, view: UniquePtr<InstrumentView>);
+        fn add(
+            self: &mut Band,
+            painter: &Painter,
+            output: &Output,
+            chart: &Chart,
+            device: Claim,
+        ) -> Result<()>;
+        fn draw_band(
+            self: &mut Stage,
+            window: Pin<&mut Window>,
+            gpu: Pin<&mut Primitives>,
+            frame: BandFrame,
+            time: f64,
+        ) -> Result<()>;
         fn size(self: &Band) -> usize;
         fn empty(self: &Band) -> bool;
         fn prepare_stage(host: Pin<&mut StageHost>) -> Result<()>;
         fn render_stage(host: Pin<&mut StageHost>) -> Result<()>;
         fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
         fn play_stage(host: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn draw_menus(self: &mut Band) -> Result<()>;
+        fn draw_menus(self: &mut Band, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
     }
 }

@@ -1,14 +1,16 @@
 //! Players stay in join order, including equal scores and shared stems.
 use super::{
     Stage,
-    ffi::{BandAction, InstrumentView, StageHost},
+    ffi::{BandAction, BandFrame, Chart, Claim, Output, Painter, Primitives, StageHost, Window},
     lane,
 };
-use cxx::UniquePtr;
+use crate::instrument::Player;
+use std::pin::Pin;
+type DrawResult = Result<(), Box<dyn std::error::Error>>;
 
 #[derive(Default)]
 pub struct Band {
-    pub(crate) views: Vec<UniquePtr<InstrumentView>>,
+    pub(crate) views: Vec<Player>,
 }
 
 /// Read mute before running any graph. Graph callbacks can change the
@@ -26,16 +28,24 @@ pub fn play_stage(
             BandAction::Help => host.as_mut().help(super::help_alpha(time))?,
             _ => {}
         }
-        host.as_mut().runtime().draw_band(time)?;
+        if !host.as_mut().runtime().instruments.empty() {
+            host.as_mut().play_instruments(time)?;
+        }
     }
     host.mix(mute)
 }
 
 impl Band {
-    pub fn add(&mut self, view: UniquePtr<InstrumentView>) {
-        if !view.is_null() {
-            self.views.push(view);
-        }
+    pub fn add(
+        &mut self,
+        painter: &Painter,
+        output: &Output,
+        chart: &Chart,
+        device: Claim,
+    ) -> DrawResult {
+        let player = Player::new(painter, output, chart, device, self.size())?;
+        self.views.push(player);
+        Ok(())
     }
 
     pub fn size(&self) -> usize {
@@ -54,10 +64,10 @@ impl Band {
         self.views.iter().any(|view| !view.menu_open())
     }
 
-    pub fn draw_menus(&mut self) -> Result<(), cxx::Exception> {
+    pub fn draw_menus(&mut self, painter: &Painter, mut window: Pin<&mut Window>) -> DrawResult {
         for view in &mut self.views {
             if view.menu_open() {
-                view.pin_mut().draw_menu()?;
+                view.draw_menu(painter, window.as_mut())?;
             }
         }
         Ok(())
@@ -72,7 +82,7 @@ impl Stage {
             self.instruments.views.iter_mut().map(|view| {
                 let joining = view.joining(time);
                 if !joining {
-                    view.pin_mut().close_menu();
+                    view.close_menu();
                 }
                 joining
             }),
@@ -86,17 +96,22 @@ impl Stage {
         self.band_action(time, !self.instruments.empty(), open, paused)
     }
 
-    fn draw_band(&mut self, time: f64) -> Result<(), cxx::Exception> {
+    pub fn draw_band(
+        &mut self,
+        mut window: Pin<&mut Window>,
+        mut gpu: Pin<&mut Primitives>,
+        frame: BandFrame,
+        time: f64,
+    ) -> DrawResult {
         let count = self.instruments.size();
         for index in 0..count {
             let view = &mut self.instruments.views[index];
-            view.pin_mut().engine()?;
+            view.engine(&frame)?;
             let lane = lane(index, count);
-            view.pin_mut().position(lane.center, lane.width);
-            view.pin_mut().draw(time)?;
-            let track = view.track_label()?;
-            let correctness = view.correctness();
-            let whammy = view.whammy();
+            view.position(lane.center, lane.width);
+            view.draw(&frame, window.as_mut(), gpu.as_mut(), time)?;
+            let track = frame.painter.translate(view.track())?;
+            let (correctness, whammy) = view.mix();
             self.instrument(&track, correctness, whammy);
         }
         Ok(())

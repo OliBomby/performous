@@ -25,6 +25,7 @@ struct TextRenderer final: notegraph::Painter {
 	display::Transforms& layers(Window&) const noexcept override;
 	void sync_layers(Window&, bool colorOnly) const noexcept override;
 	rust::String translate(rust::Str) const override;
+	rust::String title_case(rust::Str) const override;
 	notegraph::TextTheme style(rust::Str name) const override;
 	float text_lod() const override;
 	float screen_height() const noexcept override;

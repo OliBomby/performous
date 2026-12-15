@@ -2,6 +2,7 @@
 
 #include "configuration.hh"
 #include "i18n.hh"
+#include "unicode.hh"
 #include "fs.hh"
 #include "assets.hh"
 #include "graphic/text_renderer.hh"
@@ -147,6 +148,7 @@ void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {
 	if (colorOnly) window.updateColor();
 	else window.updateTransforms();
 }
+rust::String TextRenderer::title_case(rust::Str key) const { return UnicodeUtil::toTitle(std::string(key)); }
 rust::String TextRenderer::translate(rust::Str key) const { return _(std::string(key)); }
 
 notegraph::TextTheme TextRenderer::style(rust::Str name) const {
