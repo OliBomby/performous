@@ -2,7 +2,10 @@
 
 #include "rust/cxx.h"
 
+namespace devices { struct Session; struct Discovery; }
+
 namespace settings {
+	struct AudioAccess;
 	struct Item;
 	struct BackendName;
 	struct Labels {
@@ -24,8 +27,7 @@ namespace settings {
 	struct SaveHost {
 		virtual ~SaveHost() = default;
 		virtual Item& setting(rust::Str name) = 0;
-		virtual rust::String language() const = 0;
 		virtual void change_language(rust::Str name) = 0;
-		virtual void restart_audio() = 0;
+		virtual AudioAccess audio() noexcept = 0;
 	};
 }

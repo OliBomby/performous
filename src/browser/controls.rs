@@ -40,7 +40,7 @@ impl Browser {
         match command.action {
             Action::Pause => output.pause(!output.paused()),
             Action::Seek => output.seek_all(f64::from(command.amount), true),
-            Action::Sort => host.save_config()?,
+            Action::Sort => host.save_config(false)?,
             Action::ViewQueue => {
                 record(System::LOGGER, Level::Debug, b"Entering screen=Playlist...");
                 host.activate("Playlist")?;

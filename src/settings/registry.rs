@@ -155,7 +155,7 @@ impl Registry {
         let mut pending = pending_save(system);
         for name in self.names() {
             let language = if name == "game/language" {
-                host.language()?
+                super::current_language()
             } else {
                 String::new()
             };
@@ -167,7 +167,11 @@ impl Registry {
                         Level::Info,
                         b"Audio backend changed; will now restart audio subsystem.",
                     );
-                    host.as_mut().restart_audio()?;
+                    let audio = host.as_mut().audio();
+                    audio
+                        .session
+                        .restart_audio(audio.discovery, audio.labels, self)?;
+                    audio.session.menu_music(self)?;
                 }
                 Effect::Language => {
                     let chosen = current.enum_name().to_owned();

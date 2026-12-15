@@ -63,7 +63,7 @@ pub mod ffi {
         fn activate(self: Pin<&mut Panel>, name: &str) -> Result<()>;
         fn pause(self: Pin<&mut Panel>) -> Result<()>;
         fn preferences(self: Pin<&mut Panel>) -> Result<&mut Item>;
-        fn save_config(self: Pin<&mut Panel>) -> Result<()>;
+        fn save_config(self: Pin<&mut Panel>, system: bool) -> Result<()>;
         fn restart(self: Pin<&mut Panel>) -> Result<()>;
         fn music(self: Pin<&mut Panel>) -> Result<()>;
         fn routes(self: &Panel) -> Result<&[Route]>;

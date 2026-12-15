@@ -724,7 +724,7 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 		}
 		void pause() override { calls += "pause "; }
 		settings::Item& preferences() override { return routesSetting; }
-		void save_config() override { calls += "write "; }
+		void save_config(bool system) override { EXPECT_FALSE(system); calls += "write "; }
 		void restart() override { calls += "restart "; }
 		void music() override { calls += "music "; }
 		rust::Slice<devices::Route const> routes() const override {
@@ -802,7 +802,8 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 			calls += "shaders ";
 			throw std::runtime_error("shader failed");
 		}
-		void save(bool system) override { calls += system ? "save-system " : "save "; }
+		void save_config(bool system) override { calls += system ? "save-system " : "save "; }
+		void flash(rust::Str key) override { calls += std::string(key) + " "; }
 		void pause() override { calls += "pause "; }
 		void activate(rust::Str name) override { calls += std::string(name) + " "; }
 		void finish() override { calls += "finish "; }
@@ -836,7 +837,7 @@ TEST(Launch, SettingsRestoreStereoOnShaderFailureAndPassSystemShortcuts) {
 	intro->key(host, key);
 	key.alt = false;
 	menus::paths_key(host, key);
-	EXPECT_EQ(host.calls, "shaders paths/songs paths/system save-system save ");
+	EXPECT_EQ(host.calls, "shaders paths/songs paths/system save-system Settings saved as system defaults. save Settings saved. ");
 	for (auto name : {"paths/songs", "paths/system"}) {
 		auto const& values = host.config->setting(name)->value.text;
 		ASSERT_EQ(values.size(), 1u);

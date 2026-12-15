@@ -47,7 +47,7 @@ namespace devices {
 		virtual void activate(rust::Str) = 0;
 		virtual void pause() = 0;
 		virtual settings::Item& preferences() = 0;
-		virtual void save_config() = 0;
+		virtual void save_config(bool system) = 0;
 		virtual void restart() = 0;
 		virtual void music() = 0;
 		virtual rust::Slice<Route const> routes() const = 0;

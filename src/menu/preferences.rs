@@ -36,7 +36,14 @@ fn shortcut(
                 host.as_mut().item(binding)?.restore(edit.system);
             }
         }
-        Shortcut::Save => host.save(edit.system)?,
+        Shortcut::Save => {
+            host.as_mut().save_config(edit.system)?;
+            host.flash(if edit.system {
+                "Settings saved as system defaults."
+            } else {
+                "Settings saved."
+            })?;
+        }
         _ => (),
     }
     Ok(())

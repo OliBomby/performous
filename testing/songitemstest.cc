@@ -453,7 +453,7 @@ namespace {
 			return *selected;
 		}
 		void activate(rust::Str name) override { screen = std::string(name); }
-		void save_config() override { ++saves; }
+		void save_config(bool system) override { EXPECT_FALSE(system); ++saves; }
 		void logo(bool show) override { showLogo = show; }
 		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
 		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }

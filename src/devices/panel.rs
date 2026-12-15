@@ -51,7 +51,7 @@ impl Assignment {
     }
 
     fn reopen(&mut self, mut panel: Pin<&mut Panel>) -> Result<bool, cxx::Exception> {
-        panel.as_mut().save_config()?;
+        panel.as_mut().save_config(false)?;
         panel.as_mut().restart()?;
         panel.as_mut().music()?;
         let ok = self.load(panel.routes()?);

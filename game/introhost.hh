@@ -38,7 +38,8 @@ namespace menus {
 		virtual settings::Labels const& labels() const noexcept = 0;
 		virtual void language(rust::Str name) = 0;
 		virtual void reset_shaders() = 0;
-		virtual void save(bool system) = 0;
+		virtual void save_config(bool system) = 0;
+		virtual void flash(rust::Str key) = 0;
 		virtual void pause() = 0;
 		virtual void activate(rust::Str name) = 0;
 		virtual void finish() = 0;

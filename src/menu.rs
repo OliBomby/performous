@@ -94,7 +94,8 @@ pub mod ffi {
         fn labels(self: &Preferences) -> &Labels;
         fn language(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
         fn reset_shaders(self: Pin<&mut Preferences>) -> Result<()>;
-        fn save(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
+        fn save_config(self: Pin<&mut Preferences>, system: bool) -> Result<()>;
+        fn flash(self: Pin<&mut Preferences>, key: &str) -> Result<()>;
         fn pause(self: Pin<&mut Preferences>) -> Result<()>;
         fn activate(self: Pin<&mut Preferences>, name: &str) -> Result<()>;
         fn finish(self: Pin<&mut Preferences>) -> Result<()>;

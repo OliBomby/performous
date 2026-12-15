@@ -286,7 +286,7 @@ pub mod ffi {
         fn has_stage(self: &Controls) -> Result<bool>;
         fn playing(self: Pin<&mut Controls>) -> &mut NowPlaying;
         fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
-        fn save_config(self: Pin<&mut Controls>) -> Result<()>;
+        fn save_config(self: Pin<&mut Controls>, system: bool) -> Result<()>;
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;
         fn preview_chart<'a>(
             self: Pin<&'a mut Controls>,

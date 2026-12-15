@@ -195,15 +195,28 @@ pub mod ffi {
         fn collators(self: Pin<&mut LocaleHost>, key: &str) -> Result<()>;
     }
 
+    extern "C++" {
+        include!("streamhost.hh");
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
+        #[namespace = "devices"]
+        type Discovery = crate::devices::ffi::Discovery;
+    }
+
+    struct AudioAccess<'a> {
+        session: &'a mut Session,
+        discovery: &'a Discovery,
+        labels: &'a Labels,
+    }
+
     // SAFETY: Saves run on the desktop thread. The adapter returns a live
     // item for one edit and never keeps references to names. That edit ends
     // before an audio restart or language change can access the registry.
     unsafe extern "C++" {
         type SaveHost;
         fn setting(self: Pin<&mut SaveHost>, name: &str) -> Result<&mut Item>;
-        fn language(self: &SaveHost) -> Result<String>;
         fn change_language(self: Pin<&mut SaveHost>, name: &str) -> Result<()>;
-        fn restart_audio(self: Pin<&mut SaveHost>) -> Result<()>;
+        fn audio(self: Pin<&mut SaveHost>) -> AudioAccess<'_>;
     }
 
     extern "Rust" {

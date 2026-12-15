@@ -54,7 +54,7 @@ namespace browser {
 		virtual bool has_stage() const = 0;
 		virtual playlist::NowPlaying& playing() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
-		virtual void save_config() = 0;
+		virtual void save_config(bool system) = 0;
 		virtual void logo(bool) = 0;
 		library::Chart& preview_chart(std::shared_ptr<Song>& song) {
 			if (!song) throw std::logic_error("No active song preview");

@@ -14,6 +14,7 @@
 #include <optional>
 
 #if 0 // Translation keys used in the Rust panels
+_("Settings saved as system defaults.") _("Settings saved.")
 _("Song load status is error. Please check what's wrong with it.")
 _("No audio devices found!")
 _("It seems you have some manual configurations\nincompatible with this user interface.\nSaving these settings will override\nall existing audio device configuration.\nYour other options changes will be saved too.")
@@ -64,19 +65,26 @@ _("sort by most sung") _("sort by file time") _("sorted by creator")
 _("Play") _("Shuffle") _("View playlist") _("Clear playlist") _("Back")
 #endif
 
-class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel,
+class ScreenPanels final: public Screen, private menus::PanelHost, private menus::Preferences,
+                          private devices::Panel,
                           private profiles::EntryHost, private playlist::ScreenHost,
                           private browser::PickerHost, private browser::Controls {
 	Game& game;
 	Songs& songs;
 	Database& database;
 	assets::Backgrounds& backgrounds;
-	MenuSettings menu;
 	TextRenderer renderer;
 	std::unique_ptr<browser::SongAccess> access;
 	rust::Box<menus::PanelScreen> view;
 
-	menus::Preferences& options() noexcept override { return menu; }
+	menus::Preferences& options() noexcept override { return *this; }
+	settings::Item& item(rust::Str binding) override { return config[binding]; }
+	settings::Labels const& labels() const noexcept override { return configLabels(); }
+	void language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
+	void reset_shaders() override { game.getWindow().resetShaders(); }
+	void save_config(bool system) override { writeConfig(game, system); }
+	void flash(rust::Str key) override { game.flashMessage(_(std::string(key))); }
+	void finish() override { game.runtime().finish(); }
 	devices::Panel& devices_panel() noexcept override { return *this; }
 	menus::PracticeAccess practice_access() noexcept override {
 		return {game.runtime(), game.controllers->router(), game.getAudio()};
@@ -103,7 +111,6 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	}
 	notegraph::Painter const& painter() const override { return renderer; }
 	void notice(rust::Str message) override { game.dialog(_(std::string(message))); }
-	void save_config() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
@@ -151,7 +158,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 
 public:
 	ScreenPanels(Game& owner, Songs& library, Database& scores, assets::Backgrounds& images, desktop::ScreenKind kind):
-	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images), menu(owner, owner.getAudio()),
+	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images),
 	  view(menus::panel_screen(kind, TextRenderer{})) {}
 
 	void enter() override { open(false); }

@@ -42,12 +42,9 @@ void writeConfig(Game& game, bool system) {
 		Game& game;
 		explicit Host(Game& g): game(g) {}
 		settings::Item& setting(rust::Str name) override { return config[name]; }
-		rust::String language() const override { return settings::current_language(); }
 		void change_language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
-		void restart_audio() override {
-			auto& audio = game.getAudio();
-			restartAudio(audio);
-			audio.menu_music(*config.live);
+		settings::AudioAccess audio() noexcept override {
+			return {game.getAudio(), portaudio::apis(), configLabels()};
 		}
 	} host(game);
 	try { config.live->store(system, host); }
