@@ -22,6 +22,8 @@ pub mod ffi {
         type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Router = crate::input::Router;
+        #[namespace = "input"]
+        type ControllerState = crate::input::ControllerState;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
@@ -115,23 +117,26 @@ pub mod ffi {
         fn leave_screen(self: Pin<&mut FrameHost>, index: usize);
         fn enter_screen(self: Pin<&mut FrameHost>, index: usize);
         fn screenshot(self: Pin<&mut FrameHost>) -> Result<()>;
-        fn screenshot_notice(self: Pin<&mut FrameHost>, saved: bool);
+        fn screenshot_notice(self: Pin<&mut FrameHost>, message: &str);
         fn ready(self: Pin<&mut FrameHost>);
         fn save(self: Pin<&mut FrameHost>);
-        fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
+        fn begin_frame(self: Pin<&mut FrameHost>) -> &Registry;
         fn draw(self: Pin<&mut FrameHost>) -> Result<()>;
         fn sync_gpu(self: Pin<&mut FrameHost>);
         fn swap(self: Pin<&mut FrameHost>);
         fn prepare(self: Pin<&mut FrameHost>) -> Result<()>;
         fn flash(self: Pin<&mut FrameHost>, text: &str) -> Result<()>;
-        fn poll_controllers(self: Pin<&mut FrameHost>, time: i64) -> Result<()>;
+        fn controller_state(self: Pin<&mut FrameHost>) -> &mut ControllerState;
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
-        fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
+        fn poll_input(
+            self: Pin<&mut FrameHost>,
+            time: i64,
+            keys_only: bool,
+        ) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
         fn settings(self: &FrameHost) -> &Registry;
         fn setting(self: Pin<&mut FrameHost>, key: &str) -> Result<&mut Item>;
         fn flash_setting(self: Pin<&mut FrameHost>, key: &str) -> Result<()>;
-        fn router(self: Pin<&mut FrameHost>) -> &mut Router;
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
     }

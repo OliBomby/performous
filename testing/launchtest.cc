@@ -13,6 +13,7 @@
 #include "performous-core/src/devices.rs.h"
 #include <algorithm>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,7 +23,8 @@ namespace {
 		std::vector<std::string>& calls;
 		rust::Box<desktop::Desktop> state = desktop::desktop();
 		unsigned inputIndex = 0;
-		rust::Box<input::Router> controls = input::empty_router();
+		rust::Box<input::ControllerState> controls = input::idle_controllers();
+		std::optional<std::int64_t> batchTime;
 		unsigned count = 0;
 		unsigned frames = 0;
 		rust::Box<library::Progress> progress = library::progress();
@@ -30,7 +32,7 @@ namespace {
 		rust::Box<settings::Registry> config = settings::registry();
 		bool failPrepare = false;
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
-			for (auto key: {"graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
+			for (auto key: {"graphic/fps", "graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
 					"game/keyboard_drumkit", "game/keyboard_dancepad"})
 				*config->setting(key) = settings::blank_item("bool");
 			for (auto key: {"audio/preview_volume", "audio/music_volume"}) {
@@ -65,15 +67,16 @@ namespace {
 			if (index == 0) state->activate("Songs");
 		}
 		void screenshot() override { calls.emplace_back("capture"); }
-		void screenshot_notice(bool saved) noexcept override { calls.emplace_back(saved ? "saved" : "failed"); }
+		void screenshot_notice(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
 		void ready() noexcept override { calls.emplace_back("ready"); }
 		void save() noexcept override { calls.emplace_back("save"); }
 		library::Progress const& library_progress() const noexcept override { return *progress; }
 		void loaded(std::size_t) noexcept override { ADD_FAILURE() << "Unexpected library notification"; }
-		bool begin_frame() noexcept override {
+		settings::Registry const& begin_frame() noexcept override {
 			if (++frames == 2) state->finish();
 			calls.emplace_back("begin");
-			return false;
+			batchTime.reset();
+			return *config;
 		}
 		void draw() override { calls.emplace_back("draw"); }
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
@@ -83,9 +86,14 @@ namespace {
 			if (std::exchange(failPrepare, false)) throw std::runtime_error("prepare failed");
 		}
 		void flash(rust::Str message) override { calls.emplace_back(std::string(message)); }
-		void poll_controllers(std::int64_t) override { calls.emplace_back("controllers"); }
+		input::ControllerState& controller_state() noexcept override { return *controls; }
 		desktop::Desktop& runtime() noexcept override { return *state; }
-		desktop::PlatformInput poll_input(bool) override {
+		desktop::PlatformInput poll_input(std::int64_t time, bool) override {
+			if (!batchTime) {
+				batchTime = time;
+				calls.emplace_back("controllers");
+			}
+			EXPECT_EQ(time, *batchTime);
 			switch (inputIndex++) {
 				case 0: return {true, 0x300, 68, 0, 0x40, {}, 123};
 				case 1: return {true, 0x301, 68, 0, 0x40, {}, 123};
@@ -106,7 +114,6 @@ namespace {
 			if (key == "graphic/fullscreen") calls.emplace_back("fullscreen");
 			return *config->setting(key);
 		}
-		input::Router& router() noexcept override { return *controls; }
 		void flash_setting(rust::Str key) override {
 			EXPECT_TRUE(config->setting("graphic/fullscreen")->b());
 			calls.emplace_back(std::string(key) + " " + std::to_string(config->setting(key)->ui()));
@@ -248,7 +255,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
 		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
-		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
+		"begin", "capture", "Screenshot taken!", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));

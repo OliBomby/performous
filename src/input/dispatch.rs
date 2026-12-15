@@ -31,20 +31,26 @@ pub struct ControllerState {
     joysticks: Vec<sdl2::joystick::Joystick>,
 }
 
+// A keyboard-only session has no SDL joystick handles or MIDI ports.
+pub(super) fn idle_controllers() -> Box<ControllerState> {
+    Box::new(ControllerState {
+        ports: UniquePtr::null(),
+        streams: Vec::new(),
+        router: Router::default(),
+        bindings: Bindings::default(),
+        #[cfg(feature = "desktop-sdl")]
+        joysticks: Vec::new(),
+    })
+}
+
 pub(super) fn controllers(
     codecs: &Codecs,
     settings: &crate::settings::Registry,
     ports: UniquePtr<ControllerHost>,
 ) -> Result<Box<ControllerState>, String> {
     let paths = crate::assets::locations();
-    let mut state = Box::new(ControllerState {
-        ports,
-        streams: Vec::new(),
-        router: Router::default(),
-        bindings: Bindings::default(),
-        #[cfg(feature = "desktop-sdl")]
-        joysticks: Vec::new(),
-    });
+    let mut state = idle_controllers();
+    state.ports = ports;
     for (root, name) in [
         (&paths.share, "config/controllers.xml"),
         (&paths.config, "controllers.xml"),
@@ -93,7 +99,7 @@ impl ControllerState {
         Ok(true)
     }
 
-    pub fn poll(&mut self, now: i64) -> Result<(), String> {
+    pub(crate) fn poll(&mut self, now: i64) -> Result<(), String> {
         while let Some(input) = super::hardware::next_midi(now, |slot| {
             let port = self.streams.get_mut(slot)?;
             Some((port.device, port.stream.pin_mut().read()))

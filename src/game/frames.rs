@@ -34,7 +34,11 @@ fn update_screen(mut host: Pin<&mut FrameHost>) {
 }
 
 fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
-    let benchmark = host.as_mut().begin_frame();
+    let benchmark = host
+        .as_mut()
+        .begin_frame()
+        .read("graphic/fps", crate::settings::ffi::Item::flag)
+        .expect("graphic/fps");
     if progress.take_notice() {
         host.as_mut().loaded(progress.songs().count());
     }
@@ -53,7 +57,11 @@ fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
                 format!("Screenshot failed, exception={error}").as_bytes(),
             );
         }
-        host.as_mut().screenshot_notice(saved.is_ok());
+        host.as_mut().screenshot_notice(if saved.is_ok() {
+            "Screenshot taken!"
+        } else {
+            "Screenshot failed!"
+        });
     }
     update_screen(host);
     benchmark
@@ -78,7 +86,7 @@ fn wait_until(deadline: i64, now: i64, sleep: impl FnOnce(std::time::Duration)) 
 }
 
 impl FrameOp {
-    fn perform(self, mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::error::Error>> {
+    fn perform(self, host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::error::Error>> {
         match self {
             Self::Draw => host.draw()?,
             Self::Swap => host.swap(),
@@ -89,10 +97,7 @@ impl FrameOp {
             Self::WaitUntil(deadline) => {
                 wait_until(deadline, super::ffi::steady_ticks(), std::thread::sleep)
             }
-            Self::Events => {
-                host.as_mut().poll_controllers(super::ffi::steady_ticks())?;
-                super::events::pump(host)?;
-            }
+            Self::Events => super::events::pump(host, super::ffi::steady_ticks())?,
         }
         Ok(())
     }

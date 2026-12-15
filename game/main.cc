@@ -41,6 +41,7 @@
 #if 0 // Translation keys for the Rust startup sequence
 _("Loading audio samples...") _("Creating screens...")
 _("Entering main menu...") _("Loading complete!")
+_("Screenshot taken!") _("Screenshot failed!")
 #endif
 
 class DesktopHost final: public desktop::FrameHost {
@@ -54,7 +55,6 @@ class DesktopHost final: public desktop::FrameHost {
 	Songs songs;
 	Game gm;
 	std::optional<WebServer> server;
-	std::int64_t eventTime{};
 
 	static TranslationEngine startLocale() {
 		SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
@@ -89,15 +89,15 @@ public:
 	void leave_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->exit(); }
 	void enter_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->enter(); }
 	void screenshot() override { window.screenshot(); }
-	void screenshot_notice(bool saved) noexcept override {
-		gm.flashMessage(saved ? _("Screenshot taken!") : _("Screenshot failed!"));
+	void screenshot_notice(rust::Str message) noexcept override {
+		gm.flashMessage(_(std::string(message)));
 	}
 	void ready() noexcept override { server.emplace(gm, songs); }
 	void save() noexcept override { writeConfig(gm); }
 
 	library::Progress const& library_progress() const noexcept override { return songs.progress(); }
-	bool begin_frame() noexcept override {
-		return config["graphic/fps"].b();
+	settings::Registry const& begin_frame() noexcept override {
+		return *config.live;
 	}
 	void loaded(std::size_t count) noexcept override {
 		gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), count));
@@ -124,22 +124,17 @@ public:
 	void flash(rust::Str text) override {
 		guarded([&] { gm.flashMessage(std::string(text)); });
 	}
-	void poll_controllers(std::int64_t time) override {
-		eventTime = time;
-		guarded([&] { gm.controllers->poll(eventTime); });
-	}
-
+	input::ControllerState& controller_state() noexcept override { return *gm.controllers; }
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
 
-	desktop::PlatformInput poll_input(bool keysOnly) override {
-		return window.pollInput(*gm.controllers, eventTime, keysOnly);
+	desktop::PlatformInput poll_input(std::int64_t time, bool keysOnly) override {
+		return window.pollInput(*gm.controllers, time, keysOnly);
 	}
 
 	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
-	input::Router& router() noexcept override { return gm.controllers->router(); }
 	void navigate(input::Action const& action) override {
 		gm.closeDialog();
 		gm.getCurrentScreen()->manageEvent(action);

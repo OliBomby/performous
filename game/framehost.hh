@@ -6,7 +6,7 @@
 
 class Screen;
 
-namespace input { struct Action; struct Router; }
+namespace input { struct Action; struct ControllerState; }
 namespace settings { struct Registry; struct Item; }
 namespace playback { struct Output; }
 namespace library { struct Progress; }
@@ -32,25 +32,24 @@ namespace desktop {
 		virtual void leave_screen(std::size_t index) noexcept = 0;
 		virtual void enter_screen(std::size_t index) noexcept = 0;
 		virtual void screenshot() = 0;
-		virtual void screenshot_notice(bool saved) noexcept = 0;
+		virtual void screenshot_notice(rust::Str message) noexcept = 0;
 		virtual void ready() noexcept = 0;
 		virtual void save() noexcept = 0;
 		virtual library::Progress const& library_progress() const noexcept = 0;
 		virtual void loaded(std::size_t count) noexcept = 0;
-		virtual bool begin_frame() noexcept = 0;
+		virtual settings::Registry const& begin_frame() noexcept = 0;
 		virtual void draw() = 0;
 		virtual void sync_gpu() noexcept = 0;
 		virtual void swap() noexcept = 0;
 		virtual void prepare() = 0;
 		virtual void flash(rust::Str text) = 0;
-		virtual void poll_controllers(std::int64_t time) = 0;
+		virtual input::ControllerState& controller_state() noexcept = 0;
 		virtual Desktop& runtime() noexcept = 0;
-		virtual PlatformInput poll_input(bool keys_only) = 0;
+		virtual PlatformInput poll_input(std::int64_t time, bool keys_only) = 0;
 		virtual void forward(ScreenInput const&) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual settings::Item& setting(rust::Str key) = 0;
 		virtual void flash_setting(rust::Str key) = 0;
-		virtual input::Router& router() noexcept = 0;
 		virtual void navigate(input::Action const&) = 0;
 		virtual void resize() = 0;
 	};

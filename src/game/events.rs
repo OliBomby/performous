@@ -46,22 +46,31 @@ impl Desktop {
     }
 }
 
-pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::error::Error>> {
+pub(super) fn pump(
+    mut host: Pin<&mut FrameHost>,
+    time: i64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // A single clock sample drives MIDI, repeat timers, joystick motion
+    // and keyboard events, even when a screen callback takes a long time.
+    host.as_mut().controller_state().poll(time)?;
     let keys_only = host.as_mut().runtime().keys_only();
     loop {
-        let raw = host.as_mut().poll_input(keys_only)?;
+        let raw = host.as_mut().poll_input(time, keys_only)?;
         if !raw.present {
             break;
         }
         if let Some(key) = raw.key_press() {
             // Only read the preferences at the start of a chord. Releases
             // reach the keyboard even when a screen ignores key-up events.
-            let modes = if host.as_mut().router().needs_modes() {
+            let modes = if host.as_mut().controller_state().router().needs_modes() {
                 host.settings().keyboard_modes()?
             } else {
                 Default::default()
             };
-            host.as_mut().router().dispatch_key(key, modes)?;
+            host.as_mut()
+                .controller_state()
+                .router()
+                .dispatch_key(key, modes)?;
             if keys_only && !key.down {
                 continue;
             }
@@ -79,7 +88,7 @@ pub(super) fn pump(mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::err
 
     // Drop the queue borrow before calling a screen. A callback can
     // change the active screen and queue more actions in the same frame.
-    while let Some(action) = host.as_mut().router().pop_action() {
+    while let Some(action) = host.as_mut().controller_state().router().pop_action() {
         if let Some((key, direction)) = host.as_mut().runtime().volume(action.button) {
             host.as_mut().setting(key)?.change(direction);
             host.as_mut().flash_setting(key)?;

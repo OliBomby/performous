@@ -6,7 +6,7 @@ mod devices;
 mod dispatch;
 pub use devices::{EventQueue, queue};
 pub(crate) use dispatch::ControllerState;
-use dispatch::controllers;
+use dispatch::{controllers, idle_controllers};
 mod hardware;
 pub use hardware::{joystick_button, joystick_hat, joystick_motion};
 mod keyboard;
@@ -156,7 +156,7 @@ mod native {
         #[derive(ExternType)]
         type Router;
         fn router(self: &mut ControllerState) -> &mut Router;
-        fn poll(self: &mut ControllerState, now: i64) -> Result<()>;
+        fn idle_controllers() -> Box<ControllerState>;
         fn enable_devices(self: &mut Router, enabled: bool);
         #[cxx_name = "empty_router"]
         fn router() -> Box<Router>;
