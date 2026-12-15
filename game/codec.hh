@@ -15,7 +15,7 @@ namespace playback {
 	struct AudioBlock;
 	struct AudioInfo;
 
-	// Constructed, used and destroyed on one worker. No implementation
+	// Constructed, used and destroyed on one thread. No implementation
 	// retains references to the queues or to the filename slice.
 	struct Codec {
 		virtual ~Codec() = default;

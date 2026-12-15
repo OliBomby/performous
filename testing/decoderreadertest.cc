@@ -6,6 +6,7 @@
 #include "performous-core/src/browser.rs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <aubio/aubio.h>
@@ -38,6 +39,7 @@ namespace {
 
 	// Only the desktop test executable links this factory. Hand a trace to
 	// the next simulated decoder without sharing a native decoder instance.
+	std::atomic<unsigned> fileOpens{0};
 	std::mutex fixtureMutex;
 	std::shared_ptr<Trace> nextTrace;
 	Scenario nextScenario;
@@ -151,7 +153,10 @@ namespace {
 }
 
 std::unique_ptr<playback::Codec> playback::make_codec(rust::Slice<std::uint8_t const> filename) {
-	if (!filename.empty()) return std::make_unique<FFmpeg>(filename);
+	if (!filename.empty()) {
+		++fileOpens;
+		return std::make_unique<FFmpeg>(filename);
+	}
 	std::lock_guard lock(fixtureMutex);
 	if (!nextTrace) throw std::logic_error("No test decoder prepared");
 	return std::make_unique<TestCodec>(std::move(nextTrace), nextScenario);
@@ -413,8 +418,7 @@ TEST(DecoderReader, browserRestartsAndStopsRealPreviewAudio) {
 	float block[512]{};
 	for (auto action: {browser::Preview::Keep, browser::Preview::Restart}) {
 		ASSERT_TRUE(picker->select_preview(action, chart.music));
-		picker->begin_preview(chart, 5.);
-		picker->play_preview(*output, {order, 1}, 48000, false);
+		picker->play_preview(chart, *output, {order, 1}, 48000, false);
 		auto deadline = std::chrono::steady_clock::now() + 5s;
 		do {
 			output->render_block({block, 512}, 48000);
@@ -427,4 +431,36 @@ TEST(DecoderReader, browserRestartsAndStopsRealPreviewAudio) {
 	}
 	picker->stop_preview();
 	EXPECT_TRUE(picker->playing().stems.empty());
+}
+
+TEST(DecoderReader, previewUsesTheOriginalContainerLengthWithoutOpeningTwice) {
+	auto chart = library::empty_chart(0);
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	chart.music.set_track("background", assets::bytes(path));
+	auto probed = chart.duration_seconds();
+	ASSERT_GT(probed, 0.);
+	chart.timeline.duration = 0.;
+	auto picker = browser::screen();
+	ASSERT_TRUE(picker->select_preview(browser::Preview::Keep, chart.music));
+	auto before = fileOpens.load();
+	std::size_t order[]{0};
+	auto output = playback::output();
+	picker->play_preview(chart, *output, {order, 1}, 48000, false);
+	EXPECT_EQ(fileOpens.load(), before + 1);
+	EXPECT_EQ(chart.timeline.duration, probed);
+	EXPECT_EQ(chart.timeline.preview, probed < 50. ? 5. : 30.);
+}
+
+TEST(DecoderReader, explicitPreviewLeavesDurationUnset) {
+	auto chart = library::empty_chart(0);
+	chart.timeline.preview = 0.;
+	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
+	chart.music.set_track("background", assets::bytes(path));
+	auto picker = browser::screen();
+	ASSERT_TRUE(picker->select_preview(browser::Preview::Keep, chart.music));
+	std::size_t order[]{0};
+	auto output = playback::output();
+	picker->play_preview(chart, *output, {order, 1}, 48000, false);
+	EXPECT_EQ(chart.timeline.duration, 0.);
+	EXPECT_EQ(chart.timeline.preview, 0.);
 }

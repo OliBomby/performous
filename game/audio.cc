@@ -196,10 +196,10 @@ void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double
 	output().play_music(loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos));
 }
 
-void Audio::playPreview(browser::Screen const& picker) {
+void Audio::playPreview(browser::Screen& picker, library::Chart& chart) {
 	auto order = stemOrder(picker.playing());
 	try {
-		picker.play_preview(output(), {order.data(), order.size()}, static_cast<unsigned>(getSR()),
+		picker.play_preview(chart, output(), {order.data(), order.size()}, static_cast<unsigned>(getSR()),
 			config["audio/suppress_center_channel"].b());
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());

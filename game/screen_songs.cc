@@ -135,17 +135,15 @@ void ScreenSongs::update() {
 	if (song && song->hasControllers()) song->loadNotes();
 	m_songbg.reset();
 	m_video.reset();
-	if (song) {
-		double duration = m_picker->requires_duration(song->chart) ? song->getDurationSeconds() : song->chart.timeline.duration;
-		m_picker->begin_preview(song->chart, duration);
-	}
 	m_previewSong = song;
-	m_audio.playPreview(*m_picker);
-	if (song) {
-		auto background = song->chart.preview_background();
-		if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
-		if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->chart);
+	if (!song) {
+		m_audio.playMusic(getGame(), silence, true, 1.);
+		return;
 	}
+	m_audio.playPreview(*m_picker, song->chart);
+	auto background = song->chart.preview_background();
+	if (!background.empty()) try { m_songbg = std::make_unique<Texture>(assets::path(background)); } catch (std::exception const&) {}
+	if (!song->chart.video.bytes.empty() && config["graphic/video"].b()) m_video = std::make_unique<Video>(song->chart);
 }
 
 bool ScreenSongs::addSong() {

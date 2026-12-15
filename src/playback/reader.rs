@@ -7,6 +7,7 @@ use super::{
     video::Picture,
     video_queue,
 };
+use crate::library::ffi::Chart;
 use crate::textures::ffi::Raster;
 use std::io;
 use std::pin::Pin;
@@ -148,6 +149,60 @@ impl<Q: Sink> Drop for Reader<Q> {
     }
 }
 
+/// Only the backing file determines the song length displayed in the
+/// playlist. The mix can have longer stems and can change length at EOF.
+fn duration_with(
+    chart: &mut Chart,
+    opened: Option<f64>,
+    probe: impl FnOnce(&[u8]) -> io::Result<f64>,
+) -> f64 {
+    if !chart.timeline.needs_duration() {
+        return chart.timeline.duration;
+    }
+    let duration = match opened.map_or_else(|| probe(chart.music.backing_audio()), Ok) {
+        Ok(value) => value,
+        Err(error) => {
+            use crate::logging::{
+                ffi::{Level, System},
+                record,
+            };
+            record(
+                System::SONGS,
+                Level::Warning,
+                format!("Couldn't open file for calculating duration. FFMPEG error={error}")
+                    .as_bytes(),
+            );
+            return 0.;
+        }
+    };
+    chart.timeline.duration = duration;
+    duration
+}
+
+impl Chart {
+    pub fn duration_seconds(&mut self) -> f64 {
+        self.resolve_duration(None)
+    }
+
+    pub(crate) fn resolve_duration(&mut self, opened: Option<f64>) -> f64 {
+        duration_with(self, opened, |filename| {
+            let mut codec = make_codec(filename)?;
+            // A zero rate opens only the container and codec. No resampler,
+            // PCM ring or decoding worker is needed for a playlist caption.
+            let info = codec.pin_mut().open_audio(0).map_err(io::Error::other)?;
+            Ok(info.duration)
+        })
+    }
+}
+
+fn make_codec(filename: &[u8]) -> io::Result<cxx::UniquePtr<Codec>> {
+    let codec = super::ffi::make_codec(filename).map_err(io::Error::other)?;
+    if codec.is_null() {
+        return Err(io::Error::other("Missing media decoder"));
+    }
+    Ok(codec)
+}
+
 impl<Q: Sink> Reader<Q> {
     fn start(
         filename: &[u8],
@@ -162,10 +217,7 @@ impl<Q: Sink> Reader<Q> {
         let (ready, result) = mpsc::sync_channel(1);
         let worker = thread::Builder::new().name(name.into()).spawn(move || {
             let open = || -> io::Result<_> {
-                let mut codec = super::ffi::make_codec(&filename).map_err(io::Error::other)?;
-                if codec.is_null() {
-                    return Err(io::Error::other("Missing media decoder"));
-                }
+                let mut codec = make_codec(&filename)?;
                 let queue: Arc<Q> = prepare(codec.pin_mut()).map_err(io::Error::other)?.into();
                 Ok((codec, queue))
             };
@@ -415,5 +467,41 @@ mod tests {
             Ok(Some(AudioIssue::Negative(-22)))
         );
         assert_eq!(stream.lock().write, 26);
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::*;
+    use crate::library::empty_chart;
+
+    #[test]
+    fn duration_uses_the_header_or_open_reader_before_a_separate_probe() {
+        let mut chart = empty_chart(0);
+        chart.timeline.duration = 74.;
+        let fail = |_: &[u8]| -> std::io::Result<f64> { panic!("unexpected probe") };
+        assert_eq!(duration_with(&mut chart, Some(93.), fail), 74.);
+        chart.timeline.duration = f64::NAN;
+        assert!(duration_with(&mut chart, Some(93.), fail).is_nan());
+        chart.timeline.duration = 0.6;
+        assert_eq!(duration_with(&mut chart, Some(93.), fail), 93.);
+        assert_eq!(chart.timeline.duration, 93.);
+    }
+
+    #[test]
+    fn failed_and_short_durations_retry_the_background_stem_only() {
+        let mut chart = empty_chart(0);
+        chart.music.set_track("Vocals", b"lead.ogg");
+        chart.music.set_track("background", b"mix.ogg");
+        chart.timeline.duration = 0.5;
+        let length = duration_with(&mut chart, None, |file| {
+            assert_eq!(file, b"mix.ogg");
+            Err(io::Error::other("missing file"))
+        });
+        assert_eq!(length, 0.);
+        assert_eq!(chart.timeline.duration, 0.5);
+        assert_eq!(duration_with(&mut chart, None, |_| Ok(0.7)), 0.7);
+        assert_eq!(duration_with(&mut chart, None, |_| Ok(1.)), 1.);
+        assert_eq!(duration_with(&mut chart, None, |_| panic!()), 1.);
     }
 }

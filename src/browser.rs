@@ -218,11 +218,10 @@ pub mod ffi {
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
-        fn requires_duration(self: &Screen, chart: &Chart) -> bool;
-        fn begin_preview(self: &mut Screen, chart: &mut Chart, duration: f64);
         fn collect_beats(self: &Screen, chart: &mut Chart);
         fn play_preview(
-            self: &Screen,
+            self: &mut Screen,
+            chart: &mut Chart,
             output: &Output,
             order: &[usize],
             rate: u32,

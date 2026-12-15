@@ -32,6 +32,17 @@ pub fn music(rate: u32, preview: bool, suppress: bool, fade: f64, start: f64) ->
 }
 
 impl Music {
+    pub(crate) fn backing_duration(&self) -> Option<f64> {
+        self.tracks
+            .iter()
+            .find(|track| track.name == "background")
+            .map(|track| track.reader.samples().container_duration)
+    }
+
+    pub(crate) fn cue(&self, seconds: f64) {
+        self.time.seek(seconds);
+    }
+
     pub fn analyze_preview(&mut self, preview: &Preview, rate: u32) {
         if let Some(track) = self.tracks.iter().find(|t| t.name == "background") {
             let size = track.reader.samples().lock().data.len() / 2;

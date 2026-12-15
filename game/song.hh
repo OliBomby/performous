@@ -59,9 +59,6 @@ namespace TrackName {
 *
 * Rust identifies the source, runs both passes and imports the notes.
 * The native adapter supplies localized labels, charset conversion and logging.
-*
-* Duration probing lives in song_playback.cc so parser tests can link song.cc
-* without the FFmpeg stack.
 */
 class Song {
 public:
@@ -85,7 +82,7 @@ public:
 	// Get a selected track, or VOCAL_LEAD if not found or the first one if not found
 	VocalTrack& getVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
 	VocalTrack& getVocalTrack(unsigned idx = 0);
-	double getDurationSeconds();
+	double getDurationSeconds() { return chart.duration_seconds(); }
 	bool hasDance() const { return !chart.dance.tracks.empty(); }
 	bool hasDrums() const { return chart.band.has(TrackName::DRUMS); }
 	bool hasKeyboard() const { return chart.band.has(TrackName::KEYBOARD); }

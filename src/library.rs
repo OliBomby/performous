@@ -247,6 +247,7 @@ pub mod ffi {
             bytes: &[u8],
             report: &mut ParseReport,
         ) -> Result<()>;
+        fn duration_seconds(self: &mut Chart) -> f64;
         fn has_controllers(self: &Chart) -> bool;
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];

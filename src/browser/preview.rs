@@ -87,21 +87,30 @@ impl Screen {
     }
 
     pub fn play_preview(
-        &self,
+        &mut self,
+        chart: &mut Chart,
         output: &crate::playback::Output,
         order: &[usize],
         rate: u32,
         suppress: bool,
     ) -> std::io::Result<()> {
-        let mut song = crate::playback::read_music(
-            &self.playing,
-            order,
-            rate,
-            true,
-            suppress,
-            1.,
-            self.cue.seconds,
-        )?;
+        let song = crate::playback::read_music(&self.playing, order, rate, true, suppress, 1., 0.);
+        // Loading notes may have changed the backing file since select_preview
+        // saved the header. Reuse the decoder only for the same file. On an
+        // open error still cache the original fallback cue for the next visit.
+        let duration = if self.requires_duration(chart) {
+            let opened = song
+                .as_ref()
+                .ok()
+                .filter(|_| self.playing.backing_audio() == chart.music.backing_audio())
+                .and_then(|music| music.backing_duration());
+            chart.resolve_duration(opened)
+        } else {
+            chart.timeline.duration
+        };
+        self.begin_preview(chart, duration);
+        let mut song = song?;
+        song.cue(self.cue.seconds);
         if let Some(beats) = &self.cue.beats {
             song.analyze_preview(beats, rate);
         }

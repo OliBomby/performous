@@ -359,6 +359,7 @@ struct Shared {
 pub struct Stream {
     shared: Arc<Shared>,
     samples_per_second: f64,
+    container_duration: f64,
     duration: Arc<AtomicU64>,
     gain: f32,
 }
@@ -378,6 +379,7 @@ pub fn stream(capacity: usize, rate: u32) -> Box<Stream> {
             changed: Condvar::new(),
         }),
         samples_per_second: f64::from(rate) * 2.0,
+        container_duration: f64::INFINITY,
         duration: Arc::new(AtomicU64::new(f64::INFINITY.to_bits())),
         gain: 1.0,
     })
@@ -389,6 +391,7 @@ fn sample(value: i16) -> f32 {
 
 impl Stream {
     pub fn configure(&mut self, duration: f64, gain: f32) {
+        self.container_duration = duration;
         self.duration.store(duration.to_bits(), Ordering::Relaxed);
         self.gain = gain;
     }
