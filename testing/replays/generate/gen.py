@@ -14,7 +14,7 @@ DIV = 480          # ticks per beat
 TEMPO = 500000     # 120 BPM -> 960 ticks per second
 TPS = DIV * 1e6 / TEMPO
 
-# Button ids (controllers-buttons.ii)
+# Button IDs (src/input/buttons.rs)
 G_FRET = [0, 1, 2, 3, 4]
 G_PICK_DOWN, G_PICK_UP, G_GODMODE, G_WHAMMY = 11, 10, 0xF00, 0xF01
 D_KICK, D_RED, D_YELLOW, D_BLUE, D_GREEN = 0, 1, 2, 3, 4

@@ -40,8 +40,8 @@ fn button(device: DevType, name: &str, warnings: &mut Vec<String>) -> u32 {
     }
     let name = name.to_uppercase().replace('-', "_");
     for kind in [device, DevType::GENERIC] {
-        if let Some(row) = BUTTONS.iter().find(|row| row.0 == kind && row.1 == name) {
-            return row.2;
+        if let Some(id) = buttons::button_id(kind, &name) {
+            return id;
         }
     }
     warnings.push(format!("Unknown button name={name} in controllers.xml."));

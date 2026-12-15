@@ -1,5 +1,4 @@
 fn main() {
-    generate_buttons();
     println!("cargo:rerun-if-changed=src/bridges.txt");
     let bridges = include_str!("src/bridges.txt").lines();
     #[cfg(feature = "webserver")]
@@ -51,51 +50,4 @@ fn main() {
     for path in bridges {
         println!("cargo:rerun-if-changed={path}");
     }
-}
-
-// Both sides of the bridge use the same instrument planes and navigation bindings.
-fn generate_buttons() {
-    use std::{env, fmt::Write, fs, path::PathBuf};
-    println!("cargo:rerun-if-changed=game/controllers-buttons.ii");
-    let mut constants = String::new();
-    let mut table = String::new();
-    let mut bindings = String::new();
-    for line in include_str!("game/controllers-buttons.ii").lines() {
-        let Some(row) = line.strip_prefix("DEFINE_BUTTON(") else {
-            continue;
-        };
-        let fields: Vec<_> = row
-            .split_once(')')
-            .unwrap()
-            .0
-            .split(',')
-            .map(str::trim)
-            .collect();
-        let [device, name, id, nav] = fields.as_slice() else {
-            panic!("Invalid button row {line}")
-        };
-        writeln!(constants, "pub const {device}_{name}: u32 = {id};").unwrap();
-        writeln!(table, "(DevType::{device}, \"{name}\", {device}_{name}),").unwrap();
-        let kind = if *device == "GENERIC" {
-            "_".to_owned()
-        } else {
-            format!("DevType::{device}")
-        };
-        writeln!(
-            bindings,
-            r#"({kind}, {device}_{name}) => (NavButton::{nav}, "{device} {name} (NavButton::{nav})"),"#
-        )
-        .unwrap();
-    }
-    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("buttons.rs");
-    fs::write(
-        path,
-        format!(
-            "{constants}static BUTTONS: &[(DevType, &str, u32)] = &[{table}];
-            fn binding(device: DevType, id: u32) -> (NavButton, &'static str) {{
-                match (device, id) {{ {bindings} _ => (NavButton::NONE, \"\") }}
-            }}"
-        ),
-    )
-    .unwrap();
 }

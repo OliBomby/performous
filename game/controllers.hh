@@ -15,12 +15,6 @@
 #include <vector>
 
 namespace input {
-	enum class ButtonId : unsigned {
-		// Button constants for each DevType
-		#define DEFINE_BUTTON(devtype, button, num, nav) devtype##_##button = num,
-		#include "controllers-buttons.ii"
-	};
-
 	rust::Box<ControllerState> openControllers();
 #ifdef USE_PORTMIDI
 	inline constexpr bool midiEnabled = true;

@@ -250,7 +250,8 @@ pub mod ffi {
 }
 
 use ffi::*;
-include!(concat!(env!("OUT_DIR"), "/buttons.rs"));
+mod buttons;
+pub use buttons::*;
 
 pub const AXIS: u32 = 0x1000_0000;
 pub const HAT: u32 = 0x1100_0000;
