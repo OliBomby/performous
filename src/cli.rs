@@ -1,6 +1,7 @@
 //! Desktop command line. Preserve Boost.Program_options short groups, unique
 //! long prefixes, composing device and path lists, and diagnostic precedence.
 use ffi::{Argument, Options};
+mod joystick;
 mod launch;
 use launch::launch;
 
@@ -31,6 +32,25 @@ pub mod ffi {
         axis: u8,
         value: i16,
     }
+    extern "C++" {
+        include!("performous-core/src/input.rs.h");
+        #[namespace = "input"]
+        type JoyEvent = crate::input::ffi::JoyEvent;
+    }
+    #[derive(Debug, PartialEq, Eq)]
+    enum TestKind {
+        Idle,
+        Close,
+        Key,
+        Joystick,
+    }
+    struct TestEvent {
+        kind: TestKind,
+        code: i32,
+        label: String,
+        mods: u16,
+        joystick: JoyEvent,
+    }
     struct Features {
         midi: bool,
         webcam: bool,
@@ -49,7 +69,10 @@ pub mod ffi {
         fn configure(self: Pin<&mut Application>);
         fn audio_help(self: Pin<&mut Application>, usage: &str);
         fn override_list(self: Pin<&mut Application>, name: &str, values: &[Argument]);
-        fn joystick_test(self: Pin<&mut Application>);
+        type TestWindow;
+        fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
+        fn poll(self: Pin<&mut TestWindow>) -> Result<TestEvent>;
+        fn refresh(self: Pin<&mut TestWindow>) -> Result<()>;
         fn play(self: Pin<&mut Application>, songlist: &[u8]);
     }
 
@@ -60,10 +83,6 @@ pub mod ffi {
             package: &str,
             version: &str,
         ) -> bool;
-        fn keycode(code: i32, name: &str, mods: u16) -> String;
-        fn button(device: i32, button: u8, state: u8) -> String;
-        fn motion(self: &mut JoystickTest, device: i32, axis: u8, value: i16) -> String;
-        fn hat(device: i32, hat: u8, value: u8) -> String;
         fn argument(value: &[u8]) -> Argument;
     }
 }

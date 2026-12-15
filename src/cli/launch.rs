@@ -96,7 +96,13 @@ pub(super) fn launch(
             "Hit ESC (window focused) to quit",
         );
         logging::record(System::CONTROLLERS, Level::Info, message.as_bytes());
-        app.joystick_test();
+        if let Err(error) = super::joystick::run(app) {
+            logging::record(
+                System::CONTROLLERS,
+                Level::Error,
+                format!("Caught error, exception={error}").as_bytes(),
+            );
+        }
     } else {
         app.play(&options.songlist.bytes);
     }

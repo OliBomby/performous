@@ -94,6 +94,21 @@ pub mod ffi {
         message: String,
         changed: bool,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    enum JoyKind {
+        Other,
+        Press,
+        Release,
+        Axis,
+        Hat,
+    }
+    #[derive(Debug, Copy, Clone)]
+    struct JoyEvent {
+        kind: JoyKind,
+        instance: i32,
+        index: u8,
+        value: i16,
+    }
     #[derive(Debug, Default)]
     struct MidiNote {
         channel: u32,
@@ -176,9 +191,7 @@ pub mod ffi {
         fn key(self: &Source) -> u32;
         fn describe(self: &Source) -> Result<String>;
         fn describe(self: &InputEvent) -> Result<String>;
-        fn joystick_button(instance: i32, index: u8, down: bool, time: i64) -> InputEvent;
-        fn joystick_motion(instance: i32, index: u8, raw: i16, time: i64) -> InputEvent;
-        fn joystick_hat(instance: i32, index: u8, value: u8, time: i64) -> InputEvent;
+        fn translate(self: &JoyEvent, event: &mut InputEvent) -> bool;
         fn event(self: &MidiNote, device: u32, time: i64) -> InputEvent;
         fn midi_note(message: u32) -> MidiNote;
         fn parse_profiles(text: &str) -> Result<Profiles>;

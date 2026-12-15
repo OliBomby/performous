@@ -2,10 +2,18 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
 
 namespace cli {
 	struct Argument;
 	struct Features;
+	struct TestEvent;
+
+	struct TestWindow {
+		virtual ~TestWindow() = default;
+		virtual TestEvent poll() = 0;
+		virtual void refresh() = 0;
+	};
 
 	// All calls stay on the SDL main thread. An unhandled platform error
 	// still reaches the game's fatal error handler at its original site.
@@ -17,7 +25,7 @@ namespace cli {
 		virtual void configure() noexcept = 0;
 		virtual void audio_help(rust::Str usage) noexcept = 0;
 		virtual void override_list(rust::Str name, rust::Slice<Argument const> values) noexcept = 0;
-		virtual void joystick_test() noexcept = 0;
+		virtual std::unique_ptr<TestWindow> joystick_test() = 0;
 		virtual void play(rust::Slice<std::uint8_t const> songlist) noexcept = 0;
 	};
 }

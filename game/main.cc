@@ -208,46 +208,41 @@ void mainLoop(std::string const& songlist) {
 	writeConfig(gm);
 }
 
-/// Simple test utility to make mapping of joystick buttons/axes easier
-void jstestLoop() {
-	try {
-		config["graphic/fullscreen"].b() = false;
-		config["graphic/window_width"].i() = 640;
-		config["graphic/window_height"].i() = 360;
-		
-		Window window{};
+class JoystickWindow final : public cli::TestWindow {
+	Window window;
+	std::optional<input::Controllers> controllers;
+public:
+	JoystickWindow() {
 		window.start();
-		input::Controllers controllers;
-		controllers.enableEvents(true);
-		// Main loop
-		cli::JoystickTest tester{};
-		while (true) {
-			SDL_Event e;
-			while(SDL_PollEvent(&e) == 1) {
-				rust::String ret;
-				if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) {
-					return;
-				} else if (e.type == SDL_KEYDOWN) {
-					auto key = e.key.keysym.scancode;
-					auto name = SDL_GetScancodeName(key);
-					ret = cli::keycode(static_cast<int>(key), name ? name : "", e.key.keysym.mod);
-				} else if (e.type == SDL_JOYBUTTONDOWN) {
-					ret = cli::button(e.jbutton.which, e.jbutton.button, e.jbutton.state);
-				} else if (e.type == SDL_JOYAXISMOTION) {
-					ret = tester.motion(e.jaxis.which, e.jaxis.axis, e.jaxis.value);
-				} else if (e.type == SDL_JOYHATMOTION) {
-					ret = cli::hat(e.jhat.which, e.jhat.hat, e.jhat.value);
-				}
-				if (!ret.empty()) std::cout << ret.c_str() << std::endl;
-			}
-			window.blank(); window.swap();
-			std::this_thread::sleep_for(10ms); // Max 100 FPS
-		}
-	} catch (std::exception& e) {
-		SpdLogger::error(LogSystem::CONTROLLERS, "Caught error, exception={}", e.what());
+		controllers.emplace();
+		controllers->enableEvents(true);
 	}
-	return;
-}
+
+	cli::TestEvent poll() override {
+		static_assert(SDL_SCANCODE_ESCAPE == 41);
+		SDL_Event event;
+		cli::TestEvent result{};
+		if (SDL_PollEvent(&event) != 1) return result;
+		if (event.type == SDL_QUIT) {
+			result.kind = cli::TestKind::Close;
+		} else if (event.type == SDL_KEYDOWN) {
+			auto const& key = event.key.keysym;
+			result.kind = cli::TestKind::Key;
+			result.code = key.scancode;
+			result.mods = key.mod;
+			if (auto name = SDL_GetScancodeName(key.scancode)) result.label = name;
+		} else {
+			result.kind = cli::TestKind::Joystick;
+			result.joystick = input::joystickEvent(event);
+		}
+		return result;
+	}
+
+	void refresh() override {
+		window.blank();
+		window.swap();
+	}
+};
 
 // Fatal error handling: an error popup for users AND a full stack trace for developers.
 //
@@ -378,7 +373,12 @@ public:
 		for (auto const& value: values) list.append({value.bytes.data(), value.bytes.size()});
 	}
 
-	void joystick_test() noexcept override { jstestLoop(); }
+	std::unique_ptr<cli::TestWindow> joystick_test() override {
+		config["graphic/fullscreen"].b() = false;
+		config["graphic/window_width"].i() = 640;
+		config["graphic/window_height"].i() = 360;
+		return std::make_unique<JoystickWindow>();
+	}
 	void play(rust::Slice<std::uint8_t const> songlist) noexcept override { mainLoop(text(songlist)); }
 };
 

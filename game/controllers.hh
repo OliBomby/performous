@@ -62,6 +62,7 @@ namespace input {
 		typedef std::shared_ptr<Hardware> ptr;
 	};
 	
+	JoyEvent joystickEvent(SDL_Event const& event);
 	Hardware::ptr constructJoysticks();
 	Hardware::ptr constructMidi();
 }

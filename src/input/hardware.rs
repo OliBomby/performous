@@ -52,6 +52,21 @@ pub fn joystick_hat(instance: i32, index: u8, value: u8, time: i64) -> InputEven
     joystick(instance).raw(HAT + u32::from(index), f64::from(value), time)
 }
 
+impl JoyEvent {
+    pub fn translate(&self, event: &mut InputEvent) -> bool {
+        let time = event.time;
+        *event = match self.kind {
+            JoyKind::Press | JoyKind::Release => {
+                joystick_button(self.instance, self.index, self.kind == JoyKind::Press, time)
+            }
+            JoyKind::Axis => joystick_motion(self.instance, self.index, self.value, time),
+            JoyKind::Hat => joystick_hat(self.instance, self.index, self.value as u8, time),
+            _ => return false,
+        };
+        true
+    }
+}
+
 impl MidiNote {
     pub fn event(&self, device: u32, time: i64) -> InputEvent {
         Source {

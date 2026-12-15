@@ -114,3 +114,58 @@ fn joystick_output_filters_only_consecutive_identical_motion() {
         "Joy ID=0, axis=1, value=-32768."
     );
 }
+
+#[test]
+fn shared_joystick_samples_retain_raw_values_and_suppress_release_messages() {
+    use performous_core::input::{
+        ffi::{JoyEvent, JoyKind as J},
+        joystick_button, joystick_hat, joystick_motion,
+    };
+    let mut tester = JoystickTest::default();
+    let mut sample = JoyEvent {
+        kind: J::Press,
+        instance: -7,
+        index: 255,
+        value: 1,
+    };
+    let mut event = joystick_button(0, 0, false, 8050);
+    for (kind, raw, expected, message) in [
+        (
+            J::Press,
+            1,
+            joystick_button(-7, 255, true, 8050),
+            "Joy ID=-7, button=255, state=1.",
+        ),
+        (J::Release, 0, joystick_button(-7, 255, false, 8050), ""),
+        (
+            J::Axis,
+            i16::MIN,
+            joystick_motion(-7, 255, i16::MIN, 8050),
+            "Joy ID=-7, axis=255, value=-32768.",
+        ),
+        (
+            J::Hat,
+            9,
+            joystick_hat(-7, 255, 9, 8050),
+            "Joy ID=-7, hat=255, value=9.",
+        ),
+        (
+            J::Axis,
+            i16::MIN,
+            joystick_motion(-7, 255, i16::MIN, 8050),
+            "",
+        ),
+    ] {
+        sample.kind = kind;
+        sample.value = raw;
+        assert!(sample.translate(&mut event));
+        assert_eq!(event.source, expected.source);
+        assert_eq!(event.hw, expected.hw);
+        assert_eq!(event.value.to_bits(), expected.value.to_bits());
+        assert_eq!(event.time, 8050);
+        assert_eq!(tester.joystick(sample), message);
+    }
+    sample.kind = J::Other;
+    assert!(!sample.translate(&mut event));
+    assert_eq!(tester.joystick(sample), "");
+}
