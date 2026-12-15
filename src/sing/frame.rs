@@ -3,6 +3,109 @@
 use super::{Stage, advance, ffi::*, select_menu, timer};
 use std::pin::Pin;
 
+impl Backdrop {
+    fn fill_quad(&self, height: f32) -> crate::textures::ffi::Quad {
+        let mut area = crate::textures::layout(self.fill_aspect);
+        area.fixed_width(1.);
+        crate::textures::solid(
+            area.left(),
+            area.top(height),
+            area.right_edge(),
+            area.bottom_edge(height),
+        )
+    }
+}
+
+fn playback(host: &StageHost, time: f64) -> Result<Playback, cxx::Exception> {
+    Ok(Playback {
+        time,
+        paused: host.output().paused(),
+        playing: host.output().playing(),
+        results: host.results(),
+        menu: host.state().menu_open(),
+        autoplay: host.option("game/autoplay")?,
+    })
+}
+
+pub fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<(), cxx::Exception> {
+    if !host.state().ready() {
+        return Ok(());
+    }
+    let state = playback(&host, host.output().position())?;
+    let timeout = host.results_timeout()?;
+    super::stage_action(host, state, event, timeout)
+}
+
+pub fn prepare_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
+    if !host.state().ready() {
+        return Ok(());
+    }
+    let enabled = host.state().controller_events(host.chart(), host.results());
+    host.as_mut().router().enable_devices(enabled);
+    // Preparation tracks the audio clock even with a nonzero video delay.
+    let time = host.output().position();
+    host.as_mut().prepare_video(time)?;
+    host.runtime().prepare_band(time);
+    Ok(())
+}
+
+fn background(mut host: Pin<&mut StageHost>, time: f64) -> Result<(), cxx::Exception> {
+    let layers = host.as_mut().begin_background()?;
+    let bg = super::backdrop(layers.image, layers.aspect, layers.video);
+    if bg.fill {
+        host.as_mut()
+            .fill_background(&bg.fill_quad(layers.height))?;
+    }
+    if layers.image {
+        host.as_mut().draw_background()?;
+    }
+    if layers.camera && host.option("graphic/webcam")? {
+        host.as_mut().draw_camera()?;
+    }
+    let aspect = if layers.video {
+        host.as_mut().draw_video(time)?
+    } else {
+        0.
+    };
+    host.finish_background(bg.border(aspect))
+}
+
+pub fn render_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
+    if !host.state().ready() {
+        return Ok(());
+    }
+    let length = host.output().duration();
+    let time = host.output().position() - host.video_delay()?;
+    background(host.as_mut(), time)?;
+
+    // Instruments can toggle pause. Lyrics see the value before the
+    // instrument pass, but the timer and end-of-song logic see it after.
+    let paused = host.output().paused();
+    super::play_stage(host.as_mut(), time)?;
+    if !host.results() {
+        host.as_mut().update_scores()?;
+    }
+    let vocals = VocalScene {
+        time,
+        paused,
+        instruments: !host.state().instruments.empty(),
+        karaoke: host.karaoke_mode()?,
+        progressive: host.progressive()?,
+    };
+    host.as_mut().draw_singers(vocals)?;
+    let scene = Scene {
+        playback: playback(&host, time)?,
+        length,
+        karaoke: host.karaoke()?,
+        instruments: !host.state().instruments.empty(),
+        singers: !host.state().singers.empty(),
+        microphones: host.microphones()?,
+    };
+    let hud = host.state().hud(host.chart(), scene);
+    host.as_mut().draw_timer(&hud)?;
+    finish_stage(host, &hud)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Continue,
@@ -121,6 +224,23 @@ impl Stage {
 mod tests {
     use super::*;
     use crate::{animation::WALL, library::empty_chart};
+
+    #[test]
+    fn widescreen_fill_extends_past_the_letterbox_and_centers_on_screen() {
+        let backdrop = crate::sing::backdrop(true, 2.4, false);
+        let fill = backdrop.fill_quad(0.5625);
+        let height = 0.5f32 / 1.33;
+        let points = fill.vertices.map(|v| (v.position[0], v.position[1]));
+        assert_eq!(
+            points,
+            [
+                (-0.5, -height),
+                (0.5, -height),
+                (-0.5, height),
+                (0.5, height)
+            ]
+        );
+    }
 
     #[test]
     fn only_a_visible_singer_prompt_advances_the_autoplay_cycle() {

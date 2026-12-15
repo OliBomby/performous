@@ -233,10 +233,10 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
  
  #include "backgrounds.hh"
  #include "dancegraph.hh"
-@@ -470,6 +471,27 @@
+@@ -246,5 +247,27 @@
  
  void ScreenSing::prepare() {
- 	if (!m_stage->ready()) return;
++	if (!m_stage->ready()) return;
 +	if (static bool autoCreated = false; !autoCreated && autoplaySpec()) {
 +		autoCreated = true;
 +		unsigned n = 0;
@@ -258,6 +258,6 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +			++g_autoplayPending;
 +		}
 +	}
- 	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
- 	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
- 	double time = m_audio.getPosition();
+ 	Host host(*this);
+ 	try { sing::prepare_stage(host); }
+ 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }

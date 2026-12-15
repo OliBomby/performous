@@ -7,13 +7,32 @@ namespace settings { struct Edit; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
 
+namespace textures { struct Quad; }
 namespace sing {
+	struct Layers;
+	struct Hud;
+	struct VocalScene;
 	struct Stage;
 
 	// Each call gets a distinct stack adapter. Progress can dispatch input and
 	// draw the current screen before returning to the loader.
 	struct StageHost {
 		virtual ~StageHost() = default;
+		virtual Stage const& state() const noexcept = 0;
+		virtual void prepare_video(double time) = 0;
+		virtual double video_delay() const = 0;
+		virtual Layers begin_background() = 0;
+		virtual void fill_background(textures::Quad const&) = 0;
+		virtual void draw_background() = 0;
+		virtual void draw_camera() = 0;
+		virtual float draw_video(double time) = 0;
+		virtual void finish_background(float offset) = 0;
+		virtual void update_scores() = 0;
+		virtual std::uint32_t karaoke_mode() const = 0;
+		virtual bool progressive() const = 0;
+		virtual bool microphones() const = 0;
+		virtual void draw_singers(VocalScene) = 0;
+		virtual void draw_timer(Hud const&) = 0;
 		virtual Stage& runtime() noexcept = 0;
 		virtual library::Chart const& chart() const noexcept = 0;
 		virtual playback::Output const& output() const noexcept = 0;

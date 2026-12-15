@@ -44,7 +44,6 @@ class ScreenSing: public Screen {
   private:
 	struct Host;
 	void grade();
-	sing::Playback playback(double time) const;
 	void createPauseMenu();
 	void drawMenu();
 	void prepareVoicesMenu();

@@ -4,7 +4,7 @@ mod band;
 pub use band::{Band, play_stage};
 mod controls;
 mod frame;
-pub use frame::{Outcome, finish_stage, place_hud};
+pub use frame::{Outcome, finish_stage, place_hud, prepare_stage, render_stage, stage_event};
 mod load;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
@@ -41,6 +41,8 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
+        #[namespace = "textures"]
+        type Quad = crate::textures::ffi::Quad;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -87,6 +89,21 @@ pub mod ffi {
         #[namespace = "playback"]
         type Output = crate::playback::Output;
         type StageHost;
+        fn state(self: &StageHost) -> &Stage;
+        fn prepare_video(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
+        fn video_delay(self: &StageHost) -> Result<f64>;
+        fn begin_background(self: Pin<&mut StageHost>) -> Result<Layers>;
+        fn fill_background(self: Pin<&mut StageHost>, fill: &Quad) -> Result<()>;
+        fn draw_background(self: Pin<&mut StageHost>) -> Result<()>;
+        fn draw_camera(self: Pin<&mut StageHost>) -> Result<()>;
+        fn draw_video(self: Pin<&mut StageHost>, time: f64) -> Result<f32>;
+        fn finish_background(self: Pin<&mut StageHost>, offset: f32) -> Result<()>;
+        fn update_scores(self: Pin<&mut StageHost>) -> Result<()>;
+        fn karaoke_mode(self: &StageHost) -> Result<u32>;
+        fn progressive(self: &StageHost) -> Result<bool>;
+        fn microphones(self: &StageHost) -> Result<bool>;
+        fn draw_singers(self: Pin<&mut StageHost>, scene: VocalScene) -> Result<()>;
+        fn draw_timer(self: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
         fn chart(self: &StageHost) -> &Chart;
         fn output(self: &StageHost) -> &Output;
@@ -331,6 +348,13 @@ pub mod ffi {
         action: MenuAction,
         player: usize,
     }
+    struct Layers {
+        image: bool,
+        aspect: f32,
+        video: bool,
+        camera: bool,
+        height: f32,
+    }
     struct Backdrop {
         aspect: f32,
         fill: bool,
@@ -393,7 +417,6 @@ pub mod ffi {
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
-        fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
         type VocalViews;
         fn singers(self: &mut Stage) -> &mut VocalViews;
         fn add(self: &mut VocalViews, view: UniquePtr<SingerView>);
@@ -401,8 +424,6 @@ pub mod ffi {
         fn clear(self: &mut VocalViews);
         fn reset(self: &mut VocalViews);
         fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
-        fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
-        fn border(self: &Backdrop, video_aspect: f32) -> f32;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn set_prompts(self: &mut Stage, prompts: Prompts);
         fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout);
@@ -438,7 +459,9 @@ pub mod ffi {
         fn add(self: &mut Band, view: UniquePtr<InstrumentView>);
         fn size(self: &Band) -> usize;
         fn empty(self: &Band) -> bool;
-        fn prepare_band(self: &mut Stage, time: f64);
+        fn prepare_stage(host: Pin<&mut StageHost>) -> Result<()>;
+        fn render_stage(host: Pin<&mut StageHost>) -> Result<()>;
+        fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
         fn play_stage(host: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn draw_menus(self: &mut Band) -> Result<()>;
         fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;

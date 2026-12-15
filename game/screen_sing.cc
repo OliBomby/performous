@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -29,6 +30,56 @@ ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds
 struct ScreenSing::Host final: sing::StageHost {
 	ScreenSing& screen;
 	Game& game;
+	// Unwind the background transform even if a texture or camera fails.
+	std::optional<Transform> far;
+	sing::Stage const& state() const noexcept override { return *screen.m_stage; }
+	void prepare_video(double time) override {
+		if (screen.m_video) screen.m_video->prepare(time);
+	}
+	double video_delay() const override { return config["audio/video_delay"].f(); }
+	sing::Layers begin_background() override {
+		far.emplace(game.getWindow(), farTransform());
+		auto& image = screen.m_background;
+		if (!image || image->empty()) {
+			auto path = screen.m_backgrounds.getRandom();
+			if (!path.empty()) image = std::make_unique<Texture>(path);
+		}
+		return {bool(image), image ? image->dimensions.aspect : 0.0f,
+			bool(screen.m_video), bool(screen.m_cam), virtH()};
+	}
+	void fill_background(textures::Quad const& quad) override {
+		bindShader(game.getWindow().programs().texture);
+		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
+	}
+	void draw_background() override { screen.m_background->draw(game.getWindow()); }
+	void draw_camera() override { screen.m_cam->render(); }
+	float draw_video(double time) override {
+		screen.m_video->render(game.getWindow(), time);
+		return screen.m_video->dimensions().aspect;
+	}
+	void finish_background(float offset) override {
+		auto& theme = *screen.theme;
+		theme.bg_bottom.dimensions.fixed_width(1.0f).bottom_at(offset);
+		theme.bg_bottom.draw(game.getWindow());
+		theme.bg_top.dimensions.fixed_width(1.0f).top_at(-offset);
+		theme.bg_top.draw(game.getWindow());
+		far.reset();
+	}
+	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->chart.vocals, false); }
+	std::uint32_t karaoke_mode() const override { return config["game/karaoke_mode"].ui(); }
+	bool progressive() const override { return config["game/Textstyle"].ui() != 0; }
+	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
+	void draw_singers(sing::VocalScene scene) override {
+		runtime().singers().draw(game.getWindow(), scene);
+	}
+	void draw_timer(sing::Hud const& hud) override {
+		auto& theme = *screen.theme;
+		auto& progress = *screen.m_progress;
+		sing::place_hud(progress.dimensions, theme.timer.dimensions, theme.songinfo.dimensions);
+		progress.draw(game.getWindow(), hud.timer.progress, hud.timer.ready);
+		runtime().prepare_labels(chart(), hud);
+		theme.timer.drawBytes(game.getWindow(), runtime().timer_label());
+	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
 	library::Chart const& chart() const noexcept override { return screen.m_song->chart; }
@@ -182,20 +233,14 @@ void ScreenSing::exit() {
 	getGame().showLogo();
 }
 
-sing::Playback ScreenSing::playback(double time) const {
-	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_stage->menu_open(), config["game/autoplay"].b()};
-}
-
 void ScreenSing::grade() {
 	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_stage->instruments(), m_database);
 }
 
 void ScreenSing::manageEvent(input::Action const& event) {
-	if (!m_stage->ready()) return;
-	auto state = playback(m_audio.getPosition());
 	Host host(*this);
-	try { sing::stage_action(host, state, event, config["game/results_timeout"].ui()); }
+	try { sing::stage_event(host, event); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
@@ -205,72 +250,15 @@ void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-namespace {
-	void fillBG(Window& window, float aspect) {
-		auto dim = textures::layout(aspect);
-		dim.fixed_width(1.0f);
-		auto quad = textures::solid(dim.left(), dim.top(virtH()), dim.right_edge(), dim.bottom_edge(virtH()));
-		bindShader(window.programs().texture);
-		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
-	}
-}
-
 void ScreenSing::prepare() {
-	if (!m_stage->ready()) return;
-	// Enable/disable controllers as needed (mostly so that keyboard navigation will not be obstructed).
-	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
-	double time = m_audio.getPosition();
-	if (m_video) m_video->prepare(time);
-	m_stage->prepare_band(time);
+	Host host(*this);
+	try { sing::prepare_stage(host); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSing::draw() {
-	if (!m_stage->ready()) return;
-	auto& window = getGame().getWindow();
-	// Get the time in the song
-	double length = m_audio.getLength();
-	double time = m_audio.getPosition();
-	time -= config["audio/video_delay"].f();
-
-	// Rendering starts
-	{
-		Transform ft(window, farTransform());
-		// Background image
-		if (!m_background || m_background->empty()) {
-			auto path = m_backgrounds.getRandom();
-			if (!path.empty()) m_background = std::make_unique<Texture>(path);
-		}
-		auto bg = sing::backdrop(bool(m_background), m_background ? m_background->dimensions.aspect : 0.0f, bool(m_video));
-		if (bg.fill) fillBG(window, bg.fill_aspect);
-		if (m_background) m_background->draw(window);
-		if (m_cam && config["graphic/webcam"].b()) m_cam->render();
-		if (m_video) m_video->render(window, time);
-		float offset = bg.border(m_video ? m_video->dimensions().aspect : 0.0f);
-		theme->bg_bottom.dimensions.fixed_width(1.0f).bottom_at(offset);
-		theme->bg_bottom.draw(window);
-		theme->bg_top.dimensions.fixed_width(1.0f).top_at(-offset);
-		theme->bg_top.draw(window);
-	}
-
-	bool paused = m_audio.isPaused();
 	Host host(*this);
-	try { sing::play_stage(host, time); }
-	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
-
-	if (!m_score_window) m_database.cur->update_scoring(m_song->chart.vocals, false);
-	bool instruments = !m_stage->instruments().empty();
-	m_stage->singers().draw(window, {time, paused, instruments,
-		config["game/karaoke_mode"].ui(), config["game/Textstyle"].ui() != 0});
-
-	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
-		!m_stage->instruments().empty(), !m_stage->singers().empty(), m_audio.inputs().count() != 0});
-
-	sing::place_hud(m_progress->dimensions, theme->timer.dimensions, theme->songinfo.dimensions);
-	m_progress->draw(window, hud.timer.progress, hud.timer.ready);
-	m_stage->prepare_labels(m_song->chart, hud);
-	theme->timer.drawBytes(window, m_stage->timer_label());
-
-	try { sing::finish_stage(host, hud); }
+	try { sing::render_stage(host); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
