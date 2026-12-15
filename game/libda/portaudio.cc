@@ -6,17 +6,8 @@ namespace {
 		std::int32_t api_count() const noexcept override { return Pa_GetHostApiCount(); }
 
 		devices::Lookup lookup(std::int32_t type) const noexcept override {
-			// Auto isn't an enum value. Newer PortAudio releases add host
-			// types (including PulseAudio) beyond the legacy enum range.
-			if (type == 1337 || type < 0) return {paHostApiNotFound, true};
-			if (type > paAudioScienceHPI) {
-				auto count = Pa_GetHostApiCount();
-				for (int i = 0; i < count; ++i) {
-					auto info = Pa_GetHostApiInfo(i);
-					if (info && info->type == type) return {i, false};
-				}
-				return {paHostApiNotFound, true};
-			}
+			static_assert(paAudioScienceHPI == 14);
+			if (type < 0 || type > paAudioScienceHPI) return {paHostApiNotFound, true};
 			auto index = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(type));
 			return {index, index == paHostApiNotFound};
 		}

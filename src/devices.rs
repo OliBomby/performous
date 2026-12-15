@@ -4,7 +4,7 @@ mod art;
 mod backends;
 mod panel;
 pub use art::{DeviceScreen, device_screen};
-use backends::{detect, discover_names, discover_report};
+use backends::{detect, discover_names, discover_report, resolve_api};
 mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
@@ -161,6 +161,7 @@ pub mod ffi {
         mics: Vec<Mic>,
     }
     extern "Rust" {
+        fn resolve_api(host: &Discovery, backend: i32) -> Result<Lookup>;
         fn detect(host: &Discovery, backend: i32) -> Result<Vec<Device>>;
         fn discover_names(host: &Discovery) -> Result<Vec<String>>;
         fn discover_report(host: &Discovery) -> Result<String>;

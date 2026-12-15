@@ -94,11 +94,13 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 		std::int32_t api_count() const noexcept override { return count; }
 		devices::Lookup lookup(std::int32_t type) const noexcept override {
 			requested.push_back(type);
-			if (type == 77) return {-1, true};
+			if (type == 77 || type == 16 || type == 1337) return {-1, true};
 			if (type == 78) return {-2, false};
 			return {2, false};
 		}
 		devices::Api describe(std::int32_t index, bool with_name) const override {
+			if (index == 0) return {1337, {}, 0};
+			if (index == 1) return {16, {}, 0};
 			if (index != 2) return {};
 			return {8, rust::String(with_name ? "ALSA" : ""), 3};
 		}
@@ -112,6 +114,11 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 	ASSERT_EQ(names.size(), 1u);
 	EXPECT_EQ(std::string(names[0]), "ALSA");
 	EXPECT_TRUE(host.requested.empty());
+	auto newer = devices::resolve_api(host, 16);
+	EXPECT_FALSE(newer.missing);
+	EXPECT_EQ(newer.index, 1);
+	EXPECT_TRUE(devices::resolve_api(host, 1337).missing);
+	host.requested.clear();
 	auto rows = devices::detect(host, 77);
 	ASSERT_EQ(rows.size(), 1u);
 	EXPECT_EQ(rows[0].id, 2);

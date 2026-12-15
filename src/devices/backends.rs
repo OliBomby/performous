@@ -2,7 +2,7 @@
 //! tree retains PortAudio's enumeration order and its unfiltered counts.
 use super::{
     enumerate,
-    ffi::{Device, Discovery},
+    ffi::{Device, Discovery, Lookup},
 };
 use std::fmt::Write;
 
@@ -14,12 +14,33 @@ struct Backend {
     devices: Vec<Device>,
 }
 
+// Auto is a menu choice. Newer APIs can have numeric IDs beyond the
+// last enum value understood by the PortAudio headers used for the build.
+const AUTO: i32 = 1337;
+const AUDIO_SCIENCE_HPI: i32 = 14;
+
+pub(super) fn resolve_api(host: &Discovery, backend: i32) -> Result<Lookup, String> {
+    let lookup = host.lookup(backend);
+    if lookup.missing && backend > AUDIO_SCIENCE_HPI && backend != AUTO {
+        for index in 0..host.api_count() {
+            let api = host.describe(index, false).map_err(|e| e.to_string())?;
+            if api.kind == backend {
+                return Ok(Lookup {
+                    index,
+                    missing: false,
+                });
+            }
+        }
+    }
+    Ok(lookup)
+}
+
 pub(super) fn detect(host: &Discovery, backend: i32) -> Result<Vec<Device>, String> {
     let preferred = crate::platform::defaults().backend;
-    let selected = if backend == 1337 { preferred } else { backend };
-    let mut api = host.lookup(selected);
+    let selected = if backend == AUTO { preferred } else { backend };
+    let mut api = resolve_api(host, selected)?;
     if api.missing {
-        api = host.lookup(preferred);
+        api = resolve_api(host, preferred)?;
     }
     let count = host
         .describe(api.index, false)

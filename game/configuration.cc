@@ -30,7 +30,7 @@ settings::Labels const& configLabels() {
 			return fmt::format(_("{:d} items"), count);
 		}
 		settings::BackendName backend(std::int32_t id) const override {
-			int index = portaudio::apis().lookup(id).index;
+			int index = devices::resolve_api(portaudio::apis(), id).index;
 			auto info = index >= 0 ? Pa_GetHostApiInfo(index) : nullptr;
 			return {index, info != nullptr, info ? info->name : ""};
 		}
