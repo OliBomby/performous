@@ -26,14 +26,10 @@ void menuSettingsKey(Game& game, menus::Style style, SDL_Event const& event, uns
 }
 
 void changeMenuValue(Game& game, ConfigItem& value, int direction) {
-	auto const& name = value.getName();
-	if (name == "audio/backend" || name == "graphic/stereo3d") value.setOldValue(value.getValue());
-	if (direction > 0) ++value;
-	else if (direction < 0) --value;
-
-	if (name == "game/language") {
-		TranslationEngine::setLanguage(config["game/language"].getValue(), true);
-	} else if (name == "graphic/stereo3d") {
+	auto effect = value.menuChange(direction);
+	if (effect == settings::Effect::Language) {
+		TranslationEngine::setLanguage(value.getValue(), true);
+	} else if (effect == settings::Effect::Shaders) {
 		try {
 			SpdLogger::info(LogSystem::OPENGL, "Stereo 3D configuration changed, will reset shaders.");
 			game.getWindow().resetShaders();

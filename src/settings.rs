@@ -3,6 +3,7 @@ mod control;
 mod item;
 mod language;
 mod live;
+mod pending;
 use crate::number::{integer, number};
 use crate::output::replace_file;
 use crate::xml::escape;
@@ -15,6 +16,7 @@ pub use live::{
     attenuate, difficulty, effect_volume, music_volume, normalize_songs, playlist_timeout, publish,
     round_trip, svg_lod,
 };
+pub use pending::{PendingSave, pending_save};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -124,6 +126,13 @@ pub mod ffi {
         previous: String,
     }
     #[derive(Debug, PartialEq, Eq)]
+    enum Effect {
+        None,
+        Restart,
+        Shaders,
+        Language,
+    }
+    #[derive(Debug, PartialEq, Eq)]
     enum DisplayMode {
         Literal,
         Number,
@@ -161,7 +170,15 @@ pub mod ffi {
         fn settings() -> Box<Settings>;
         fn apply(self: &mut Settings, xml: &str, layer: Layer) -> Result<Vec<String>>;
         fn finish(self: &mut Settings) -> DocumentData;
-        fn save(path: &[u8], entries: &[Output]) -> Result<()>;
+        type PendingSave;
+        fn pending_save(system: bool) -> Box<PendingSave>;
+        fn add(
+            self: &mut PendingSave,
+            name: &str,
+            item: &mut Item,
+            language: &str,
+        ) -> Result<Effect>;
+        fn write(self: &PendingSave, path: &[u8]) -> Result<bool>;
         fn blank_item(kind: &str) -> Item;
         fn item(entry: Entry) -> Item;
         fn change(self: &mut Item, direction: i32);
@@ -170,7 +187,8 @@ pub mod ffi {
         fn restore(self: &mut Item, factory: bool);
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
-        fn should_save(self: &Item, key: &str, system: bool) -> Result<bool>;
+        fn remembers(self: &Item) -> bool;
+        fn menu_change(self: &mut Item, direction: i32, previous: &str) -> Effect;
         fn add_enum(self: &mut Item, label: &str);
         fn enum_name(self: &Item) -> &str;
         fn display(self: &Item) -> Result<DisplayValue>;
@@ -180,14 +198,11 @@ pub mod ffi {
         fn contains(self: &Control, bytes: &[u8]) -> bool;
         fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
-        fn stored_value(self: &Control, name: &str, kind: &str) -> Result<Output>;
         fn select_label(self: &mut Control, label: &str) -> bool;
         fn select_option(self: &mut Control, index: u16);
         fn languages() -> Vec<Language>;
         fn language_key(name: &str, system: &str) -> String;
-        fn language_value(name: &str) -> &str;
         fn select_language(value: &str, from_settings: bool, system: &str) -> Language;
-        fn language_setting(current: &str, selected: &str, initialized: bool) -> LanguageSetting;
     }
 }
 

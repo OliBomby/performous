@@ -21,9 +21,6 @@ fs::path systemConfFile;
 fs::path userConfFile;
 
 namespace {
-	std::string getValue_language(ConfigItem const& item) {
-		return std::string(settings::language_value(item.getEnumName()));
-	}
 	std::string getValue_audio_backend(ConfigItem const& item) {
 		if (item.getName() != "audio/backend")
 			throw std::logic_error("getValue_audio_backend: item must be 'audio/backend' but is '" + item.getName() + "'");
@@ -54,48 +51,22 @@ namespace {
 }
 
 void writeConfig(Game& game, bool system) {
-	std::vector<settings::Output> values;
-	for (auto& elem : config) {
-		ConfigItem& item = elem.second;
-		auto const& name = elem.first;
-
-		if (!item.shouldSave(name, system)) continue;
-
-		auto entry = item.storedValue(name);
-		if (name == "audio/backend") {
-			std::string currentBackEnd = Audio::backendConfig().getOldValue();
-			int oldValue = PaHostApiNameToHostApiTypeId(currentBackEnd);
-			int newValue = PaHostApiNameToHostApiTypeId(item.getEnumName());
-			if (currentBackEnd != item.getEnumName() && !currentBackEnd.empty()) {
-				entry.value.numeric = newValue;
-				SpdLogger::info(LogSystem::AUDIO, "Audio backend changed; will now restart audio subsystem.");
-				Audio::backendConfig().selectEnum(item.getEnumName());
-
-				auto& audio = game.getAudio();
-
-				audio.restart();
-				audio.playMusic(game, findFile("menu.ogg"), true); // Start music again
-			}
-			else {
-				entry.value.numeric = oldValue;
-			}
+	auto pending = settings::pending_save(system);
+	for (auto& [name, item] : config) {
+		auto effect = item.collect(*pending, name, TranslationEngine::currentName());
+		if (effect == settings::Effect::Restart) {
+			SpdLogger::info(LogSystem::AUDIO, "Audio backend changed; will now restart audio subsystem.");
+			auto& audio = game.getAudio();
+			audio.restart();
+			audio.playMusic(game, findFile("menu.ogg"), true);
+		} else if (effect == settings::Effect::Language) {
+			TranslationEngine::setLanguage(item.getEnumName(), true);
 		}
-		else if (name == "game/language") {
-			auto label = item.getEnumName();
-			auto selection = settings::language_setting(TranslationEngine::currentName(), label, !item.getOldValue().empty());
-			entry.value.numeric = selection.id;
-			if (selection.apply) {
-				item.selectEnum(label);
-				TranslationEngine::setLanguage(label, true);
-			}
-		}
-		values.push_back(std::move(entry));
 	}
 	fs::path const& conf = system ? systemConfFile : userConfFile;
 	try {
 		auto path = conf.u8string();
-		settings::save({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()}, {values.data(), values.size()});
-		if (!values.empty()) {
+		if (pending->write({reinterpret_cast<std::uint8_t const*>(path.data()), path.size()})) {
 			SpdLogger::notice(LogSystem::CONFIG, "Configuration saved to file.");
 			SpdLogger::info(LogSystem::CONFIG, "Configuration file path={}.", conf);
 		}
@@ -137,8 +108,7 @@ namespace {
 			std::string name(entry.name);
 			auto& item = config[name];
 			item = ConfigItem(std::move(entry));
-			if (name == "game/language") item.setGetValueFunction(getValue_language);
-			else if (name == "audio/backend") item.setGetValueFunction(getValue_audio_backend);
+			if (name == "audio/backend") item.setGetValueFunction(getValue_audio_backend);
 		}
 	}
 }

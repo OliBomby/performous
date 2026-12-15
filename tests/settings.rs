@@ -335,3 +335,81 @@ fn menu_display_uses_enum_labels_and_retains_native_path_bytes() {
     flag.change(-1);
     assert_eq!(flag.display().unwrap().mode, DisplayMode::Enabled);
 }
+
+#[test]
+fn save_collects_changes_in_order_and_converts_backend_labels_to_driver_ids() {
+    let mut plan = pending_save(false);
+    let mut muted = blank_item("bool");
+    assert_eq!(
+        plan.add("game/mute", &mut muted, "Auto").unwrap(),
+        Effect::None
+    );
+    let mut stereo = blank_item("bool");
+    stereo.name = "graphic/stereo3d".into();
+    assert!(stereo.remembers());
+    assert_eq!(stereo.menu_change(0, "Disabled"), Effect::Shaders);
+    assert!(!stereo.value.current.flag);
+    assert_eq!(stereo.previous, "Disabled");
+    assert_eq!(
+        plan.add("graphic/stereo3d", &mut stereo, "Auto").unwrap(),
+        Effect::None
+    );
+
+    let mut backend = blank_item("uint");
+    backend.name = "audio/backend".into();
+    for label in ["Auto", "ALSA", "Windows WASAPI"] {
+        backend.add_enum(label);
+    }
+    assert!(backend.remembers());
+    assert_eq!(backend.menu_change(1, "Auto"), Effect::None);
+    assert_eq!(
+        plan.add("audio/backend", &mut backend, "Auto").unwrap(),
+        Effect::Restart
+    );
+    assert_eq!(backend.value.current.count, 1);
+    assert_eq!(plan.entries().len(), 2);
+    assert_eq!(plan.entries()[0].name, "graphic/stereo3d");
+    assert_eq!(plan.entries()[1].value.numeric, 8.0);
+    backend.previous = "ALSA".into();
+    assert_eq!(
+        plan.add("audio/backend", &mut backend, "Auto").unwrap(),
+        Effect::None
+    );
+    backend.previous.clear();
+    assert!(plan.add("audio/backend", &mut backend, "Auto").is_err());
+    assert_eq!(plan.entries().len(), 3);
+}
+
+#[test]
+fn save_compares_language_to_active_locale_and_uses_factory_for_system_writes() {
+    let mut lang = blank_item("uint");
+    lang.name = "game/language".into();
+    lang.add_enum("Auto");
+    lang.add_enum("Dutch");
+    lang.previous = "Auto".into();
+    assert!(!lang.remembers());
+    assert_eq!(lang.menu_change(1, ""), Effect::Language);
+    assert_eq!(lang.previous, "Auto");
+    lang.value.make_system();
+    let mut user = pending_save(false);
+    assert_eq!(
+        user.add("game/language", &mut lang, "English").unwrap(),
+        Effect::None
+    );
+    assert!(user.entries().is_empty());
+    let mut system = pending_save(true);
+    assert_eq!(
+        system.add("game/language", &mut lang, "English").unwrap(),
+        Effect::Language
+    );
+    assert_eq!(
+        system.entries()[0].value.numeric,
+        f64::from(language_id("Dutch"))
+    );
+    assert_eq!(
+        system.add("game/language", &mut lang, "Dutch").unwrap(),
+        Effect::None
+    );
+    lang.value.current.count = 1337;
+    assert_eq!(lang.display().unwrap().bytes, b"Auto");
+}

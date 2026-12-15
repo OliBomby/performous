@@ -74,6 +74,24 @@ impl Item {
         self.kind != "option_list" || self.value.text.len() > 1
     }
 
+    pub fn remembers(&self) -> bool {
+        matches!(self.name.as_str(), "audio/backend" | "graphic/stereo3d")
+    }
+
+    pub fn menu_change(&mut self, direction: i32, previous: &str) -> Effect {
+        if self.remembers() {
+            previous.clone_into(&mut self.previous);
+        }
+        if direction != 0 {
+            self.change(direction.signum());
+        }
+        match self.name.as_str() {
+            "game/language" => Effect::Language,
+            "graphic/stereo3d" => Effect::Shaders,
+            _ => Effect::None,
+        }
+    }
+
     pub fn should_save(&self, key: &str, system: bool) -> Result<bool, String> {
         Ok(!self.at_default(system)? || matches!(key, "audio/backend" | "graphic/stereo3d"))
     }
@@ -98,6 +116,9 @@ impl Item {
         let v = &self.value;
         let mut mode = Mode::Literal;
         let bytes = match self.kind.as_str() {
+            "uint" if self.name == "game/language" => {
+                super::language_value(self.enum_name()).as_bytes().to_vec()
+            }
             "uint" if usize::from(v.current.count) < v.labels.len() => {
                 self.enum_name().as_bytes().to_vec()
             }

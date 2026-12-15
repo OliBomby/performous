@@ -25,8 +25,13 @@ class ConfigItem {
 	ConfigItem& operator--() { return incdec(-1); } ///< decrements config value
 	/// Is the current value the same as the default value (factory setting or system setting)
 	bool isDefault(bool factory = false) const;
+	settings::Effect menuChange(int direction) {
+		return m_item.menu_change(direction, m_item.remembers() ? getValue() : std::string{});
+	}
+	settings::Effect collect(settings::PendingSave& save, std::string const& key, std::string const& language) {
+		return save.add(key, m_item, language);
+	}
 	bool adjustable() const { return m_item.adjustable(); }
-	bool shouldSave(std::string const& key, bool system) const { return m_item.should_save(key, system); }
 	std::string getType() const { return std::string(m_item.kind); } ///< get the field type
 	void setType(std::string const& type) { m_item.kind = type; }
 	int& i(); ///< Access integer item
@@ -53,11 +58,9 @@ class ConfigItem {
 	void setValue(double value) { m_item.set_number(value); }
 	void setValue(StringList const& value);
 	settings::Control& listControl() { verifyType("string_list"); return m_item.value; }
-	settings::Output storedValue(std::string const& name) const { return m_item.value.stored_value(name, m_item.kind); }
 	void setDefaultValue(double value) { m_item.value.system = settings::scalar(m_item.kind, value); }
 	void setFactoryDefaultValue(double value) { m_item.value.factory = settings::scalar(m_item.kind, value); }
 	std::string const getValue() const; ///< Get a human-readable representation of the current value
-	std::string const getOldValue() const { return std::string(m_item.previous); } ///< Get a human-readable representation of a previous value.
 	void setOldValue(std::string const& value) { m_item.previous = value; } ///< Store the current value before changing it, for later comparison.
 	void addEnum(std::string const& name); ///< Dynamically adds an enum to all values
 	void selectEnum(std::string const& name); ///< Set integer value by enum name
