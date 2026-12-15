@@ -271,9 +271,8 @@ public:
 		SpdLogger::toggleProfilerLogger();
 	}
 
-	void audio_help(rust::Str usage) noexcept override {
-		auto audio = openAudio();
-		std::cout << std::string(devices::discover_report(portaudio::apis())) << std::string(usage) << std::flush;
+	cli::AudioHelp audio_help() noexcept override {
+		return {openAudio(), devices::discover_report(portaudio::apis())};
 	}
 
 	settings::Control& list(rust::Str name) noexcept override { return stringList(config[name]); }

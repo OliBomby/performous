@@ -294,6 +294,10 @@ pub(super) fn open_audio(
     )?)
 }
 
+pub(super) fn idle_session() -> Box<Session> {
+    Box::default()
+}
+
 pub(super) fn start_streams(
     host: Pin<&mut StreamHost>,
     selected: &str,
@@ -301,7 +305,7 @@ pub(super) fn start_streams(
     limit: usize,
     settings: &Registry,
 ) -> Result<Box<Session>, cxx::Exception> {
-    let mut session = Box::<Session>::default();
+    let mut session = idle_session();
     configure(&mut session, host, selected, rules, limit, settings)?;
     Ok(session)
 }

@@ -37,6 +37,9 @@ pub mod ffi {
         value: i16,
     }
     extern "C++" {
+        include!("performous-core/src/devices.rs.h");
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         include!("performous-core/src/logging.rs.h");
         #[namespace = "logging"]
         type Level = crate::logging::ffi::Level;
@@ -67,6 +70,10 @@ pub mod ffi {
         code: i32,
         message: String,
     }
+    struct AudioHelp {
+        session: Box<Session>,
+        report: String,
+    }
     struct Features {
         midi: bool,
         webcam: bool,
@@ -87,7 +94,7 @@ pub mod ffi {
         fn finish_platform(self: Pin<&mut Application>);
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
-        fn audio_help(self: Pin<&mut Application>, usage: &str);
+        fn audio_help(self: Pin<&mut Application>) -> AudioHelp;
         fn list(self: Pin<&mut Application>, name: &str) -> &mut Control;
         fn setting(self: Pin<&mut Application>, name: &str) -> Result<&mut Item>;
         type TestWindow;

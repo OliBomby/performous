@@ -95,7 +95,10 @@ pub(super) fn launch(
     if options.audiohelp {
         let message = b"Starting the audio subsystem for audiohelp (errors printed on console may be ignored).";
         logging::record(System::LOGGER, Level::Notice, message);
-        app.audio_help(audio_usage());
+        // Keep the probed streams open until stdout has flushed.
+        let mut help = app.as_mut().audio_help();
+        help.report.push_str(audio_usage());
+        app.print(false, help.report.as_bytes());
         return true;
     }
     for (name, list) in [

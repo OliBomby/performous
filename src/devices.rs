@@ -9,7 +9,7 @@ mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
 pub use startup::{Callback, Session};
-use startup::{open_audio, start_streams};
+use startup::{idle_session, open_audio, start_streams};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "devices")]
@@ -167,6 +167,7 @@ pub mod ffi {
         fn discover_report(host: &Discovery) -> Result<String>;
         #[derive(ExternType)]
         type Session;
+        fn idle_session() -> Box<Session>;
         fn open_audio(
             host: Pin<&mut StreamHost>,
             discovery: &Discovery,

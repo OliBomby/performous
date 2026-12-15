@@ -166,7 +166,10 @@ namespace {
 			for (auto key: {"graphic/window_width", "graphic/window_height"})
 				*config->setting(key) = settings::blank_item("int");
 		}
-		void audio_help(rust::Str) noexcept override { calls.emplace_back("devices"); }
+		cli::AudioHelp audio_help() noexcept override {
+			calls.emplace_back("devices");
+			return {devices::idle_session(), "Test device\n"};
+		}
 		settings::Item& setting(rust::Str name) override { return *config->setting(name); }
 		settings::Control& list(rust::Str name) noexcept override {
 			calls.emplace_back(std::string(name));
@@ -239,7 +242,8 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "--audiohelp", "--jstest", "--audio", "line", "dir"}));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "devices"));
+	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "devices",
+	    ::testing::StartsWith("out Test device\nExample --audio parameters\n")));
 	app.audioAvailable = false;
 	ASSERT_FALSE(app.run({"--log", "debug"}));
 	EXPECT_THAT(app.calls, ElementsAre("level debug", "audio", "error Pa_Initialize failed: Device unavailable (-9985)\n"));
