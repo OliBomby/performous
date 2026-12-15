@@ -3,10 +3,12 @@
 mod backgrounds;
 mod install;
 mod log_paths;
+mod resolve;
 mod search;
 pub use backgrounds::{Backgrounds, backgrounds};
 pub use install::system_paths;
 pub use log_paths::{LogPaths, log_paths};
+pub use resolve::{display_path, resolve_roots};
 pub use search::{Installation, bootstrap, installation, locations};
 
 use crate::library::path;
@@ -43,14 +45,14 @@ pub mod ffi {
     }
     extern "Rust" {
         fn bootstrap(shared: &str, installed_locale: &str, roaming: &[u8]) -> Result<bool>;
+        fn display_path(input: &[u8], base: &[u8]) -> Result<Name>;
         fn locations() -> &'static SystemPaths;
         type Installation;
         fn installation() -> Result<&'static Installation>;
         type LogPaths;
         fn log_paths(base: &[u8]) -> Result<Box<LogPaths>>;
         fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
-        fn candidates(self: &Installation, extra: Vec<Name>) -> Result<Vec<Name>>;
-        fn publish(self: &Installation, directories: Vec<Name>) -> Result<()>;
+        fn refresh(self: &Installation, extra: Vec<Name>) -> Result<Vec<Name>>;
         fn themes(self: &Installation) -> Result<Vec<Name>>;
         fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
         fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
@@ -77,10 +79,11 @@ pub struct Roots {
     directories: Vec<PathBuf>,
 }
 
-pub fn roots(home: &[u8], directories: Vec<Name>) -> io::Result<Roots> {
+pub fn roots(home: &[u8], directories: impl AsRef<[Name]>) -> io::Result<Roots> {
     Ok(Roots {
         home: path(home)?,
         directories: directories
+            .as_ref()
             .iter()
             .map(|dir| path(&dir.bytes))
             .collect::<io::Result<_>>()?,
@@ -119,8 +122,7 @@ impl Roots {
         Ok(())
     }
 
-    /// The host applies platform-specific weak canonicalization before
-    /// publishing the next set. DATADIR expands against the previous set.
+    /// DATADIR expands against the previous set before resolving the next one.
     pub fn directories(
         &self,
         data: &[u8],

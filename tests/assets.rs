@@ -339,3 +339,69 @@ fn windows_reader_without_delete_sharing_keeps_its_log() {
         b"infolog.txt"
     );
 }
+
+#[test]
+fn search_roots_resolve_existing_prefixes_and_keep_the_first_occurrence() {
+    use performous_core::assets::resolve_roots;
+    let temp = Temp::new();
+    let dir = dunce::canonicalize(&temp.0).unwrap();
+    let name = |s: &str| Name::from(temp.0.join(s));
+    let roots = resolve_roots(vec![
+        name(""),
+        name("missing/../data"),
+        name("data"),
+        name("data/"),
+        name("nested/data/.."),
+        name("./"),
+    ])
+    .unwrap();
+    let expected = vec![
+        Name::from(dir.clone()),
+        Name::from(dir.join("data")),
+        Name::from(dir.join("data").join("")),
+        Name::from(dir.join("nested").join("")),
+    ];
+    assert_eq!(roots, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn search_roots_follow_links_before_normalizing_the_missing_tail() {
+    use performous_core::assets::resolve_roots;
+    let temp = Temp::new();
+    let target = temp.0.join("real/a");
+    fs::create_dir_all(&target).unwrap();
+    std::os::unix::fs::symlink(&target, temp.0.join("link")).unwrap();
+    let names = ["link/../absent", "link/b/../../absent", "real/absent"];
+    let result = resolve_roots(names.map(|s| Name::from(temp.0.join(s))).into()).unwrap();
+    assert_eq!(
+        result,
+        [Name::from(
+            dunce::canonicalize(temp.0.join("real"))
+                .unwrap()
+                .join("absent")
+        )]
+    );
+}
+
+#[test]
+fn displayed_paths_keep_basenames_and_shorten_installed_files() {
+    use performous_core::assets::display_path;
+    let temp = Temp::new();
+    let base = dunce::canonicalize(&temp.0).unwrap();
+    let base_bytes = base.as_os_str().as_encoded_bytes();
+    let label =
+        |input: &Path| display_path(input.as_os_str().as_encoded_bytes(), base_bytes).unwrap();
+    assert_eq!(label(Path::new("")).bytes, b"<blank>");
+    assert_eq!(label(Path::new("file.txt")).bytes, b"file.txt");
+    assert_eq!(label(Path::new(".")).bytes, b".");
+    assert_eq!(label(&base).bytes, base_bytes);
+    let rel = PathBuf::from(base.file_name().unwrap()).join("missing");
+    assert_eq!(
+        label(&base.join("missing").join("")),
+        Name::from(rel.join(""))
+    );
+    assert_eq!(label(&base.join("missing")), Name::from(rel));
+    let outside = base.parent().unwrap().join("elsewhere");
+    assert_eq!(label(&outside), Name::from(outside.clone()));
+}

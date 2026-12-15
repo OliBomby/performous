@@ -52,8 +52,13 @@ impl Installation {
             .directories(&self.paths.data.bytes, &self.paths.share.bytes, extra)
     }
 
-    // The host supplies weakly canonical, unique roots in search order.
-    pub fn publish(&self, directories: Vec<Name>) -> io::Result<()> {
+    pub fn refresh(&self, extra: Vec<Name>) -> io::Result<Vec<Name>> {
+        let ordered = super::resolve_roots(self.candidates(extra)?)?;
+        self.publish(&ordered)?;
+        Ok(ordered)
+    }
+
+    pub fn publish(&self, directories: impl AsRef<[Name]>) -> io::Result<()> {
         let next = roots(&self.paths.home.bytes, directories)?;
         *self.active.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
         Ok(())

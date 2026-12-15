@@ -38,6 +38,8 @@ namespace {
 		rust::Vec<std::uint8_t> chart_label(Bytes filename) const override {
 			try {
 				return bytes(formatPath(assets::path(filename)));
+			} catch (rust::Error const&) {
+				return bytes(std::string(text(filename)));
 			} catch (fs::filesystem_error const&) {
 				return bytes(std::string(text(filename)));
 			}

@@ -4,9 +4,6 @@
 #include "log.hh"
 #include "platform.hh"
 
-#include <algorithm>
-#include <set>
-
 #if (BOOST_OS_WINDOWS)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -30,19 +27,12 @@ namespace {
 	}
 
 	void refreshPaths(rust::Vec<assets::Name> extra, bool report) {
-		auto& app = assets::installation();
-		auto dirs = app.candidates(std::move(extra));
-		std::set<fs::path> used;
-		rust::Vec<assets::Name> unique;
+		auto dirs = assets::installation().refresh(std::move(extra));
+		if (!report) return;
 		std::string logmsg{"Determining data dirs (search path):"};
-		for (auto const& raw: dirs) {
-			auto dir = fs::weakly_canonical(assets::path(raw));
-			if (!used.insert(dir).second) continue;
-			if (report) fmt::format_to(std::back_inserter(logmsg), "\n{}{}", SpdLogger::newLineDec, dir);
-			unique.push_back(nameOf(dir.u8string()));
-		}
-		app.publish(std::move(unique));
-		if (report) SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
+		for (auto const& dir: dirs)
+			fmt::format_to(std::back_inserter(logmsg), "\n{}{}", SpdLogger::newLineDec, assets::path(dir));
+		SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
 	}
 }
 
@@ -84,25 +74,9 @@ void PathCache::pathInit() {
 }
 
 std::string formatPath(const fs::path& target) {
-	if (target.empty()) {
-		return "<blank>";
-	}
-	// Normalize the paths by resolving symlinks and removing redundant elements.
-	// But, if just a filename, keep it as is.
-	fs::path canonicalTarget = target.has_parent_path() ? fs::weakly_canonical(target) : target;
-	auto base = PathCache::getBaseDir();
-	if (canonicalTarget == base) {
-	// Return the absolute path if referring to the base directory.
-		return base.string();
-	}
-	// Check if the target is a descendant of base.
-	if (std::mismatch(base.begin(), base.end(), canonicalTarget.begin(), canonicalTarget.end()).first == base.end()) {
-		// If target is a descendant of base, return the relative path starting from base's parent.
-		return fs::relative(canonicalTarget, base.parent_path()).string();
-	} else {
-		// Otherwise, return the absolute path to target.
-		return canonicalTarget.string();
-	}
+	auto const& base = assets::locations().base.bytes;
+	auto label = assets::display_path(assets::bytes(target.u8string()), {base.data(), base.size()});
+	return assets::path(label).string();
 }
 
 fs::path PathCache::getLogFilename() { return getCacheDir() / "infolog.txt"; }
