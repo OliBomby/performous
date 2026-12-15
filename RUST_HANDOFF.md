@@ -389,11 +389,22 @@ The most recent completed changes are as follows.
   across drawing and release it before the song store is destroyed.
 * `20d0c874` moves the playlist and its per-frame snapshots into Rust.
   Platform shuffle still uses the native random engine.
+* `26f84632` and `693925a4` move texture upload dispatch, decoder startup,
+  version reporting and codec locking to Rust. Preserve AVI timestamp
+  handling and the zero-rate duration probe.
+* `87de9304`, `d086289f` and `19139579` move popup painting, live setting
+  bindings and ordered saves into Rust. After an audio restart, find the
+  next setting by key. A restart can add a new device setting.
+* `8c2e095f` puts frame locks on the Rust stack. Keep the browser free
+  during swap, texture uploads and frame pacing.
+* `2b2b4927` and `07620f5f` build themes, lyric highlighting, labels,
+  scores and instrument text in Rust. Keep graphics resources on the
+  display thread. The desktop still draws through OpenGL and Pango.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,
-live configuration, localization, logging, controller and device access,
+configuration display, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server thread and UI callbacks also remain. Preserve the web frontend. Replace
 temporary bridges and build dependencies and
@@ -403,9 +414,10 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `5cd2a665` with the `35311a38` link fix. All 725 files matched staging.
-Under Wine, 45 focused tests passed. Normal, locked-log and Unicode path
-launches all reached gameplay. Earlier release `1e715e12` passed 238 Linux
+from `07620f5f`. All 725 files matched staging. Under Wine, 48 focused
+tests passed and the game reached singing and exited normally. The
+`5cd2a665` build with the `35311a38` link fix also reached gameplay with
+a locked log and under a Unicode path. Earlier release `1e715e12` passed 238 Linux
 and 237 Windows desktop tests. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current

@@ -2997,3 +2997,41 @@ in that run. Native Windows hardware still needs a playback check.
 * `20d0c874` moves queue edits and cached playlist snapshots to Rust.
   A displayed frame retains its original chart handles through an edit.
   Twelve playlist tests passed, including concurrent edits and shuffle.
+
+### Live settings, frame timing and drawing
+
+* `26f84632` keeps texture callbacks on the display thread and joins
+  the worker before destroying them. An upload failure still allows the
+  rest of that batch to finish. The first exception retains its type.
+  All 25 queue and artwork checks and three Rust queue tests passed.
+* `693925a4` serializes codec activation in Rust. Probing and resampling
+  stay outside the lock. Duration-only reads skip the resampler. The
+  AVI/H.264 decoder keeps generated timestamps disabled. Seventeen
+  desktop reader tests and five relevant Rust tests passed.
+* `87de9304` draws browser, playlist and duet popups from borrowed
+  labels. Use the previous frame's width for centering. The overlay
+  spacing test and three desktop menu and ordering checks passed.
+* `d086289f` retains shared settings across lookups and releases the
+  registry lock before every save effect. A regression test inserts
+  device settings during a restart and checks which keys follow.
+  Three Rust and nine desktop checks passed.
+* `19139579` replaces raw intro bindings with Rust-owned handles.
+  The menu tests passed. A Linux edit and reset replay matched 59
+  reference frames, all selections and four XML files after both
+  registry and binding changes.
+* `8c2e095f` removes three boxed guards per ordinary frame. Uploads run
+  outside the browser lock. Preparation and input each take their own
+  guard. The original profiling checkpoints still cover the same work.
+  Two frame-clock tests and the native launch and input test passed.
+* `2b2b4927` and `07620f5f` replace the native theme and SVG label
+  classes. The seven themes preserve resource order and the original
+  empty texture allocations. Four vocal score slots precede four rank
+  slots. The three glyph tests, three screen checks, microphone order
+  and rank threshold tests passed. Linux matched all 59 settings, 38
+  picker, 52 duet and 21 guitar frames byte for byte. The duet check
+  compares displayed captions only while the menu is visible.
+* The Windows x64 package at `07620f5f` matched all 725 staged files.
+  Under Wine, 48 targeted cases passed for decoding, artwork, menus,
+  catalog order and stage drawing. The installed game loaded a song,
+  reached the singing screen and quit normally. Real Windows and macOS
+  device and frame timing comparisons remain open.
