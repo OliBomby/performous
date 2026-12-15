@@ -16,7 +16,7 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("scorehost.hh");
         #[namespace = "highscores"]
-        type Board = crate::scores::Board;
+        type Store = crate::scores::Store;
         type Resources;
         type NameSearch;
         fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
@@ -49,8 +49,6 @@ pub mod ffi {
         type Painter = crate::graph::ffi::Painter;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
-        #[namespace = "vocals"]
-        type Singers = crate::playback::Singers;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
@@ -106,11 +104,9 @@ pub mod ffi {
     }
 
     struct EntryFrame<'a> {
-        players: &'a mut Profiles,
-        board: &'a Board,
+        store: &'a mut Store,
         resources: &'a Resources,
         parts: &'a mut VocalParts,
-        singers: &'a mut Singers,
         audio: &'a Session,
     }
 

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace highscores { struct Board; }
+namespace highscores { struct Board; struct Store; }
 namespace settings { struct Registry; }
 
 namespace profiles {

@@ -3,11 +3,13 @@
 mod board;
 mod book;
 mod panel;
+mod store;
 pub use board::{Board, board};
 pub use book::{Book, book};
 pub use panel::{ScorePanel, score_panel};
 use std::cmp::Reverse;
 use std::collections::HashMap;
+pub use store::{Store, open_store};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "highscores")]
@@ -30,14 +32,16 @@ pub mod ffi {
         type Text = crate::catalog::ffi::Text;
         include!("performous-core/src/profiles.rs.h");
         #[namespace = "profiles"]
-        type Profiles = crate::profiles::Profiles;
-        #[namespace = "profiles"]
         type ScoreEntry = crate::profiles::ScoreEntry;
         #[namespace = "profiles"]
         type Resources = crate::profiles::ffi::Resources;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
+        #[namespace = "vocals"]
+        type Singers = crate::playback::Singers;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
     }
     #[derive(Copy, Clone, Default)]
     struct Filter {
@@ -88,43 +92,37 @@ pub mod ffi {
         last: bool,
     }
 
-    #[derive(Copy, Clone)]
-    struct Rules {
-        level: u16,
-        minimum: u32,
-    }
-
     extern "Rust" {
         #[derive(ExternType)]
-        type Book;
-        fn book(filename: &[u8]) -> Box<Book>;
-        fn load(
-            self: &mut Book,
+        type Store;
+        fn open_store(
+            filename: &[u8],
             text: &Text,
             resources: &Resources,
             decoder: &Decoder,
-        ) -> Result<bool>;
-        fn song_index(self: &Book) -> Box<SongIndex>;
-        fn save(self: &Book) -> Result<bool>;
-        fn players(self: &mut Book) -> &mut Profiles;
-        fn player_count(self: &Book) -> usize;
-        fn total_scores(self: &Book) -> usize;
+        ) -> Box<Store>;
+        fn save(self: &Store);
+        fn index(self: &Store) -> &SongIndex;
+        fn history(self: &Store) -> &Book;
+        fn singers(self: &mut Store) -> &mut Singers;
+        fn scores(self: &Store) -> &Board;
+        #[derive(ExternType)]
+        type Book;
+        fn book(filename: &[u8]) -> Box<Book>;
         fn live_count(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<usize>;
         fn live_top(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<u32>;
         fn qualifies(
-            self: &Book,
-            board: &Board,
+            self: &Store,
             song: &SharedPtr<Chart>,
             text: &Text,
-            rules: Rules,
+            settings: &Registry,
         ) -> Result<bool>;
         fn award(
-            self: &mut Book,
-            board: &mut Board,
+            self: &mut Store,
             entry: &mut ScoreEntry,
             song: &SharedPtr<Chart>,
             text: &Text,
-            rules: Rules,
+            settings: &Registry,
         ) -> Result<bool>;
         fn live_panel(
             self: &Book,
@@ -136,9 +134,7 @@ pub mod ffi {
         ) -> Result<String>;
         #[derive(ExternType)]
         type Board;
-        fn board() -> Box<Board>;
         fn rows(self: &Board) -> &[Placement];
-        fn advance(self: &mut Board);
     }
 }
 

@@ -54,10 +54,10 @@ impl Stage {
         &mut self,
         setup: VocalSetup,
         parts: &mut VocalParts,
-        singers: &mut Singers,
-        board: &mut Board,
+        store: &mut scores::Store,
         choose: bool,
     ) -> Result<()> {
+        let (singers, board) = store.results();
         let VocalSetup {
             painter,
             audio,
@@ -100,10 +100,10 @@ impl Stage {
         &mut self,
         painter: &Painter,
         parts: &mut VocalParts,
-        singers: &mut Singers,
-        board: &mut Board,
+        store: &mut scores::Store,
         banners: &mut Banners,
     ) -> Result<()> {
+        let (singers, board) = store.results();
         board.finish_vocals(singers, parts);
         let mut panel = scores::score_panel(painter)?;
         banners.show_logo(true);

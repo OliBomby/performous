@@ -38,8 +38,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	profiles::EntryHost& entry_host() noexcept override { return *this; }
 	profiles::EntryFrame entry_frame() override {
 		if (!song) throw std::logic_error("Missing song for player selection");
-		return {database.m_book->players(), *database.scores, profiles::resources(), song->vocals,
-		        *database.cur, game.getAudio()};
+		return {*database.m_data, profiles::resources(), song->vocals, game.getAudio()};
 	}
 	bool qualifies() const override { return database.reachedHiscore(song); }
 	void save_scores() override { database.save(); }

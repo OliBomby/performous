@@ -13,31 +13,17 @@
 class Database {
 public:
 	explicit Database(fs::path const& filename);
-	~Database();
 
-	/// Preserve the original file if any section could not be loaded.
-	void load();
-	void save();
-
-	friend class ScreenHiscore;
-	friend class ScreenPanels;
-	friend class ScreenSing;
-private: // will be bypassed by above friend declaration
-	// The singing and player selection screens share the final results.
-	rust::Box<vocals::Singers> cur = vocals::singers();
-	rust::Box<highscores::Board> scores = highscores::board();
-
-public: // methods for database management
-
-	catalog::SongIndex const& songIndex() const { return *m_songs; }
-	void addSong(SongPtr const& song) { catalog::linkSong(*m_songs, song); }
-	void setBroken(SongPtr const& song, bool broken) { catalog::markBroken(*m_songs, song, broken); }
+	void save() { m_data->save(); }
+	catalog::SongIndex const& songIndex() const { return m_data->index(); }
+	void addSong(SongPtr const& song) { catalog::linkSong(songIndex(), song); }
+	void setBroken(SongPtr const& song, bool broken) { catalog::markBroken(songIndex(), song, broken); }
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);
 	bool reachedHiscore(SongPtr const& song) const;
-	highscores::Book const& book() const { return *m_book; }
+	highscores::Book const& book() const { return m_data->history(); }
 
 private:
-	fs::path m_filename;
-	rust::Box<highscores::Book> m_book;
-	rust::Box<catalog::SongIndex> m_songs = m_book->song_index();
+	friend class ScreenPanels;
+	friend class ScreenSing;
+	rust::Box<highscores::Store> m_data;
 };

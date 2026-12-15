@@ -2,22 +2,23 @@
 //! ID table before saving, releasing its read guard before filesystem I/O.
 use super::{
     Board, History,
-    ffi::{Chart, Decoder, Profiles, Resources, Rules, ScoreEntry, SongIndex, Text},
+    ffi::{Chart, Decoder, Registry, Resources, ScoreEntry, SongIndex, Text},
 };
 use crate::database::{decode, ffi::Records};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
+use crate::profiles::Profiles;
 use cxx::SharedPtr;
 use std::io;
 
 pub struct Book {
-    filename: Vec<u8>,
+    pub(super) filename: Vec<u8>,
     failed: bool,
     players: Profiles,
     history: History,
-    songs: SongIndex,
+    pub(super) songs: SongIndex,
 }
 
 pub fn book(filename: &[u8]) -> Box<Book> {
@@ -87,6 +88,10 @@ impl Book {
         }
         self.snapshot().save(&self.filename)?;
         Ok(true)
+    }
+
+    pub(crate) fn profiles(&self) -> &Profiles {
+        &self.players
     }
 
     pub fn players(&mut self) -> &mut Profiles {
@@ -201,6 +206,14 @@ impl Book {
     }
 }
 
+fn rules(settings: &Registry) -> Result<(u16, u32), String> {
+    use crate::settings::ffi::Item;
+    Ok((
+        settings.read("game/difficulty", Item::count)?,
+        settings.read("game/highscore_minimum", Item::count)?.into(),
+    ))
+}
+
 fn invalid_song(chart: &Chart, reason: Option<&str>) {
     let mut message = format!(
         "Invalid song ID for song: artist={}, title={}",
@@ -236,7 +249,19 @@ impl Book {
         board: &Board,
         song: &SharedPtr<Chart>,
         text: &Text,
-        rules: Rules,
+        settings: &Registry,
+    ) -> Result<bool, String> {
+        let (level, minimum) = rules(settings)?;
+        self.check_result(board, song, text, level, minimum)
+    }
+
+    fn check_result(
+        &self,
+        board: &Board,
+        song: &SharedPtr<Chart>,
+        text: &Text,
+        level: u16,
+        minimum: u32,
     ) -> Result<bool, String> {
         let Some(chart) = song.as_ref() else {
             return Ok(false);
@@ -249,7 +274,7 @@ impl Book {
             invalid_song(chart, None);
             return Ok(false);
         }
-        self.reached(board, found.id, rules.level, rules.minimum)
+        self.reached(board, found.id, level, minimum)
     }
 
     pub fn award(
@@ -258,8 +283,9 @@ impl Book {
         entry: &mut ScoreEntry,
         song: &SharedPtr<Chart>,
         text: &Text,
-        rules: Rules,
+        settings: &Registry,
     ) -> Result<bool, String> {
+        let (level, minimum) = rules(settings)?;
         if board.rows().is_empty() {
             return Ok(false);
         }
@@ -269,7 +295,7 @@ impl Book {
         };
         let found = self.songs.lookup(chart, text)?;
         if found.found {
-            return self.submit(board, entry, found.id, rules.level, rules.minimum);
+            return self.submit(board, entry, found.id, level, minimum);
         }
         if self.players.selected_id().found {
             invalid_song(chart, None);
@@ -277,7 +303,7 @@ impl Book {
             self.missing_player();
         }
         board.advance();
-        self.qualifies(board, song, text, rules)
+        self.check_result(board, song, text, level, minimum)
     }
 
     fn missing_player(&self) {

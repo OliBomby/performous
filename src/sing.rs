@@ -81,6 +81,8 @@ pub mod ffi {
         type MenuCaption = crate::menu::ffi::Caption;
         #[namespace = "highscores"]
         type Board = crate::scores::Board;
+        #[namespace = "highscores"]
+        type Store = crate::scores::Store;
         #[namespace = "devices"]
         type Session = crate::devices::Session;
         #[namespace = "microphone"]
@@ -438,16 +440,14 @@ pub mod ffi {
             self: &mut Stage,
             setup: VocalSetup,
             parts: &mut VocalParts,
-            singers: &mut Singers,
-            board: &mut Board,
+            store: &mut Store,
             choose: bool,
         ) -> Result<()>;
         fn grade_song(
             self: &mut Stage,
             painter: &Painter,
             parts: &mut VocalParts,
-            singers: &mut Singers,
-            board: &mut Board,
+            store: &mut Store,
             banners: &mut Banners,
         ) -> Result<()>;
         fn empty_results(self: &Stage, board: &Board) -> bool;

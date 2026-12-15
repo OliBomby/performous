@@ -62,7 +62,7 @@ impl PlayerScreen {
             query: painter.translate("Search Text:")?,
         });
         let timeout = settings.read("game/highscore_timeout", Item::count)?;
-        self.entry.start(timeout.into(), frame.players);
+        self.entry.start(timeout.into(), frame.store.players());
         if !host.qualifies()? {
             host.activate("Playlist")?;
         }
@@ -80,8 +80,12 @@ impl PlayerScreen {
         input: &crate::game::ffi::ScreenInput<'_>,
     ) -> Result<(), cxx::Exception> {
         let frame = host.entry_frame()?;
-        self.entry
-            .type_name(frame.players, frame.resources, input.text, input.backspace);
+        self.entry.type_name(
+            frame.store.players(),
+            frame.resources,
+            input.text,
+            input.backspace,
+        );
         Ok(())
     }
 
@@ -91,12 +95,10 @@ impl PlayerScreen {
         button: NavButton,
     ) -> Result<(), cxx::Exception> {
         let frame = host.as_mut().entry_frame()?;
-        let action = self.entry.control(
-            button,
-            frame.players,
-            frame.resources,
-            !frame.board.rows().is_empty(),
-        );
+        let has_scores = !frame.store.scores().rows().is_empty();
+        let action = self
+            .entry
+            .control(button, frame.store.players(), frame.resources, has_scores);
         match action {
             Action::Songs => host.activate("Songs")?,
             Action::Pause => host.pause()?,
@@ -171,11 +173,13 @@ impl PlayerArt {
     ) -> DrawResult<bool> {
         let theme = &mut self.theme;
         painter.image_at(window.as_mut(), &theme.bg, &painter.area(&theme.bg))?;
-        let view = entry.view(frame.players, frame.board.rows().first(), |score| {
-            frame.resources.points(score)
-        })?;
+        let view = entry.view(
+            frame.store.history().profiles(),
+            frame.store.scores().rows().first(),
+            |score| frame.resources.points(score),
+        )?;
         for avatar in &view.avatars.items[..view.avatars.count] {
-            let path = frame.players.picture(avatar.index);
+            let path = frame.store.players().picture(avatar.index);
             let image = if path.is_empty() {
                 &self.empty
             } else {
@@ -204,7 +208,7 @@ impl PlayerArt {
             return Ok(true);
         }
         self.score
-            .draw(painter, window, frame.singers, frame.parts)?;
+            .draw(painter, window, frame.store.singers(), frame.parts)?;
         Ok(false)
     }
 }

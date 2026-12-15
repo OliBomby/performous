@@ -9,7 +9,7 @@ namespace playback { struct Output; }
 namespace microphone { struct Inputs; }
 namespace vocals { struct Singers; }
 namespace devices { struct Session; }
-namespace highscores { struct Board; }
+namespace highscores { struct Board; struct Store; }
 
 namespace sing {
 	struct Hud;
