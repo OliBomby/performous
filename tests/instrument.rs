@@ -60,7 +60,7 @@ fn countdown_and_popup_boundaries_preserve_the_original_frame_order() {
 #[test]
 fn menu_key_hints_and_arrow_placement_follow_the_instrument() {
     let panel = |device, keyboard, lefty| menu(device, keyboard, lefty, 1.0, 0.6, 0.1, 5);
-    let mut right = panel(DevType::GUITAR, true, false);
+    let right = panel(DevType::GUITAR, true, false);
     let left = panel(DevType::GUITAR, true, true);
     let drums = panel(DevType::DRUMS, true, false);
     let pad = panel(DevType::DANCEPAD, true, false);
@@ -73,11 +73,6 @@ fn menu_key_hints_and_arrow_placement_follow_the_instrument() {
     assert_eq!((pad.left_key, pad.right_key), (0, 0));
     assert_eq!(panel(DevType::DRUMS, false, true).left_key, 0);
     assert_eq!(right.scale, 0.5);
-    let y = right.y;
-    right.advance(0.31);
-    right.advance(0.2);
-    assert_eq!(right.y, y + right.step + right.step);
-    assert_eq!(right.widest, 0.31 + 2. * right.step + 0.2);
 }
 
 use performous_core::{
@@ -472,4 +467,62 @@ fn drum_releases_do_not_repeat_the_last_strike() {
     drum.end_frame(&mut player);
     assert_eq!(drum.displayed_score(), 5000);
     assert_eq!(drum.game().state().streak, 1);
+}
+
+#[test]
+fn instrument_menu_positions_only_visible_arrows_and_keyboard_hints() {
+    use performous_core::instrument::{
+        ffi::{MarkKind as K, PauseLabels},
+        panel,
+    };
+    let mut panel = panel();
+    panel.pause(true, PauseLabels::default());
+    panel.nav.selected = 2;
+    panel.rows[1].enabled = false;
+    let first = panel.arrange(DevType::DRUMS, true, 0.6, 0.1);
+    assert_eq!(first.scale, 0.);
+    assert_eq!(panel.rows[1].alpha, 0.5);
+    assert!(panel.rows[2].selected);
+    assert_eq!(panel.marks.len(), 8);
+    assert_eq!(
+        panel.marks.iter().map(|m| m.kind).collect::<Vec<_>>(),
+        [
+            K::Left,
+            K::Right,
+            K::Up,
+            K::Down,
+            K::LeftKey,
+            K::RightKey,
+            K::LeftKey,
+            K::LeftKey
+        ]
+    );
+    assert_eq!(
+        panel.marks[4..].iter().map(|m| m.key).collect::<Vec<_>>(),
+        b"UPIO"
+    );
+    let y = panel.rows[2].y;
+    assert_eq!(panel.marks[2].y, y - first.step);
+    assert_eq!(panel.marks[7].y, y + first.step);
+    let mut expected = first.y;
+    for row in &panel.rows {
+        assert_eq!(row.y.to_bits(), expected.to_bits());
+        expected += first.step;
+    }
+    panel.measure(&first, 0.31);
+    assert_eq!(panel.width, 0.31 + 2. * first.step + 0.2);
+    panel.nav.selected = 0;
+    let next = panel.arrange(DevType::DRUMS, true, 0.6, 0.1);
+    assert!(next.scale > 0.);
+    assert_eq!(panel.marks.len(), 6);
+    assert_eq!(panel.marks[2].kind, K::Down);
+    panel.nav.selected = 4;
+    panel.arrange(DevType::DANCEPAD, true, 0.6, 0.1);
+    assert_eq!(panel.marks.len(), 3);
+    assert_eq!(panel.marks[2].kind, K::Up);
+    panel.lefty = true;
+    panel.arrange(DevType::GUITAR, true, 0.6, 0.1);
+    assert_eq!(panel.marks.len(), 4);
+    assert_eq!(panel.marks[2].key, b'Z');
+    assert_eq!(panel.marks[3].key, b'X');
 }

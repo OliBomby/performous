@@ -7,10 +7,39 @@ pub fn panel() -> Panel {
     Panel {
         nav: menu::state(),
         rows: Vec::with_capacity(5),
+        marks: Vec::with_capacity(8),
+        width: 0.,
         track: 0,
         difficulty: 0,
         lefty: false,
         rejoin: false,
+    }
+}
+
+impl Menu {
+    fn mark_selection(&self, marks: &mut Vec<Mark>, y: f32, index: usize, count: usize) {
+        use MarkKind as K;
+        let mut mark = |kind, x, y, key| marks.push(Mark { kind, x, y, key });
+        let up = self.up_down && index > 0;
+        let down = self.up_down && index + 1 < count;
+        mark(K::Left, self.left, y, 0);
+        mark(K::Right, self.right, y, 0);
+        if up {
+            mark(K::Up, self.vertical, y - self.step, 0);
+        }
+        if down {
+            mark(K::Down, self.vertical, y + self.step, 0);
+        }
+        if self.left_key != 0 {
+            mark(K::LeftKey, self.hint_left, y, self.left_key);
+            mark(K::RightKey, self.hint_right, y, self.right_key);
+            if self.drum_keys && up {
+                mark(K::LeftKey, self.hint_left, y - self.step, b'I');
+            }
+            if self.drum_keys && down {
+                mark(K::LeftKey, self.hint_left, y + self.step, b'O');
+            }
+        }
     }
 }
 
@@ -20,7 +49,48 @@ impl Panel {
             item,
             caption,
             enabled,
+            selected: false,
+            y: 0.,
+            alpha: 1.,
         });
+    }
+
+    /// Lay out all labels with last frame's width. The selected label has
+    /// up to four arrows followed by their corresponding keyboard hints.
+    pub fn arrange(
+        &mut self,
+        device: DevType,
+        keyboard: bool,
+        available: f64,
+        text_height: f32,
+    ) -> Menu {
+        let count = self.rows.len();
+        let geometry = super::menu(
+            device,
+            keyboard,
+            self.lefty,
+            self.width,
+            available,
+            text_height,
+            count,
+        );
+        self.marks.clear();
+        let mut y = geometry.y;
+        for (index, row) in self.rows.iter_mut().enumerate() {
+            row.y = y;
+            row.alpha = if row.enabled { 1. } else { 0.5 };
+            row.selected = index == self.nav.selected as usize;
+            if row.selected {
+                geometry.mark_selection(&mut self.marks, y, index, count);
+            }
+            // Repeated addition is visible on the final rows.
+            y += geometry.step;
+        }
+        geometry
+    }
+
+    pub fn measure(&mut self, layout: &Menu, text_width: f32) {
+        self.width = layout.measured_width(text_width);
     }
 
     fn clear(&mut self) {

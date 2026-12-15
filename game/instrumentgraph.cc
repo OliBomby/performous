@@ -8,6 +8,8 @@
 #include "assets.hh"
 #include "log.hh"
 
+#include <algorithm>
+
 InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev):
   m_game(game),
   m_audio(audio), m_song(song),
@@ -15,10 +17,8 @@ InstrumentGraph::InstrumentGraph(Game &game, Audio& audio, Song const& song, inp
   m_menu(instrument::panel()),
   m_tracks(instrument::tracks(m_dev.device)),
   m_button(findFile("button.svg")),
-  m_arrow_up(findFile("arrow_button_up.svg")),
-  m_arrow_down(findFile("arrow_button_down.svg")),
-  m_arrow_left(findFile("arrow_button_left.svg")),
-  m_arrow_right(findFile("arrow_button_right.svg")),
+  m_arrows{Texture(findFile("arrow_button_up.svg")), Texture(findFile("arrow_button_down.svg")),
+           Texture(findFile("arrow_button_left.svg")), Texture(findFile("arrow_button_right.svg"))},
   m_text(findFile("sing_timetxt.svg"), config["graphic/text_lod"].f()),
   m_pads(),
   m_player(instrument::participate(m_audio.getPosition()))
@@ -167,61 +167,40 @@ void InstrumentGraph::drawMenu() {
 	m_overlay->width();
 	ThemeInstrumentMenu& th = *m_menuTheme;
 	th.back_h.dimensions.fixedHeight(0.08f);
-	m_arrow_up.dimensions.stretch(0.05f, 0.05f);
-	m_arrow_down.dimensions.stretch(0.05f, 0.05f);
-	m_arrow_left.dimensions.stretch(0.05f, 0.05f);
-	m_arrow_right.dimensions.stretch(0.05f, 0.05f);
+	auto layout = m_menu.arrange(getGraphType(), isKeyboard(), m_overlay->width(), th.option_selected.h());
 	auto const& cur = m_menu.rows.at(m_menu.nav.selected);
-	float w = m_menuDimensions.w();
-	auto layout = instrument::menu(getGraphType(), isKeyboard(), m_menu.lefty, w, m_overlay->width(),
-		th.option_selected.h(), m_menu.rows.size());
 	Transform trans(window, display::scale(layout.scale, layout.scale, layout.scale));
-	th.bg.dimensions.middle().center().stretch(w, layout.height);
+	th.bg.dimensions.middle().center().stretch(m_menu.width, layout.height);
 	th.bg.draw(window);
-	auto arrow = [&](Texture& texture, float x, float y) {
-		texture.dimensions.middle(x).center(y);
-		texture.draw(window);
-	};
-	auto hint = [&](char key, float y, bool left = true) {
-		std::string label(1, key);
-		auto& text = th.getCachedOption(label);
-		if (left) text.dimensions.left(layout.hint_left).center(y);
-		else text.dimensions.right(layout.hint_right).center(y);
-		text.draw(window, label);
-	};
-	unsigned i = 0;
+	float widest = 0.0f;
 	for (auto const& row: m_menu.rows) {
-		auto menutext = std::string(row.caption.name);
-		auto& text = i == m_menu.nav.selected ? th.option_selected : th.getCachedOption(menutext);
-		if (i == m_menu.nav.selected) {
-			bool up = layout.up_down && i > 0;
-			bool down = layout.up_down && i + 1 < m_menu.rows.size();
-			arrow(m_arrow_left, layout.left, layout.y);
-			arrow(m_arrow_right, layout.right, layout.y);
-			if (up) arrow(m_arrow_up, layout.vertical, layout.y - layout.step);
-			if (down) arrow(m_arrow_down, layout.vertical, layout.y + layout.step);
-			if (layout.left_key) {
-				hint(static_cast<char>(layout.left_key), layout.y);
-				hint(static_cast<char>(layout.right_key), layout.y, false);
-				if (layout.drum_keys && up) hint('I', layout.y - layout.step);
-				if (layout.drum_keys && down) hint('O', layout.y + layout.step);
+		auto label = std::string(row.caption.name);
+		auto& text = row.selected ? th.option_selected : th.getCachedOption(label);
+		if (row.selected) {
+			for (auto const& mark: m_menu.marks) {
+				if (mark.key) {
+					std::string key(1, static_cast<char>(mark.key));
+					auto& hint = th.getCachedOption(key);
+					if (mark.kind == instrument::MarkKind::LeftKey) hint.dimensions.left(mark.x).center(mark.y);
+					else hint.dimensions.right(mark.x).center(mark.y);
+					hint.draw(window, key);
+				} else {
+					auto& arrow = m_arrows.at(to_underlying(mark.kind));
+					arrow.dimensions.stretch(0.05f, 0.05f).middle(mark.x).center(mark.y);
+					arrow.draw(window);
+				}
 			}
 		}
-		ColorTrans c(window, Color::alpha(row.enabled ? 1.0f : 0.5f));
-		text.dimensions.middle(layout.text).center(layout.y);
-		text.draw(window, menutext);
-		layout.advance(text.w());
-		++i;
+		ColorTrans c(window, Color::alpha(row.alpha));
+		text.dimensions.middle(layout.text).center(row.y);
+		text.draw(window, label);
+		widest = std::max(widest, text.w());
 	}
-	// Draw comment text
 	if (!cur.caption.comment.empty()) {
-		//th.comment_bg.dimensions.middle().screenBottom(-0.2);
-		//th.comment_bg.draw();
 		th.comment.dimensions.middle().screenBottom(-0.12f);
 		th.comment.draw(window, std::string(cur.caption.comment));
 	}
-	// Save the calculated menu dimensions
-	m_menuDimensions.stretch(layout.widest, layout.height);
+	m_menu.measure(layout, widest);
 }
 
 void InstrumentGraph::drawPopups() {

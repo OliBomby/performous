@@ -82,7 +82,6 @@ pub mod ffi {
         up_down: bool,
         drum_keys: bool,
         y: f32,
-        widest: f32,
     }
     #[derive(Debug, Clone, Copy)]
     struct Control {
@@ -156,8 +155,27 @@ pub mod ffi {
         Restart,
         Quit,
     }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum MarkKind {
+        Up,
+        Down,
+        Left,
+        Right,
+        LeftKey,
+        RightKey,
+    }
+    #[derive(Debug)]
+    struct Mark {
+        kind: MarkKind,
+        x: f32,
+        y: f32,
+        key: u8,
+    }
     #[derive(Debug)]
     struct PanelRow {
+        selected: bool,
+        alpha: f32,
+        y: f32,
         caption: Caption,
         item: Item,
         enabled: bool,
@@ -182,6 +200,8 @@ pub mod ffi {
     struct Panel {
         nav: State,
         rows: Vec<PanelRow>,
+        marks: Vec<Mark>,
+        width: f32,
         track: u16,
         difficulty: u16,
         lefty: bool,
@@ -279,16 +299,14 @@ pub mod ffi {
         fn solo(self: &mut Overlay, percent: u32);
         fn power(self: &mut Overlay, message: String, info: String);
         fn next_popup(self: &mut Overlay, index: usize) -> &[Notice];
-        fn menu(
+        fn arrange(
+            self: &mut Panel,
             device: DevType,
             keyboard: bool,
-            lefty: bool,
-            width: f32,
             available: f64,
             text_height: f32,
-            count: usize,
         ) -> Menu;
-        fn advance(self: &mut Menu, text_width: f32);
+        fn measure(self: &mut Panel, layout: &Menu, text_width: f32);
     }
 }
 
@@ -402,16 +420,11 @@ pub fn menu(
         up_down: !guitar,
         drum_keys: hints && drums,
         y: -height * 0.5 + step,
-        widest: 0.0,
     }
 }
 
 impl Menu {
-    pub fn advance(&mut self, text_width: f32) {
-        self.widest = self
-            .widest
-            .max(text_width + 2.0 * self.step + self.margin * 2.0);
-        // Repeated addition is visible in the last rows at large viewport sizes.
-        self.y += self.step;
+    fn measured_width(&self, text_width: f32) -> f32 {
+        text_width + 2.0 * self.step + self.margin * 2.0
     }
 }

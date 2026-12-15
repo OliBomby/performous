@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "game.hh"
@@ -73,7 +74,6 @@ public:
 	input::Claim m_dev;
 	rust::Box<instrument::Overlay> m_overlay = instrument::overlay();
 	instrument::Panel m_menu;
-	Dimensions m_menuDimensions;
 
 	rust::Box<instrument::Tracks> m_tracks;
 	virtual int currentLevel() const = 0;
@@ -99,10 +99,8 @@ public:
 
 	// Media
 	Texture m_button;
-	Texture m_arrow_up;
-	Texture m_arrow_down;
-	Texture m_arrow_left;
-	Texture m_arrow_right;
+	// Same order as the four arrow values of instrument::MarkKind.
+	std::array<Texture, 4> m_arrows;
 	SvgTxtTheme m_text;
 	std::unique_ptr<SvgTxtThemeSimple> m_popupText;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
