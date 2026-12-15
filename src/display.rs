@@ -5,7 +5,9 @@ mod render;
 #[cfg(any(feature = "desktop-sdl", test))]
 mod surface;
 pub use context::{composite_eye, context, window_placement};
-pub use render::render;
+pub use render::{
+    configured_background, configured_separation, render, render_window, shader_stereo,
+};
 mod window;
 pub use window::window_state;
 mod transforms;
@@ -22,6 +24,11 @@ use ffi::{Extent, Matrix, Placement, Rect, Stereo, Viewports};
 #[cxx::bridge(namespace = "display")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Quad = crate::textures::ffi::Quad;
@@ -43,13 +50,12 @@ pub mod ffi {
         fn logical_pixels(self: &Surface) -> bool;
         fn set_attribute(self: &Surface, id: u32, value: i32) -> bool;
         fn get_attribute(self: &Surface, id: u32, value: &mut i32) -> bool;
-        fn window_settings(self: &Surface) -> Result<Rect>;
+        fn settings(self: &Surface) -> &Registry;
+        fn setting(self: Pin<&mut Surface>, key: &str) -> Result<&mut Item>;
+        fn viewport_array(self: &Surface) -> bool;
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
-        fn save_position(self: &Surface, x: i32, y: i32) -> Result<()>;
-        fn save_fullscreen(self: &Surface, enabled: bool) -> Result<()>;
-        fn save_size(self: &Surface, width: i32, height: i32) -> Result<()>;
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
     }
 
@@ -209,7 +215,14 @@ pub mod ffi {
             fullscreen: bool,
         ) -> Result<()>;
         fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix;
-        fn separation(enabled: bool, percent: f32) -> f32;
+        fn render_window(
+            target: Pin<&mut RenderTarget>,
+            surface: &Surface,
+            fullscreen: bool,
+        ) -> Result<()>;
+        fn shader_stereo(flag: &mut Item, surface: &Surface) -> Result<bool>;
+        fn configured_separation(settings: &Registry) -> Result<f32>;
+        fn configured_background(settings: &Registry) -> Result<Matrix>;
         fn background(separation: f32) -> Matrix;
         fn stereo_depth() -> f32;
     }

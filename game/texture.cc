@@ -1,7 +1,7 @@
 #include "texture.hh"
 
 #include "configuration.hh"
-#include "graphic/video_driver.hh"
+#include "performous-core/src/display.rs.h"
 #include "log.hh"
 #include "svg.hh"
 #include "texturejobqueue.hh"

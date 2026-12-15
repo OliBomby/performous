@@ -37,6 +37,21 @@ impl Registry {
         }
     }
 
+    /// Scalar reads on the frame path need no shared pointer clone.
+    /// The callback must only inspect the item while the table is locked.
+    pub(crate) fn read<T>(
+        &self,
+        key: &str,
+        access: fn(&Item) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let items = self.items.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(item) = items.get(key) {
+            return access(item);
+        }
+        drop(items);
+        access(&self.setting(key))
+    }
+
     /// Sample all four instrument switches when the keyboard is idle.
     /// No handles need to outlive this read or be cloned for each key.
     pub(crate) fn keyboard_modes(&self) -> Result<crate::input::ffi::Modes, String> {

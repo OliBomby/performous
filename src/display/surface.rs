@@ -12,6 +12,23 @@ use sdl2::{
     video::{FullscreenType, WindowBuildError},
 };
 
+#[cfg(feature = "desktop-sdl")]
+impl Surface {
+    fn window_settings(&self) -> Result<Rect, String> {
+        let config = self.settings();
+        let width = config.read("graphic/window_width", Item::integer)?;
+        let height = config.read("graphic/window_height", Item::integer)?;
+        let x = config.read("graphic/window_pos_x", Item::integer)?;
+        let y = config.read("graphic/window_pos_y", Item::integer)?;
+        Ok(Rect {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+}
+
 fn log(level: Level, message: String) {
     record(System::OPENGL, level, message.as_bytes());
 }
@@ -62,7 +79,7 @@ fn dimensions((w, h): (i32, i32), (nw, nh): (i32, i32), canvas: Extent) -> Strin
 #[cfg(feature = "desktop-sdl")]
 impl crate::sdl::System {
     fn create(&mut self, surface: &Surface, setup: &Context, title: &str) -> Result<(), String> {
-        let requested = surface.window_settings().map_err(|e| e.to_string())?;
+        let requested = surface.window_settings()?;
         let count = self.video.num_video_displays().unwrap_or(-1);
         if count <= 0 {
             return Err(format!(
@@ -135,7 +152,8 @@ impl crate::sdl::System {
         surface.init_buffers().map_err(|e| e.to_string())
     }
 
-    pub fn open(&mut self, surface: &Surface, title: &str, high_dpi: bool) -> Result<(), String> {
+    pub fn open(&mut self, surface: &Surface, title: &str) -> Result<(), String> {
+        let high_dpi = surface.settings().read("graphic/highdpi", Item::flag)?;
         const DPI_HINT: &str = "SDL_HINT_VIDEO_HIGHDPI_DISABLED";
         self.joysticks.set_event_state(true);
         let setup = context(high_dpi);
@@ -172,9 +190,9 @@ impl crate::sdl::System {
 
     pub fn apply_mode(
         &mut self,
-        surface: &Surface,
-        fullscreen: bool,
-    ) -> Result<(), cxx::Exception> {
+        mut surface: std::pin::Pin<&mut Surface>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let fullscreen = surface.settings().read("graphic/fullscreen", Item::flag)?;
         let plan = self.state.resize(fullscreen);
         if !plan.update && !plan.toggle && !plan.restore {
             return Ok(());
@@ -222,14 +240,22 @@ impl crate::sdl::System {
             self.video.disable_screen_saver();
         } else {
             self.video.enable_screen_saver();
-            surface.save_size(width, height)?;
+            surface
+                .as_mut()
+                .setting("graphic/window_width")?
+                .set_integer(width)?;
+            surface
+                .as_mut()
+                .setting("graphic/window_height")?
+                .set_integer(height)?;
             (self.state.x, self.state.y) = window.position();
         }
         let (mut nw, mut nh) = (0, 0);
         self.native_size(&mut nw, &mut nh);
         let canvas = drawable(nw, nh);
         log(Level::Info, dimensions((width, height), (nw, nh), canvas));
-        surface.set_canvas(canvas)
+        surface.set_canvas(canvas)?;
+        Ok(())
     }
 }
 #[cfg(test)]

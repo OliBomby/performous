@@ -1,6 +1,6 @@
 #include "glshader.hh"
 
-#include "video_driver.hh"
+#include "performous-core/src/display.rs.h"
 #include "window.hh"
 #include "../assets.hh"
 #include "../log.hh"

@@ -12,7 +12,7 @@
 #include "opengl_text.hh"
 #include "util.hh"
 #include "performous-core/src/playlist.rs.h"
-#include "graphic/video_driver.hh"
+#include "performous-core/src/display.rs.h"
 
 ScreenSongs::ScreenSongs(Game& game, devices::Session& audio, Songs& songs, Database& database):
   Screen(game), m_audio(audio), m_songs(songs), m_database(database) {}
@@ -129,7 +129,7 @@ struct ScreenSongs::Host final: browser::Host {
 	void prepare_video(double time) override {
 		if (screen.m_video) screen.m_video->prepare(time);
 	}
-	float separation() const override { return getSeparation(); }
+	float separation() const override { return display::configured_separation(*config.live); }
 	Texture const& backdrop_image() const override { return *screen.m_songbg; }
 	void video(Window& window, double time) override { screen.m_video->render(window, time); }
 	library::Chart const& at(std::size_t index) const override { return *screen.m_songs[index]; }

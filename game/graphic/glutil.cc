@@ -1,6 +1,6 @@
 #include "glutil.hh"
 #include "../log.hh"
-#include "video_driver.hh"
+#include "performous-core/src/display.rs.h"
 #include "window.hh"
 
 namespace glutil {

@@ -11,7 +11,6 @@
 #include "game.hh"
 #include "log.hh"
 #include "view_trans.hh"
-#include "video_driver.hh"
 
 #include <optional>
 
@@ -59,11 +58,9 @@ struct Window::Backend final: display::Surface {
 	bool get_attribute(std::uint32_t id, int& value) const noexcept override {
 		return SDL_GL_GetAttribute(static_cast<SDL_GLattr>(id), &value) == 0;
 	}
-	display::Rect window_settings() const override {
-		auto width = config["graphic/window_width"].i();
-		auto height = config["graphic/window_height"].i();
-		return {config["graphic/window_pos_x"].i(), config["graphic/window_pos_y"].i(), width, height};
-	}
+	settings::Registry const& settings() const noexcept override { return *config.live; }
+	settings::Item& setting(rust::Str key) override { return config[key]; }
+	bool viewport_array() const noexcept override { return epoxy_has_gl_extension("GL_ARB_viewport_array"); }
 	int gl_version() const noexcept override { return epoxy_gl_version(); }
 	void init_buffers() const override {
 		glutil::GLErrorChecker error("Initializing buffers");
@@ -75,17 +72,6 @@ struct Window::Backend final: display::Surface {
 		if (text) for (; *text; ++text) result.push_back(*text);
 		return result;
 	}
-	void save_position(int x, int y) const override {
-		config["graphic/window_pos_x"].set_integer(x);
-		config["graphic/window_pos_y"].set_integer(y);
-	}
-	void save_fullscreen(bool enabled) const override {
-		config["graphic/fullscreen"].set_flag(enabled);
-	}
-	void save_size(int w, int h) const override {
-		config["graphic/window_width"].set_integer(w);
-		config["graphic/window_height"].set_integer(h);
-	}
 	void set_canvas(display::Extent canvas) const override {
 		s_width = canvas.width;
 		s_height = canvas.height;
@@ -95,7 +81,7 @@ struct Window::Backend final: display::Surface {
 
 void Window::start() {
 	try {
-		m_system->open(Backend(*this), PACKAGE " " VERSION, config["graphic/highdpi"].b());
+		m_system->open(Backend(*this), PACKAGE " " VERSION);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
@@ -118,13 +104,8 @@ Window::~Window() {
 }
 
 void Window::createShaders() {
-	auto stereo = config["graphic/stereo3d"].b();
-	if (stereo && !epoxy_has_gl_extension("GL_ARB_viewport_array")) {
-		SpdLogger::warning(LogSystem::OPENGL, "Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.");
-		config["graphic/stereo3d"].set_flag(false);
-		stereo = false;
-	}
 	try {
+		auto stereo = display::shader_stereo(config["graphic/stereo3d"], Backend(*this));
 		m_handles = m_programs->build(stereo, glutil::uniforms());
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
@@ -208,7 +189,7 @@ struct Window::Painter final: display::RenderTarget {
 
 	void setup(bool stereo) override {
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		window.updateStereo(stereo ? getSeparation() : 0.0f);
+		window.updateStereo(stereo ? display::configured_separation(*config.live) : 0.0f);
 		glerror.check("setup");
 	}
 
@@ -255,12 +236,9 @@ struct Window::Painter final: display::RenderTarget {
 void Window::render(Game& game, desktop::Layer layer) {
 	glutil::GLErrorChecker glerror("Window::render");
 	ViewTrans trans(*this);
-	bool requested = config["graphic/stereo3d"].b();
-	auto type = config["graphic/stereo3dtype"].ui();
 	Painter painter(*this, game, layer, glerror);
 	try {
-		display::render(painter, requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"),
-			type, m_system->fullscreen());
+		display::render_window(painter, Backend(*this), m_system->fullscreen());
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());
 	}
@@ -297,7 +275,8 @@ void Window::swap() {
 }
 
 desktop::PlatformInput Window::pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly) {
-	return m_system->poll_input(Backend(*this), controllers, time, keysOnly);
+	Backend backend(*this);
+	return m_system->poll_input(backend, controllers, time, keysOnly);
 }
 
 FBO& Window::getFBO() {
@@ -308,7 +287,8 @@ FBO& Window::getFBO() {
 }
 
 void Window::resize() {
-	m_system->apply_mode(Backend(*this), config["graphic/fullscreen"].b());
+	Backend backend(*this);
+	m_system->apply_mode(backend);
 }
 
 void Window::screenshot() {

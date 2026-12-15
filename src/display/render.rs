@@ -1,6 +1,10 @@
 //! Draw the scene exactly once. Anaglyph modes render the two views into
 //! a shared buffer before combining them on the drawable surface.
-use super::{composite_eye, ffi::RenderTarget, stereo};
+use super::{
+    composite_eye,
+    ffi::{Item, Matrix, Registry, RenderTarget, Surface},
+    stereo,
+};
 use std::{cell::Cell, pin::Pin};
 
 pub fn render(
@@ -39,4 +43,64 @@ pub fn render(
         target.as_mut().draw_eye(&eye)?;
     }
     Ok(())
+}
+
+fn check_stereo(flag: &mut Item, supported: impl FnOnce() -> bool) -> Result<bool, String> {
+    if !flag.flag()? {
+        return Ok(false);
+    }
+    if supported() {
+        return Ok(true);
+    }
+    crate::logging::record(
+        crate::logging::ffi::System::OPENGL,
+        crate::logging::ffi::Level::Warning,
+        b"Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.",
+    );
+    flag.set_flag(false)?;
+    Ok(false)
+}
+
+pub fn shader_stereo(flag: &mut Item, surface: &Surface) -> Result<bool, String> {
+    check_stereo(flag, || surface.viewport_array())
+}
+
+pub fn configured_separation(settings: &Registry) -> Result<f32, String> {
+    let enabled = settings.read("graphic/stereo3d", Item::flag)?;
+    let value = settings.read("graphic/stereo3dseparation", Item::decimal)?;
+    Ok(super::separation(enabled, value))
+}
+
+pub fn configured_background(settings: &Registry) -> Result<Matrix, String> {
+    Ok(super::background(configured_separation(settings)?))
+}
+
+pub fn render_window(
+    target: Pin<&mut RenderTarget>,
+    surface: &Surface,
+    fullscreen: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let requested = surface.settings().read("graphic/stereo3d", Item::flag)?;
+    let mode = surface
+        .settings()
+        .read("graphic/stereo3dtype", Item::count)?;
+    render(
+        target,
+        requested,
+        requested && surface.viewport_array(),
+        u32::from(mode),
+        fullscreen,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn disabling_unsupported_stereo_updates_the_saved_flag_once() {
+    let mut option = crate::settings::blank_item("bool");
+    option.set_flag(true).unwrap();
+    assert!(check_stereo(&mut option, || true).unwrap());
+    assert!(option.flag().unwrap());
+    assert!(!check_stereo(&mut option, || false).unwrap());
+    assert!(!option.flag().unwrap());
+    assert!(!check_stereo(&mut option, || panic!("disabled stereo queried the driver")).unwrap());
 }

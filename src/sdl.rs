@@ -32,11 +32,11 @@ mod ffi {
         type System;
         fn report_fatal(exception: &[u8]);
         fn initialize() -> Result<Box<System>>;
-        fn open(self: &mut System, surface: &Surface, title: &str, high_dpi: bool) -> Result<()>;
-        fn apply_mode(self: &mut System, surface: &Surface, fullscreen: bool) -> Result<()>;
+        fn open(self: &mut System, surface: &Surface, title: &str) -> Result<()>;
+        fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
         fn poll_input(
             self: &mut System,
-            surface: &Surface,
+            surface: Pin<&mut Surface>,
             controls: &mut ControllerState,
             time: i64,
             keys_only: bool,

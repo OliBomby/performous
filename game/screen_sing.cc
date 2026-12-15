@@ -14,7 +14,7 @@
 #include "video.hh"
 #include "webcam.hh"
 #include "screen_songs.hh"
-#include "graphic/video_driver.hh"
+#include "performous-core/src/display.rs.h"
 
 #include <algorithm>
 #include <iostream>
@@ -43,7 +43,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	double video_delay() const override { return config["audio/video_delay"].f(); }
 	sing::Layers begin_background() override {
-		backdropTransform.emplace(game.getWindow(), farTransform());
+		backdropTransform.emplace(game.getWindow(), display::configured_background(*config.live));
 		auto& image = screen.m_background;
 		if (!image || image->empty()) {
 			auto path = screen.m_backgrounds.getRandom();

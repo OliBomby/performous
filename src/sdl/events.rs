@@ -80,9 +80,9 @@ fn translate(event: Event, time: i64) -> PlatformInput {
 impl System {
     fn window_event(
         &mut self,
-        surface: &Surface,
+        mut surface: std::pin::Pin<&mut Surface>,
         event: WindowEvent,
-    ) -> Result<(), cxx::Exception> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use WindowEvent as W;
         let id = match event {
             W::Shown => 1,
@@ -96,11 +96,15 @@ impl System {
         match self.state.event(id, cfg!(target_os = "macos")) {
             WindowAction::SavePosition => {
                 if let W::Moved(x, y) = event {
-                    surface.save_position(x, y)?;
+                    surface
+                        .as_mut()
+                        .setting("graphic/window_pos_x")?
+                        .set_integer(x)?;
+                    surface.setting("graphic/window_pos_y")?.set_integer(y)?;
                 }
             }
-            WindowAction::Maximize => surface.save_fullscreen(true)?,
-            WindowAction::Restore => surface.save_fullscreen(false)?,
+            WindowAction::Maximize => surface.setting("graphic/fullscreen")?.set_flag(true)?,
+            WindowAction::Restore => surface.setting("graphic/fullscreen")?.set_flag(false)?,
             _ => (),
         }
         Ok(())
@@ -108,7 +112,7 @@ impl System {
 
     pub fn poll_input(
         &mut self,
-        surface: &Surface,
+        mut surface: std::pin::Pin<&mut Surface>,
         controls: &mut ControllerState,
         time: i64,
         keys_only: bool,
@@ -117,7 +121,7 @@ impl System {
             if let Some(joy) = joystick(&event) {
                 controls.joystick(joy, time)?;
             } else if let Event::Window { win_event, .. } = event {
-                self.window_event(surface, win_event)
+                self.window_event(surface.as_mut(), win_event)
                     .map_err(|e| e.to_string())?;
             }
             if !keys_only
