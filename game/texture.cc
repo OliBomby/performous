@@ -67,7 +67,7 @@ std::optional<rust::Box<textures::Prefetch>> TextureLoader::prefetch(rust::Str f
 	if (file.empty()) return {};
 	// Only fail for missing artwork when a player actually selects it.
 	try {
-		auto result = assets::searchPath()->lookup(config["game/theme"].getEnumName(), assets::bytes(std::string(file)));
+		auto result = assets::installation().lookup(config["game/theme"].getEnumName(), assets::bytes(std::string(file)));
 		if (!result.found.bytes.empty()) return gTextureLoader->prefetch({result.found.bytes.data(), result.found.bytes.size()});
 	} catch (rust::Error const& e) {
 		SpdLogger::debug(LogSystem::IMAGE, "Texture prefetch skipped: {}", e.what());

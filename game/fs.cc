@@ -5,7 +5,6 @@
 #include "platform.hh"
 
 #include <algorithm>
-#include <mutex>
 #include <set>
 
 #if (BOOST_OS_WINDOWS)
@@ -17,8 +16,6 @@
 #endif
 
 namespace {
-	std::shared_ptr<assets::Roots const> roots;
-
 	assets::Name nameOf(std::string const& path) {
 		assets::Name name;
 		name.bytes.reserve(path.size());
@@ -32,91 +29,58 @@ namespace {
 		return paths;
 	}
 
-	const fs::path configSchema = "config/schema.xml";
-}
-
-std::shared_ptr<assets::Roots const> assets::searchPath() {
-	auto snapshot = std::atomic_load(&::roots);
-	if (!snapshot) throw std::runtime_error("Performous data paths have not been initialized.");
-	return snapshot;
-}
-
-void PathCache::pathBootstrap() {
-	{
-		Lock lock(m_mutex);
-		if (!base.empty()) return;
-		std::string roaming;
-#if (BOOST_OS_WINDOWS)
-		PWSTR folder = nullptr;
-		auto result = SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &folder);
-		std::unique_ptr<WCHAR, decltype(&CoTaskMemFree)> cleanup(folder, CoTaskMemFree);
-		if (FAILED(result) || !folder) throw std::runtime_error("Unable to determine where Application Data is stored");
-		roaming = fs::path(folder).u8string();
-#endif
-		auto dirs = assets::system_paths(SHARED_DATA_DIR, LOCALE_DIR, assets::bytes(roaming));
-		base = assets::path(dirs.base);
-		share = assets::path(dirs.share);
-		locale = assets::path(dirs.locale);
-		sysConf = assets::path(dirs.system);
-		home = assets::path(dirs.home);
-		conf = assets::path(dirs.config);
-		data = assets::path(dirs.data);
-		cache = assets::path(dirs.cache);
-		didMigrateConfig = dirs.migrated;
-	}
-	pathInit();
-}
-
-void PathCache::pathInit() {
-	auto previous = std::atomic_load(&::roots);
-	bool bootstrapping = !previous;  // The first run (during bootstrap)
-	if (!bootstrapping) {
-		std::string logmsg{fmt::format(
-		"Found system paths:\n"
-		"{8}base:          {0}\n"
-		"{8}share:         {1}\n"
-		"{8}locale:        {2}\n"
-		"{8}sysConf:       {3}\n"
-		"{8}home           {4}\n"
-		"{8}config:        {5}\n"
-		"{8}data:          {6}\n"
-		"{8}cache:         {7}",
-		base, share, locale, sysConf, home, conf, data, cache, SpdLogger::newLineDec
-		)};
-		SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
-		fs::path testPath = "";
-		SpdLogger::info(LogSystem::FILESYSTEM, "Testing a blank path: {}", testPath);
-	}
-	if (didMigrateConfig && !bootstrapping)
-		SpdLogger::info(LogSystem::FILESYSTEM, "Successfully moved configuration files to their new location, path={}", conf);
-	// Data dirs
-	std::string logmsg{"Determining data dirs (search path):"};
-	{
-		Lock l(m_mutex);
-		rust::Vec<assets::Name> extra;
-		if (previous) {
-			for (auto const& dir: config["paths/system"].sl()) extra.push_back(nameOf(dir));
-		}
-		auto homeBytes = home.u8string();
-		auto initial = assets::roots(assets::bytes(homeBytes), {});
-		auto& source = previous ? *previous : *initial;
-		auto dirs = source.directories(assets::bytes(data.u8string()), assets::bytes(share.u8string()), std::move(extra));
+	void refreshPaths(rust::Vec<assets::Name> extra, bool report) {
+		auto& app = assets::installation();
+		auto dirs = app.candidates(std::move(extra));
 		std::set<fs::path> used;
 		rust::Vec<assets::Name> unique;
+		std::string logmsg{"Determining data dirs (search path):"};
 		for (auto const& raw: dirs) {
 			auto dir = fs::weakly_canonical(assets::path(raw));
 			if (!used.insert(dir).second) continue;
-			fmt::format_to(std::back_inserter(logmsg), "\n{}{}", SpdLogger::newLineDec, dir);
+			if (report) fmt::format_to(std::back_inserter(logmsg), "\n{}{}", SpdLogger::newLineDec, dir);
 			unique.push_back(nameOf(dir.u8string()));
 		}
-		// Hold a stable set of search paths for each caller, including workers
-		// that are still loading a previous theme during reconfiguration.
-		auto storage = std::make_shared<rust::Box<assets::Roots>>(assets::roots(assets::bytes(homeBytes), std::move(unique)));
-		std::atomic_store(&::roots, std::shared_ptr<assets::Roots const>(storage, &**storage));
+		app.publish(std::move(unique));
+		if (report) SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
 	}
-	if (!bootstrapping) {
-		SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
-	}
+}
+
+void PathCache::pathBootstrap() {
+	std::string roaming;
+#if (BOOST_OS_WINDOWS)
+	PWSTR folder = nullptr;
+	auto result = SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &folder);
+	std::unique_ptr<WCHAR, decltype(&CoTaskMemFree)> cleanup(folder, CoTaskMemFree);
+	if (FAILED(result) || !folder) throw std::runtime_error("Unable to determine where Application Data is stored");
+	roaming = fs::path(folder).u8string();
+#endif
+	if (assets::bootstrap(SHARED_DATA_DIR, LOCALE_DIR, assets::bytes(roaming)))
+		refreshPaths({}, false);
+}
+
+void PathCache::pathInit() {
+	std::string logmsg{fmt::format(
+	"Found system paths:\n"
+	"{8}base:          {0}\n"
+	"{8}share:         {1}\n"
+	"{8}locale:        {2}\n"
+	"{8}sysConf:       {3}\n"
+	"{8}home           {4}\n"
+	"{8}config:        {5}\n"
+	"{8}data:          {6}\n"
+	"{8}cache:         {7}",
+	getBaseDir(), getShareDir(), getLocaleDir(), getSysConfigDir(), getHomeDir(),
+	getConfigDir(), getDataDir(), getCacheDir(), SpdLogger::newLineDec
+	)};
+	SpdLogger::info(LogSystem::FILESYSTEM, logmsg);
+	fs::path testPath = "";
+	SpdLogger::info(LogSystem::FILESYSTEM, "Testing a blank path: {}", testPath);
+	if (assets::locations().migrated)
+		SpdLogger::info(LogSystem::FILESYSTEM, "Successfully moved configuration files to their new location, path={}", getConfigDir());
+	rust::Vec<assets::Name> extra;
+	for (auto const& dir: config["paths/system"].sl()) extra.push_back(nameOf(dir));
+	refreshPaths(std::move(extra), true);
 }
 
 std::string formatPath(const fs::path& target) {
@@ -126,51 +90,37 @@ std::string formatPath(const fs::path& target) {
 	// Normalize the paths by resolving symlinks and removing redundant elements.
 	// But, if just a filename, keep it as is.
 	fs::path canonicalTarget = target.has_parent_path() ? fs::weakly_canonical(target) : target;
-	if (canonicalTarget == PathCache::getBaseDir()) {
+	auto base = PathCache::getBaseDir();
+	if (canonicalTarget == base) {
 	// Return the absolute path if referring to the base directory.
-		return PathCache::getBaseDir().string();
+		return base.string();
 	}
 	// Check if the target is a descendant of base.
-	if (std::mismatch(PathCache::getBaseDir().begin(), PathCache::getBaseDir().end(), canonicalTarget.begin(), canonicalTarget.end()).first == PathCache::getBaseDir().end()) {
+	if (std::mismatch(base.begin(), base.end(), canonicalTarget.begin(), canonicalTarget.end()).first == base.end()) {
 		// If target is a descendant of base, return the relative path starting from base's parent.
-		return fs::relative(canonicalTarget, PathCache::getBaseDir().parent_path()).string();
+		return fs::relative(canonicalTarget, base.parent_path()).string();
 	} else {
 		// Otherwise, return the absolute path to target.
 		return canonicalTarget.string();
 	}
 }
 
-const fs::path PathCache::getLogFilename() { Lock l(m_mutex); return cache / "infolog.txt"; }
-const fs::path PathCache::getProfilerLogFilename() {
-	Lock l(m_mutex);
-	return cache / "profiler.txt";
-}
-
-std::mutex PathCache::m_mutex;
-
-fs::path PathCache::base;
-fs::path PathCache::share;
-fs::path PathCache::locale;
-fs::path PathCache::sysConf;
-fs::path PathCache::home;
-fs::path PathCache::conf;
-fs::path PathCache::data;
-fs::path PathCache::cache;
-
-const fs::path PathCache::getSchemaFilename() { Lock l(PathCache::m_mutex); return share / configSchema; }
-fs::path const& PathCache::getBaseDir() { return base; }
-fs::path const& PathCache::getHomeDir() { Lock l(PathCache::m_mutex); return home; }
-fs::path const& PathCache::getShareDir() { Lock l(PathCache::m_mutex); return share; }
-fs::path const& PathCache::getLocaleDir() { Lock l(PathCache::m_mutex); return locale; }
-fs::path const& PathCache::getConfigDir() { Lock l(PathCache::m_mutex); return conf; }
-fs::path const& PathCache::getSysConfigDir() { Lock l(PathCache::m_mutex); return sysConf; }
-fs::path const& PathCache::getDataDir() { Lock l(PathCache::m_mutex); return data; }
-fs::path const& PathCache::getCacheDir() { Lock l(PathCache::m_mutex); return cache; }
+fs::path PathCache::getLogFilename() { return getCacheDir() / "infolog.txt"; }
+fs::path PathCache::getProfilerLogFilename() { return getCacheDir() / "profiler.txt"; }
+fs::path PathCache::getSchemaFilename() { return getShareDir() / "config/schema.xml"; }
+fs::path PathCache::getBaseDir() { return assets::path(assets::locations().base); }
+fs::path PathCache::getHomeDir() { return assets::path(assets::locations().home); }
+fs::path PathCache::getShareDir() { return assets::path(assets::locations().share); }
+fs::path PathCache::getLocaleDir() { return assets::path(assets::locations().locale); }
+fs::path PathCache::getConfigDir() { return assets::path(assets::locations().config); }
+fs::path PathCache::getSysConfigDir() { return assets::path(assets::locations().system); }
+fs::path PathCache::getDataDir() { return assets::path(assets::locations().data); }
+fs::path PathCache::getCacheDir() { return assets::path(assets::locations().cache); }
 
 fs::path findFile(fs::path const& filename) {
 	if (filename.empty()) throw std::logic_error("findFile expects a filename.");
 	if (filename.is_absolute()) throw std::logic_error("findFile expects a filename without path.");
-	auto result = assets::searchPath()->lookup(config["game/theme"].getEnumName(), assets::bytes(filename.u8string()));
+	auto result = assets::installation().lookup(config["game/theme"].getEnumName(), assets::bytes(filename.u8string()));
 	if (!result.found.bytes.empty()) return assets::path(result.found);
 	std::string logmsg{"Unable to locate data file, tried:"};
 	for (auto const& p: result.tried) fmt::format_to(std::back_inserter(logmsg), "\n{}", assets::path(p));
@@ -180,12 +130,12 @@ fs::path findFile(fs::path const& filename) {
 
 Paths listFiles(fs::path const& dir) {
 	if (dir.is_absolute()) throw std::logic_error("listFiles expects a folder name without path.");
-	return nativePaths(assets::searchPath()->files(config["game/theme"].getEnumName(), assets::bytes(dir.u8string())));
+	return nativePaths(assets::installation().files(config["game/theme"].getEnumName(), assets::bytes(dir.u8string())));
 }
 
 std::list<std::string> getThemes() {
 	std::list<std::string> themes;
-	for (auto const& name: assets::searchPath()->themes()) themes.push_back(assets::path(name).u8string());
+	for (auto const& name: assets::installation().themes()) themes.push_back(assets::path(name).u8string());
 	return themes;
 }
 
@@ -198,5 +148,5 @@ rust::Vec<assets::Name> assets::songFolders(std::vector<std::string> const& syst
 	};
 	auto shared = names(system);
 	auto local = names(user);
-	return searchPath()->song_folders({shared.data(), shared.size()}, {local.data(), local.size()});
+	return installation().song_folders({shared.data(), shared.size()}, {local.data(), local.size()});
 }

@@ -7,5 +7,5 @@ public:
 	fs::path getRandom();
 
 private:
-	rust::Box<assets::Backgrounds> m_images = assets::backgrounds(*assets::searchPath());
+	rust::Box<assets::Backgrounds> m_images = assets::installation().backgrounds();
 };

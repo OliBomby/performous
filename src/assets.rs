@@ -3,9 +3,11 @@
 mod backgrounds;
 mod install;
 mod log_paths;
+mod search;
 pub use backgrounds::{Backgrounds, backgrounds};
 pub use install::system_paths;
 pub use log_paths::{LogPaths, log_paths};
+pub use search::{Installation, bootstrap, installation, locations};
 
 use crate::library::path;
 use ffi::{Lookup, Name};
@@ -27,6 +29,7 @@ pub mod ffi {
         tried: Vec<Name>,
     }
 
+    #[derive(Default)]
     struct SystemPaths {
         base: Name,
         share: Name,
@@ -39,30 +42,23 @@ pub mod ffi {
         migrated: bool,
     }
     extern "Rust" {
-        fn system_paths(
-            shared: &str,
-            installed_locale: &str,
-            roaming: &[u8],
-        ) -> Result<SystemPaths>;
+        fn bootstrap(shared: &str, installed_locale: &str, roaming: &[u8]) -> Result<bool>;
+        fn locations() -> &'static SystemPaths;
+        type Installation;
+        fn installation() -> Result<&'static Installation>;
         type LogPaths;
         fn log_paths(base: &[u8]) -> Result<Box<LogPaths>>;
         fn folder(self: &mut LogPaths, directory: &[u8]) -> Name;
-        type Roots;
-        fn roots(home: &[u8], directories: Vec<Name>) -> Result<Box<Roots>>;
-        fn song_folders(self: &Roots, system: &[Name], user: &[Name]) -> Result<Vec<Name>>;
-        fn directories(
-            self: &Roots,
-            data: &[u8],
-            share: &[u8],
-            extra: Vec<Name>,
-        ) -> Result<Vec<Name>>;
-        fn themes(self: &Roots) -> Result<Vec<Name>>;
-        fn lookup(self: &Roots, theme: &str, file: &[u8]) -> Result<Lookup>;
-        fn files(self: &Roots, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
+        fn candidates(self: &Installation, extra: Vec<Name>) -> Result<Vec<Name>>;
+        fn publish(self: &Installation, directories: Vec<Name>) -> Result<()>;
+        fn song_folders(self: &Installation, system: &[Name], user: &[Name]) -> Result<Vec<Name>>;
+        fn themes(self: &Installation) -> Result<Vec<Name>>;
+        fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
+        fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
         fn read_file(file: &[u8]) -> Result<Vec<u8>>;
 
         type Backgrounds;
-        fn backgrounds(roots: &Roots) -> Result<Box<Backgrounds>>;
+        fn backgrounds(self: &Installation) -> Result<Box<Backgrounds>>;
         fn collect_ready(self: &mut Backgrounds) -> &mut [Name];
         fn advance(self: &mut Backgrounds) -> &[u8];
     }
@@ -82,14 +78,14 @@ pub struct Roots {
     directories: Vec<PathBuf>,
 }
 
-pub fn roots(home: &[u8], directories: Vec<Name>) -> io::Result<Box<Roots>> {
-    Ok(Box::new(Roots {
+pub fn roots(home: &[u8], directories: Vec<Name>) -> io::Result<Roots> {
+    Ok(Roots {
         home: path(home)?,
         directories: directories
             .iter()
             .map(|dir| path(&dir.bytes))
             .collect::<io::Result<_>>()?,
-    }))
+    })
 }
 
 impl Roots {
