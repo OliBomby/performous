@@ -6,7 +6,7 @@ mod controls;
 mod frame;
 pub use frame::place_hud;
 mod load;
-pub use controls::{join_attempt, shortcut_edit};
+pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
 mod menu;
 mod mix;
@@ -39,6 +39,9 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
+        include!("performous-core/src/game.rs.h");
+        #[namespace = "desktop"]
+        type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -79,21 +82,30 @@ pub mod ffi {
         include!("stagehost.hh");
         #[namespace = "playback"]
         type Output = crate::playback::Output;
-        type Loader;
-        fn runtime(self: Pin<&mut Loader>) -> &mut Stage;
-        fn chart(self: &Loader) -> &Chart;
-        fn output(self: &Loader) -> &Output;
-        fn progress(self: Pin<&mut Loader>, message: &str, fraction: f32) -> Result<()>;
-        fn option(self: &Loader, key: &str) -> Result<bool>;
-        fn camera(self: Pin<&mut Loader>) -> Result<()>;
-        fn video(self: Pin<&mut Loader>) -> Result<()>;
-        fn graphics(self: Pin<&mut Loader>) -> Result<()>;
-        fn notes(self: Pin<&mut Loader>) -> Result<()>;
-        fn return_to_songs(self: Pin<&mut Loader>) -> Result<()>;
-        fn warning(self: Pin<&mut Loader>, message: &str) -> Result<()>;
-        fn label(self: &Loader, name: &str) -> Result<String>;
-        fn voices(self: Pin<&mut Loader>) -> Result<()>;
-        fn hide_logo(self: Pin<&mut Loader>) -> Result<()>;
+        type StageHost;
+        fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
+        fn chart(self: &StageHost) -> &Chart;
+        fn output(self: &StageHost) -> &Output;
+        fn progress(self: Pin<&mut StageHost>, message: &str, fraction: f32) -> Result<()>;
+        fn option(self: &StageHost, key: &str) -> Result<bool>;
+        fn camera(self: Pin<&mut StageHost>) -> Result<bool>;
+        fn video(self: Pin<&mut StageHost>) -> Result<()>;
+        fn graphics(self: Pin<&mut StageHost>) -> Result<()>;
+        fn notes(self: Pin<&mut StageHost>) -> Result<()>;
+        fn return_to_songs(self: Pin<&mut StageHost>) -> Result<()>;
+        fn warning(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
+        fn label(self: &StageHost, name: &str) -> Result<String>;
+        fn voices(self: Pin<&mut StageHost>) -> Result<()>;
+        fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
+        fn results(self: &StageHost) -> bool;
+        fn playing_instrument(self: &StageHost) -> bool;
+        fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
+        fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
+        fn pause_camera(self: Pin<&mut StageHost>, paused: bool) -> Result<()>;
+        fn leave(self: Pin<&mut StageHost>) -> Result<()>;
+        fn reload_chart(self: Pin<&mut StageHost>) -> Result<()>;
+        fn reenter(self: Pin<&mut StageHost>) -> Result<()>;
+        fn reset_lyrics(self: Pin<&mut StageHost>) -> Result<()>;
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -221,19 +233,6 @@ pub mod ffi {
         None,
         Help,
         TogglePause,
-    }
-    #[derive(Debug, Default, Copy, Clone)]
-    struct StageKey {
-        code: u32,
-        modified: bool,
-        shift: bool,
-        results: bool,
-        playing_instrument: bool,
-        dance: bool,
-    }
-    struct Hotkey {
-        shortcut: Shortcut,
-        edit: Edit,
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {
@@ -377,7 +376,7 @@ pub mod ffi {
         fn device(self: &InstrumentView) -> DevType;
     }
     extern "Rust" {
-        fn enter(loader: Pin<&mut Loader>, text: &LoadText) -> Result<()>;
+        fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
         fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
         type VocalViews;
@@ -441,7 +440,7 @@ pub mod ffi {
         fn begin(self: &mut Band, stage: &Stage, time: f64, paused: bool) -> BandAction;
         fn draw(self: &mut Band, stage: &mut Stage, time: f64) -> Result<()>;
         fn draw_menus(self: &mut Band) -> Result<()>;
-        fn key(self: &mut Stage, input: StageKey) -> Hotkey;
+        fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
         fn join_attempt(claim: &mut Claim) -> Join;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);

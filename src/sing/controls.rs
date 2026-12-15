@@ -31,6 +31,97 @@ pub fn shortcut_edit(key: Shortcut) -> Edit {
     }
 }
 
+#[derive(Debug, Default, Copy, Clone)]
+struct StageKey {
+    code: u32,
+    modified: bool,
+    shift: bool,
+    results: bool,
+    playing_instrument: bool,
+    dance: bool,
+}
+struct Hotkey {
+    shortcut: Shortcut,
+    edit: Edit,
+}
+
+impl StageKey {
+    fn from_event(
+        event: &crate::game::ffi::ScreenInput<'_>,
+        dance: bool,
+        results: bool,
+        playing_instrument: bool,
+    ) -> Self {
+        if !event.pressed {
+            return Self::default();
+        }
+        Self {
+            code: event.code,
+            modified: event.modified,
+            shift: event.shift,
+            dance,
+            results,
+            playing_instrument,
+        }
+    }
+}
+
+/// Keep each borrow local. Reentering after a reload may replace the
+/// current chart, draw a progress screen, or dispatch another input.
+pub fn stage_input(
+    mut host: std::pin::Pin<&mut StageHost>,
+    event: &ScreenInput<'_>,
+) -> Result<(), cxx::Exception> {
+    if !host.as_mut().runtime().ready() {
+        return Ok(());
+    }
+    let input = StageKey::from_event(
+        event,
+        !host.chart().dance.tracks.is_empty(),
+        host.results(),
+        event.pressed && host.playing_instrument(),
+    );
+    let Hotkey { shortcut, edit } = host.as_mut().runtime().key(input);
+    if shortcut == Shortcut::Ignore {
+        return Ok(());
+    }
+    if !edit.name.is_empty() {
+        if shortcut == Shortcut::Webcam && !super::load::open_camera(host.as_mut()) {
+            return Ok(());
+        }
+        if shortcut == Shortcut::Suppress {
+            host.output().toggle_center();
+        }
+        host.as_mut().apply(&edit)?;
+        if shortcut == Shortcut::Vocals {
+            let gain = if host.option(&edit.name)? { 0. } else { 1. };
+            host.output().track_level("Vocals".into(), gain);
+        }
+        host.as_mut().flash(&edit.name)?;
+        if shortcut == Shortcut::Webcam {
+            let paused = !host.option(&edit.name)?;
+            host.as_mut().pause_camera(paused)?;
+        }
+    } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {
+        let position = host.output().position();
+        host.as_mut().leave()?;
+        host.as_mut().reload_chart()?;
+        host.as_mut().reenter()?;
+        if host.as_mut().runtime().ready() && shortcut == Shortcut::Reload {
+            host.output().pause(true);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            host.output().seek_all(position, false);
+        }
+    } else if host.output().playback_shortcut(
+        host.chart(),
+        shortcut,
+        crate::playback::MIX_RATE.into(),
+    ) {
+        host.as_mut().reset_lyrics()?;
+    }
+    Ok(())
+}
+
 impl Stage {
     // The device registration attempt can change the instrument count.
     // Read it after processing the batch, using the original audio position.
@@ -75,7 +166,7 @@ impl Stage {
         }
     }
 
-    pub fn key(&mut self, input: StageKey) -> Hotkey {
+    fn key(&mut self, input: StageKey) -> Hotkey {
         // Even a mouse event cancels automatic duet selection.
         self.interact();
         let shortcut =
@@ -327,6 +418,33 @@ mod stage_tests {
             stage.after_join(&press, playback, true, true),
             Command::Select
         );
+    }
+
+    #[test]
+    fn released_reload_keys_only_cancel_the_default_start() {
+        let mut event = crate::game::ffi::ScreenInput {
+            action: crate::game::ffi::Key::Forward,
+            pressed: false,
+            typed: false,
+            code: 21,
+            modified: true,
+            alt: false,
+            shift: true,
+            backspace: false,
+            text: &[],
+        };
+        let mut stage = Stage::default();
+        stage.set_menu(false);
+        let mut next = |event: &crate::game::ffi::ScreenInput<'_>| {
+            stage
+                .key(StageKey::from_event(event, false, false, false))
+                .shortcut
+        };
+        assert_eq!(next(&event), Shortcut::Ignore);
+        event.pressed = true;
+        assert_eq!(next(&event), Shortcut::Reload);
+        event.shift = false;
+        assert_eq!(next(&event), Shortcut::Restart);
     }
 
     #[test]

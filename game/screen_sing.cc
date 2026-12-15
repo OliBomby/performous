@@ -21,42 +21,53 @@
 #include <iostream>
 #include <stdexcept>
 #include <cmath>
-#include <thread>
 #include <utility>
-
-namespace {
-	/// Add a flash message about the state of a config item
-	void dispInFlash(Game &game, ConfigItem& ci) {
-		game.flashMessage(ci.getShortDesc() + ": " + ci.getValue());
-	}
-}
 
 ScreenSing::ScreenSing(Game& game, Audio& audio, Database& database, Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
+struct ScreenSing::Host final: sing::StageHost {
+	ScreenSing& screen;
+	Game& game;
+	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
+	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
+	library::Chart const& chart() const noexcept override { return screen.m_song->chart; }
+	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
+	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
+	bool option(rust::Str key) const override { return config[std::string(key)].b(); }
+	bool camera() override {
+		if (!Webcam::enabled()) return false;
+		if (!screen.m_cam) screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
+		return true;
+	}
+	void video() override { screen.m_video = std::make_unique<Video>(chart()); }
+	void graphics() override { screen.reloadGL(); }
+	void notes() override { screen.m_song->loadNotes(false); }
+	void return_to_songs() override { game.activateScreen("Songs"); }
+	void warning(rust::Str message) override { game.dialog(std::string(message)); }
+	rust::String label(rust::Str name) const override { return _(std::string(name)); }
+	void voices() override { screen.prepareVoicesMenu(); }
+	void hide_logo() override { game.showLogo(false); }
+	bool results() const noexcept override { return bool(screen.m_score_window); }
+	bool playing_instrument() const noexcept override { return screen.m_instruments->playing(); }
+	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
+	void flash(rust::Str key) override {
+		auto& option = config[std::string(key)];
+		game.flashMessage(option.getShortDesc() + ": " + option.getValue());
+	}
+	void pause_camera(bool paused) override { screen.m_cam->pause(paused); }
+	void leave() override { screen.exit(); }
+	void reload_chart() override {
+		screen.m_song->reload();
+		screen.m_database.setBroken(screen.m_song, chart().broken);
+	}
+	void reenter() override { screen.enter(); }
+	void reset_lyrics() override { screen.m_singers->reset(); }
+};
+
 void ScreenSing::enter() {
-	struct Loader final: sing::Loader {
-		ScreenSing& screen;
-		Game& game;
-		explicit Loader(ScreenSing& target): screen(target), game(target.getGame()) {}
-		sing::Stage& runtime() noexcept override { return *screen.m_stage; }
-		library::Chart const& chart() const noexcept override { return screen.m_song->chart; }
-		playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
-		void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
-		bool option(rust::Str key) const override { return config[std::string(key)].b(); }
-		void camera() override {
-			if (Webcam::enabled()) screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
-		}
-		void video() override { screen.m_video = std::make_unique<Video>(chart()); }
-		void graphics() override { screen.reloadGL(); }
-		void notes() override { screen.m_song->loadNotes(false); }
-		void return_to_songs() override { game.activateScreen("Songs"); }
-		void warning(rust::Str message) override { game.dialog(std::string(message)); }
-		rust::String label(rust::Str name) const override { return _(std::string(name)); }
-		void voices() override { screen.prepareVoicesMenu(); }
-		void hide_logo() override { game.showLogo(false); }
-	} host(*this);
+	Host host(*this);
 	try {
 		sing::enter(host, {_("Initializing webcam..."), _("Loading video..."), _("Loading song..."),
 			_("Loading menu..."), _("Loading complete"), _("Song contains broken tracks!"), _("Instrumental")});
@@ -240,55 +251,9 @@ void ScreenSing::manageEvent(input::Action const& event) {
 }
 
 void ScreenSing::screenInput(desktop::ScreenInput const& event) {
-	if (!m_stage->ready()) return;
-	sing::StageKey input{};
-	if (event.pressed) {
-		input.code = event.code;
-		input.modified = event.modified;
-		input.shift = event.shift;
-		input.results = bool(m_score_window);
-		input.dance = m_song->hasDance();
-		input.playing_instrument = m_instruments->playing();
-	}
-	using Key = sing::Shortcut;
-	auto hotkey = m_stage->key(input);
-	auto cmd = hotkey.shortcut;
-	if (cmd == Key::Ignore) return;
-	auto& game = getGame();
-	auto const& edit = hotkey.edit;
-	if (!edit.name.empty()) {
-		if (cmd == Key::Webcam) {
-			if (!Webcam::enabled()) return;
-			if (!m_cam) {
-				try { m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui()); }
-				catch (std::exception const& e) {
-					SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
-					return;
-				}
-			}
-		}
-		if (cmd == Key::Suppress) m_audio.output().toggle_center();
-		auto& option = config[std::string(edit.name)];
-		option.apply(edit);
-		if (cmd == Key::Vocals) m_audio.output().track_level("Vocals", option.b() ? 0.0 : 1.0);
-		dispInFlash(game, option);
-		if (cmd == Key::Webcam) m_cam->pause(!option.b());
-		return;
-	}
-	if (cmd == Key::Reload || cmd == Key::Restart) {
-		double time = m_audio.getPosition();
-		exit();
-		m_song->reload();
-		m_database.setBroken(m_song, m_song->chart.broken);
-		enter();
-		if (m_stage->ready() && cmd == Key::Reload) {
-			m_audio.pause();
-			std::this_thread::sleep_for(500ms);
-			m_audio.seekPos(time);
-		}
-	} else if (m_audio.output().playback_shortcut(m_song->chart, cmd, Audio::getSR())) {
-		m_singers->reset();
-	}
+	Host host(*this);
+	try { sing::stage_input(host, event); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 namespace {

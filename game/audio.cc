@@ -160,7 +160,6 @@ double Audio::getPosition() const { return output().position(); }
 double Audio::getLength() const { return output().duration(); }
 bool Audio::isPlaying() const { return output().playing(); }
 void Audio::seek(double offset) { output().seek_all(offset, true); }
-void Audio::seekPos(double pos) { output().seek_all(pos, false); }
 void Audio::pause(bool state) { output().pause(state); }
 bool Audio::isPaused() const { return output().paused(); }
 

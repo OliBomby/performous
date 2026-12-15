@@ -166,7 +166,7 @@ TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 }
 
 namespace {
-	struct TestSongLoader final : sing::Loader {
+	struct TestSongHost final : sing::StageHost {
 		rust::Box<sing::Stage> stage = sing::stage();
 		rust::Box<playback::Output> sound = playback::output();
 		library::Chart song = library::empty_chart(0);
@@ -185,7 +185,7 @@ namespace {
 			if (key == "graphic/video") return videoEnabled;
 			return key == "graphic/webcam";
 		}
-		void camera() override {
+		bool camera() override {
 			events.emplace_back("camera");
 			throw std::runtime_error("camera unavailable");
 		}
@@ -213,11 +213,20 @@ namespace {
 			events.emplace_back("voices");
 		}
 		void hide_logo() override { events.emplace_back("hide"); }
+		bool results() const noexcept override { return false; }
+		bool playing_instrument() const noexcept override { return false; }
+		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
+		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
+		void pause_camera(bool) override { events.emplace_back("pause camera"); }
+		void leave() override { events.emplace_back("leave"); stage->reset(); }
+		void reload_chart() override { events.emplace_back("reload"); }
+		void reenter() override { events.emplace_back("reenter"); }
+		void reset_lyrics() override { events.emplace_back("lyrics"); }
 	};
 }
 
 TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
-	TestSongLoader host;
+	TestSongHost host;
 	host.song.video.bytes.push_back('v');
 	sing::LoadText labels{"C", "V", "N", "M", "F", "broken", "Instrumental"};
 	sing::enter(host, labels);
@@ -230,4 +239,30 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 	sing::enter(host, labels);
 	EXPECT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "hide", "F100"}));
+}
+
+TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
+	TestSongHost host;
+	desktop::ScreenInput event{};
+	event.pressed = event.modified = true;
+	event.code = 14;
+	sing::stage_input(host, event);
+	EXPECT_TRUE(host.events.empty());
+
+	host.broken = false;
+	sing::enter(host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
+	host.stage->set_menu(false);
+	host.events.clear();
+	sing::stage_input(host, event);
+	event.code = 4;
+	sing::stage_input(host, event);  // Camera fails. Do not edit the preference.
+	event.code = 74;
+	sing::stage_input(host, event);  // Dance charts ignore Home.
+	host.song.dance.tracks.clear();
+	sing::stage_input(host, event);
+	event.code = 21;
+	sing::stage_input(host, event);
+	sing::stage_input(host, event);  // The fake reentry leaves the stage unready.
+	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
+		"camera", "lyrics", "leave", "reload", "reenter"}));
 }

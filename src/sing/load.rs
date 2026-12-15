@@ -2,7 +2,7 @@
 //! a progress update. Only the final progress update admits play input.
 use super::{
     Stage,
-    ffi::{Chart, LoadText, Loader},
+    ffi::{Chart, LoadText, StageHost},
     setup_delay,
 };
 
@@ -76,10 +76,21 @@ impl Stage {
     }
 }
 
+pub(super) fn open_camera(host: Pin<&mut StageHost>) -> bool {
+    host.camera().unwrap_or_else(|error| {
+        record(
+            System::WEBCAM,
+            Level::Error,
+            format!("Exception={error}").as_bytes(),
+        );
+        false
+    })
+}
+
 /// Progress callbacks may draw and dispatch input. Never hold the live
 /// stage or chart across one, or across the replacement of the note data.
 pub fn enter(
-    mut host: Pin<&mut Loader>,
+    mut host: Pin<&mut StageHost>,
     text: &LoadText,
 ) -> Result<(), Box<dyn std::error::Error>> {
     host.as_mut().runtime().start();
@@ -89,14 +100,8 @@ pub fn enter(
         match load.step {
             Loading::Camera => {
                 host.as_mut().progress(&text.camera, load.progress)?;
-                if host.option("graphic/webcam")?
-                    && let Err(error) = host.as_mut().camera()
-                {
-                    record(
-                        System::WEBCAM,
-                        Level::Error,
-                        format!("Exception={error}").as_bytes(),
-                    );
+                if host.option("graphic/webcam")? {
+                    open_camera(host.as_mut());
                 }
             }
             Loading::Video => {

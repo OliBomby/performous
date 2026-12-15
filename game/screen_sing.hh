@@ -42,6 +42,7 @@ class ScreenSing: public Screen {
 	}
 
   private:
+	struct Host;
 	/**Activates Songs Screen or Players Screen.
 	  This depends on
 	  - the configuration (is Hiscore enabled)
