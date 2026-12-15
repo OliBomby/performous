@@ -69,13 +69,13 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +		++m_autoPos;
 +	}
 +	double const autoTime = time;
- 	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_player);
+ 	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_ui.player);
  	if (frame.stopped) onStop();
  	time = frame.time;
 @@ -78,6 +92,21 @@
  
  	handleCountdown(time, m_session->notes_begin());
- 	if (int streak = m_session->end_frame(difficulty_changed, m_player)) onBigStreak(streak);
+ 	if (int streak = m_session->end_frame(difficulty_changed, m_ui.player)) onBigStreak(streak);
 +	if (m_autoEnd > 0.0 && autoTime > m_autoEnd) {
 +		m_autoEnd = -1.0;
 +		saveReport();
@@ -88,7 +88,7 @@ diff --git a/game/dancegraph.cc b/game/dancegraph.cc
 +	if (!selectLevel(p["level"].get<int>())) { SpdLogger::error(LogSystem::INSTRUMENTS, "AUTOPLAY: no such difficulty"); std::_Exit(4); }
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
-+	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
++	m_ui.player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
 +	m_menu.nav.open = false;
  }
@@ -143,12 +143,12 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +		++m_autoPos;
 +	}
  	BandSignals signals(m_audio);
- 	auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, *m_overlay, signals);
+ 	auto batch = m_session->events(m_dev, m_ui.player, m_menu, *m_tracks, *m_overlay, signals);
  	if (batch.end == instrument::BatchEnd::Adjust) {
 @@ -117,6 +129,22 @@
  		m_menu.nav.open = true;
  	}
- 	m_session->finish(m_player, *m_overlay, signals);
+ 	m_session->finish(m_ui.player, *m_overlay, signals);
 +	if (m_autoEnd > 0.0 && time > m_autoEnd) {
 +		m_autoEnd = -1.0;
 +		saveReport();
@@ -162,7 +162,7 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +	m_menu.lefty = p.value("lefty", false);
 +	for (auto const& e: p["events"]) m_autoEvents.emplace_back(e[0].get<double>(), e[1].get<unsigned>(), e[2].get<double>());
 +	m_autoEnd = end;
-+	m_player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
++	m_ui.player.join_time = -1.0;  // Joined from the start (the audio position is not known yet)
 +	setupJoinMenu();
 +	m_menu.nav.open = false;
  }

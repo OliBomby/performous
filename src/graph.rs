@@ -2,9 +2,8 @@
 //! while using double precision song time, just as in the original renderer.
 mod layers;
 mod meter;
-pub(crate) use meter::score_progress;
-pub(crate) use meter::song_progress;
-pub(crate) use skins::{instrument_menu_theme, load_label, result_text, sing_theme};
+pub(crate) use meter::{score_progress, song_progress};
+pub(crate) use skins::{instrument_menu_theme, load_label, popup_text, result_text, sing_theme};
 mod skins;
 use skins::*;
 mod glyphs;
@@ -443,7 +442,6 @@ pub mod ffi {
 
         type Text;
         fn counters(painter: &Painter) -> Result<Counters>;
-        fn popup_text(painter: &Painter) -> Result<Box<Text>>;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
@@ -464,7 +462,6 @@ pub mod ffi {
         fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
         fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
-        fn instrument_menu_theme(painter: &Painter) -> Result<InstrumentMenuTheme>;
         fn playlist_screen_theme(painter: &Painter) -> Result<PlaylistScreenTheme>;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;

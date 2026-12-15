@@ -28,7 +28,6 @@ class DanceGraph: public InstrumentGraph {
 
 	// Drawing
 	struct Painter;
-	void drawInfo(float width);
 	void drawArrow(dance::Sprite const& sprite, Texture& texture);
 
 	dance::Layout m_layout{};

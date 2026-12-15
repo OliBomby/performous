@@ -107,14 +107,14 @@ void GuitarGraph::engine() {
 	double const notesBegin = m_session->start_frame(time, readSettings());
 	handleCountdown(time, notesBegin);
 	BandSignals signals(m_audio);
-	auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, *m_overlay, signals);
+	auto batch = m_session->events(m_dev, m_ui.player, m_menu, *m_tracks, *m_overlay, signals);
 	if (batch.end == instrument::BatchEnd::Adjust) {
 		batch.deliver(*this);
 	} else if (batch.end == instrument::BatchEnd::Reopen) {
 		setupJoinMenu();
 		m_menu.nav.open = true;
 	}
-	m_session->finish(m_player, *m_overlay, signals);
+	m_session->finish(m_ui.player, *m_overlay, signals);
 }
 
 void GuitarGraph::saveReport() {
@@ -220,33 +220,5 @@ void GuitarGraph::draw(double time) {
 		m_neckglow.draw(window);
 	}
 
-	drawInfo(time); // Go draw some texts and other interface stuff
-	// Drawing changes game state (passed chords, notes under drum fills) and reads animated values
-	m_session->record_draw(time);
-}
-
-/// Draw popups and other info texts
-void GuitarGraph::drawInfo(double time) {
-	auto& window = m_game.getWindow();
-	if (!menuOpen()) {
-		Transform trans(window, display::translation(0.0f, 0.0f, -0.5f));
-		auto counters = m_session->counters(m_overlay->neck_width());
-		auto draw = [&](notegraph::Text& target, instrument::Counter const& row) {
-			ColorTrans c(window, toColor(row.color));
-			target.prepare(TextRenderer{}, {row.text.data(), row.text.size()});
-			target.area().middle(row.x).fixed_height(row.height).screen_bottom(row.bottom);
-			target.draw_simple(window);
-		};
-		draw(*m_counters->score, counters.at(0));
-		draw(*m_counters->streak, counters.at(1));
-	}
-	{
-		auto hint = m_session->hint(time);
-		ColorTrans c(window, Color::alpha(hint.alpha));
-		if (!hint.label.empty()) {
-			m_text.dimensions.screen_bottom(-0.02f).middle(hint.x);
-			m_text.draw(TextRenderer{}, window, _(std::string(hint.label)));
-		}
-	}
-	drawPopups();
+	m_ui.art->band_info(TextRenderer{}, window, *m_session, *m_overlay, *m_counters, {time, menuOpen()});
 }

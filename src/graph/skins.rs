@@ -66,7 +66,7 @@ pub(super) fn counters(painter: &Painter) -> Result<Counters, cxx::Exception> {
     })
 }
 
-pub(super) fn popup_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+pub(crate) fn popup_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
     let factor = painter.text_lod()?;
     Ok(super::text(painter.style("sing_popup_text.svg")?, factor))
 }

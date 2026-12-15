@@ -59,19 +59,19 @@ void DanceGraph::engine() {
 	double time = m_audio.output().position();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_player);
+	auto frame = m_session->start_frame(time, config["game/instrument_miss_penalty"].b(), m_ui.player);
 	if (frame.stopped) onStop();
 	time = frame.time;
 	bool difficulty_changed = false;
 	for (;;) {
-		auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks);
+		auto batch = m_session->events(m_dev, m_ui.player, m_menu, *m_tracks);
 		if (batch.end != instrument::BatchEnd::Adjust) break;
 		batch.deliver(*this);
 		difficulty_changed = true;
 	}
 
 	handleCountdown(time, m_session->notes_begin());
-	if (int streak = m_session->end_frame(difficulty_changed, m_player)) onBigStreak(streak);
+	if (int streak = m_session->end_frame(difficulty_changed, m_ui.player)) onBigStreak(streak);
 }
 
 void DanceGraph::onStop() {
@@ -112,14 +112,7 @@ struct DanceGraph::Painter final: dance::TrackPainter {
 		if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
 	}
 	void rank(dance::Feedback const& feedback, float x, float y, bool translate) override {
-		Transform trans(window, display::translation(0.0f, 0.0f, feedback.depth));
-		ColorTrans color(window, Color::alpha(feedback.alpha));
-		auto text = std::string(feedback.label);
-		if (translate) text = _(text);
-		auto& popup = **graph.m_popupText;
-		popup.prepare_string(TextRenderer{}, _(text));
-		popup.area().centered(x, y).stretch(feedback.width, feedback.height);
-		popup.draw_simple(window);
+		feedback.draw(TextRenderer{}, window, *graph.m_ui.art, x, y, translate);
 	}
 };
 
@@ -133,17 +126,5 @@ void DanceGraph::draw(double time) {
 		Painter painter(*this, window);
 		m_session->paint_track(painter);
 	}
-	drawInfo(area.width);
-}
-
-/// Draw popups and other info texts
-void DanceGraph::drawInfo(float width) {
-	if (!menuOpen()) {
-		auto& window = m_game.getWindow();
-		for (auto const& row: m_session->counters(width)) {
-			m_text.dimensions.screen_bottom(row.bottom).middle(row.x);
-			m_text.draw_bytes(TextRenderer{}, window, {row.text.data(), row.text.size()});
-		}
-	}
-	drawPopups();
+	m_session->draw_info(TextRenderer{}, window, *m_ui.art, *m_overlay, area.width, menuOpen());
 }

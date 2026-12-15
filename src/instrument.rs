@@ -1,4 +1,6 @@
 //! Shared participation, countdown and menu presentation for dance and band players.
+mod art;
+pub use art::{Artwork, controls};
 mod band;
 pub use band::{BandSession, band_session};
 mod controls;
@@ -21,6 +23,15 @@ pub mod ffi {
         type Caption = crate::menu::ffi::Caption;
         #[namespace = "menus"]
         type State = crate::menu::ffi::State;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = "notegraph"]
+        type Counters = crate::graph::ffi::Counters;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type DanceTracks = crate::charts::ffi::DanceTracks;
@@ -44,6 +55,14 @@ pub mod ffi {
         type SourceType = crate::input::ffi::SourceType;
         #[namespace = "input"]
         type Claim = crate::input::ffi::Claim;
+    }
+    struct Controls {
+        player: Participation,
+        art: Box<Artwork>,
+    }
+    struct BandInfo {
+        time: f64,
+        menu: bool,
     }
     #[derive(Debug)]
     struct Participation {
@@ -251,8 +270,6 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
-        type Layout = crate::textures::ffi::Layout;
-        #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
         include!("instruments.hh");
         // SAFETY: vertex and row slices live only for a single call.
@@ -309,28 +326,21 @@ pub mod ffi {
         fn rejoin(self: Pin<&mut MenuActions>) -> Result<()>;
         #[cxx_name = "updateJoinMenu"]
         fn update_join_menu(self: Pin<&mut MenuActions>) -> Result<()>;
-        type PopupPainter;
-        fn show_popup(
-            self: Pin<&mut PopupPainter>,
-            frame: &Popup,
-            color: Tint,
-            message: &[u8],
-            info: &[u8],
-        ) -> Result<()>;
-        type MenuPainter;
-        fn key_hint(self: Pin<&mut MenuPainter>, text: &[u8], area: &Layout) -> Result<()>;
-        fn arrow(self: Pin<&mut MenuPainter>, index: usize, area: &Layout) -> Result<()>;
-        fn label(
-            self: Pin<&mut MenuPainter>,
-            text: &[u8],
-            area: &Layout,
-            alpha: f32,
-            selected: bool,
-        ) -> Result<f32>;
-        fn comment(self: Pin<&mut MenuPainter>, text: &[u8]) -> Result<()>;
     }
 
     extern "Rust" {
+        #[derive(ExternType)]
+        type Artwork;
+        fn controls(painter: &Painter, output: &Output) -> Result<Controls>;
+        fn band_info(
+            self: &mut Artwork,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            session: &mut BandSession,
+            overlay: &mut Overlay,
+            counters: &mut Counters,
+            frame: BandInfo,
+        ) -> Result<()>;
         fn deliver(self: &EventBatch, target: Pin<&mut MenuActions>) -> Result<()>;
         fn unjoin(self: &mut Participation, menu: &mut Panel);
         type BandSession;
@@ -363,9 +373,6 @@ pub mod ffi {
             beats: &[f64],
             painter: Pin<&mut NeckPainter>,
         ) -> Result<()>;
-        fn record_draw(self: &mut BandSession, time: f64);
-        fn hint(self: &BandSession, time: f64) -> Hint<'static>;
-        fn counters(self: &mut BandSession, width: f32) -> &[Counter];
         fn panel() -> Panel;
         fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
         fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
@@ -406,15 +413,15 @@ pub mod ffi {
         fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
         fn stopped(self: &mut Overlay, message: String);
         fn streak(self: &mut Overlay, count: u32, label: &str);
-        fn paint_popups(self: &mut Overlay, painter: Pin<&mut PopupPainter>) -> Result<()>;
-        fn arrange(
+        fn draw(
             self: &mut Panel,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            art: &mut Artwork,
+            overlay: &Overlay,
             device: DevType,
             keyboard: bool,
-            available: f64,
-            text_height: f32,
-        ) -> Menu;
-        fn paint(self: &mut Panel, menu: &Menu, painter: Pin<&mut MenuPainter>) -> Result<()>;
+        ) -> Result<()>;
     }
 }
 

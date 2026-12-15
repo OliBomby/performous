@@ -1,6 +1,9 @@
 //! One live dancer. Reports use unadjusted song time, while input, stepping
 //! and the countdown share the chart time resolved at the start of the frame.
-use super::ffi::{ArrowSkin, DanceTracks, Frame, Layout, Scene, Step, TrackPainter, Viewport};
+use super::ffi::{
+    ArrowSkin, DanceTracks, Feedback, Frame, Layout, Painter, Scene, Step, TrackPainter, Viewport,
+    Window,
+};
 use super::{Dance, View, new_view, player};
 use crate::input::ffi::Claim;
 use crate::instrument::{
@@ -8,6 +11,11 @@ use crate::instrument::{
     ffi::{BatchEnd, Counter, Dispatch, EventBatch, Panel, Participation},
 };
 use crate::recording::{Recorder, recorder};
+use crate::{
+    display::{self, ffi::Layer},
+    instrument::Artwork,
+};
+use std::pin::Pin;
 
 pub struct Session {
     game: Box<Dance>,
@@ -246,4 +254,58 @@ fn closing_the_dance_menu_yields_to_selection_before_the_next_release() {
     let effect = pad.events(&mut device, &mut player, &mut menu, &tracks);
     assert_eq!(effect.end, BatchEnd::Drained);
     assert!(!pad.game().pressed(0));
+}
+
+impl Session {
+    pub fn draw_info(
+        &mut self,
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        art: &mut Artwork,
+        overlay: &mut crate::instrument::Overlay,
+        width: f32,
+        menu: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if !menu {
+            for row in self.counters(width) {
+                art.detail
+                    .dimensions
+                    .screen_bottom(row.bottom)
+                    .middle(row.x);
+                art.detail.draw_bytes(painter, window.as_mut(), &row.text)?;
+            }
+        }
+        overlay.paint_popups(painter, window, art)
+    }
+}
+
+impl Feedback {
+    pub fn draw(
+        &self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        art: &mut Artwork,
+        x: f32,
+        y: f32,
+        translate: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let depth = display::translation(0., 0., self.depth);
+        painter.transformed(window, Layer::Model, &depth, |window| {
+            painter.alpha(window, self.alpha, |window| {
+                // A step rating passes through translation twice. A numeric
+                // streak goes through the final caption lookup only.
+                let caption = translate
+                    .then(|| painter.translate(self.label))
+                    .transpose()?;
+                let text = painter.translate(caption.as_deref().unwrap_or(self.label))?;
+                art.popup.prepare(painter, text.as_bytes())?;
+                art.popup
+                    .area()
+                    .centered(x, y)
+                    .stretch(self.width, self.height);
+                art.popup.draw_simple(window)?;
+                Ok(())
+            })
+        })
+    }
 }

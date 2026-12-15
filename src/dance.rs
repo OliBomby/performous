@@ -85,7 +85,12 @@ pub mod ffi {
         #[namespace = "instrument"]
         type Panel = crate::instrument::ffi::Panel;
         #[namespace = "instrument"]
-        type Counter = crate::instrument::ffi::Counter;
+        type Artwork = crate::instrument::Artwork;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         #[namespace = "instrument"]
         type Overlay = crate::instrument::Overlay;
         #[namespace = "display"]
@@ -191,7 +196,24 @@ pub mod ffi {
         fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
         fn rejoin(self: &mut Session);
         fn displayed_score(self: &Session) -> u32;
-        fn counters(self: &mut Session, width: f32) -> &[Counter];
+        fn draw_info(
+            self: &mut Session,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            art: &mut Artwork,
+            overlay: &mut Overlay,
+            width: f32,
+            menu: bool,
+        ) -> Result<()>;
+        fn draw(
+            self: &Feedback,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            art: &mut Artwork,
+            x: f32,
+            y: f32,
+            translate: bool,
+        ) -> Result<()>;
         fn prepare_track(
             self: &mut Session,
             song_time: f64,

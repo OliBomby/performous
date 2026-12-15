@@ -45,7 +45,7 @@ public:
 	void changeDifficulty(int dir = 1);
 
 	// General shared functions
-	bool dead() const override { return m_player.dead(); }
+	bool dead() const override { return m_ui.player.dead(); }
 	void setupPauseMenu();
 	virtual bool canSaveReport() const { return false; } ///< Can this player's game be saved for a bug report?
 	void saveReport() override {}
@@ -54,8 +54,8 @@ public:
 	void closeMenu() override { m_menu.nav.open = false; }
 
 	// General getters
-	bool joining(double time) const override { return m_player.joining(time); }
-	bool ready() const { return m_player.ready; };
+	bool joining(double time) const override { return m_ui.player.joining(time); }
+	bool ready() const { return m_ui.player.ready; };
 	bool menuOpen() const override { return m_menu.nav.open; }
 	void position(float cx, float width) override { m_overlay->position(cx, width); }
 	virtual double correctness() const override { return 1.0; }
@@ -88,7 +88,6 @@ public:
 	void rejoin() override;
 
 	// Shared functions for derived classes
-	void drawPopups();
 	void onBigStreak(int streak);
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.
@@ -97,12 +96,5 @@ public:
 
 	// Media
 	Texture m_button;
-	// Same order as the four arrow values of instrument::MarkKind.
-	std::array<Texture, 4> m_arrows;
-	notegraph::Label m_text;
-	std::optional<rust::Box<notegraph::Text>> m_popupText;
-	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
-
-	// Misc counters etc.
-	instrument::Participation m_player;
+	instrument::Controls m_ui;
 };

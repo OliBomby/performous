@@ -1,7 +1,12 @@
 //! Instrument join and pause menus. Navigation and a fret change can both
 //! occur on one input, with the navigation taking effect first.
-use super::{Tracks, ffi::*};
+use super::{Artwork, Overlay, Tracks, art::DrawResult, ffi::*};
+use crate::{
+    display::{self, ffi::Layer},
+    textures::ffi::Layout,
+};
 use crate::{input::ffi::DevType, menu, settings::step_option, textures::layout};
+use std::pin::Pin;
 
 pub fn panel() -> Panel {
     Panel {
@@ -89,15 +94,47 @@ impl Panel {
         geometry
     }
 
-    pub fn paint(
+    pub fn draw(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        art: &mut Artwork,
+        overlay: &Overlay,
+        device: DevType,
+        keyboard: bool,
+    ) -> DrawResult {
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        // Each read advances the width animation. Preserve both samples.
+        overlay.width();
+        let menu = self.arrange(
+            device,
+            keyboard,
+            overlay.width(),
+            art.theme.option_selected.size.height,
+        );
+        let transform = display::scale(menu.scale, menu.scale, menu.scale);
+        painter.transformed(window, Layer::Model, &transform, |mut window| {
+            let mut background = layout(0.);
+            background.centered(0., 0.).stretch(self.width, menu.height);
+            painter.image_at(window.as_mut(), &art.theme.bg, &background)?;
+            self.paint(&menu, painter, window, art)
+        })
+    }
+
+    fn paint(
         &mut self,
         menu: &Menu,
-        mut painter: std::pin::Pin<&mut MenuPainter>,
-    ) -> Result<(), cxx::Exception> {
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        art: &mut Artwork,
+    ) -> DrawResult {
         let Some(current) = self.rows.get(self.nav.selected as usize) else {
             return Ok(());
         };
-        let mut widest = 0.0;
+        let theme = &mut art.theme;
+        let mut widest = 0_f32;
         for row in &self.rows {
             if row.selected {
                 // Hints use the normal option cache and full opacity, even
@@ -105,26 +142,44 @@ impl Panel {
                 for mark in &self.marks {
                     let area = mark.area();
                     if mark.key == 0 {
-                        painter.as_mut().arrow(mark.kind.repr as usize, &area)?;
+                        let arrow = art
+                            .arrows
+                            .get(mark.kind.repr as usize)
+                            .ok_or("Unknown menu arrow")?;
+                        painter.image_at(window.as_mut(), arrow, &area)?;
                     } else {
-                        painter.as_mut().key_hint(&[mark.key], &area)?;
+                        theme.options.draw_option(
+                            painter,
+                            window.as_mut(),
+                            &[mark.key],
+                            &area,
+                            painter.screen_height(),
+                        )?;
                     }
                 }
             }
             let mut area = layout(0.);
             area.centered(menu.text, row.y);
-            let width = painter.as_mut().label(
-                row.caption.name.as_bytes(),
-                &area,
-                row.alpha,
-                row.selected,
-            )?;
-            if width > widest {
-                widest = width;
-            }
+            let text = row.caption.name.as_bytes();
+            let width = painter.alpha(window.as_mut(), row.alpha, |window| {
+                if row.selected {
+                    let label = &mut theme.option_selected;
+                    label.dimensions = area;
+                    label.draw_bytes(painter, window, text)?;
+                    Ok(label.size.width)
+                } else {
+                    theme
+                        .options
+                        .draw_option(painter, window, text, &area, painter.screen_height())
+                }
+            })?;
+            widest = widest.max(width);
         }
         if !current.caption.comment.is_empty() {
-            painter.comment(current.caption.comment.as_bytes())?;
+            theme.comment.dimensions.middle(0.).screen_bottom(-0.12);
+            theme
+                .comment
+                .draw_bytes(painter, window, current.caption.comment.as_bytes())?;
         }
         self.measure(menu, widest);
         Ok(())

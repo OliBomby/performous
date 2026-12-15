@@ -6,6 +6,7 @@
 namespace input { enum class DevType: std::uint32_t; }
 
 class Window;
+namespace playback { struct Output; }
 namespace sing {
 	// Owned by the band's Rust vector. All callbacks stay on the drawing thread.
 	struct InstrumentView {
@@ -71,22 +72,6 @@ namespace instrument {
 		virtual void sample(rust::Str name) const = 0;
 		virtual rust::String message(rust::Str key) const = 0;
 		virtual void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const = 0;
-	};
-
-	struct Popup;
-	struct PopupPainter {
-		using Text = rust::Slice<std::uint8_t const>;
-		virtual ~PopupPainter() = default;
-		virtual void show_popup(Popup const&, Tint, Text message, Text info) = 0;
-	};
-
-	struct MenuPainter {
-		using Text = rust::Slice<std::uint8_t const>;
-		virtual ~MenuPainter() = default;
-		virtual void key_hint(Text, textures::Layout const&) = 0;
-		virtual void arrow(std::size_t, textures::Layout const&) = 0;
-		virtual float label(Text, textures::Layout const&, float alpha, bool selected) = 0;
-		virtual void comment(Text) = 0;
 	};
 }
 

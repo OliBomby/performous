@@ -52,7 +52,6 @@ class GuitarGraph: public InstrumentGraph {
 
 	// Graphics functions
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates
-	void drawInfo(double time);
 	// Gameplay rules and scoring
 	rust::Box<instrument::BandSession> m_session;
 };

@@ -1,10 +1,17 @@
 //! Keep each animation on the desktop clock. Read the next clock only
 //! after the host has drawn the preceding popup, including its text upload.
 use super::{
-    ffi::{Participation, Popup, PopupPainter, Tint},
+    Artwork,
+    art::DrawResult,
+    ffi::{Painter, Participation, Popup, Window},
     popup,
 };
-use crate::animation::Animation;
+use crate::{
+    animation::Animation,
+    display::{self, ffi::Layer},
+    vocals::ffi::StarColor,
+};
+use std::pin::Pin;
 
 struct Notice {
     message: String,
@@ -88,22 +95,35 @@ impl Overlay {
     }
 
     /// Advance each clock only after finishing the previous text upload.
-    pub fn paint_popups(
+    pub(crate) fn paint_popups(
         &mut self,
-        mut painter: std::pin::Pin<&mut PopupPainter>,
-    ) -> Result<(), cxx::Exception> {
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+        art: &mut Artwork,
+    ) -> DrawResult {
         let mut index = 0;
         while let Some(row) = self.next_popup(index).first() {
             let [r, g, b] = row.color;
-            let color = Tint {
-                channels: [r, g, b, row.frame.alpha],
+            let color = StarColor {
+                r,
+                g,
+                b,
+                a: row.frame.alpha,
             };
-            painter.as_mut().show_popup(
-                &row.frame,
-                color,
-                row.message.as_bytes(),
-                row.info.as_bytes(),
-            )?;
+            painter.tinted(window.as_mut(), color, |mut window| -> DrawResult {
+                art.popup.prepare(painter, row.message.as_bytes())?;
+                let depth = display::translation(0., 0., row.frame.depth);
+                painter.transformed(window.as_mut(), Layer::Model, &depth, |window| {
+                    art.popup.area().centered(0., row.frame.y).stretch(0.2, 0.2);
+                    art.popup.draw_simple(window)
+                })?;
+                if !row.info.is_empty() {
+                    art.detail.dimensions.screen_bottom(-0.02).middle(-0.12);
+                    art.detail
+                        .draw_bytes(painter, window, row.info.as_bytes())?;
+                }
+                Ok(())
+            })?;
             index += 1;
         }
         Ok(())
