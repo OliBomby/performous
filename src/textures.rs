@@ -75,6 +75,7 @@ pub mod ffi {
         y: f32,
         uv: Uv,
     }
+    impl Vec<Vertex> {}
     #[derive(Debug, Copy, Clone, Default)]
     struct Vertex {
         position: [f32; 3],
@@ -204,7 +205,6 @@ pub mod ffi {
         fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad;
         fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
 
-        fn load_obj(filename: &[u8], scale: f32, out: &mut Vec<Vertex>) -> Result<()>;
         type Camera;
         type Capture;
         fn open_camera(id: i32, enabled: bool) -> Result<Box<Capture>>;

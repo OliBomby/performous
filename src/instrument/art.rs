@@ -5,7 +5,7 @@ use crate::{
     display::{self, ffi::Layer},
     graph::{
         self, Text,
-        ffi::{InstrumentMenuTheme, Label, Texture},
+        ffi::{Counters, InstrumentMenuTheme, Label},
     },
     playback::Output,
     vocals::ffi::StarColor,
@@ -19,10 +19,12 @@ pub struct Artwork {
     pub(super) theme: InstrumentMenuTheme,
     pub(crate) popup: Box<Text>,
     pub(crate) detail: Label,
+    pub(super) button: SharedPtr<Texture>,
     pub(super) arrows: [SharedPtr<Texture>; 4],
 }
 
 pub fn controls(painter: &Painter, output: &Output) -> Result<Controls, cxx::Exception> {
+    let button = painter.image("button.svg")?;
     let arrows = [
         painter.image("arrow_button_up.svg")?,
         painter.image("arrow_button_down.svg")?,
@@ -40,6 +42,7 @@ pub fn controls(painter: &Painter, output: &Output) -> Result<Controls, cxx::Exc
             popup,
             detail,
             arrows,
+            button,
         }),
     })
 }

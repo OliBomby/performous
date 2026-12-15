@@ -59,7 +59,7 @@ pub(super) fn singer_labels(painter: &Painter) -> Result<SingerLabels, cxx::Exce
     })
 }
 
-pub(super) fn counters(painter: &Painter) -> Result<Counters, cxx::Exception> {
+pub(crate) fn counters(painter: &Painter) -> Result<Counters, cxx::Exception> {
     Ok(Counters {
         score: score_text(painter)?,
         streak: score_text(painter)?,

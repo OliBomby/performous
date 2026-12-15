@@ -17,7 +17,6 @@ InstrumentGraph::InstrumentGraph(Game &game, devices::Session& audio, Song const
   m_dev(std::move(dev)),
   m_menu(instrument::panel()),
   m_tracks(instrument::tracks(m_dev.device)),
-  m_button(findFile("button.svg")),
   m_ui(instrument::controls(TextRenderer{}, m_audio.output()))
 {}
 

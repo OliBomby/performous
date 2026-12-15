@@ -3,7 +3,9 @@
 mod layers;
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
-pub(crate) use skins::{instrument_menu_theme, load_label, popup_text, result_text, sing_theme};
+pub(crate) use skins::{
+    counters, instrument_menu_theme, load_label, popup_text, result_text, sing_theme,
+};
 mod skins;
 use skins::*;
 mod glyphs;
@@ -185,6 +187,7 @@ pub mod ffi {
         type Painter;
         #[namespace = ""]
         type Texture;
+        fn theme_path(self: &Painter, name: &str) -> Result<Vec<u8>>;
         fn image(self: &Painter, name: &str) -> Result<SharedPtr<Texture>>;
         fn area(self: &Painter, image: &Texture) -> Layout;
         fn image_at(
@@ -441,7 +444,6 @@ pub mod ffi {
         ) -> Result<f32>;
 
         type Text;
-        fn counters(painter: &Painter) -> Result<Counters>;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;

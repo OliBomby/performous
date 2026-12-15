@@ -176,7 +176,7 @@ diff --git a/game/guitargraph.hh b/game/guitargraph.hh
 +#include <nlohmann/json_fwd.hpp>
  
  #include "instrumentgraph.hh"
- #include "3dobject.hh"
+ #include "performous-core/src/guitar.rs.h"
 @@ -18,6 +19,7 @@
  	 */
  	void draw(double time) override;

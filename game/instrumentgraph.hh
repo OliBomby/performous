@@ -95,6 +95,5 @@ public:
 		recording::Options options);
 
 	// Media
-	Texture m_button;
 	instrument::Controls m_ui;
 };

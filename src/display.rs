@@ -187,11 +187,9 @@ pub mod ffi {
         fn translation(x: f32, y: f32, z: f32) -> Matrix;
         fn scale(x: f32, y: f32, z: f32) -> Matrix;
         fn diagonal(r: f32, g: f32, b: f32, a: f32) -> Matrix;
-        fn positioned(x: f32, y: f32, z: f32, size: f32) -> Matrix;
         fn cover_transform(x: f32, y: f32, z: f32, angle: f32) -> Matrix;
         fn star_transform(x: f32, y: f32, angle: f32) -> Matrix;
         fn hue_rotation(angle: f32) -> Matrix;
-        fn neck_transform(height: f32, angle: f32, width: f32, jump: f32) -> Matrix;
         fn premultiply(self: &mut LyricColors);
         fn no_highlight() -> LyricColors;
         fn transforms() -> Transforms;

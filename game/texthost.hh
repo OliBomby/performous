@@ -22,6 +22,7 @@ namespace notegraph {
 
 	struct Painter {
 		virtual ~Painter() = default;
+		virtual rust::Vec<std::uint8_t> theme_path(rust::Str name) const = 0;
 		virtual std::shared_ptr<Texture> image(rust::Str name) const = 0;
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual void image_at(Window&, Texture const&, textures::Layout const&) const = 0;

@@ -62,6 +62,14 @@ namespace {
 	}
 }
 
+rust::Vec<std::uint8_t> TextRenderer::theme_path(rust::Str name) const {
+	auto file = findFile(std::string(name)).u8string();
+	rust::Vec<std::uint8_t> path;
+	path.reserve(file.size());
+	for (auto c: file) path.push_back(static_cast<std::uint8_t>(c));
+	return path;
+}
+
 std::shared_ptr<Texture> TextRenderer::image(rust::Str name) const {
 	if (name.empty()) return std::make_shared<Texture>();
 	return std::make_shared<Texture>(findFile(std::string(name)));

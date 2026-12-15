@@ -1,7 +1,6 @@
 #pragma once
 
 #include "instrumentgraph.hh"
-#include "3dobject.hh"
 #include "performous-core/src/guitar.rs.h"
 
 #include <cstdint>
@@ -25,24 +24,9 @@ class GuitarGraph: public InstrumentGraph {
 	void saveReport() override;
 
   private:
-	struct Painter;
-
-	// Media
-	Texture m_tail;
-	Texture m_tail_glow;
-	Texture m_tail_drumfill;
-	Texture m_flame;
-	Texture m_flame_godmode;
-	Texture m_tap; /// image for 2d HOPO note cap
-	Texture m_neckglow; /// image for the glow from the bottom of the neck
-	Object3d m_fretObj; /// 3d object for regular note
-	Object3d m_tappableObj; /// 3d object for the HOPO note cap
-	std::unique_ptr<Texture> m_neck;
+	bool m_drums;
+	rust::Box<instrument::Neck> m_neck;
 	std::optional<rust::Box<textures::Prefetch>> m_alternateNeck;
-	std::optional<notegraph::Counters> m_counters;
-
-	// Flags
-	bool m_drums; /// are we using drums?
 
 	// Track stuff
 	int currentLevel() const override { return static_cast<int>(m_session->game().state().level); }
@@ -50,8 +34,6 @@ class GuitarGraph: public InstrumentGraph {
 	void finalizeTrackChange() override;
 	void resetPerformance() override { m_session->rejoin(); }
 
-	// Graphics functions
-	void drawNeckStuff(double time);  ///< Anything in neck coordinates
 	// Gameplay rules and scoring
 	rust::Box<instrument::BandSession> m_session;
 };

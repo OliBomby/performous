@@ -2,7 +2,7 @@
 mod art;
 pub use art::{Artwork, controls};
 mod band;
-pub use band::{BandSession, band_session};
+pub use band::{BandSession, Neck, band_session, neck};
 mod controls;
 mod overlay;
 mod panel;
@@ -26,15 +26,12 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        #[namespace = "notegraph"]
-        type Counters = crate::graph::ffi::Counters;
+        #[namespace = ""]
+        type Texture = crate::graph::ffi::Texture;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
         #[namespace = "playback"]
         type Output = crate::playback::Output;
-        include!("performous-core/src/charts.rs.h");
-        #[namespace = "charts"]
-        type DanceTracks = crate::charts::ffi::DanceTracks;
         include!("performous-core/src/guitar.rs.h");
         type Band = crate::guitar::ffi::Band;
         type Part = crate::guitar::ffi::Part;
@@ -258,7 +255,10 @@ pub mod ffi {
         alpha: f32,
     }
 
-    struct NeckScene {
+    struct NeckScene<'a> {
+        painter: &'a Painter,
+        output: &'a Output,
+        beats: &'a [f64],
         time: f64,
         joining: bool,
         menu: bool,
@@ -272,36 +272,21 @@ pub mod ffi {
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
         include!("instruments.hh");
-        // SAFETY: vertex and row slices live only for a single call.
-        // The painter uses the window, audio clock and textures exclusively.
-        type NeckPainter;
-        fn board(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
-        fn bar(self: Pin<&mut NeckPainter>, color: Tint, vertices: &[Vertex]) -> Result<()>;
-        fn button(
-            self: Pin<&mut NeckPainter>,
-            x: f32,
-            y: f32,
-            color: Tint,
-            brightness: f32,
+        // SAFETY: draw calls consume the slices synchronously. A binding
+        // stores GL state only and the stack adapter restores it on error.
+        type Primitives;
+        fn bind(
+            self: Pin<&mut Primitives>,
+            window: Pin<&mut Window>,
+            image: &Texture,
         ) -> Result<()>;
-        fn begin_notes(self: Pin<&mut NeckPainter>) -> Result<()>;
-        fn fill(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
-        fn begin_tail(self: Pin<&mut NeckPainter>, glow: bool) -> Result<f64>;
-        fn shake(self: &NeckPainter, rows: &mut [TailRow]);
-        fn tail(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
-        fn head(self: Pin<&mut NeckPainter>, x: f32, y: f32, scale: f32, color: Tint)
-        -> Result<()>;
-        fn cap(
-            self: Pin<&mut NeckPainter>,
-            x: f32,
-            y: f32,
-            scale: f32,
-            brightness: f32,
-        ) -> Result<()>;
-        fn end_notes(self: Pin<&mut NeckPainter>);
-        fn flames(self: Pin<&mut NeckPainter>, powered: bool, vertices: &[Vertex]) -> Result<()>;
-        fn begin_meter(self: Pin<&mut NeckPainter>) -> Result<()>;
-        fn meter(self: Pin<&mut NeckPainter>, vertices: &[Vertex]) -> Result<()>;
+        fn solid(self: Pin<&mut Primitives>, window: Pin<&mut Window>) -> Result<()>;
+        fn release(self: Pin<&mut Primitives>);
+        fn depth(self: Pin<&mut Primitives>, enabled: bool) -> Result<()>;
+        fn strip(self: &Primitives, vertices: &[Vertex], flat: bool) -> Result<()>;
+        fn triangles(self: &Primitives, vertices: &[Vertex]) -> Result<()>;
+        fn object(self: &Primitives, window: Pin<&mut Window>, vertices: &[Vertex]) -> Result<()>;
+        fn shake(self: &Primitives, rows: &mut [TailRow]);
         // SAFETY: the signal adapter only reads the audio pause flag,
         // samples the platform RNG, translates text, queues a sound,
         // or logs a drum hit. It never accesses the session or overlay.
@@ -332,14 +317,24 @@ pub mod ffi {
         #[derive(ExternType)]
         type Artwork;
         fn controls(painter: &Painter, output: &Output) -> Result<Controls>;
-        fn band_info(
-            self: &mut Artwork,
+        type Neck;
+        fn neck(
             painter: &Painter,
+            tracks: &mut Tracks,
+            band: &Band,
+            slot: usize,
+            drums: bool,
+        ) -> Result<Box<Neck>>;
+        fn choose(self: &mut Neck, painter: &Painter, tracks: &Tracks) -> Result<()>;
+        fn has_skin(self: &Neck) -> bool;
+        fn draw(
+            self: &mut Neck,
+            gpu: Pin<&mut Primitives>,
             window: Pin<&mut Window>,
             session: &mut BandSession,
+            art: &mut Artwork,
             overlay: &mut Overlay,
-            counters: &mut Counters,
-            frame: BandInfo,
+            frame: NeckScene,
         ) -> Result<()>;
         fn deliver(self: &EventBatch, target: Pin<&mut MenuActions>) -> Result<()>;
         fn unjoin(self: &mut Participation, menu: &mut Panel);
@@ -367,12 +362,6 @@ pub mod ffi {
         ) -> Result<()>;
         fn rejoin(self: &mut BandSession);
         fn displayed_score(self: &BandSession) -> u32;
-        fn draw_neck(
-            self: &mut BandSession,
-            scene: NeckScene,
-            beats: &[f64],
-            painter: Pin<&mut NeckPainter>,
-        ) -> Result<()>;
         fn panel() -> Panel;
         fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
         fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
@@ -382,16 +371,12 @@ pub mod ffi {
         #[derive(ExternType)]
         type Tracks;
         fn tracks(device: DevType) -> Box<Tracks>;
-        fn add_band(self: &mut Tracks, band: &Band);
-        fn add_dance(self: &mut Tracks, charts: &DanceTracks);
-        fn start(self: &mut Tracks, number: usize) -> bool;
         fn cycle(self: &mut Tracks, delta: i32);
         fn choose(self: &mut Tracks, name: &str) -> bool;
         fn index(self: &Tracks) -> usize;
         fn entries(self: &Tracks) -> &[Track];
         fn current(self: &Tracks) -> &str;
         fn levels(self: &Tracks) -> &[i32];
-        fn neck(self: &Tracks) -> &'static str;
         fn alternate_neck(self: &Tracks) -> &'static str;
         fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
@@ -407,9 +392,6 @@ pub mod ffi {
         type Overlay;
         fn overlay() -> Box<Overlay>;
         fn position(self: &mut Overlay, center: f32, width: f32);
-        fn center(self: &Overlay) -> f32;
-        fn width(self: &Overlay) -> f64;
-        fn neck_width(self: &Overlay) -> f32;
         fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
         fn stopped(self: &mut Overlay, message: String);
         fn streak(self: &mut Overlay, count: u32, label: &str);

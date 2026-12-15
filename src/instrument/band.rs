@@ -1,6 +1,7 @@
 //! Guitar, bass and drum frame sequencing. Held frets and menu flashes
 //! are updated even when the menu consumes the event before scoring.
 mod neck;
+pub use neck::{Neck, neck};
 
 use super::{
     Overlay, Tracks, displayed_score,

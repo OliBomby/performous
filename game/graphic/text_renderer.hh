@@ -3,6 +3,7 @@
 #include "performous-core/src/graph.rs.h"
 
 struct TextRenderer final: notegraph::Painter {
+	rust::Vec<std::uint8_t> theme_path(rust::Str name) const override;
 	std::shared_ptr<Texture> image(rust::Str name) const override;
 	textures::Layout area(Texture const&) const noexcept override;
 	void image_at(Window&, Texture const&, textures::Layout const&) const override;
