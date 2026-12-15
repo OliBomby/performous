@@ -99,35 +99,16 @@ void ScreenSongs::update() {
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-struct ScreenSongs::Host final: browser::Host {
-	ScreenSongs& screen;
-	explicit Host(ScreenSongs& s): screen(s) {}
-
-	browser::Frame frame() const noexcept override {
-		auto& songs = screen.m_songs;
-		return {static_cast<std::size_t>(songs.currentId()), songs.size(), virtH(),
-			songs.typeNum(), songs.sortNum()};
-	}
-	library::Chart const& chart() const override { return screen.m_songs.current(); }
-	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
-	double video_delay() const override { return config["audio/video_delay"].f(); }
-	float separation() const override { return display::configured_separation(*config.live); }
-	library::Chart const& at(std::size_t index) const override { return *screen.m_songs[index]; }
-	playlist::Queue const& queue() const noexcept override { return screen.getGame().getCurrentPlayList(); }
-	rust::String scores() const override {
-		return screen.m_database.scorePanel(screen.m_songs.currentPtr(), nativeText(config["game/datetime_format"].selected_option()));
-	}
-};
-
 void ScreenSongs::prepare() {
-	Host host(*this);
-	try { m_picker->prepare_media(host, TextRenderer{}, *m_art); }
+	try { m_art->prepare_media(m_audio.output(), TextRenderer{}); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSongs::draw() {
 	update();
-	Host host(*this);
-	try { m_picker->paint(host, TextRenderer{}, getGame().getWindow(), *m_art); }
+	auto& game = getGame();
+	browser::Frame frame{m_songs.view(), m_audio.output(), game.getCurrentPlayList(),
+		m_database.book(), catalog::locale(), profiles::resources()};
+	try { m_picker->paint(frame, TextRenderer{}, game.getWindow(), *m_art); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

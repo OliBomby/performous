@@ -27,7 +27,6 @@ public:
 	void prepare();
 	void draw();
 private:
-	struct Host;
 	struct Controls;
 	void update();
 

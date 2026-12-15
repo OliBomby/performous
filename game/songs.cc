@@ -130,21 +130,3 @@ void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
 	SongAccess access(*this);
 	m_browser->sort_specific(access, sortOrder, descending);
 }
-
-SongPtr Songs::currentPtr() const {
-	return m_browser->selected();
-}
-
-Song& Songs::current() {
-	if (empty()) throw std::runtime_error("songs/error: out-of-bounds access attempt for Songs");
-	return *(*this)[m_browser->target()];
-}
-
-Song const& Songs::current() const {
-	if (empty()) throw std::runtime_error("songs/error: out-of-bounds access attempt for Songs");
-	return *(*this)[m_browser->target()];
-}
-
-void Songs::setToTarget(int target) {
-	m_browser->navigate(target, false);
-}

@@ -55,7 +55,3 @@ bool Database::reachedHiscore(SongPtr const& song) const {
 	try { return m_book->qualifies(*scores, song, catalog::locale(), rules()); }
 	catch (rust::Error const& e) { throw std::logic_error(e.what()); }
 }
-
-rust::String Database::scorePanel(SongPtr const& song, std::string const& dateFormat) const {
-	return m_book->live_panel(song, catalog::locale(), level(), dateFormat, profiles::resources());
-}

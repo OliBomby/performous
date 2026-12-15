@@ -38,12 +38,8 @@ namespace browser {
 	};
 }
 
-namespace playback { struct Output; }
-class Texture;
-class Window;
 namespace playlist { struct Queue; }
 namespace browser {
-	struct Frame;
 	// A browser interaction never retains an input, title or path. The
 	// current preview stays pinned until its replacement has loaded notes.
 	struct Controls {
@@ -62,17 +58,5 @@ namespace browser {
 		virtual bool videos_enabled() const = 0;
 		virtual void background(rust::Slice<std::uint8_t const>) = 0;
 		virtual void start_video() = 0;
-	};
-
-	struct Host {
-		virtual ~Host() = default;
-		virtual Frame frame() const noexcept = 0;
-		virtual library::Chart const& chart() const = 0;
-		virtual playback::Output const& output() const noexcept = 0;
-		virtual double video_delay() const = 0;
-		virtual float separation() const = 0;
-		virtual library::Chart const& at(std::size_t index) const = 0;
-		virtual playlist::Queue const& queue() const noexcept = 0;
-		virtual rust::String scores() const = 0;
 	};
 }

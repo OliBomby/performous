@@ -34,7 +34,6 @@ public: // methods for database management
 	void setBroken(SongPtr const& song, bool broken) { catalog::markBroken(*m_songs, song, broken); }
 	bool submit(SongPtr const& song, profiles::ScoreEntry& entry);
 	bool reachedHiscore(SongPtr const& song) const;
-	rust::String scorePanel(SongPtr const& song, std::string const& dateFormat) const;
 	highscores::Book const& book() const { return *m_book; }
 
 private:

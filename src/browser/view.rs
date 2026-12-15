@@ -26,8 +26,12 @@ impl Browser {
     }
 
     pub(super) fn selection(&self) -> Option<&cxx::SharedPtr<Chart>> {
+        self.song_at(self.target)
+    }
+
+    pub(super) fn song_at(&self, index: usize) -> Option<&cxx::SharedPtr<Chart>> {
         self.visible
-            .get(self.target)
+            .get(index)
             .and_then(|&row| self.rows.get(row))
             .map(|live| &live.song)
     }

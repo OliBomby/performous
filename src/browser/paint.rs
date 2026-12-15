@@ -3,11 +3,12 @@
 use super::{
     BrowserArt, Screen,
     art::Result,
-    ffi::{Carousel, Cover, Frame, Host, Matrix, Painter, Window},
+    ffi::{Carousel, Chart, Cover, Frame, Matrix, Output, Painter, Window},
     jukebox_title, queued_cover,
 };
 use crate::{
     display::{self, ffi::Layer},
+    settings::ffi::Item,
     textures::ffi::Uv,
 };
 use std::pin::Pin;
@@ -28,37 +29,51 @@ fn transform(cover: &Cover) -> Matrix {
     crate::display::cover_transform(cover.x, cover.y, cover.z, cover.angle)
 }
 
-fn delayed(host: &Host) -> Result<f64> {
-    Ok(host.output().position() - host.video_delay()?)
+fn delayed(output: &Output, painter: &Painter) -> Result<f64> {
+    Ok(output.position()
+        - f64::from(
+            painter
+                .settings()
+                .read("audio/video_delay", Item::decimal)?,
+        ))
+}
+
+impl BrowserArt {
+    pub fn prepare_media(&mut self, output: &Output, painter: &Painter) -> Result<()> {
+        self.media.prepare(painter, delayed(output, painter)?)
+    }
+}
+
+impl Frame<'_> {
+    fn scores(&self, painter: &Painter, song: &cxx::SharedPtr<Chart>) -> Result<String> {
+        let settings = painter.settings();
+        let format = settings.setting("game/datetime_format");
+        let date = std::str::from_utf8(format.selected_option()?)?;
+        let level = settings.read("game/difficulty", Item::count)?;
+        Ok(self
+            .book
+            .live_panel(song, self.locale, level, date, self.resources)?)
+    }
 }
 
 impl Screen {
-    pub fn prepare_media(
-        &self,
-        host: &Host,
-        painter: &Painter,
-        art: &mut BrowserArt,
-    ) -> Result<()> {
-        art.media.prepare(painter, delayed(host)?)
-    }
-
     fn media(
         &self,
-        frame: &Frame,
-        host: &Host,
+        frame: &Frame<'_>,
+        height: f32,
         painter: &Painter,
         mut window: Pin<&mut Window>,
         art: &mut BrowserArt,
     ) -> Result<()> {
-        if frame.total != 0 {
-            let far = display::background(host.separation()?);
+        if !frame.songs.visible().is_empty() {
+            let far = display::configured_background(painter.settings())?;
             painter.transformed(
                 window.as_mut(),
                 Layer::Model,
                 &far,
                 |mut window| -> Result<()> {
-                    let length = host.output().duration();
-                    let time = preview_time(delayed(host)?, length);
+                    let length = frame.output.duration();
+                    let time = preview_time(delayed(frame.output, painter)?, length);
                     painter.image_at(window.as_mut(), &art.default, &painter.area(&art.default))?;
                     if art.media.has_picture() && !art.media.has_movie() {
                         let image = &art.media.picture;
@@ -83,7 +98,7 @@ impl Screen {
                             painter.paint_quad(
                                 window.as_mut(),
                                 image,
-                                &area.quad(frame.height, uv, false, &[]),
+                                &area.quad(height, uv, false, &[]),
                             )?;
                         }
                     }
@@ -102,14 +117,16 @@ impl Screen {
             painter.image_at(window.as_mut(), image, &painter.area(image))?;
         }
         let mut layout = Carousel {
-            current: frame.current,
-            total: frame.total,
-            height: frame.height,
+            current: frame.songs.target(),
+            total: frame.songs.visible().len(),
+            height,
             ..Carousel::default()
         };
-        let beats = if frame.total != 0 && self.follow_beats(host.chart()?, &mut layout) {
-            layout.seconds = delayed(host)?;
-            host.chart()?.timeline.beats.as_slice()
+        let beats = if let Some(song) = frame.songs.selection()
+            && self.follow_beats(song, &mut layout)
+        {
+            layout.seconds = delayed(frame.output, painter)?;
+            song.timeline.beats.as_slice()
         } else {
             &[]
         };
@@ -118,12 +135,15 @@ impl Screen {
             art.covers.carousel(
                 painter,
                 window.as_mut(),
-                host.at(cover.index)?,
+                frame
+                    .songs
+                    .song_at(cover.index)
+                    .ok_or("Missing carousel song")?,
                 &transform(cover),
                 cover.brightness,
             )?;
         }
-        let playlist = host.queue().snapshot();
+        let playlist = frame.queue.snapshot();
         let c = covers.queue_brightness;
         let tint = display::diagonal(c, c, c, 1.);
         painter.transformed(window, Layer::Color, &tint, |mut window| {
@@ -139,35 +159,35 @@ impl Screen {
 
     pub fn paint(
         &mut self,
-        host: &Host,
+        frame: &Frame<'_>,
         painter: &Painter,
         mut window: Pin<&mut Window>,
         art: &mut BrowserArt,
     ) -> Result<()> {
-        let frame = host.frame();
-        let empty = frame.total == 0;
-        self.media(&frame, host, painter, window.as_mut(), art)?;
-        if empty {
-            self.present_empty(frame.kind);
+        let height = painter.screen_height();
+        let selected = frame.songs.selection();
+        self.media(frame, height, painter, window.as_mut(), art)?;
+        if let Some(song) = selected {
+            self.present_song(song, frame.scores(painter, song)?);
         } else {
-            self.present_song(host.chart()?, host.scores()?);
+            self.present_empty(frame.songs.kind());
         }
         let theme = art.theme.as_mut().ok_or("Missing browser theme")?;
         if self.jukebox() {
-            let position = host.output().position();
-            if !empty
+            let position = frame.output.position();
+            if let Some(song) = selected
                 && jukebox_title(
                     position,
-                    host.output().duration(),
+                    frame.output.duration(),
                     art.media.has_picture() || art.media.has_movie(),
                 )
             {
-                let cover = &host.chart()?.cover.bytes;
+                let cover = &song.cover.bytes;
                 if !cover.is_empty() {
                     let image = art.covers.load(painter, cover)?;
                     if !painter.empty_image(image) {
                         let mut area = painter.area(image);
-                        super::jukebox_cover(&mut area, &theme.song.dimensions, frame.height);
+                        super::jukebox_cover(&mut area, &theme.song.dimensions, height);
                         painter.place_image(window.as_mut(), image, &area)?;
                     }
                 }
@@ -179,14 +199,19 @@ impl Screen {
             theme
                 .song
                 .draw_bytes(painter, window.as_mut(), self.caption())?;
-            let queue_empty = self.menu() == 0 && host.queue().empty();
+            let queue_empty = self.menu() == 0 && frame.queue.empty();
             theme.order.draw_bytes(
                 painter,
                 window.as_mut(),
-                self.order_text(empty, frame.kind, frame.order, queue_empty),
+                self.order_text(
+                    selected.is_none(),
+                    frame.songs.kind(),
+                    frame.songs.order().repr,
+                    queue_empty,
+                ),
             )?;
-            if !empty {
-                self.prepare_instruments(host.chart()?, frame.height);
+            if let Some(song) = selected {
+                self.prepare_instruments(song, height);
                 painter.triangles(window.as_mut(), &art.instruments, self.icon_vertices())?;
             }
             theme

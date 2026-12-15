@@ -34,24 +34,12 @@ class Songs {
 	bool empty() const { return m_browser->visible().empty(); }
 	void control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output);
 	bool keyInput(browser::Screen& picker, desktop::ScreenInput const& event);
-	/// sets to a specified song index
-	void setToTarget(int target);
-	/// get current id
-	std::ptrdiff_t currentId() const { return static_cast<std::ptrdiff_t>(m_browser->target()); }
-	/// @return current song
-	std::shared_ptr<Song> currentPtr() const;
-	/// @return current song
-	Song& current();
-	/// @return current Song
-	Song const& current() const;
+	browser::Browser const& view() const { return *m_browser; }
 	/// Match the query with the active ICU collator.
 	void setFilter(rust::Str query);
-	/// Get the current song type filter number
-	unsigned short typeNum() const { return m_browser->kind(); }
 	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1};
 	/// Change song type filter (diff is normally -1 or 1; 0 has special meaning of reset)
 	void typeChange(SortChange diff);
-	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
 	bool doneLoading() const { return m_loader->progress().done(); }
 	library::Progress const& progress() const { return m_loader->progress(); }

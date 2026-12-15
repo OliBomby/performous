@@ -138,6 +138,10 @@ pub mod ffi {
         include!("performous-core/src/scores.rs.h");
         #[namespace = "highscores"]
         type Book = crate::scores::Book;
+        #[namespace = "catalog"]
+        type Text = crate::catalog::ffi::Text;
+        #[namespace = "profiles"]
+        type Resources = crate::profiles::ffi::Resources;
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
@@ -234,12 +238,15 @@ pub mod ffi {
         action: Action,
         amount: i32,
     }
-    struct Frame {
-        current: usize,
-        total: usize,
-        height: f32,
-        kind: u16,
-        order: u16,
+    // The browser lock pins these sources for the entire draw. Holding
+    // references avoids making a native call for each cover or beat.
+    struct Frame<'a> {
+        songs: &'a Browser,
+        output: &'a Output,
+        queue: &'a Queue,
+        book: &'a Book,
+        locale: &'a Text,
+        resources: &'a Resources,
     }
     // SAFETY: Calls run synchronously on the screen thread. Controls
     // pins the preview while its chart is borrowed and never re-enters
@@ -262,21 +269,6 @@ pub mod ffi {
         fn start_video(self: Pin<&mut Controls>) -> Result<()>;
     }
 
-    // SAFETY: The browser lock pins all songs through the frame.
-    // The host borrows the current media and the queue for one call.
-    // Video rendering does not access the caller's GUI or the picker.
-    unsafe extern "C++" {
-        type Host;
-        fn frame(self: &Host) -> Frame;
-        fn chart(self: &Host) -> Result<&Chart>;
-        fn output(self: &Host) -> &Output;
-        fn video_delay(self: &Host) -> Result<f64>;
-        fn separation(self: &Host) -> Result<f32>;
-        fn at(self: &Host, index: usize) -> Result<&Chart>;
-        fn queue(self: &Host) -> &Queue;
-        fn scores(self: &Host) -> Result<String>;
-    }
-
     extern "Rust" {
         type BrowserArt;
         fn browser_art() -> Box<BrowserArt>;
@@ -287,15 +279,10 @@ pub mod ffi {
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
-        fn prepare_media(
-            self: &Screen,
-            host: &Host,
-            painter: &Painter,
-            art: &mut BrowserArt,
-        ) -> Result<()>;
+        fn prepare_media(self: &mut BrowserArt, output: &Output, painter: &Painter) -> Result<()>;
         fn paint(
             self: &mut Screen,
-            host: &Host,
+            frame: &Frame,
             painter: &Painter,
             window: Pin<&mut Window>,
             art: &mut BrowserArt,
