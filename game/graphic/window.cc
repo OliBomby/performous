@@ -69,10 +69,9 @@ struct Window::Backend final: display::Surface {
 		if (text) for (; *text; ++text) result.push_back(*text);
 		return result;
 	}
-	rust::Vec<std::uint8_t> read_rgb(std::int32_t width, std::int32_t height) const override {
-		auto pixels = images::screenshot_buffer(width, height);
-		glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-		return pixels;
+	void read_rgb(images::Screenshot& frame) const noexcept override {
+		auto size = frame.size();
+		glReadPixels(0, 0, size.width, size.height, GL_RGB, GL_UNSIGNED_BYTE, frame.pixels().data());
 	}
 	void set_canvas(display::Extent canvas) const override {
 		s_width = canvas.width;

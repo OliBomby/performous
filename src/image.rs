@@ -40,7 +40,10 @@ pub mod ffi {
     }
     extern "Rust" {
         fn identify(filename: &[u8]) -> Kind;
-        fn screenshot_buffer(width: i32, height: i32) -> Result<Vec<u8>>;
+        #[derive(ExternType)]
+        type Screenshot;
+        fn size(self: &Screenshot) -> Size;
+        fn pixels(self: &mut Screenshot) -> &mut [u8];
         fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool;
     }
 }
@@ -266,12 +269,33 @@ impl Size {
     }
 }
 
-pub fn screenshot_buffer(width: i32, height: i32) -> io::Result<Vec<u8>> {
-    let size = checked_size(width as u32, height as u32)?;
-    let mut pixels = Vec::new();
-    crate::textures::resize_pixels(&mut pixels, size.rgb_stride() * height as usize)
-        .map_err(io::Error::other)?;
-    Ok(pixels)
+/// Keep the dimensions and aligned readback buffer together. OpenGL can
+/// fill the pixels, but cannot resize them or change the validated extent.
+pub struct Screenshot {
+    size: Size,
+    pixels: Vec<u8>,
+}
+
+impl Screenshot {
+    pub fn new(width: i32, height: i32) -> io::Result<Self> {
+        let size = checked_size(width as u32, height as u32)?;
+        let mut pixels = Vec::new();
+        crate::textures::resize_pixels(&mut pixels, size.rgb_stride() * size.height as usize)
+            .map_err(io::Error::other)?;
+        Ok(Self { size, pixels })
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    pub fn pixels(&mut self) -> &mut [u8] {
+        &mut self.pixels
+    }
+
+    pub fn save(&self, home: &[u8]) -> io::Result<Vec<u8>> {
+        save_screenshot(home, self.size, &self.pixels)
+    }
 }
 
 pub fn save_screenshot(home: &[u8], size: Size, pixels: &[u8]) -> io::Result<Vec<u8>> {

@@ -231,7 +231,7 @@ fn check_png(file: &std::path::Path, color: ColorType, expected: &[u8]) {
 
 #[test]
 fn screenshots_skip_used_numbers_and_drop_rgb_padding_before_writing() {
-    use performous_core::image::{save_screenshot, screenshot_buffer};
+    use performous_core::image::{Screenshot, save_screenshot};
     let home = Temp::new();
     fs::create_dir(&home.0).unwrap();
     let first = home.0.join("Performous_1.png");
@@ -240,15 +240,17 @@ fn screenshots_skip_used_numbers_and_drop_rgb_padding_before_writing() {
         width: 2,
         height: 2,
     };
-    assert!(screenshot_buffer(-1, 2).is_err());
-    assert!(screenshot_buffer(0, 2).is_err());
-    assert!(screenshot_buffer(16385, 2).is_err());
-    let mut pixels = screenshot_buffer(2, 2).unwrap();
+    assert!(Screenshot::new(-1, 2).is_err());
+    assert!(Screenshot::new(0, 2).is_err());
+    assert!(Screenshot::new(16385, 2).is_err());
+    let mut screenshot = Screenshot::new(2, 2).unwrap();
+    assert_eq!(screenshot.size(), size);
+    let pixels = screenshot.pixels();
     pixels.copy_from_slice(&[7, 8, 9, 10, 11, 12, 77, 88, 1, 2, 3, 4, 5, 6, 99, 111]);
     assert!(save_screenshot(home.name(), size, &pixels[..15]).is_err());
     let second = home.0.join("Performous_2.png");
     assert_eq!(
-        save_screenshot(home.name(), size, &pixels).unwrap(),
+        screenshot.save(home.name()).unwrap(),
         second.as_os_str().as_encoded_bytes()
     );
     assert_eq!(fs::read(first).unwrap(), b"saved");

@@ -160,13 +160,10 @@ impl System {
 
     fn screenshot(&self, surface: &ffi::Surface) -> Result<(), Box<dyn std::error::Error>> {
         let (width, height) = self.native_size();
-        let pixels = surface.read_rgb(width, height)?;
+        let mut frame = crate::image::Screenshot::new(width, height)?;
+        surface.read_rgb(&mut frame);
         let paths = crate::assets::locations();
-        let size = crate::image::ffi::Size {
-            width: width as u32,
-            height: height as u32,
-        };
-        let path = crate::image::save_screenshot(&paths.home.bytes, size, &pixels)?;
+        let path = frame.save(&paths.home.bytes)?;
         let mut line = b"Screenshot taken, file=".to_vec();
         line.extend(paths.label_bytes(&path)?);
         line.extend(format!(" ({width}x{height}).").bytes());

@@ -29,6 +29,9 @@ pub mod ffi {
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
+        include!("performous-core/src/image.rs.h");
+        #[namespace = "images"]
+        type Screenshot = crate::image::Screenshot;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Quad = crate::textures::ffi::Quad;
@@ -64,7 +67,7 @@ pub mod ffi {
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface) -> Result<()>;
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
-        fn read_rgb(self: &Surface, width: i32, height: i32) -> Result<Vec<u8>>;
+        fn read_rgb(self: &Surface, frame: &mut Screenshot);
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
     }
 
