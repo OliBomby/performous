@@ -26,13 +26,6 @@ namespace {
 			return config["game/highscore_minimum"].ui();
 		}
 
-		rust::String transcode(rust::Slice<std::uint8_t const> bytes, rust::Str encoding) const override {
-			std::string converted;
-			std::string_view text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
-			Converter(std::string(encoding)).convertToUTF16(text).toUTF8String(converted);
-			return rust::String(converted);
-		}
-
 		rust::String number(std::uint32_t score) const override {
 			return rust::String(fmt::format("{:>10L}", score));
 		}

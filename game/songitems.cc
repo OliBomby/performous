@@ -1,4 +1,5 @@
 #include "songitems.hh"
+#include "xmlreader.hh"
 #include "unicode.hh"
 #include "players.hh"
 #include "performous-core/src/scores.rs.h"
@@ -21,7 +22,7 @@ namespace {
 
 bool SongItems::load(highscores::Book& book) {
 	std::unique_lock lock(m_mutex);
-	return book.load(*m_catalog, CatalogText{}, profiles::resources());
+	return book.load(*m_catalog, CatalogText{}, profiles::resources(), IcuXmlDecoder{});
 }
 
 void SongItems::load(saved::Records const& records) {

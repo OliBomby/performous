@@ -40,7 +40,6 @@ pub mod ffi {
         scores: Vec<Score>,
     }
     extern "Rust" {
-        fn read_xml(filename: &[u8]) -> Result<Vec<u8>>;
         fn decode(text: &str) -> Result<Records>;
         fn xml(self: &Records) -> Result<String>;
         fn save(self: &Records, filename: &[u8]) -> Result<()>;

@@ -2,9 +2,9 @@
 //! separately, so a save needs only a snapshot of the song ID table.
 use super::{
     Board, History,
-    ffi::{Catalog, Profiles, Resources, SavedSong, Text},
+    ffi::{Catalog, Decoder, Profiles, Resources, SavedSong, Text},
 };
-use crate::database::{decode, ffi::Records, read_xml};
+use crate::database::{decode, ffi::Records};
 use std::io;
 
 pub struct Book {
@@ -29,8 +29,9 @@ impl Book {
         songs: &mut Catalog,
         text: &Text,
         resources: &Resources,
+        decoder: &Decoder,
     ) -> Result<bool, String> {
-        let result = self.read(songs, text, resources);
+        let result = self.read(songs, text, resources, decoder);
         // Keep the original file even if only the final score failed to
         // import. A later successful load must not clear an earlier failure.
         self.failed |= result.is_err();
@@ -42,20 +43,13 @@ impl Book {
         songs: &mut Catalog,
         text: &Text,
         resources: &Resources,
+        decoder: &Decoder,
     ) -> Result<bool, String> {
         let path = crate::library::native_path(&self.filename).map_err(|e| e.to_string())?;
         if !path.try_exists().map_err(|e| e.to_string())? {
             return Ok(false);
         }
-        let bytes = read_xml(&self.filename).map_err(|e| e.to_string())?;
-        let encoding = crate::charts::xml_encoding(&bytes);
-        let document = if encoding.is_empty() {
-            String::from_utf8(bytes).map_err(|e| e.to_string())?
-        } else {
-            resources
-                .transcode(&bytes, &encoding)
-                .map_err(|e| e.to_string())?
-        };
+        let document = crate::xml::read_document(&self.filename, decoder)?;
         let rows = decode(&document)?;
         self.players
             .load(rows.players, resources)

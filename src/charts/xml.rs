@@ -5,36 +5,6 @@ use super::singstar;
 use crate::number::{integer, number};
 use roxmltree::{Document, Node, ParsingOptions};
 
-pub fn xml_encoding(bytes: &[u8]) -> String {
-    let Some(input) = bytes.strip_prefix(b"<?xml") else {
-        return String::new();
-    };
-    let Some(end) = input.iter().position(|&b| b == b'?') else {
-        return String::new();
-    };
-    let Ok(declaration) = std::str::from_utf8(&input[..end]) else {
-        return String::new();
-    };
-    let Some((_, rest)) = declaration.split_once("encoding") else {
-        return String::new();
-    };
-    let Some(value) = rest.trim_ascii_start().strip_prefix('=') else {
-        return String::new();
-    };
-    let mut chars = value.trim_ascii_start().chars();
-    let Some(quote @ ('\'' | '"')) = chars.next() else {
-        return String::new();
-    };
-    let Some((encoding, _)) = chars.as_str().split_once(quote) else {
-        return String::new();
-    };
-    if encoding.eq_ignore_ascii_case("utf-8") || encoding.eq_ignore_ascii_case("utf8") {
-        String::new()
-    } else {
-        encoding.into()
-    }
-}
-
 fn document(text: &str) -> Result<Document<'_>, String> {
     let options = ParsingOptions {
         allow_dtd: true,

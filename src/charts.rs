@@ -8,8 +8,9 @@ pub use parts::{vocal_part, vocal_parts};
 mod metadata;
 mod singstar;
 mod xml;
+pub use crate::xml::xml_encoding;
 pub use metadata::{ini_header, stepmania, txt_header};
-pub use xml::{xml_encoding, xml_header, xml_notes};
+pub use xml::{xml_header, xml_notes};
 mod timeline;
 pub use timeline::{Seek, timeline};
 mod source;
@@ -279,7 +280,6 @@ pub mod ffi {
 
         fn description(self: &SongInfo) -> String;
         fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;
-        fn xml_encoding(bytes: &[u8]) -> String;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],

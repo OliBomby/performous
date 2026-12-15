@@ -1,5 +1,6 @@
 src/dance.rs
 src/database.rs
+src/xml.rs
 src/game.rs
 src/cli.rs
 src/display.rs

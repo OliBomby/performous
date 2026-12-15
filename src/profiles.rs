@@ -14,7 +14,6 @@ pub mod ffi {
         type Resources;
         fn image(self: &Resources, name: &str, id: u32, picture: &str) -> Result<Vec<u8>>;
         fn minimum_score(self: &Resources) -> Result<u32>;
-        fn transcode(self: &Resources, bytes: &[u8], encoding: &str) -> Result<String>;
         fn number(self: &Resources, score: u32) -> Result<String>;
         fn date(self: &Resources, timestamp: i64, format: &str) -> Result<String>;
     }

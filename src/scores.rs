@@ -11,6 +11,9 @@ use std::collections::HashMap;
 #[cxx::bridge(namespace = "highscores")]
 pub mod ffi {
     extern "C++" {
+        include!("performous-core/src/xml.rs.h");
+        #[namespace = "xml"]
+        type Decoder = crate::xml::ffi::Decoder;
         include!("performous-core/src/database.rs.h");
         #[namespace = "saved"]
         #[cxx_name = "Score"]
@@ -106,6 +109,7 @@ pub mod ffi {
             songs: &mut Catalog,
             text: &Text,
             resources: &Resources,
+            decoder: &Decoder,
         ) -> Result<bool>;
         fn save(self: &Book, songs: Vec<SavedSong>) -> Result<bool>;
         fn players(self: &mut Book) -> &mut Profiles;
