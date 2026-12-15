@@ -95,24 +95,24 @@ void ScreenPaths::draw() {
 
 	//draw menu:
 	{
-		m_theme->back_h.dimensions.fixedHeight(0.065f);
-		m_theme->back_h.dimensions.stretch(m_menuDimensions.w(), m_theme->back_h.dimensions.h());
+		m_theme->back_h.dimensions.fixed_height(0.065f);
+		m_theme->back_h.dimensions.stretch(m_menuDimensions.width, m_theme->back_h.dimensions.height);
 		auto list = m_menu.layout(menus::Style::Paths, m_labels.size(), false, 0.0, 0.0);
 		for (std::size_t i = 0; i < list.count; ++i) {
 			auto const& row = list.rows[i];
 			auto const& opt = m_labels.at(row.index);
 			if (row.selected) {
-				m_theme->back_h.dimensions.left(list.x - list.margin).center(list.highlight);
+				m_theme->back_h.dimensions.left_at(list.x - list.margin).center(list.highlight);
 				m_theme->back_h.draw(window);
 			}
 			ColorTrans c(window, Color::alpha(row.selected ? 1.0f : 0.8f));
-			m_theme->device.dimensions.left(list.x).center(row.y);
+			m_theme->device.dimensions.left_at(list.x).center(row.y);
 			m_theme->device.draw(window, std::string(opt.name));
 		}
 	} //draw menu
-	m_theme->comment_bg.dimensions.center().screenBottom(-0.01f);
+	m_theme->comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
 	m_theme->comment_bg.draw(window);
-	m_theme->comment.dimensions.left(-0.48f).screenBottom(-0.028f);
+	m_theme->comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
 	m_theme->comment.draw(window, std::string(m_labels.at(m_menu.selected).comment));
 
 }

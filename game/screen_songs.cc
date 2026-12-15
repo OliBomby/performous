@@ -152,7 +152,7 @@ void ScreenSongs::drawJukebox() {
 		if (!song.chart.cover.bytes.empty()) cover = &m_covers.load(song.chart.cover);
 		if (cover && !cover->empty()) {
 			Texture& s = *cover;
-			s.dimensions.left(theme->song.dimensions.x1()).top(theme->song.dimensions.y2() + 0.05f).fitInside(0.15f, 0.15f);
+			s.dimensions.left_at(theme->song.dimensions.left()).top_at(theme->song.dimensions.bottom_edge(virtH()) + 0.05f).fit_inside(0.15f, 0.15f);
 			s.draw(window);
 		}
 		// Format && draw the song information text
@@ -168,12 +168,12 @@ void ScreenSongs::drawMultimedia() {
 		double time = clamp(m_audio.getPosition() - config["audio/video_delay"].f(), 0.0, length);
 		m_songbg_default->draw(window);   // Default bg
 		if (m_songbg.get() && !m_video.get()) {
-			auto bg = m_picker->backdrop(m_songbg->width(), m_songbg->dimensions.ar());
+			auto bg = m_picker->backdrop(m_songbg->width(), m_songbg->dimensions.aspect);
 			if (bg.zoom) {
 				Transform sc(window, display::scale(bg.scale, bg.scale, bg.scale));
 				m_songbg->draw(window);
 			} else {
-				m_songbg->draw(window, m_songbg->dimensions, TexCoords(bg.left, 0.0f, bg.right, 5.0f));
+				m_songbg->draw(window, m_songbg->dimensions, textures::Uv{bg.left, 0.0f, bg.right, 5.0f});
 			}
 		}
 		if (m_video.get()) m_video->render(window, time);
@@ -205,7 +205,7 @@ void ScreenSongs::draw() {
 		theme->song.draw(window, songText);
 		bool playlistEmpty = m_picker->menu() == 0 && getGame().getCurrentPlayList().isEmpty();
 		theme->order.draw(window, std::string(m_picker->prompt(m_songs.empty(), m_songs.typeNum(), m_songs.sortNum(), playlistEmpty)));
-		drawInstruments(Dimensions(1.0f).fixedHeight(0.09f).right(0.45f).screenTop(0.02f));
+		drawInstruments(textures::layout(1.0f).fixed_height(0.09f).right_at(0.45f).screen_top(0.02f));
 		theme->hiscores.draw(window, hiscore);
 	}
 	// Menus on top of everything
@@ -233,7 +233,7 @@ void ScreenSongs::drawCovers() {
 		float c = cover.brightness;
 		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
 		ColorTrans c1(window, Color(c, c, c));
-		s.dimensions.middle().screenCenter().bottom().fitInside(0.17f, 0.17f);
+		s.dimensions.middle(0.0f).screen_center(0.0f).bottom_at(0.0f).fit_inside(0.17f, 0.17f);
 		// Draw the cover normally
 		s.draw(window);
 		// Draw the reflection
@@ -250,15 +250,15 @@ void ScreenSongs::drawCovers() {
 		Texture& s = m_covers.get(*playlist[i]);
 		auto cover = browser::queued_cover(i, playlist.size());
 		Transform trans(window, display::cover_transform(cover.x, cover.y, cover.z, cover.angle));
-		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
+		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
 		s.draw(window);
 	}
 }
 
-void ScreenSongs::drawInstruments(Dimensions const& dim) {
+void ScreenSongs::drawInstruments(textures::Layout const& dim) {
 	auto song = m_songs.currentPtr();
 	if (!song) return;
-	m_picker->prepare_icons(song->chart, dim.x1(), dim.w(), dim.y1(), dim.y2());
+	m_picker->prepare_icons(song->chart, dim.left(), dim.width, dim.top(virtH()), dim.bottom_edge(virtH()));
 	auto vertices = m_picker->icon_vertices();
 	UseTexture tex(getGame().getWindow(), *m_instrumentList);
 	glutil::drawVertices(GL_TRIANGLES, vertices.data(), static_cast<GLsizei>(vertices.size()));

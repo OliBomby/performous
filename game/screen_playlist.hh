@@ -34,7 +34,7 @@ public:
 	void reloadGL();
 private:
 	rust::Vec<menus::Caption> m_options;
-	Dimensions m_menuDimensions;
+	textures::Layout m_menuDimensions{};
 	Audio& m_audio;
 	Songs& m_songs;
 	void createSongListMenu();

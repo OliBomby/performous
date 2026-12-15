@@ -13,8 +13,8 @@ class Webcam {
 	/// Display frame
 	void render();
 
-	Dimensions& dimensions() { return m_texture.dimensions; }
-	Dimensions const& dimensions() const { return m_texture.dimensions; }
+	textures::Layout& dimensions() { return m_texture.dimensions; }
+	textures::Layout const& dimensions() const { return m_texture.dimensions; }
 
   private:
 	Window& m_window;

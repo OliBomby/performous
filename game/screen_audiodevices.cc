@@ -50,8 +50,8 @@ void ScreenAudioDevices::enter() {
 	}
 	load();
 	float s = m_assignment->grid().width;
-	m_mic_icon->dimensions.fixedWidth(s);
-	m_pdev_icon->dimensions.fixedWidth(s);
+	m_mic_icon->dimensions.fixed_width(s);
+	m_pdev_icon->dimensions.fixed_width(s);
 }
 
 void ScreenAudioDevices::exit() {
@@ -84,34 +84,34 @@ void ScreenAudioDevices::draw() {
 	m_theme->bg.draw(window);
 	auto const& grid = m_assignment->grid();
 	if (grid.rows.empty()) return;
-	m_theme->device_bg.dimensions.stretch(0.45f * 2.15f, m_mic_icon->dimensions.h() * 0.9f).middle();
-	m_selector->dimensions.stretch(m_mic_icon->dimensions.w() * 1.75f, m_mic_icon->dimensions.h() * 1.75f);
+	m_theme->device_bg.dimensions.stretch(0.45f * 2.15f, m_mic_icon->dimensions.height * 0.9f).middle(0.0f);
+	m_selector->dimensions.stretch(m_mic_icon->dimensions.width * 1.75f, m_mic_icon->dimensions.height * 1.75f);
 	for (auto const& row: grid.rows) {
 		m_theme->device_bg.dimensions.center(row.y);
 		m_theme->device_bg.draw(window);
 		ColorTrans c(window, Color::alpha(row.alpha));
-		m_theme->device.dimensions.middle(grid.text_x).center(row.y);
+		m_theme->device.dimensions.centered(grid.text_x, row.y);
 		m_theme->device.draw(window, std::string(row.label));
 	}
 	for (auto const& channel: grid.channels) {
 		auto& icon = channel.output ? *m_pdev_icon : *m_mic_icon;
 		auto tint = microphone::mic_color(channel.name);
 		ColorTrans c(window, Color(tint.r, tint.g, tint.b, tint.a));
-		icon.dimensions.middle(channel.x).center(channel.y);
+		icon.dimensions.centered(channel.x, channel.y);
 		icon.draw(window);
 		if (channel.selected)
-			m_selector->dimensions.middle(icon.dimensions.xc()).center(icon.dimensions.yc());
+			m_selector->dimensions.centered(icon.dimensions.center_x(), icon.dimensions.center_y(virtH()));
 	}
 	m_selector->draw(window);
 	// Key help
-	m_theme->comment_bg.dimensions.stretch(1.0f, 0.025f).middle().screenBottom(-0.054f);
+	m_theme->comment_bg.dimensions.stretch(1.0f, 0.025f).middle(0.0f).screen_bottom(-0.054f);
 	m_theme->comment_bg.draw(window);
-	m_theme->comment.dimensions.left(-0.48f).screenBottom(-0.067f);
+	m_theme->comment.dimensions.left_at(-0.48f).screen_bottom(-0.067f);
 	m_theme->comment.draw(window, _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults"));
 	// Additional info
-	m_theme->comment_bg.dimensions.middle().screenBottom(-0.01f);
+	m_theme->comment_bg.dimensions.middle(0.0f).screen_bottom(-0.01f);
 	m_theme->comment_bg.draw(window);
-	m_theme->comment.dimensions.left(-0.48f).screenBottom(-0.023f);
+	m_theme->comment.dimensions.left_at(-0.48f).screen_bottom(-0.023f);
 	m_theme->comment.draw(window, _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details)."));
 }
 

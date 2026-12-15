@@ -83,8 +83,8 @@ void ScreenIntro::draw_menu_options() {
 	auto opts = m_intro->items();
 	auto list = m_intro->list();
 	float wcounter = 0.0f;
-	theme->back_h.dimensions.fixedHeight(0.038f);
-	theme->back_h.dimensions.stretch(m_width, theme->back_h.dimensions.h());
+	theme->back_h.dimensions.fixed_height(0.038f);
+	theme->back_h.dimensions.stretch(m_width, theme->back_h.dimensions.height);
 	for (std::size_t i = 0; i < list.count; ++i) {
 		auto const& row = list.rows[i];
 		auto const& opt = opts.at(row.index);
@@ -92,18 +92,18 @@ void ScreenIntro::draw_menu_options() {
 		bool active = opt.enabled && (!value || value->adjustable());
 		ColorTrans fade(window, Color::alpha(list.alpha));
 		if (row.selected) {
-			theme->back_h.dimensions.left(list.x - list.margin).center(list.highlight);
+			theme->back_h.dimensions.left_at(list.x - list.margin).center(list.highlight);
 			theme->back_h.draw(window);
 			// Draw the text, dim if option not available
 			{
 				ColorTrans c(window, Color::alpha(active ? 1.0f : 0.5f));
-				theme->option_selected.dimensions.left(list.x).center(row.y);
+				theme->option_selected.dimensions.left_at(list.x).center(row.y);
 				theme->option_selected.draw(window, _(title(opt)));
 			}
 			wcounter = std::max(wcounter, theme->option_selected.w() + 2.0f * list.margin); // Calculate the widest entry
 			// If this is a config item, show the value below
 			if (value) {
-				theme->option_selected.dimensions.left(list.x + list.margin).center(list.value_y);
+				theme->option_selected.dimensions.left_at(list.x + list.margin).center(list.value_y);
 				theme->option_selected.draw(window, "<  " + _(value->getValue()) + "  >");
 			}
 
@@ -112,7 +112,7 @@ void ScreenIntro::draw_menu_options() {
 			std::string label = _(title(opt));
 			SvgTxtTheme& txt = getTextObject(label);
 			ColorTrans c(window, Color::alpha(active ? 1.0f : 0.5f));
-			txt.dimensions.left(list.x).center(row.y);
+			txt.dimensions.left_at(list.x).center(row.y);
 			txt.draw(window, label);
 			wcounter = std::max(wcounter, txt.w() + 2.0f * list.margin); // Calculate the widest entry
 		}
@@ -131,16 +131,16 @@ void ScreenIntro::draw() {
 	auto* value = setting(item);
 	if (!value) m_images.at(item.image)->draw(window);
 	// Comment
-	theme->comment_bg.dimensions.center().screenBottom(-0.01f);
+	theme->comment_bg.dimensions.center(0.0f).screen_bottom(-0.01f);
 	theme->comment_bg.draw(window);
-	theme->comment.dimensions.left(-0.48f).screenBottom(-0.028f);
+	theme->comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
 	theme->comment.draw(window, _(value ? value->getLongDesc() : std::string(item.caption.comment)));
 	// Key help for config
 	if (m_intro->level() > 0) {
 		theme->short_comment_bg.dimensions.stretch(theme->short_comment.w() + 0.065f, 0.025f);
-		theme->short_comment_bg.dimensions.left(-0.54f).screenBottom(-0.054f);
+		theme->short_comment_bg.dimensions.left_at(-0.54f).screen_bottom(-0.054f);
 		theme->short_comment_bg.draw(window);
-		theme->short_comment.dimensions.left(-0.48f).screenBottom(-0.067f);
+		theme->short_comment.dimensions.left_at(-0.48f).screen_bottom(-0.067f);
 		theme->short_comment.draw(window, _("Ctrl + S to save, Ctrl + R to reset defaults"));
 	}
 	// Menu

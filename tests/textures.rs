@@ -356,3 +356,28 @@ fn repeated_movie_uploads_keep_filter_state_until_a_resize_or_mode_change() {
             .configure
     );
 }
+
+#[test]
+fn moving_a_texture_keeps_its_screen_anchor_until_explicitly_reset() {
+    use performous_core::textures::layout;
+    let mut image = layout(2.0);
+    image.fixed_width(0.5).left_at(-0.25).screen_top(0.125);
+    assert_eq!((image.left(), image.top(0.75)), (-0.25, -0.25));
+    image.centered(0.25, 0.125).fixed_height(0.125);
+    assert_eq!((image.left(), image.top(0.75)), (0.125, -0.3125));
+    image
+        .right_at(0.0)
+        .screen_bottom(-0.125)
+        .fit_inside(0.25, 0.5);
+    assert_eq!((image.left(), image.top(0.75)), (-0.25, 0.125));
+    image
+        .shift(0.125, -0.0625)
+        .screen_center(0.0)
+        .bottom_at(0.125);
+    assert_eq!((image.left(), image.top(0.75)), (-0.125, 0.0));
+    image.middle(0.).top_at(0.25).stretch(0.75, 0.25);
+    assert_eq!(
+        (image.left(), image.top(0.75), image.aspect),
+        (-0.375, 0.25, 3.0)
+    );
+}

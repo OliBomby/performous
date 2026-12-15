@@ -77,7 +77,7 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_help;
 	std::vector<std::unique_ptr<LayoutSinger>> m_layout_singer;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
-	Dimensions m_menuDimensions;
+	textures::Layout m_menuDimensions{};
 	Instruments m_instruments;
 	std::shared_ptr<ThemeSing> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();

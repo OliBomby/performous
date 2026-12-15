@@ -110,7 +110,7 @@ void ScreenPlaylist::draw() {
 	for (std::size_t i = covers.count; i > 0; --i) {
 		Texture& s = m_covers.get(*snapshot->at(i - 1));
 		Transform trans(window, display::cover_transform(covers.x[i - 1], 0.045f, 0.0f, -0.0f));
-		s.dimensions.middle().screenBottom(-0.06f).fitInside(0.08f, 0.08f);
+		s.dimensions.middle(0.0f).screen_bottom(-0.06f).fit_inside(0.08f, 0.08f);
 		s.draw(window);
 	}
 }
@@ -142,7 +142,7 @@ void ScreenPlaylist::draw_menu_options() {
 		auto const& row = layout.rows[i];
 		auto title = std::string(titles.at(row.index));
 		auto& text = row.selected ? theme->option_selected : getTextObject(title);
-		text.dimensions.left(layout.x).center(row.y);
+		text.dimensions.left_at(layout.x).center(row.y);
 		text.draw(window, title);
 	}
 }

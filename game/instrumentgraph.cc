@@ -166,11 +166,11 @@ void InstrumentGraph::drawMenu() {
 	// reads it again when scaling. Each read advances the animation.
 	m_overlay->width();
 	ThemeInstrumentMenu& th = *m_menuTheme;
-	th.back_h.dimensions.fixedHeight(0.08f);
+	th.back_h.dimensions.fixed_height(0.08f);
 	auto layout = m_menu.arrange(getGraphType(), isKeyboard(), m_overlay->width(), th.option_selected.h());
 	auto const& cur = m_menu.rows.at(m_menu.nav.selected);
 	Transform trans(window, display::scale(layout.scale, layout.scale, layout.scale));
-	th.bg.dimensions.middle().center().stretch(m_menu.width, layout.height);
+	th.bg.dimensions.centered(0.0f, 0.0f).stretch(m_menu.width, layout.height);
 	th.bg.draw(window);
 	float widest = 0.0f;
 	for (auto const& row: m_menu.rows) {
@@ -181,23 +181,23 @@ void InstrumentGraph::drawMenu() {
 				if (mark.key) {
 					std::string key(1, static_cast<char>(mark.key));
 					auto& hint = th.getCachedOption(key);
-					if (mark.kind == instrument::MarkKind::LeftKey) hint.dimensions.left(mark.x).center(mark.y);
-					else hint.dimensions.right(mark.x).center(mark.y);
+					if (mark.kind == instrument::MarkKind::LeftKey) hint.dimensions.left_at(mark.x).center(mark.y);
+					else hint.dimensions.right_at(mark.x).center(mark.y);
 					hint.draw(window, key);
 				} else {
 					auto& arrow = m_arrows.at(to_underlying(mark.kind));
-					arrow.dimensions.stretch(0.05f, 0.05f).middle(mark.x).center(mark.y);
+					arrow.dimensions.stretch(0.05f, 0.05f).centered(mark.x, mark.y);
 					arrow.draw(window);
 				}
 			}
 		}
 		ColorTrans c(window, Color::alpha(row.alpha));
-		text.dimensions.middle(layout.text).center(row.y);
+		text.dimensions.centered(layout.text, row.y);
 		text.draw(window, label);
 		widest = std::max(widest, text.w());
 	}
 	if (!cur.caption.comment.empty()) {
-		th.comment.dimensions.middle().screenBottom(-0.12f);
+		th.comment.dimensions.middle(0.0f).screen_bottom(-0.12f);
 		th.comment.draw(window, std::string(cur.caption.comment));
 	}
 	m_menu.measure(layout, widest);
@@ -214,11 +214,11 @@ void InstrumentGraph::drawPopups() {
 		m_popupText->render(std::string(row.message));
 		{
 			Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
-			m_popupText->dimensions().center(frame.y).middle().stretch(0.2f, 0.2f);
+			m_popupText->dimensions().centered(0.0f, frame.y).stretch(0.2f, 0.2f);
 			m_popupText->draw(window);
 		}
 		if (!row.info.empty()) {
-			m_text.dimensions.screenBottom(-0.02f).middle(-0.12f);
+			m_text.dimensions.screen_bottom(-0.02f).middle(-0.12f);
 			m_text.draw(window, std::string(row.info));
 		}
 	}

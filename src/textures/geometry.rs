@@ -48,7 +48,134 @@ pub fn song_icon(sprite: u8, left: f32, top: f32, right: f32, bottom: f32) -> Qu
     }
 }
 
+pub fn layout(aspect: f32) -> Layout {
+    Layout {
+        aspect,
+        x: 0.,
+        y: 0.,
+        width: 0.,
+        height: 0.,
+        horizontal: Anchor::Center,
+        vertical: Anchor::Center,
+        screen: Anchor::Center,
+    }
+}
+
+/// A fresh, centered strip for one lyric fragment or staff element.
+pub fn rectangle(x: f32, y: f32, width: f32, height: f32) -> Layout {
+    Layout {
+        x,
+        y,
+        width,
+        height,
+        ..layout(width / height)
+    }
+}
+
 impl Layout {
+    // Changing the local vertical alignment preserves the screen anchor.
+    // Only the screen_* operations select a different coordinate origin.
+    pub fn left_at(&mut self, x: f32) -> &mut Self {
+        self.x = x;
+        self.horizontal = Anchor::Start;
+        self
+    }
+
+    pub fn middle(&mut self, x: f32) -> &mut Self {
+        self.x = x;
+        self.horizontal = Anchor::Center;
+        self
+    }
+
+    pub fn right_at(&mut self, x: f32) -> &mut Self {
+        self.x = x;
+        self.horizontal = Anchor::End;
+        self
+    }
+
+    pub fn top_at(&mut self, y: f32) -> &mut Self {
+        self.y = y;
+        self.vertical = Anchor::Start;
+        self
+    }
+
+    pub fn center(&mut self, y: f32) -> &mut Self {
+        self.y = y;
+        self.vertical = Anchor::Center;
+        self
+    }
+
+    pub fn bottom_at(&mut self, y: f32) -> &mut Self {
+        self.y = y;
+        self.vertical = Anchor::End;
+        self
+    }
+
+    pub fn screen_top(&mut self, y: f32) -> &mut Self {
+        self.screen = Anchor::Start;
+        self.top_at(y);
+        self
+    }
+
+    pub fn screen_center(&mut self, y: f32) -> &mut Self {
+        self.screen = Anchor::Center;
+        self.center(y);
+        self
+    }
+
+    pub fn screen_bottom(&mut self, y: f32) -> &mut Self {
+        self.screen = Anchor::End;
+        self.bottom_at(y);
+        self
+    }
+
+    pub fn centered(&mut self, x: f32, y: f32) -> &mut Self {
+        self.middle(x).center(y);
+        self
+    }
+
+    pub fn shift(&mut self, x: f32, y: f32) -> &mut Self {
+        self.x += x;
+        self.y += y;
+        self
+    }
+
+    pub fn fixed_width(&mut self, width: f32) -> &mut Self {
+        self.resize(Sizing::Width, width, 0.);
+        self
+    }
+
+    pub fn fixed_height(&mut self, height: f32) -> &mut Self {
+        self.resize(Sizing::Height, 0., height);
+        self
+    }
+
+    pub fn stretch(&mut self, width: f32, height: f32) -> &mut Self {
+        self.resize(Sizing::Stretch, width, height);
+        self
+    }
+
+    pub fn fit_inside(&mut self, width: f32, height: f32) -> &mut Self {
+        self.resize(Sizing::Inside, width, height);
+        self
+    }
+
+    pub fn right_edge(&self) -> f32 {
+        self.left() + self.width
+    }
+
+    pub fn center_x(&self) -> f32 {
+        self.left() + 0.5 * self.width
+    }
+
+    pub fn bottom_edge(&self, virtual_height: f32) -> f32 {
+        self.top(virtual_height) + self.height
+    }
+
+    pub fn center_y(&self, virtual_height: f32) -> f32 {
+        self.top(virtual_height) + 0.5 * self.height
+    }
+
     pub fn resize(&mut self, sizing: Sizing, width: f32, height: f32) {
         let by_height = match sizing {
             Sizing::Height => true,

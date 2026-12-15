@@ -53,9 +53,9 @@ void OpenGLText::draw(Window& window) {
 	m_texture->draw(window);
 }
 
-void OpenGLText::draw(Window& window, Dimensions &_dim, TexCoords &_tex) {
-	m_texture->dimensions = _dim;
-	m_texture->tex = _tex;
+void OpenGLText::draw(Window& window, textures::Layout const& dim) {
+	m_texture->dimensions = dim;
+	m_texture->tex = fullTexture;
 	m_texture->draw(window);
 }
 
@@ -97,7 +97,7 @@ SvgTxtTheme::SvgTxtTheme(fs::path const& themeFile, float factor):
   m_factor(factor), m_texture_width(0.0f), m_texture_height(0.0f), m_textstyle(parseTheme(themeFile)) {
 	auto origin = m_textstyle.origin();
 	m_align = origin.align;
-	dimensions.stretch(0.0f, 0.0f).middle(origin.x).center(origin.y);
+	dimensions.stretch(0.0f, 0.0f).centered(origin.x, origin.y);
 }
 
 void SvgTxtTheme::setHighlight(fs::path const& themeFile) {
@@ -129,20 +129,18 @@ void SvgTxtTheme::drawRun(Window& window, bool changed) {
 			start = glyph.end;
 		}
 	}
-	auto size = m_run.place_text(dimensions.x1(), static_cast<std::uint8_t>(m_align), Constant::targetWidth);
+	auto size = m_run.place_text(dimensions.left(), static_cast<std::uint8_t>(m_align), Constant::targetWidth);
 	m_texture_width = size.width;
 	m_texture_height = size.height;
 	for (std::size_t i = 0; i < m_run.parts.size(); ++i) {
 		auto const& part = m_run.parts[i];
 		if (part.width == 0.0f || part.height == 0.0f) continue;
-		Dimensions dim;
-		dim.stretch(part.width, part.height).middle(part.center).center(dimensions.y1());
-		TexCoords tex;
+		auto dim = textures::rectangle(part.center, dimensions.top(virtH()), part.width, part.height);
 		if (part.factor > 1.0f) {
 			LyricColorTrans lc(window, rgba(m_textstyle.fill), rgba(m_textstyle.stroke), m_highlightFill, m_highlightStroke);
-			m_opengl_text[i].draw(window, dim, tex);
+			m_opengl_text[i].draw(window, dim);
 		} else {
-			m_opengl_text[i].draw(window, dim, tex);
+			m_opengl_text[i].draw(window, dim);
 		}
 	}
 }

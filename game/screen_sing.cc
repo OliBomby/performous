@@ -328,9 +328,9 @@ void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 
 namespace {
 	void fillBG(Window& window, float aspect) {
-		Dimensions dim(aspect);
-		dim.fixedWidth(1.0f);
-		auto quad = textures::solid(dim.x1(), dim.y1(), dim.x2(), dim.y2());
+		auto dim = textures::layout(aspect);
+		dim.fixed_width(1.0f);
+		auto quad = textures::solid(dim.left(), dim.top(virtH()), dim.right_edge(), dim.bottom_edge(virtH()));
 		getShader(window, "texture").bind();
 		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 	}
@@ -368,15 +368,15 @@ void ScreenSing::draw() {
 			auto path = m_backgrounds.getRandom();
 			if (!path.empty()) m_background = std::make_unique<Texture>(path);
 		}
-		auto bg = sing::backdrop(bool(m_background), m_background ? m_background->dimensions.ar() : 0.0f, bool(m_video));
+		auto bg = sing::backdrop(bool(m_background), m_background ? m_background->dimensions.aspect : 0.0f, bool(m_video));
 		if (bg.fill) fillBG(window, bg.fill_aspect);
 		if (m_background) m_background->draw(window);
 		if (m_cam && config["graphic/webcam"].b()) m_cam->render();
 		if (m_video) m_video->render(window, time);
-		float offset = bg.border(m_video ? m_video->dimensions().ar() : 0.0f);
-		theme->bg_bottom.dimensions.fixedWidth(1.0f).bottom(offset);
+		float offset = bg.border(m_video ? m_video->dimensions().aspect : 0.0f);
+		theme->bg_bottom.dimensions.fixed_width(1.0f).bottom_at(offset);
 		theme->bg_bottom.draw(window);
-		theme->bg_top.dimensions.fixedWidth(1.0f).top(-offset);
+		theme->bg_top.dimensions.fixed_width(1.0f).top_at(-offset);
 		theme->bg_top.draw(window);
 	}
 
@@ -395,9 +395,9 @@ void ScreenSing::draw() {
 
 	// Compute and draw the timer and the progressbar
 	{
-		m_progress->dimensions.fixedWidth(0.4f).left(-0.5f).screenTop();
-		theme->timer.dimensions.screenTop(0.5f * m_progress->dimensions.h());
-		theme->songinfo.dimensions.screenBottom(-0.01f);
+		m_progress->dimensions.fixed_width(0.4f).left_at(-0.5f).screen_top(0.0f);
+		theme->timer.dimensions.screen_top(0.5f * m_progress->dimensions.height);
+		theme->songinfo.dimensions.screen_bottom(-0.01f);
 		m_progress->draw(window, hud.timer.progress, hud.timer.ready);
 		auto status = m_stage->status(m_song->chart, hud);
 		std::string statustxt(status.clock);
@@ -449,7 +449,7 @@ void ScreenSing::drawMenu() {
 			if (player >= inputs.count()) return;
 			auto tint = microphone::mic_color(inputs.name(player));
 			ColorTrans color(window, Color(tint.r, tint.g, tint.b, tint.a));
-			m_player_icon->dimensions.right(x).fixedHeight(0.040f).center(y);
+			m_player_icon->dimensions.right_at(x).fixed_height(0.040f).center(y);
 			m_player_icon->draw(window);
 		});
 }

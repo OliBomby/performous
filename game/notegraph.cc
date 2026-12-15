@@ -22,7 +22,7 @@ namespace {
 }
 
 void NoteGraph::draw(Window& window, double time, Database const& database, notegraph::SingerPosition position) {
-	m_graph->prepare(m_vocal, time, position, config["game/difficulty"].ui(), m_notebarfs.dimensions.ar());
+	m_graph->prepare(m_vocal, time, position, config["game/difficulty"].ui(), m_notebarfs.dimensions.aspect);
 	auto const& frame = m_graph->frame();
 	if (frame.alpha == 0.0f) return;
 	ColorTrans c(window, Color::alpha(frame.alpha));
@@ -36,25 +36,24 @@ void NoteGraph::draw(Window& window, double time, Database const& database, note
 		Transform trans(window, display::star_transform(star.x, star.y, star.rotation));
 		{
 			ColorTrans glow(window, Color(color.r, color.g, color.b, color.a));
-			m_star_hl.draw(window, Dimensions().stretch(zoom*1.2f, zoom*1.2f).center().middle(), TexCoords());
+			m_star_hl.draw(window, textures::rectangle(0.0f, 0.0f, zoom*1.2f, zoom*1.2f));
 		}
-		m_star.draw(window, Dimensions().stretch(zoom, zoom).center().middle(), TexCoords());
+		m_star.draw(window, textures::rectangle(0.0f, 0.0f, zoom, zoom));
 	}
 }
 
 void NoteGraph::drawNotes(Window& window, notegraph::StaffFrame const& frame) {
-	m_notelines.draw(window, Dimensions().stretch(frame.width, frame.height).middle(frame.x).center(frame.y),
-		TexCoords(0.0f, frame.texture_top, 1.0f, frame.texture_bottom));
+	m_notelines.draw(window, textures::rectangle(frame.x, frame.y, frame.width, frame.height),
+		textures::Uv{0.0f, frame.texture_top, 1.0f, frame.texture_bottom});
 
 	for (auto const& item: frame.bars) {
 		if (item.style == notegraph::Style::Freestyle) {
 			auto const& strip = item.strip;
-			Dimensions dim;
-			dim.middle(strip.x).center(strip.y).stretch(strip.width, strip.height);
-			m_notebarfs.draw(window, dim, TexCoords(strip.offset, 0.0f, strip.offset + dim.ar() / m_notebarfs.dimensions.ar(), 1.0f));
+			auto dim = textures::rectangle(strip.x, strip.y, strip.width, strip.height);
+			m_notebarfs.draw(window, dim, textures::Uv{strip.offset, 0.0f, strip.offset + dim.aspect / m_notebarfs.dimensions.aspect, 1.0f});
 			if (item.power > 0.0f) {
 				float offset = static_cast<float>(rand() / double(RAND_MAX));
-				m_notebarfs_hl.draw(window, dim, TexCoords(offset, 0.0f, offset + dim.ar() / m_notebarfs_hl.dimensions.ar(), 1.0f));
+				m_notebarfs_hl.draw(window, dim, textures::Uv{offset, 0.0f, offset + dim.aspect / m_notebarfs_hl.dimensions.aspect, 1.0f});
 			}
 			continue;
 		}

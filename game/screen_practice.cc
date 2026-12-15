@@ -55,19 +55,19 @@ void ScreenPractice::draw() {
 
 void ScreenPractice::draw_analyzers() {
 	auto& window = getGame().getWindow();
-	theme->note.dimensions.fixedHeight(0.03f);
-	theme->sharp.dimensions.fixedHeight(0.09f);
+	theme->note.dimensions.fixed_height(0.03f);
+	theme->sharp.dimensions.fixed_height(0.09f);
 	auto const& inputs = m_audio.inputs();
 	auto count = std::min(inputs.count(), m_vumeters.size());
 	for (std::size_t i = 0; i < count; ++i) {
 		inputs.mic(i).practice(i, m_frame);
-		m_vumeters[i]->dimensions.screenBottom().left(m_frame.meter_left).fixedWidth(0.04f);
+		m_vumeters[i]->dimensions.screen_bottom(0.0f).left_at(m_frame.meter_left).fixed_width(0.04f);
 		m_vumeters[i]->draw(window, m_frame.level);
 		for (auto const& note: m_frame.notes) {
-			theme->note.dimensions.left(note.x).center(note.y);
+			theme->note.dimensions.left_at(note.x).center(note.y);
 			theme->note.draw(window);
 			if (note.sharp) {
-				theme->sharp.dimensions.right(note.x).center(note.y);
+				theme->sharp.dimensions.right_at(note.x).center(note.y);
 				theme->sharp.draw(window);
 			}
 		}

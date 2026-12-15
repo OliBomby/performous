@@ -15,7 +15,7 @@ ThemeSongs::ThemeSongs():
 	has_hiscore(findFile("songs_has_hiscore.svg"), config["graphic/text_lod"].f()),
 	hiscores(findFile("songs_hiscores.svg"), config["graphic/text_lod"].f())
 {
-	order.dimensions.screenBottom(-0.03f);
+	order.dimensions.screen_bottom(-0.03f);
 }
 
 ThemePractice::ThemePractice():

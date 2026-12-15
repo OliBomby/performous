@@ -102,13 +102,13 @@ void DanceGraph::draw(double time) {
 	auto const& beats = m_song.chart.timeline.beats;
 	m_session->draw(time, m_layout, {beats.data(), beats.size()}, m_scene);
 	auto& window = m_game.getWindow();
-	Dimensions dimensions(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
-	dimensions.screenTop().middle(m_overlay->center()).stretch(static_cast<float>(m_overlay->width()), 1.0f);
-	ViewTrans view(window, 0.5f * (dimensions.x1() + dimensions.x2()), 0.0f, 0.75f);  // Apply a per-player local perspective
+	auto dimensions = textures::layout(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
+	dimensions.screen_top(0.0f).middle(m_overlay->center()).stretch(static_cast<float>(m_overlay->width()), 1.0f);
+	ViewTrans view(window, 0.5f * (dimensions.left() + dimensions.right_edge()), 0.0f, 0.75f);  // Apply a per-player local perspective
 	{
 		// Some matrix magic to get the viewport right
-		float temp_s = dimensions.w() / 8.0f; // Allow for 8 pads to fit on a track
-		Transform trans(window, display::positioned(0.0f, dimensions.y1(), 0.0f, temp_s));
+		float temp_s = dimensions.width / 8.0f; // Allow for 8 pads to fit on a track
+		Transform trans(window, display::positioned(0.0f, dimensions.top(virtH()), 0.0f, temp_s));
 
 		{
 			UseTexture tex(window, m_beat);
@@ -141,19 +141,19 @@ void DanceGraph::drawNote(dance::RenderedArrow const& note) {
 		auto text = std::string(feedback.label);
 		if (note.translate_rank) text = _(text);
 		m_popupText->render(_(text));
-		m_popupText->dimensions().middle(block.position[0]).center(m_layout.cursor).stretch(feedback.width, feedback.height);
+		m_popupText->dimensions().centered(block.position[0], m_layout.cursor).stretch(feedback.width, feedback.height);
 		m_popupText->draw(window);
 	}
 }
 
 /// Draw popups and other info texts
-void DanceGraph::drawInfo(Dimensions dimensions) {
+void DanceGraph::drawInfo(textures::Layout dimensions) {
 	if (!menuOpen()) {
 		auto& window = m_game.getWindow();
 		// Draw scores
-		m_text.dimensions.screenBottom(-0.35f).middle(0.32f * dimensions.w());
+		m_text.dimensions.screen_bottom(-0.35f).middle(0.32f * dimensions.width);
 		m_text.draw(window, std::to_string(unsigned(getScore())));
-		m_text.dimensions.screenBottom(-0.32f).middle(0.32f * dimensions.w());
+		m_text.dimensions.screen_bottom(-0.32f).middle(0.32f * dimensions.width);
 		auto const& score = m_session->game().score();
 		m_text.draw(window, std::to_string(unsigned(score.streak)) + "/" + std::to_string(unsigned(score.longest)));
 	}

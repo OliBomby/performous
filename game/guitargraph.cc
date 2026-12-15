@@ -229,7 +229,7 @@ void GuitarGraph::draw(double time) {
 	if (glow[3] > 0.0f) {
 		// Neck glow drawing
 		ColorTrans c(window, display::diagonal(glow[0], glow[1], glow[2], glow[3]));
-		m_neckglow.dimensions.screenBottom(0.0f).middle().fixedWidth(m_overlay->neck_width());
+		m_neckglow.dimensions.screen_bottom(0.0f).middle(0.0f).fixed_width(m_overlay->neck_width());
 		m_neckglow.draw(window);
 	}
 
@@ -297,7 +297,7 @@ void GuitarGraph::drawInfo(double time) {
 		{
 			ColorTrans c(window, Color(0.1f, 0.3f, 1.0f, 0.9f));
 			m_scoreText->render(fmt::format("{:04d}", getScore()));
-			m_scoreText->dimensions().middle(-xcor).fixedHeight(h).screenBottom(-0.22f);
+			m_scoreText->dimensions().middle(-xcor).fixed_height(h).screen_bottom(-0.22f);
 			m_scoreText->draw(window);
 		}
 		// Draw streak counter
@@ -305,7 +305,7 @@ void GuitarGraph::drawInfo(double time) {
 			ColorTrans c(window, Color(0.6f, 0.6f, 0.7f, 0.95f));
 			m_streakText->render(std::to_string(unsigned(m_session->game().state().streak)) + "/"
 			  + std::to_string(unsigned(m_session->game().state().longest)));
-			m_streakText->dimensions().middle(-xcor).fixedHeight(h*0.75f).screenBottom(-0.18f);
+			m_streakText->dimensions().middle(-xcor).fixed_height(h*0.75f).screen_bottom(-0.18f);
 			m_streakText->draw(window);
 		}
 	}
@@ -315,10 +315,10 @@ void GuitarGraph::drawInfo(double time) {
 		using instrument::BandHint;
 		auto hint = m_session->hint(time);
 		if (hint == BandHint::Power || hint == BandHint::Fill) {
-			m_text.dimensions.screenBottom(-0.02f).middle(-0.12f);
+			m_text.dimensions.screen_bottom(-0.02f).middle(-0.12f);
 			m_text.draw(window, hint == BandHint::Power ? _("God Mode Ready!") : _("Drum Fill!"));
 		} else if (hint == BandHint::Solo) {
-			m_text.dimensions.screenBottom(-0.02f).middle(-0.03f);
+			m_text.dimensions.screen_bottom(-0.02f).middle(-0.03f);
 			m_text.draw(window, _("Solo!"));
 		}
 	}

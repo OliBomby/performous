@@ -45,7 +45,7 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 		board.instrument(i->getScore(), i->getGraphType(), UnicodeUtil::toTitle(i->getModeId()), i->getTrack());
 	}
 	m_rank = awardText(board.rank());
-	m_bg.dimensions.middle().center();
+	m_bg.dimensions.centered(0.0f, 0.0f);
 }
 
 /**
@@ -61,13 +61,13 @@ void ScoreWindow::draw() {
 		auto const& color = row.color;
 		ColorTrans c(window, Color(color.r, color.g, color.b));
 		auto const& bar = row.bar;
-		m_scoreBar.dimensions.fixedWidth(0.09f).middle(bar.x).bottom(0.20f);
+		m_scoreBar.dimensions.fixed_width(0.09f).middle(bar.x).bottom_at(0.20f);
 		m_scoreBar.draw(window, bar.fraction);
 		m_score_text.render(std::string(row.text));
-		m_score_text.dimensions().middle(bar.x).top(0.24f).fixedHeight(0.042f);
+		m_score_text.dimensions().middle(bar.x).top_at(0.24f).fixed_height(0.042f);
 		m_score_text.draw(window);
 		m_score_text.render(std::string(row.label));
-		m_score_text.dimensions().middle(bar.x).top(0.20f).fixedHeight(0.042f);
+		m_score_text.dimensions().middle(bar.x).top_at(0.20f).fixed_height(0.042f);
 		m_score_text.draw(window);
 	}
 	m_score_rank.draw(window, m_rank);

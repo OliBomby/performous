@@ -21,13 +21,13 @@ public:
 	OpenGLText(std::unique_ptr<Texture> texture, float width, float height);
 
 	/// draws area
-	void draw(Window&, Dimensions &_dim, TexCoords &_tex);
+	void draw(Window&, textures::Layout const& dim);
 	/// draws full texture
 	void draw(Window&);
 	float getWidth() const { return m_width; }
 	float getHeight() const { return m_height; }
 	/// @returns dimension of texture
-	Dimensions& dimensions() { return m_texture->dimensions; }
+	textures::Layout& dimensions() { return m_texture->dimensions; }
 
 private:
 	std::unique_ptr<Texture> m_texture;
@@ -44,7 +44,7 @@ public:
 	/// draws texture
 	void draw(Window&);
 	/// gets dimensions
-	Dimensions& dimensions() { return m_opengl_text->dimensions(); }
+	textures::Layout& dimensions() { return m_opengl_text->dimensions(); }
 
 private:
 	std::unique_ptr<OpenGLText> m_opengl_text;
@@ -57,7 +57,7 @@ private:
 class SvgTxtTheme {
 public:
 	using Align = notegraph::Align;
-	Dimensions dimensions;
+	textures::Layout dimensions{};
 
 	SvgTxtTheme(fs::path const& themeFile, float factor = 1.0f);
 	/// draws text with alpha

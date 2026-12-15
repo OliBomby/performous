@@ -24,6 +24,6 @@ class ProgressBar {
 	textures::Gauge m_gauge;
   public:
 	/// dimensions of progressbar
-	Dimensions dimensions;
+	textures::Layout dimensions{};
 };
 

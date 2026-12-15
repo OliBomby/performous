@@ -19,7 +19,7 @@ Game::Game(Window& window):
   m_logo(findFile("logo.svg"))
 {
 	SpdLogger::notice(LogSystem::AUDIO, "Starting the audio subsystem (errors printed on console may be ignored).");
-	m_textMessage.dimensions.middle().center(-0.05f);
+	m_textMessage.dimensions.centered(0.0f, -0.05f);
 }
 
 void Game::addScreen(std::unique_ptr<Screen> screen) {
@@ -101,7 +101,7 @@ bool Game::closeDialog() {
 }
 
 void Game::drawLogo() {
-	m_logo.dimensions.fixedHeight(0.1f).left(-0.45f).screenTop(m_state->logo_y());
+	m_logo.dimensions.fixed_height(0.1f).left_at(-0.45f).screen_top(m_state->logo_y());
 	m_logo.draw(m_window);
 }
 

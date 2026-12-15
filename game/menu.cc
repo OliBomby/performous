@@ -39,23 +39,23 @@ void changeMenuValue(Game& game, ConfigItem& value, int direction) {
 	}
 }
 
-void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, Dimensions& dimensions,
+void drawMenuOverlay(Window& window, ThemeInstrumentMenu& theme, textures::Layout& dimensions,
 	std::size_t count, std::size_t selected, std::string const& comment,
 	std::function<std::string(std::size_t)> const& title,
 	std::function<void(std::size_t, float, float)> const& icon) {
-	auto panel = menus::overlay(dimensions.w(), theme.option_selected.h(), count);
-	theme.bg.dimensions.middle().center().stretch(dimensions.w(), panel.height);
+	auto panel = menus::overlay(dimensions.width, theme.option_selected.h(), count);
+	theme.bg.dimensions.centered(0.0f, 0.0f).stretch(dimensions.width, panel.height);
 	theme.bg.draw(window);
 	for (std::size_t i = 0; i < count; ++i) {
 		auto name = title(i);
 		auto& text = i == selected ? theme.option_selected : theme.getCachedOption(name);
-		text.dimensions.middle(panel.x).center(panel.y);
+		text.dimensions.centered(panel.x, panel.y);
 		text.draw(window, name);
 		if (icon) icon(i, panel.x, panel.y);
 		panel.measure(text.w());
 	}
 	if (!comment.empty()) {
-		theme.comment.dimensions.middle().screenBottom(icon ? -0.08f : -0.12f);
+		theme.comment.dimensions.middle(0.0f).screen_bottom(icon ? -0.08f : -0.12f);
 		theme.comment.draw(window, comment);
 	}
 	dimensions.stretch(panel.next_width, panel.height);

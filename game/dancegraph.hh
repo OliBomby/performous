@@ -28,7 +28,7 @@ class DanceGraph: public InstrumentGraph {
 
 	// Drawing
 	void drawNote(dance::RenderedArrow const& note);
-	void drawInfo(Dimensions dimensions);
+	void drawInfo(textures::Layout dimensions);
 	void drawArrow(dance::Sprite const& sprite, Texture& texture);
 
 	dance::Layout m_layout{};

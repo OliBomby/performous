@@ -10,8 +10,8 @@ class Video {
 	explicit Video(library::Chart const& chart);
 	void prepare(double time);  ///< Load the current video frame into a texture
 	void render(Window&, double time);  ///< Render the prepared video frame
-	/// returns Dimensions of video clip
-	Dimensions const& dimensions() const { return m_texture.dimensions; }
+	/// returns textures::Layout of video clip
+	textures::Layout const& dimensions() const { return m_texture.dimensions; }
 
   private:
 	rust::Box<playback::VideoReader> m_reader;

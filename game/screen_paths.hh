@@ -32,6 +32,6 @@ class ScreenPaths: public Screen {
 	std::unique_ptr<ThemeAudioDevices> m_theme;
 	menus::State m_menu = menus::state();
 	rust::Vec<menus::Caption> m_labels;
-	Dimensions m_menuDimensions;
+	textures::Layout m_menuDimensions{};
 };
 

@@ -9,10 +9,10 @@ void ProgressBar::draw(Window& window, float value, bool ready) {
 	// While the song length is unknown, the original NaN geometry produced
 	// no foreground fragments. A zero value still draws the sliding end cap.
 	if (ready) {
-		auto fill = m_gauge.fill(value, dimensions.w(), dimensions.h());
+		auto fill = m_gauge.fill(value, dimensions.width, dimensions.height);
 		auto dim = dimensions;
-		dim.move(fill.x, fill.y);
-		m_bar.drawCropped(window, dim, {fill.uv.left, fill.uv.top, fill.uv.right, fill.uv.bottom});
+		dim.shift(fill.x, fill.y);
+		m_bar.drawCropped(window, dim, fill.uv);
 	}
 	// Reset dimensions due to async image loading
 	dimensions = m_bg.dimensions;

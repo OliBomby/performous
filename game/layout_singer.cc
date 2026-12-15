@@ -44,14 +44,14 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 		auto& score = *m_score_text[slot];
 		score.render(std::string(row.text));
 		auto const& layout = row.layout;
-		auto place = [&](Dimensions& dim, float x, float y, float size, bool icon = false) {
-			if (layout.align_right) dim.right(x);
-			else if (icon) dim.left(x);
+		auto place = [&](textures::Layout& dim, float x, float y, float size, bool icon = false) {
+			if (layout.align_right) dim.right_at(x);
+			else if (icon) dim.left_at(x);
 			else dim.middle(x);
-			if (icon && !layout.align_right) dim.fixedWidth(size);
-			else dim.fixedHeight(size);
+			if (icon && !layout.align_right) dim.fixed_width(size);
+			else dim.fixed_height(size);
 			if (layout.center_y) dim.center(y);
-			else dim.screenTop(y);
+			else dim.screen_top(y);
 		};
 		place(m_player_icon->dimensions, layout.icon_x, layout.icon_y, layout.icon_size, true);
 		place(score.dimensions(), layout.score_x, layout.y, layout.score_size);
@@ -82,8 +82,8 @@ void LayoutSinger::draw(Window& window, double time, PositionMode position) {
 			for (auto const& line: m_lyrics->visible()) {
 				auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
 				ColorTrans c(window, Color::alpha(line.alpha));
-				Dimensions pos;
-				if (line.bottom) pos.screenBottom(line.y);
+				textures::Layout pos{};
+				if (line.bottom) pos.screen_bottom(line.y);
 				else pos.center(line.y);
 				text.dimensions = pos;
 				text.draw(window, m_vocal.line, line);

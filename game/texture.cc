@@ -102,7 +102,7 @@ void Texture::load(textures::Raster const& bitmap, bool isText, std::uint8_t lev
 	// Queued images used the destination texture's straight-alpha mode,
 	// including cached SVGs. Only direct Cairo text is premultiplied.
 	auto transfer = m_storage.upload(bitmap.width, bitmap.height, bitmap.format, isText, levels);
-	dimensions = Dimensions(bitmap.aspect).fixedWidth(1.0f);
+	dimensions = textures::layout(bitmap.aspect).fixed_width(1.0f);
 
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(type(), id());
@@ -142,7 +142,7 @@ void Texture::draw(Window& window) const {
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)
 	glBlendFunc(m_storage.premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	draw(window, dimensions, TexCoords(tex.x1, tex.y1, tex.x2, tex.y2));
+	draw(window, dimensions, tex);
 }
 
 void Texture::draw(Window& window, std::array<float, 9> const& matrix) const {
@@ -150,5 +150,5 @@ void Texture::draw(Window& window, std::array<float, 9> const& matrix) const {
 	// FIXME: This gets image alpha handling right but our ColorMatrix system always assumes premultiplied alpha
 	// (will produce incorrect results for fade effects)
 	glBlendFunc(m_storage.premultiplied ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	draw(window, dimensions, TexCoords(tex.x1, tex.y1, tex.x2, tex.y2), matrix);
+	draw(window, dimensions, tex, matrix);
 }

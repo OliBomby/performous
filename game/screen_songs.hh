@@ -35,7 +35,7 @@ public:
 	void drawCovers(); ///< draw the cover browser
 	void drawJukebox(); ///< draw the songbrowser in jukebox mode (fullscreen, full previews, ...)
 private:
-	void drawInstruments(Dimensions const& dim);
+	void drawInstruments(textures::Layout const& dim);
 	void drawMultimedia();
 	void update();
 	bool addSong(); ///< Add current song to playlist. Returns true if the playlist was empty.
@@ -52,5 +52,5 @@ private:
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	SongCovers m_covers;
 	rust::Box<browser::Screen> m_picker = browser::screen();
-	Dimensions m_menuDimensions;
+	textures::Layout m_menuDimensions{};
 };
