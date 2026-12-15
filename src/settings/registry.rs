@@ -73,42 +73,67 @@ impl Registry {
         access(&self.setting(key))
     }
 
-    pub(crate) fn band_settings(&self) -> Result<crate::guitar::ffi::Settings, String> {
+    /// Sample related controls under one read lock. The callback must only
+    /// inspect the borrowed items and cannot carry them into the next frame.
+    pub(crate) fn read_group<const N: usize, T>(
+        &self,
+        names: [&str; N],
+        inspect: impl FnOnce([&Item; N]) -> Result<T, String>,
+    ) -> Result<T, String> {
         let items = self.items.read().unwrap_or_else(|e| e.into_inner());
         let fallback = std::cell::OnceCell::new();
-        let read = |key: &str| {
+        inspect(names.map(|key| {
             items
                 .get(key)
                 .map(|p| &**p)
                 .unwrap_or_else(|| fallback.get_or_init(Item::default))
-        };
-        Ok(crate::guitar::ffi::Settings {
-            miss_penalty: read("game/instrument_miss_penalty").flag()?,
-            miss_volume_percent: [
-                read("audio/miss_volume_kids").count()?.into(),
-                read("audio/miss_volume_easy").count()?.into(),
-                read("audio/miss_volume_medium").count()?.into(),
-                read("audio/miss_volume_hard").count()?.into(),
-                read("audio/miss_volume_expert").count()?.into(),
+        }))
+    }
+
+    pub(crate) fn band_settings(&self) -> Result<crate::guitar::ffi::Settings, String> {
+        self.read_group(
+            [
+                "game/instrument_miss_penalty",
+                "audio/miss_volume_kids",
+                "audio/miss_volume_easy",
+                "audio/miss_volume_medium",
+                "audio/miss_volume_hard",
+                "audio/miss_volume_expert",
             ],
-        })
+            |[penalty, kids, easy, medium, hard, expert]| {
+                Ok(crate::guitar::ffi::Settings {
+                    miss_penalty: penalty.flag()?,
+                    miss_volume_percent: [
+                        kids.count()?.into(),
+                        easy.count()?.into(),
+                        medium.count()?.into(),
+                        hard.count()?.into(),
+                        expert.count()?.into(),
+                    ],
+                })
+            },
+        )
     }
 
     /// Sample all four instrument switches when the keyboard is idle.
-    /// No handles need to outlive this read or be cloned for each key.
     pub(crate) fn keyboard_modes(&self) -> Result<crate::input::ffi::Modes, String> {
-        let items = self.items.read().unwrap_or_else(|e| e.into_inner());
-        let flag = |name: &str| match items.get(name) {
-            Some(item) => item.flag(),
-            None => Item::default().flag(),
-        };
-        Ok(crate::input::ffi::Modes {
-            enabled: true,
-            guitar: flag("game/keyboard_guitar")?,
-            keytar: flag("game/keyboard_keytar")?,
-            drumkit: flag("game/keyboard_drumkit")?,
-            dancepad: flag("game/keyboard_dancepad")?,
-        })
+        self.read_group(
+            [
+                "game/keyboard_guitar",
+                "game/keyboard_keytar",
+                "game/keyboard_drumkit",
+                "game/keyboard_dancepad",
+            ],
+            |[guitar, keytar, drumkit, dancepad]| {
+                Ok(crate::input::ffi::Modes {
+                    enabled: true,
+                    guitar: guitar.flag()?,
+                    keytar: keytar.flag()?,
+                    drumkit: drumkit.flag()?,
+                    dancepad: dancepad.flag()?,
+                })
+            },
+        )
     }
 
     pub(crate) fn theme_path(&self, file: &str) -> std::io::Result<Vec<u8>> {

@@ -27,9 +27,14 @@ use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 
+pub mod ffi {
+    pub use super::control::{Change, Edit};
+    pub use super::native::*;
+}
+
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "settings")]
-pub mod ffi {
+mod native {
     #[derive(Debug, PartialEq, Eq)]
     enum Layer {
         Schema,
@@ -82,20 +87,6 @@ pub mod ffi {
         integer: i32,
         count: u16,
         decimal: f32,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Change {
-        Unchanged,
-        Increase,
-        Decrease,
-        Toggle,
-        Cycle,
-    }
-    #[derive(Debug)]
-    struct Edit {
-        name: String,
-        change: Change,
-        last: u16,
     }
     #[derive(Debug, Copy, Clone, Default)]
     struct Bounds {
@@ -251,7 +242,6 @@ pub mod ffi {
         fn check_list(self: &Item) -> Result<()>;
         fn text(self: &Item) -> Result<&[u8]>;
         fn selected_option(self: &Item) -> Result<&[u8]>;
-        fn apply(self: &mut Item, edit: &Edit) -> Result<()>;
         fn restore(self: &mut Item, factory: bool);
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;

@@ -3,32 +3,29 @@
 //! before handing the queue to the new instrument.
 use super::{Stage, ffi::*};
 use crate::input::ffi::{Action, Claim};
+use crate::settings::ffi::Edit;
 
 /// Keep the in-song display modes independent of the menu's clamping.
 /// A shortcut wraps even when a loaded value is outside its normal range.
 pub fn shortcut_edit(key: Shortcut) -> Edit {
     use crate::settings::ffi::Change;
 
-    let (name, change, last) = match key {
-        Shortcut::Suppress => ("audio/suppress_center_channel", Change::Toggle, 0),
-        Shortcut::Vocals => ("audio/mute_vocals_track", Change::Toggle, 0),
-        Shortcut::Karaoke => ("game/karaoke_mode", Change::Cycle, 2),
-        Shortcut::Text => ("game/Textstyle", Change::Cycle, 1),
-        Shortcut::Pitch => ("game/pitch", Change::Toggle, 0),
-        Shortcut::Webcam => ("graphic/webcam", Change::Toggle, 0),
-        Shortcut::VideoEarlier => ("audio/video_delay", Change::Decrease, 0),
-        Shortcut::VideoLater => ("audio/video_delay", Change::Increase, 0),
-        Shortcut::RoundTripDown => ("audio/round-trip", Change::Decrease, 0),
-        Shortcut::RoundTripUp => ("audio/round-trip", Change::Increase, 0),
-        Shortcut::ControllerEarlier => ("audio/controller_delay", Change::Decrease, 0),
-        Shortcut::ControllerLater => ("audio/controller_delay", Change::Increase, 0),
-        _ => ("", Change::Unchanged, 0),
+    let (name, change) = match key {
+        Shortcut::Suppress => ("audio/suppress_center_channel", Change::Toggle),
+        Shortcut::Vocals => ("audio/mute_vocals_track", Change::Toggle),
+        Shortcut::Karaoke => ("game/karaoke_mode", Change::Cycle(2)),
+        Shortcut::Text => ("game/Textstyle", Change::Cycle(1)),
+        Shortcut::Pitch => ("game/pitch", Change::Toggle),
+        Shortcut::Webcam => ("graphic/webcam", Change::Toggle),
+        Shortcut::VideoEarlier => ("audio/video_delay", Change::Decrease),
+        Shortcut::VideoLater => ("audio/video_delay", Change::Increase),
+        Shortcut::RoundTripDown => ("audio/round-trip", Change::Decrease),
+        Shortcut::RoundTripUp => ("audio/round-trip", Change::Increase),
+        Shortcut::ControllerEarlier => ("audio/controller_delay", Change::Decrease),
+        Shortcut::ControllerLater => ("audio/controller_delay", Change::Increase),
+        _ => ("", Change::Unchanged),
     };
-    Edit {
-        name: name.into(),
-        change,
-        last,
-    }
+    Edit { name, change }
 }
 
 #[derive(Debug, Default, Copy, Clone)]
@@ -92,14 +89,14 @@ pub fn stage_input(
         if shortcut == Shortcut::Suppress {
             host.output().toggle_center();
         }
-        host.as_mut().apply(&edit)?;
+        host.as_mut().setting(edit.name)?.apply(&edit)?;
         if shortcut == Shortcut::Vocals {
-            let gain = if host.option(&edit.name)? { 0. } else { 1. };
+            let gain = if host.option(edit.name)? { 0. } else { 1. };
             host.output().track_level("Vocals".into(), gain);
         }
-        host.as_mut().flash(&edit.name)?;
+        host.as_mut().flash(edit.name)?;
         if shortcut == Shortcut::Webcam {
-            let paused = !host.option(&edit.name)?;
+            let paused = !host.option(edit.name)?;
             host.as_mut().runtime().media.pause_camera(paused);
         }
     } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {

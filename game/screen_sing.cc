@@ -58,7 +58,9 @@ struct ScreenSing::Host final: sing::StageHost {
 		             screen.m_audio, screen.m_database});
 	}
 	sing::VocalScoring scoring() noexcept override { return {screen.m_database.singers(), screen.song()->vocals}; }
-	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
+	sing::TimerInputs timer_inputs() const noexcept override {
+		return {state(), chart(), output(), settings(), screen.m_audio.inputs().count()};
+	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
 	library::Chart const& chart() const noexcept override { return *screen.song(); }
@@ -86,7 +88,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void mark_broken(bool broken) override { song_scores().mark_broken(broken); }
 	bool post_scores() override { return song_scores().post_scores(); }
 	void player_song() override { game.playing().begin_entry(); }
-	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
+	settings::Item& setting(rust::Str name) override { return config[name]; }
 	void flash(rust::Str key) override { game.flashSetting(key); }
 	void leave() override { screen.exit(); }
 	void reenter() override { screen.enter(); }

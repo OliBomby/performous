@@ -3,7 +3,7 @@
 #include "rust/cxx.h"
 
 namespace input { struct Router; struct Claim; }
-namespace settings { struct Edit; struct Registry; }
+namespace settings { struct Item; struct Registry; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
 namespace microphone { struct Inputs; }
@@ -15,6 +15,7 @@ namespace sing {
 	struct StagePass;
 	struct StageUpdate;
 	struct VocalScoring;
+	struct TimerInputs;
 	struct ChartLoad;
 	struct MixInputs;
 	struct Stage;
@@ -28,7 +29,7 @@ namespace sing {
 		virtual void update(StageUpdate const&) = 0;
 		virtual void paint(StagePass const&) = 0;
 		virtual VocalScoring scoring() noexcept = 0;
-		virtual bool microphones() const = 0;
+		virtual TimerInputs timer_inputs() const noexcept = 0;
 		virtual Stage& runtime() noexcept = 0;
 		virtual library::Chart const& chart() const noexcept = 0;
 		virtual playback::Output const& output() const noexcept = 0;
@@ -48,7 +49,7 @@ namespace sing {
 		virtual void mark_broken(bool) = 0;
 		virtual bool post_scores() = 0;
 		virtual void player_song() = 0;
-		virtual void apply(settings::Edit const&) = 0;
+		virtual settings::Item& setting(rust::Str name) = 0;
 		virtual void flash(rust::Str) = 0;
 		virtual void leave() = 0;
 		virtual void reenter() = 0;

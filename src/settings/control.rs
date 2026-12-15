@@ -47,13 +47,28 @@ pub fn control(entry: &mut Entry) -> Control {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Change {
+    Unchanged,
+    Increase,
+    Decrease,
+    Toggle,
+    Cycle(u16),
+}
+
+#[derive(Debug, Copy, Clone)]
+pub struct Edit {
+    pub name: &'static str,
+    pub change: Change,
+}
+
 impl Edit {
     pub fn kind(&self) -> &'static str {
         match self.change {
             Change::Toggle => "bool",
-            Change::Cycle => "uint",
+            Change::Cycle(_) => "uint",
             Change::Increase | Change::Decrease => "float",
-            _ => "",
+            Change::Unchanged => "",
         }
     }
 }
@@ -64,14 +79,14 @@ impl Control {
             Change::Increase => self.advance("float", 1, bounds),
             Change::Decrease => self.advance("float", -1, bounds),
             Change::Toggle => self.current.flag = !self.current.flag,
-            Change::Cycle => {
-                self.current.count = if self.current.count >= edit.last {
+            Change::Cycle(last) => {
+                self.current.count = if self.current.count >= last {
                     0
                 } else {
                     self.current.count + 1
                 };
             }
-            _ => {}
+            Change::Unchanged => {}
         }
     }
 

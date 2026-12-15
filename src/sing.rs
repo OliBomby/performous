@@ -57,7 +57,7 @@ pub mod ffi {
     extern "C++" {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
-        type Edit = crate::settings::ffi::Edit;
+        type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
         include!("performous-core/src/library.rs.h");
@@ -152,6 +152,14 @@ pub mod ffi {
         locale: &'a ChartText,
     }
 
+    struct TimerInputs<'a> {
+        stage: &'a Stage,
+        chart: &'a Chart,
+        output: &'a Output,
+        settings: &'a Registry,
+        microphones: usize,
+    }
+
     struct VocalScoring<'a> {
         singers: &'a mut Singers,
         vocals: &'a mut VocalParts,
@@ -170,7 +178,7 @@ pub mod ffi {
         fn update(self: Pin<&mut StageHost>, request: &StageUpdate) -> Result<()>;
         fn paint(self: Pin<&mut StageHost>, pass: &StagePass) -> Result<()>;
         fn scoring(self: Pin<&mut StageHost>) -> VocalScoring<'_>;
-        fn microphones(self: &StageHost) -> Result<bool>;
+        fn timer_inputs(self: &StageHost) -> TimerInputs<'_>;
         fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
         fn chart(self: &StageHost) -> &Chart;
         fn output(self: &StageHost) -> &Output;
@@ -190,7 +198,7 @@ pub mod ffi {
         fn mark_broken(self: Pin<&mut StageHost>, broken: bool) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
-        fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
+        fn setting(self: Pin<&mut StageHost>, name: &str) -> Result<&mut Item>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
         fn leave(self: Pin<&mut StageHost>) -> Result<()>;
         fn reenter(self: Pin<&mut StageHost>) -> Result<()>;

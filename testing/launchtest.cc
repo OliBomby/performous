@@ -358,7 +358,9 @@ namespace {
 			events.emplace_back("scoring");
 			return {*singers, song.vocals};
 		}
-		bool microphones() const override { return true; }
+		sing::TimerInputs timer_inputs() const noexcept override {
+			return {*stage, song, *sound, *config, 1};
+		}
 		void checkVocals(sing::VocalFrame const& frame) {
 			EXPECT_EQ(frame.difficulty, 3u);
 			EXPECT_TRUE(frame.pitch);
@@ -416,7 +418,10 @@ namespace {
 		void mark_broken(bool value) override { events.emplace_back(value ? "broken" : "restored"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
 		void player_song() override { events.emplace_back("player song"); }
-		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
+		settings::Item& setting(rust::Str name) override {
+			events.push_back("apply " + std::string(name));
+			return *config->setting(name);
+		}
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
 		void leave() override { events.emplace_back("leave"); stage->reset(); }
 		void reenter() override { events.emplace_back("reenter"); }
@@ -452,8 +457,10 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	host.stage->set_menu(false);
 	host.events.clear();
 	sing::stage_input(host, event);
+	EXPECT_EQ(host.config->setting("game/karaoke_mode")->ui(), 1u);
 	event.code = 4;
 	sing::stage_input(host, event);  // Camera fails. Do not edit the preference.
+	EXPECT_TRUE(host.config->setting("graphic/webcam")->b());
 	event.code = 74;
 	sing::stage_input(host, event);  // Dance charts ignore Home.
 	host.song.dance.tracks.clear();
