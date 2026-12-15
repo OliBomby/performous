@@ -6,9 +6,10 @@ use crate::logging::{
     record,
 };
 mod sort;
+use cxx::SharedPtr;
 use ffi::{Codecs, Mapping};
 use sort::sort_keys;
-use std::pin::Pin;
+use std::{cell::RefCell, collections::HashMap, pin::Pin};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "encoding")]
@@ -27,6 +28,8 @@ pub mod ffi {
     }
     // SAFETY: The locale and its compiled expression are owned by one
     // thread. Native operations retain no references to the buffers.
+    // A converter is created on the calling thread. Its shared pointers
+    // stay on that thread and are never retained by the stateless host.
     // ICU and CompactEncDet consume the byte ranges synchronously.
     // The host never retains the borrowed text, output or detection flag.
     unsafe extern "C++" {
@@ -42,24 +45,28 @@ pub mod ffi {
         fn compile(self: Pin<&mut SortLocale>, pattern: &str) -> Result<()>;
         fn replace(self: &SortLocale, value: Pin<&mut CxxString>, format: &str) -> Result<()>;
         type Codecs;
+        type Converter;
+        fn open(self: &Codecs, name: &str) -> Result<SharedPtr<Converter>>;
+        fn decode(self: &Codecs, text: &[u8], decoder: &Converter) -> Result<String>;
         fn guess(self: &Codecs, text: &[u8], reliable: &mut bool) -> Result<String>;
         fn mapped(
             self: &Codecs,
             text: &[u8],
-            charset: &str,
+            decoder: &SharedPtr<Converter>,
             mapping: Mapping,
             out: Pin<&mut CxxString>,
         ) -> Result<()>;
         fn equal(
             self: &Codecs,
             left: &[u8],
-            left_charset: &str,
+            left_decoder: &SharedPtr<Converter>,
             right: &[u8],
-            right_charset: &str,
+            right_decoder: &SharedPtr<Converter>,
         ) -> Result<bool>;
-        fn rtl(self: &Codecs, text: &[u8], charset: &str) -> Result<bool>;
+        fn rtl(self: &Codecs, text: &[u8], decoder: &Converter) -> Result<bool>;
     }
     extern "Rust" {
+        fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<String>;
         fn sort_keys(
             host: &Codecs,
             settings: &Registry,
@@ -115,6 +122,37 @@ fn source<'a>(host: &Codecs, bytes: &'a [u8]) -> Result<(&'a [u8], String), cxx:
     })
 }
 
+// ICU converters carry state. Give the scanner, UI and other readers
+// independent caches. An invalid charset must not poison a later open.
+fn converter(host: &Codecs, name: &str) -> Result<SharedPtr<ffi::Converter>, cxx::Exception> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, SharedPtr<ffi::Converter>>> = RefCell::default();
+    }
+    CACHE.with_borrow_mut(|cache| {
+        if let Some(decoder) = cache.get(name) {
+            return Ok(decoder.clone());
+        }
+        let decoder = host.open(name)?;
+        cache.insert(name.to_owned(), decoder.clone());
+        Ok(decoder)
+    })
+}
+
+// Mapping and comparison use ICU's direct UTF-8 constructor. Explicit
+// encodings and bidi detection always go through a charset converter.
+fn decoder(host: &Codecs, name: &str) -> Result<SharedPtr<ffi::Converter>, cxx::Exception> {
+    if name == "UTF-8" {
+        Ok(SharedPtr::null())
+    } else {
+        converter(host, name)
+    }
+}
+
+fn transcode(host: &Codecs, bytes: &[u8], name: &str) -> Result<String, cxx::Exception> {
+    let source = converter(host, name)?;
+    host.decode(bytes, &source)
+}
+
 fn convert(
     host: &Codecs,
     bytes: &[u8],
@@ -137,7 +175,7 @@ fn convert(
         );
         record(System::I18N, Level::Info, &msg);
     }
-    host.mapped(text, &charset, mapping, out.as_mut())?;
+    host.mapped(text, &decoder(host, &charset)?, mapping, out.as_mut())?;
     // A legacy decoder may emit its own leading signature.
     if let Some(stripped) = out.as_bytes().strip_prefix(BOM) {
         let bytes = stripped.to_vec();
@@ -161,15 +199,17 @@ fn case_equal(
     let (a, ac) = source(host, left)?;
     let (b, bc) = source(host, right)?;
     if assume_utf8 {
-        host.equal(a, "UTF-8", b, "UTF-8")
+        let direct = SharedPtr::null();
+        host.equal(a, &direct, b, &direct)
     } else {
-        host.equal(a, &ac, b, &bc)
+        host.equal(a, &decoder(host, &ac)?, b, &decoder(host, &bc)?)
     }
 }
 
 fn right_to_left(host: &Codecs, bytes: &[u8]) -> Result<bool, cxx::Exception> {
     let (text, charset) = source(host, bytes)?;
-    host.rtl(text, &charset)
+    let source = converter(host, &charset)?;
+    host.rtl(text, &source)
 }
 #[cfg(test)]
 mod tests {

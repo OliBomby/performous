@@ -7,28 +7,34 @@
 #include "performous-core/src/encoding.rs.h"
 #include <stdexcept>
 #include <unicode/unistr.h>
-#include <unicode/ustream.h>
+#include <unicode/ucnv.h>
 #include <unicode/ubidi.h>
 #include "compact_enc_det/compact_enc_det.h"
 
 std::unique_ptr<icu::RuleBasedCollator> UnicodeUtil::m_searchCollator;
 std::unique_ptr<icu::RuleBasedCollator> UnicodeUtil::m_sortCollator;
 
-Converter::Converter(std::string const& codepage): m_codepage(codepage), m_converter(nullptr, &ucnv_close) {
-	m_converter = std::unique_ptr<UConverter, decltype(&ucnv_close)>(ucnv_open(m_codepage.c_str(), m_error), &ucnv_close);
-	if (m_error.isFailure()) throw std::runtime_error("unicode/error: " + std::to_string(m_error.get()) + ": " + std::string(m_error.errorName()));
-}
+struct encoding::Converter {
+	std::unique_ptr<UConverter, decltype(&ucnv_close)> handle{nullptr, &ucnv_close};
 
-icu::UnicodeString Converter::convertToUTF16(std::string_view sv) {
-	std::scoped_lock l(m_lock);
-	icu::UnicodeString ret(sv.data(), static_cast<int>(sv.length()), m_converter.get(), m_error);
-	if (m_error.isFailure()) throw std::runtime_error("Couldn't convert string: " + std::string(sv) + " to UTF-8. Error: " + std::to_string(m_error.get()) + ": " + m_error.errorName());
-	return ret;
-}
+	explicit Converter(rust::Str name) {
+		icu::ErrorCode error;
+		handle.reset(ucnv_open(std::string(name).c_str(), error));
+		if (error.isFailure()) throw std::runtime_error("unicode/error: " + std::to_string(error.get()) + ": " + error.errorName());
+	}
+	icu::UnicodeString convert(std::string_view text) const {
+		icu::ErrorCode error;
+		icu::UnicodeString result(text.data(), static_cast<int>(text.size()), handle.get(), error);
+		if (error.isFailure()) throw std::runtime_error("Couldn't convert string: " + std::string(text) + " to UTF-8. Error: " + std::to_string(error.get()) + ": " + error.errorName());
+		return result;
+	}
+};
 
 namespace {
 	using encoding::Bytes;
 	using encoding::Mapping;
+	using encoding::Decoder;
+	using encoding::Converter;
 
 	Bytes raw(std::string_view text) {
 		return {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
@@ -38,17 +44,9 @@ namespace {
 		return {reinterpret_cast<char const*>(bytes.data()), bytes.size()};
 	}
 
-	Converter& converter(rust::Str name) {
-		static std::map<std::string, Converter> converters;
-		static std::mutex guard;
-		std::scoped_lock lock(guard);
-		auto key = std::string(name);
-		return converters.try_emplace(key, key).first->second;
-	}
-
-	icu::UnicodeString unicode(Bytes bytes, rust::Str name) {
-		if (std::string_view(name.data(), name.size()) == "UTF-8") return icu::UnicodeString::fromUTF8(view(bytes));
-		return converter(name).convertToUTF16(view(bytes));
+	icu::UnicodeString unicode(Bytes bytes, Decoder const& decoder) {
+		if (!decoder) return icu::UnicodeString::fromUTF8(view(bytes));
+		return decoder->convert(view(bytes));
 	}
 
 	struct Icu final: encoding::Codecs {
@@ -60,8 +58,14 @@ namespace {
 			return MimeEncodingName(charset);
 		}
 
-		void mapped(Bytes bytes, rust::Str name, Mapping mapping, std::string& out) const override {
-			auto text = unicode(bytes, name);
+		Decoder open(rust::Str name) const override { return std::make_shared<Converter>(name); }
+		rust::String decode(Bytes bytes, Converter const& decoder) const override {
+			std::string out;
+			decoder.convert(view(bytes)).toUTF8String(out);
+			return out;
+		}
+		void mapped(Bytes bytes, Decoder const& decoder, Mapping mapping, std::string& out) const override {
+			auto text = unicode(bytes, decoder);
 			switch (mapping) {
 				case Mapping::Lower: text.toLower(*TranslationEngine::getIcuLocale()); break;
 				case Mapping::Upper: text.toUpper(*TranslationEngine::getIcuLocale()); break;
@@ -71,13 +75,13 @@ namespace {
 			text.toUTF8String(out);
 		}
 
-		bool equal(Bytes left, rust::Str a, Bytes right, rust::Str b) const override {
+		bool equal(Bytes left, Decoder const& a, Bytes right, Decoder const& b) const override {
 			auto lhs = unicode(left, a);
 			return lhs.caseCompare(unicode(right, b), U_FOLD_CASE_DEFAULT) == 0;
 		}
 
-		bool rtl(Bytes bytes, rust::Str name) const override {
-			auto text = converter(name).convertToUTF16(view(bytes));
+		bool rtl(Bytes bytes, Converter const& decoder) const override {
+			auto text = decoder.convert(view(bytes));
 			icu::ErrorCode error;
 			std::unique_ptr<UBiDi, decltype(&ubidi_close)> bidi(ubidi_open(), &ubidi_close);
 			ubidi_setPara(bidi.get(), text.getBuffer(), text.length(), UBIDI_DEFAULT_LTR, nullptr, error);
@@ -92,6 +96,10 @@ namespace {
 		encoding::convert(Icu{}, raw(text), raw(filename), mapping, out);
 		return out;
 	}
+}
+
+rust::String UnicodeUtil::transcode(std::string_view text, rust::Str name) {
+	return encoding::transcode(Icu{}, raw(text), name);
 }
 
 std::string UnicodeUtil::convertToUTF8(std::string_view text, std::string_view filename) {

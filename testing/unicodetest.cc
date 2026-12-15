@@ -37,3 +37,18 @@ TEST(SongText, ConcurrentLegacyConversion) {
 	EXPECT_TRUE(decode());
 	EXPECT_TRUE(other.get());
 }
+
+TEST(SongText, DeclaredEncodingsSurviveInterleavedAndFailedOpens) {
+	auto decode = [] {
+		std::string wide("a\0b\0c\0", 6);
+		for (int i = 0; i != 30; ++i) {
+			if (std::string(UnicodeUtil::transcode("\x80", "windows-1252")) != "\xe2\x82\xac") return false;
+			if (std::string(UnicodeUtil::transcode(wide, "UTF-16LE")) != "abc") return false;
+		}
+		return true;
+	};
+	auto other = std::async(std::launch::async, decode);
+	EXPECT_THROW(UnicodeUtil::transcode("abc", "unknown-performous-encoding"), rust::Error);
+	EXPECT_TRUE(decode());
+	EXPECT_TRUE(other.get());
+}

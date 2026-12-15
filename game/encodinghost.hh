@@ -36,11 +36,15 @@ namespace encoding {
 	};
 	inline std::unique_ptr<SortLocale> sort_locale() { return std::make_unique<SortLocale>(); }
 
+	struct Converter;
+	using Decoder = std::shared_ptr<Converter>;
 	struct Codecs {
 		virtual ~Codecs() = default;
 		virtual rust::String guess(Bytes, bool& reliable) const = 0;
-		virtual void mapped(Bytes, rust::Str, Mapping, std::string&) const = 0;
-		virtual bool equal(Bytes, rust::Str, Bytes, rust::Str) const = 0;
-		virtual bool rtl(Bytes, rust::Str) const = 0;
+		virtual Decoder open(rust::Str name) const = 0;
+		virtual rust::String decode(Bytes, Converter const&) const = 0;
+		virtual void mapped(Bytes, Decoder const&, Mapping, std::string&) const = 0;
+		virtual bool equal(Bytes, Decoder const&, Bytes, Decoder const&) const = 0;
+		virtual bool rtl(Bytes, Converter const&) const = 0;
 	};
 }

@@ -42,9 +42,7 @@ namespace {
 		}
 
 		rust::String transcode(Bytes bytes, rust::Str encoding) const override {
-			std::string converted;
-			Converter(std::string(encoding)).convertToUTF16(text(bytes)).toUTF8String(converted);
-			return converted;
+			return UnicodeUtil::transcode(text(bytes), encoding);
 		}
 
 		rust::String section_title(Bytes bytes) const override { return UnicodeUtil::toTitle(text(bytes)); }

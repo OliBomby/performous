@@ -1,40 +1,19 @@
 #pragma once
 
-#include <iostream>
-#include <map>
+#include "rust/cxx.h"
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <unicode/errorcode.h>
 #include <unicode/tblcoll.h>
-#include <unicode/uclean.h>
-#include <unicode/ucnv.h>
-#include <unicode/ucsdet.h>
-
-class UnicodeString;
-
-struct Converter {
-	/// Constructor/Destructor
-	Converter(std::string const& codepage);
-	Converter(Converter& c) = delete;
-	Converter(Converter const& c) = delete;
-
-	icu::UnicodeString convertToUTF16(std::string_view sv); ///< Do the actual conversion.
-
-	private:
-	std::string m_codepage;
-	std::unique_ptr<UConverter, decltype(&ucnv_close)> m_converter;
-	icu::ErrorCode m_error;
-	std::mutex m_lock;
-};
 
 class UnicodeUtil {
 	public:
 	UnicodeUtil() = delete;
 	~UnicodeUtil() = delete;
 	static std::pair<std::string, std::string> collate(std::string_view artist, std::string_view title);
+	static rust::String transcode(std::string_view text, rust::Str encoding);
 	static std::string convertToUTF8(std::string_view text, std::string_view filename = {});
 	static bool caseEqual (std::string_view lhs, std::string_view rhs, bool assumeUTF8 = false);
 	static bool isRTL(std::string_view str); ///< FIXME: This won't be used for now, but it might be useful if we eventually implement RTL translations. As-is, at least on my mac, Performous is refusing to render Arabic text, although it might be a font issue.
