@@ -1,9 +1,10 @@
 //! Song list navigation, filtering and ordering. The host retains the song
-//! objects and provides byte slices into their metadata for a single sort.
+//! objects and supplies ICU matching, platform path access and database scores.
 mod input;
 mod layout;
 mod preview;
 mod prompts;
+mod view;
 use crate::animation::Animation;
 use ffi::{Chart, Key, Order};
 pub use layout::{covers, icons, jukebox_title, pulse, queued_cover};
@@ -102,11 +103,31 @@ pub mod ffi {
         type Music = crate::library::ffi::Music;
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
+        #[namespace = "library"]
+        type Live = crate::library::ffi::Live;
+        #[namespace = ""]
+        type Song = crate::library::ffi::Song;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
         #[namespace = "input"]
         type NavMenu = crate::input::ffi::NavMenu;
+    }
+    // SAFETY: calls are synchronous under the browser lock. Native code
+    // borrows each row for the call. Returned metadata and path bytes are
+    // owned by that row's live song and remain immutable during sorting.
+    unsafe extern "C++" {
+        include!("songview.hh");
+        type SongAccess;
+        fn metadata<'a>(self: &SongAccess, song: &'a Song) -> &'a Chart;
+        fn matches(self: Pin<&mut SongAccess>, song: &Song) -> Result<bool>;
+        fn set_strength(self: &SongAccess) -> Result<()>;
+        fn number(self: &SongAccess, row: &Live, mode: Order) -> Result<i64>;
+        fn log_times(self: &SongAccess, rows: &[Live], keys: &[Key]) -> Result<()>;
+        #[cfg(windows)]
+        fn compare_paths(self: &SongAccess, left: &Live, right: &Live) -> i32;
+        #[cfg(unix)]
+        fn folder<'a>(self: &SongAccess, song: &'a Song) -> &'a [u8];
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {
@@ -228,8 +249,19 @@ pub mod ffi {
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
         fn cycle(self: &mut Browser, category: u16);
-        fn accepts(self: &Browser, chart: &Chart) -> bool;
-        fn arrange(self: &mut Browser, keys: &mut [Key], descending: bool);
+        fn filter_rows(
+            self: &Browser,
+            rows: &mut Vec<Live>,
+            access: Pin<&mut SongAccess>,
+        ) -> Result<()>;
+        fn sort_rows(
+            self: &mut Browser,
+            rows: &[Live],
+            selected: &SharedPtr<Song>,
+            access: &SongAccess,
+            refresh: bool,
+            descending: bool,
+        ) -> Result<()>;
         fn visible(self: &Browser) -> &[usize];
         fn target(self: &Browser) -> usize;
         fn navigate(self: &mut Browser, amount: i32, relative: bool);
