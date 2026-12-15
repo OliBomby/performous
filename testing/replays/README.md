@@ -1,6 +1,6 @@
 # Recorded games for the replay test
 
-`gamereplaytest.cc` replays these games through `GuitarEngine` (guitar, bass, drums) or
+`gamereplaytest.cc` replays these games through the Rust band engine or
 the Rust dance engine and checks that every frame ends with the score, streak and star meter that the
 game recorded (see `src/recording.rs`).
 

@@ -44,7 +44,7 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Clai
   m_tap(findFile("tap.svg")),
   m_neckglow(findFile("neck_glow.svg")),
   m_drums(m_dev.device == input::DevType::DRUMS),
-  m_engine(*this, m_drums, config["game/drum_promode"].b(), song.chart.has_bre)
+  m_session(instrument::band_session(m_drums, config["game/drum_promode"].b(), song.chart.has_bre))
 {
 	m_tracks->add_band(song.chart.band);
 	if (!m_tracks->start(static_cast<std::size_t>(number)))
@@ -60,15 +60,14 @@ GuitarGraph::GuitarGraph(Game &game, Audio& audio, Song const& song, input::Clai
 }
 
 namespace {
-	GuitarEngine::Settings readSettings() {
-		GuitarEngine::Settings settings;
-		settings.missPenalty = config["game/instrument_miss_penalty"].b();
-		settings.missVolumePercent[to_underlying(GuitarEngine::Difficulty::KIDS)] = config["audio/miss_volume_kids"].ui();
-		settings.missVolumePercent[to_underlying(GuitarEngine::Difficulty::SUPAEASY)] = config["audio/miss_volume_easy"].ui();
-		settings.missVolumePercent[to_underlying(GuitarEngine::Difficulty::EASY)] = config["audio/miss_volume_medium"].ui();
-		settings.missVolumePercent[to_underlying(GuitarEngine::Difficulty::MEDIUM)] = config["audio/miss_volume_hard"].ui();
-		settings.missVolumePercent[to_underlying(GuitarEngine::Difficulty::AMAZING)] = config["audio/miss_volume_expert"].ui();
-		return settings;
+	instrument::Settings readSettings() {
+		return {config["game/instrument_miss_penalty"].b(), {
+			config["audio/miss_volume_kids"].ui(),
+			config["audio/miss_volume_easy"].ui(),
+			config["audio/miss_volume_medium"].ui(),
+			config["audio/miss_volume_hard"].ui(),
+			config["audio/miss_volume_expert"].ui()
+		}};
 	}
 }
 
@@ -85,13 +84,7 @@ void GuitarGraph::finalizeTrackChange() {
 bool GuitarGraph::selectLevel(int level) {
 	auto const& band = m_song.chart.band;
 	auto const& track = band.parts.at(band.part_index(m_tracks->current()));
-	bool selected = m_engine.setDifficulty(track, Difficulty(level));
-	// A supported but unusable track rebuilds the previous difficulty.
-	if (selected || GuitarEngine::hasDifficulty(track, Difficulty(level)))
-		m_effects->reset_hits(m_engine.chords().size());
-	if (!selected) return false;
-	m_recorder->chart(m_tracks->current(), static_cast<unsigned>(level));
-	return true;
+	return m_session->select_part(track, static_cast<unsigned>(level));
 }
 
 /// Core engine
@@ -99,21 +92,12 @@ void GuitarGraph::engine() {
 	double time = m_audio.getPosition();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
-	m_recorder->frame(time);
-	m_engine.settings = readSettings();
-	m_engine.beginFrame(time);
-	// Countdown to start
-	double const notesBegin = m_engine.getNotesBeginTime();
+	double const notesBegin = m_session->start_frame(time, readSettings());
 	handleCountdown(time, notesBegin);
 	// Handle all events
 	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
 		auto control = route(ev, time);
-		ev.button = control.button;
-		if (control.hold) {
-			m_engine.setPressed(control.panel, ev.value != 0.0);
-			m_recorder->pressed(control.panel, m_engine.pressed(control.panel));
-		}
-		if (control.flash) m_effects->flash_button(control.panel);
+		m_session->buttons(control, ev.value);
 		applyMenu(control);
 		if (control.dispatch == instrument::Dispatch::Adjust) {
 			adjustSelection();
@@ -125,13 +109,16 @@ void GuitarGraph::engine() {
 			break;
 		}
 		if (control.dispatch != instrument::Dispatch::Play || m_audio.isPaused()) continue;
-		m_engine.input(time, ev);
-		m_recorder->input(ev.button, ev.value, m_engine.whammy());
+		// Whammy and miss samples share the platform RNG with the renderer.
+		double noise = !m_drums && control.button == to_underlying(input::ButtonId::GUITAR_WHAMMY)
+			? std::rand() / double(RAND_MAX) : 0.0;
+		auto layer = control.button >> 8;
+		auto fret = control.button & 0xff;
+		if (m_drums && ev.value != 0.0 && layer < 8 && fret < 5)
+			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
+		if (m_session->play(control.button, ev.value, noise, m_player)) notify();
 	}
-	// Handle fret hold markers
-	if (!m_drums) m_effects->hold_buttons(m_engine.core());
-	m_engine.update(time);
-	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
+	if (m_session->end_frame(m_player)) notify();
 }
 
 void GuitarGraph::saveReport() {
@@ -139,9 +126,9 @@ void GuitarGraph::saveReport() {
 	options.instrument = m_drums ? recording::Instrument::Drums : recording::Instrument::Guitar;
 	options.settings = readSettings();
 	options.lefty = m_menu.lefty;
-	options.pro = m_engine.proMode();
+	options.pro = m_session->game().pro_mode();
 	options.bre = m_song.chart.has_bre;
-	writeReport(*m_recorder, m_song.chart.midi.bytes.empty() ? m_song.filename : assets::path(m_song.chart.midi), options);
+	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename : assets::path(m_song.chart.midi), options);
 }
 
 void GuitarGraph::onStarpowerActivated() {
@@ -159,8 +146,17 @@ void GuitarGraph::onBigStreak(int streak) {
 	  Color(1.0f, 0.0f, 0.0f), 1.0f, m_popupText.get()));
 }
 
-void GuitarGraph::onChordPassed(double time) {
-	m_player.note_passed(time);
+void GuitarGraph::notify() {
+	using instrument::Effect;
+	for (auto const& event: m_session->notifications()) {
+		switch (event.effect) {
+			case Effect::Miss: onMiss(static_cast<int>(event.value)); break;
+			case Effect::Power: onStarpowerActivated(); break;
+			case Effect::SoloEnded: onSoloEnded(static_cast<unsigned>(event.value)); break;
+			case Effect::Streak: onBigStreak(static_cast<int>(event.value)); break;
+			default: break;
+		}
+	}
 }
 
 void GuitarGraph::onMiss(int fret) {
@@ -168,13 +164,9 @@ void GuitarGraph::onMiss(int fret) {
 	m_audio.playSample(std::string(instrument::miss_sample(m_drums, static_cast<unsigned>(fret))));
 }
 
-void GuitarGraph::onFlame(unsigned fret) { m_effects->ignite(fret); }
-void GuitarGraph::onDrumKick() { m_effects->kick(); }
-void GuitarGraph::onErrorMeter(double error) { m_effects->timing(error); }
-
 void GuitarGraph::drawNotes(double time) {
 	glutil::UseDepthTest depthtest;
-	auto fill = m_effects->prepare_notes(m_engine.core(), time, joining(time), m_visible);
+	auto fill = m_session->prepare_notes(time, joining(time), m_visible);
 	if (fill.visible) drawDrumfill(fill.begin, fill.end);
 	for (auto const& note: m_visible) drawNote(note);
 }
@@ -184,31 +176,31 @@ float GuitarGraph::neckWidth() const {
 }
 
 void GuitarGraph::drawNeckStuff(double time) {
-	auto jump = m_drums ? m_effects->jump() : 0.0f;
+	auto jump = m_drums ? m_session->effects().jump() : 0.0f;
 	auto& window = m_game.getWindow();
 	ViewTrans trans(window, display::neck_transform(virtH(), g_angle, neckWidth(), jump));
 
 	// Draw the neck
 	{
 		UseTexture tex(m_game.getWindow(), *m_neck);
-		m_engine.core().neck_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_vertices);
+		m_session->game().neck_strip(time, {m_song.chart.timeline.beats.data(), m_song.chart.timeline.beats.size()}, m_vertices);
 		drawStrip(m_vertices);
 	}
 
 	if (!menuOpen()) {
 		// Draw the cursor
 		{
-			float level = m_effects->brightness(0);
+			float level = m_session->effects().brightness(0);
 			ColorTrans c(window, Color(level, level, level));
 			drawBar(0.0f, 0.01f);
 		}
 		// Fret buttons on cursor
 		for (unsigned fret = m_drums; fret < m_pads; ++fret) {
 			float x = getFretX(fret);
-			float l = m_effects->brightness(fret + !m_drums);
+			float l = m_session->effects().brightness(fret + !m_drums);
 			// The note head
 			{
-				ColorTrans c(window, toColor(m_engine.core().fret_tint(fret, time))); // Get a color for the fret and adjust it if GodMode is on
+				ColorTrans c(window, toColor(m_session->game().fret_tint(fret, time))); // Get a color for the fret and adjust it if GodMode is on
 				m_button.dimensions.center(instrument::fret_y(0.0f)).middle(x);
 				m_button.draw(window);
 			}
@@ -224,8 +216,8 @@ void GuitarGraph::drawNeckStuff(double time) {
 	drawNotes(time);
 
 	for (unsigned fret = 0; fret < m_pads; ++fret) {
-		bool powered = !(m_drums && fret == 0) && m_engine.starpower() > 0.01f;
-		m_effects->flames(fret, m_drums, m_menu.lefty, m_vertices);
+		bool powered = !(m_drums && fret == 0) && m_session->game().starpower() > 0.01f;
+		m_session->effects().flames(fret, m_drums, m_menu.lefty, m_vertices);
 		if (!m_vertices.empty()) {
 			UseTexture texture(window, powered ? m_flame_godmode : m_flame);
 			drawQuads(m_vertices);
@@ -233,7 +225,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 	}
 
 	UseShader us(getShader(window, "color"));
-	m_effects->meter(m_vertices);
+	m_session->effects().meter(m_vertices);
 	drawQuads(m_vertices);
 }
 
@@ -245,7 +237,7 @@ void GuitarGraph::draw(double time) {
 
 	drawNeckStuff(time);
 
-	auto glow = m_effects->neck_glow().channels;
+	auto glow = m_session->effects().neck_glow().channels;
 	if (glow[3] > 0.0f) {
 		// Neck glow drawing
 		ColorTrans c(window, display::diagonal(glow[0], glow[1], glow[2], glow[3]));
@@ -255,7 +247,7 @@ void GuitarGraph::draw(double time) {
 
 	drawInfo(time); // Go draw some texts and other interface stuff
 	// Drawing changes game state (passed chords, notes under drum fills) and reads animated values
-	m_recorder->draw(time);
+	m_session->record_draw(time);
 }
 
 void GuitarGraph::drawNote(instrument::RenderedFret const& note) {
@@ -323,8 +315,8 @@ void GuitarGraph::drawInfo(double time) {
 		// Draw streak counter
 		{
 			ColorTrans c(window, Color(0.6f, 0.6f, 0.7f, 0.95f));
-			m_streakText->render(std::to_string(unsigned(m_engine.streak())) + "/"
-			  + std::to_string(unsigned(m_engine.longestStreak())));
+			m_streakText->render(std::to_string(unsigned(m_session->game().state().streak)) + "/"
+			  + std::to_string(unsigned(m_session->game().state().longest)));
 			m_streakText->dimensions().middle(-xcor).fixedHeight(h*0.75f).screenBottom(-0.18f);
 			m_streakText->draw(window);
 		}
@@ -332,13 +324,12 @@ void GuitarGraph::drawInfo(double time) {
 	// Status text at the bottom
 	{
 		ColorTrans c(window, Color::alpha(static_cast<float>(std::abs(std::fmod(time, 1.0) - 0.5) * 2.0)));
-		if (canActivateStarpower()) {
+		using instrument::BandHint;
+		auto hint = m_session->hint(time);
+		if (hint == BandHint::Power || hint == BandHint::Fill) {
 			m_text.dimensions.screenBottom(-0.02f).middle(-0.12f);
-			if (!m_drums)
-				m_text.draw(window, _("God Mode Ready!"));
-			else if (m_engine.drumfillIt() != m_engine.drumfills().end() && time >= m_engine.drumfillIt()->begin && time <= m_engine.drumfillIt()->end)
-				m_text.draw(window, _("Drum Fill!"));
-		} else if (m_engine.solo()) {
+			m_text.draw(window, hint == BandHint::Power ? _("God Mode Ready!") : _("Drum Fill!"));
+		} else if (hint == BandHint::Solo) {
 			m_text.dimensions.screenBottom(-0.02f).middle(-0.03f);
 			m_text.draw(window, _("Solo!"));
 		}

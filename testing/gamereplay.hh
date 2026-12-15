@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-/// Result of replaying one player of a game report through GuitarEngine or the Rust dance engine
+/// Result of replaying one player of a game report through the Rust scoring engines
 struct ReplayResult {
 	unsigned frames = 0;      ///< Frames replayed
 	unsigned checks = 0;      ///< States compared
@@ -17,7 +17,7 @@ struct ReplayResult {
 	int longestStreak = 0;
 };
 
-/// Replay the recorded calls of a game report (see recording::Recorder) through GuitarEngine, with the
+/// Replay the recorded calls of a game report (see recording::Recorder) through the Rust band engine, with the
 /// recorded wall-clock time and whammy values, and compare score, streak and star meter after every
 /// frame. Streaks and star meter must be equal, the score may differ by the relative `scoreTolerance`:
 /// held notes score with an animated value (correctness) that is read a little after the recorded time.

@@ -1,4 +1,6 @@
 //! Shared participation, countdown and menu presentation for dance and band players.
+mod band;
+pub use band::{BandSession, band_session};
 mod controls;
 mod panel;
 pub use panel::panel;
@@ -22,6 +24,16 @@ pub mod ffi {
         type DanceTracks = crate::charts::ffi::DanceTracks;
         include!("performous-core/src/guitar.rs.h");
         type Band = crate::guitar::ffi::Band;
+        type Part = crate::guitar::ffi::Part;
+        type Guitar = crate::guitar::Guitar;
+        type Effects = crate::guitar::Effects;
+        type Settings = crate::guitar::ffi::Settings;
+        type Notification = crate::guitar::ffi::Notification;
+        type RenderedFret = crate::guitar::ffi::RenderedFret;
+        type DrumFill = crate::guitar::ffi::DrumFill;
+        include!("performous-core/src/recording.rs.h");
+        #[namespace = "recording"]
+        type Recorder = crate::recording::Recorder;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type DevType = crate::input::ffi::DevType;
@@ -180,7 +192,41 @@ pub mod ffi {
         effect: PanelEffect,
         name: String,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    enum BandHint {
+        Idle,
+        Power,
+        Fill,
+        Solo,
+    }
     extern "Rust" {
+        type BandSession;
+        fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession>;
+        fn select_part(self: &mut BandSession, part: &Part, level: u32) -> bool;
+        fn game(self: &BandSession) -> &Guitar;
+        fn effects(self: &mut BandSession) -> &mut Effects;
+        fn report(self: &BandSession) -> &Recorder;
+        fn start_frame(self: &mut BandSession, time: f64, settings: Settings) -> f64;
+        fn buttons(self: &mut BandSession, route: &Route, value: f64);
+        fn play(
+            self: &mut BandSession,
+            button: u32,
+            value: f64,
+            noise: f64,
+            player: &mut Participation,
+        ) -> bool;
+        fn end_frame(self: &mut BandSession, player: &mut Participation) -> bool;
+        fn notifications(self: &BandSession) -> &[Notification];
+        fn rejoin(self: &mut BandSession);
+        fn displayed_score(self: &BandSession) -> u32;
+        fn prepare_notes(
+            self: &mut BandSession,
+            time: f64,
+            joining: bool,
+            out: &mut Vec<RenderedFret>,
+        ) -> DrumFill;
+        fn record_draw(self: &mut BandSession, time: f64);
+        fn hint(self: &BandSession, time: f64) -> BandHint;
         fn panel() -> Panel;
         fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
         fn pause(self: &mut Panel, report: bool, labels: PauseLabels);

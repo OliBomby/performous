@@ -43,7 +43,6 @@ set(GAME_SOURCES
 	"../game/database.cc"
 	"../game/ffmpeg.cc"
 	"../game/fs.cc"
-	"../game/guitarengine.cc"
 	"../game/image.cc"
 	"../game/log.cc"
 	"../game/microphones.cc"

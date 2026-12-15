@@ -2,7 +2,7 @@
 
 #include "game/animvalue.hh"
 #include "game/dancesteps.hh"
-#include "game/guitarengine.hh"
+#include "performous-core/src/guitar.rs.h"
 
 #include <fmt/format.h>
 
@@ -22,16 +22,14 @@ namespace {
 
 	void setWall(double wall) { g_now = Time() + std::chrono::duration_cast<Clock::duration>(Seconds(wall)); }
 
-	using Difficulty = GuitarEngine::Difficulty;
-
-	GuitarEngine::Settings settingsOf(nlohmann::json const& s) {
-		GuitarEngine::Settings out;
+	instrument::Settings settingsOf(nlohmann::json const& s) {
+		instrument::Settings out;
 		out.missPenalty = s.at("game/instrument_miss_penalty").get<bool>();
-		out.missVolumePercent[to_underlying(Difficulty::KIDS)] = s.at("audio/miss_volume_kids").get<unsigned>();
-		out.missVolumePercent[to_underlying(Difficulty::SUPAEASY)] = s.at("audio/miss_volume_easy").get<unsigned>();
-		out.missVolumePercent[to_underlying(Difficulty::EASY)] = s.at("audio/miss_volume_medium").get<unsigned>();
-		out.missVolumePercent[to_underlying(Difficulty::MEDIUM)] = s.at("audio/miss_volume_hard").get<unsigned>();
-		out.missVolumePercent[to_underlying(Difficulty::AMAZING)] = s.at("audio/miss_volume_expert").get<unsigned>();
+		out.missVolumePercent[0] = s.at("audio/miss_volume_kids").get<unsigned>();
+		out.missVolumePercent[1] = s.at("audio/miss_volume_easy").get<unsigned>();
+		out.missVolumePercent[2] = s.at("audio/miss_volume_medium").get<unsigned>();
+		out.missVolumePercent[3] = s.at("audio/miss_volume_hard").get<unsigned>();
+		out.missVolumePercent[4] = s.at("audio/miss_volume_expert").get<unsigned>();
 		return out;
 	}
 
@@ -121,14 +119,11 @@ namespace {
 ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& player, double scoreTolerance) {
 	if (player.at("instrument").get<std::string>() == "dance") return replayDance(report, player);
 	ClockOverride clock;  // Before the engine: its AnimValues read the clock when constructed
-	GuitarEngine::Listener listener;
 	bool const drums = player.at("instrument").get<std::string>() == "drums";
-	GuitarEngine engine(listener, drums, player.at("proMode").get<bool>(), report.at("song").at("hasBRE").get<bool>());
-	engine.settings = settingsOf(player.at("settings"));
+	auto engine = instrument::new_guitar(drums, player.at("proMode").get<bool>(), report.at("song").at("hasBRE").get<bool>());
+	auto settings = settingsOf(player.at("settings"));
 	std::vector<instrument::Part> tracks;
 	for (auto const& c: player.at("charts")) tracks.push_back(trackOf(c));
-	double nextNoise = 0.0;
-	engine.whammyNoise = [&nextNoise] { return nextNoise; };
 
 	ReplayResult result;
 	State expected;   // Last state recorded
@@ -136,24 +131,24 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 	double frameTime = 0.0;
 	auto compare = [&](State const& want, char const* where, std::size_t index) {
 		++result.checks;
-		result.maxScoreDiff = std::max(result.maxScoreDiff, std::abs(engine.score() - want.score) / std::max(1.0, std::abs(want.score)));
-		result.maxStarmeterDiff = std::max(result.maxStarmeterDiff, std::abs(engine.starmeter() - want.starmeter) / std::max(1.0, std::abs(want.starmeter)));
+		result.maxScoreDiff = std::max(result.maxScoreDiff, std::abs(engine->state().score - want.score) / std::max(1.0, std::abs(want.score)));
+		result.maxStarmeterDiff = std::max(result.maxStarmeterDiff, std::abs(engine->state().meter - want.starmeter) / std::max(1.0, std::abs(want.starmeter)));
 		auto close = [](double a, double b, double tol) { return std::abs(a - b) <= tol * std::max(1.0, std::abs(b)); };
-		bool ok = close(engine.score(), want.score, scoreTolerance) && close(engine.starmeter(), want.starmeter, 1e-12)
-		  && engine.streak() == want.streak && engine.longestStreak() == want.longestStreak;
+		bool ok = close(engine->state().score, want.score, scoreTolerance) && close(engine->state().meter, want.starmeter, 1e-12)
+		  && engine->state().streak == want.streak && engine->state().longest == want.longestStreak;
 		if (ok) return;
 		if (result.mismatches++ < 5) {
 			result.firstMismatches.push_back(fmt::format(
 			  "entry {} ({}) at song time {:.3f}: score {} vs recorded {}, streak {}/{} vs {}/{}, star meter {} vs {}",
-			  index, where, frameTime, engine.score(), want.score, engine.streak(), engine.longestStreak(),
-			  want.streak, want.longestStreak, engine.starmeter(), want.starmeter));
+			  index, where, frameTime, engine->state().score, want.score, engine->state().streak, engine->state().longest,
+			  want.streak, want.longestStreak, engine->state().meter, want.starmeter));
 		}
 	};
 	// A frame ends with the engine's update. Its state is recorded right after when it changed,
 	// otherwise it must still be the last one recorded (checked before drawing changes anything).
 	auto endFrame = [&](std::size_t index, bool stateFollows) {
 		if (!frameOpen) return;
-		engine.update(frameTime);
+		engine->update(frameTime, settings);
 		frameOpen = false;
 		if (!stateFollows) compare(expected, "frame", index);
 	};
@@ -166,18 +161,17 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 			endFrame(i, false);
 			frameTime = e[1].get<double>();
 			setWall(e[2].get<double>());
-			engine.beginFrame(frameTime);
+			engine->begin_frame(frameTime);
 			frameOpen = true;
 			++result.frames;
 		} else if (type == "p") {
-			engine.setPressed(e[1].get<unsigned>(), e[2].get<bool>());
+			engine->set_pressed(e[1].get<unsigned>(), e[2].get<bool>());
 		} else if (type == "i") {
-			input::InputEvent ev{};
-			ev.button = e[1].get<unsigned>();
-			ev.value = e[2].get<double>();
+			auto button = e[1].get<unsigned>();
+			auto value = e[2].get<double>();
 			// Recorded whammy = (1 + value + 2 * noise) / 4
-			nextNoise = (4.0 * e[3].get<double>() - 1.0 - ev.value) / 2.0;
-			engine.input(frameTime, ev);
+			double noise = (4.0 * e[3].get<double>() - 1.0 - value) / 2.0;
+			engine->input(frameTime, button, value, noise, settings);
 		} else if (type == "s") {
 			endFrame(i, true);
 			expected = {e[1].get<double>(), e[4].get<double>(), e[2].get<int>(), e[3].get<int>()};
@@ -185,20 +179,21 @@ ReplayResult replayPlayer(nlohmann::json const& report, nlohmann::json const& pl
 		} else if (type == "d") {
 			endFrame(i, false);
 			setWall(e[2].get<double>());
-			engine.correctness();  // Drawing reads it (and the screen right after), which moves the animation
+			engine->correctness();  // Drawing reads it (and the screen right after), which moves the animation
 		} else if (type == "c") {
 			auto const index = e[1].get<std::size_t>();
 			auto const& chart = player.at("charts").at(index);
-			if (!engine.setDifficulty(tracks.at(index), Difficulty(chart.at("level").get<int>())))
+			auto const& lanes = tracks.at(index).frets;
+			if (!engine->select({lanes.data(), lanes.size()}, chart.at("level").get<unsigned>()))
 				throw std::runtime_error("Recorded difficulty not available in the recorded chart");
 		} else if (type == "j") {
-			engine.resetScore();
+			engine->reset_score();
 		} else {
 			throw std::runtime_error("Unknown entry type " + type);
 		}
 	}
 	endFrame(entries.size(), false);
-	result.finalScore = engine.score();
-	result.longestStreak = engine.longestStreak();
+	result.finalScore = engine->state().score;
+	result.longestStreak = engine->state().longest;
 	return result;
 }

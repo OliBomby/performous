@@ -129,9 +129,9 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
  #include "guitargraph.hh"
  
  #include "configuration.hh"
-@@ -105,6 +106,17 @@
- 	// Countdown to start
- 	double const notesBegin = m_engine.getNotesBeginTime();
+@@ -94,6 +95,17 @@
+ 	doUpdates();
+ 	double const notesBegin = m_session->start_frame(time, readSettings());
  	handleCountdown(time, notesBegin);
 +	// AUTOPLAY: feed the scripted events that are due
 +	while (m_autoPos < m_autoEvents.size() && std::get<0>(m_autoEvents[m_autoPos]) <= time) {
@@ -147,10 +147,10 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
  	// Handle all events
  	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
  		auto control = route(ev, time);
-@@ -132,6 +144,22 @@
- 	if (!m_drums) m_effects->hold_buttons(m_engine.core());
- 	m_engine.update(time);
- 	m_recorder->state(m_engine.score(), m_engine.streak(), m_engine.longestStreak(), m_engine.starmeter());
+@@ -117,6 +129,22 @@
+ 		if (m_session->play(control.button, ev.value, noise, m_player)) notify();
+ 	}
+ 	if (m_session->end_frame(m_player)) notify();
 +	if (m_autoEnd > 0.0 && time > m_autoEnd) {
 +		m_autoEnd = -1.0;
 +		saveReport();
@@ -184,17 +184,16 @@ diff --git a/game/guitargraph.hh b/game/guitargraph.hh
  	void draw(double time) override;
  	void engine() override;
 +	void autoplay(nlohmann::json const& player, double end);
- 	double getWhammy() const override { return m_engine.whammy(); }
- 	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
- 	double correctness() const override { return m_engine.correctness(); }
-@@ -78,5 +80,8 @@
- 	GuitarEngine m_engine;
- 
- 	rust::Box<instrument::Effects> m_effects = instrument::new_effects();
+ 	double getWhammy() const override { return m_session->game().state().whammy; }
+ 	unsigned getScore() const override { return m_session->displayed_score(); }
+ 	double correctness() const override { return m_session->game().correctness(); }
+@@ -71,4 +73,7 @@
+ 	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
+ 	// Gameplay rules and scoring
+ 	rust::Box<instrument::BandSession> m_session;
 +	std::vector<std::tuple<double, unsigned, double>> m_autoEvents;
 +	std::size_t m_autoPos = 0;
 +	double m_autoEnd = -1.0;
- 	rust::Box<recording::Recorder> m_recorder = recording::recorder();
  };
 diff --git a/game/main.cc b/game/main.cc
 --- a/game/main.cc

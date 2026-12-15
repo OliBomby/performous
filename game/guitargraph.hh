@@ -2,14 +2,14 @@
 
 #include "instrumentgraph.hh"
 #include "3dobject.hh"
-#include "guitarengine.hh"
+#include "performous-core/src/guitar.rs.h"
 
 #include <cstdint>
 
 class Song;
 
 /// handles drawing of notes and waves
-class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
+class GuitarGraph: public InstrumentGraph {
   public:
 	/// constructor
 	GuitarGraph(Game &game, Audio& audio, Song const& song, input::Claim dev, int number);
@@ -18,23 +18,18 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	 */
 	void draw(double time) override;
 	void engine() override;
-	double getWhammy() const override { return m_engine.whammy(); }
-	unsigned getScore() const override { return instrument::displayed_score(m_engine.score(), m_engine.scoreFactor()); }
-	double correctness() const override { return m_engine.correctness(); }
+	double getWhammy() const override { return m_session->game().state().whammy; }
+	unsigned getScore() const override { return m_session->displayed_score(); }
+	double correctness() const override { return m_session->game().correctness(); }
 	bool canSaveReport() const override { return true; }
 	void saveReport() override;
 
   private:
-	bool canActivateStarpower() const { return m_engine.canActivateStarpower(); }
-	// GuitarEngine::Listener
-	void onMiss(int fret) override;
-	void onFlame(unsigned fret) override;
-	void onDrumKick() override;
-	void onErrorMeter(double error) override;
-	void onStarpowerActivated() override;
-	void onSoloEnded(unsigned percent) override;
-	void onBigStreak(int streak) override;
-	void onChordPassed(double time) override;
+	void notify();
+	void onMiss(int fret);
+	void onStarpowerActivated();
+	void onSoloEnded(unsigned percent);
+	void onBigStreak(int streak);
 
 	// Reuse geometry buffers between frames.
 	rust::Vec<instrument::RenderedFret> m_visible;
@@ -60,11 +55,10 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	bool m_drums; /// are we using drums?
 
 	// Track stuff
-	using Difficulty = GuitarEngine::Difficulty;
-	int currentLevel() const override { return to_underlying(m_engine.difficulty()); }
+	int currentLevel() const override { return static_cast<int>(m_session->game().state().level); }
 	bool selectLevel(int level) override;
 	void finalizeTrackChange() override;
-	void resetPerformance() override { m_engine.resetScore(); m_recorder->rejoin(); }
+	void resetPerformance() override { m_session->rejoin(); }
 
 	// Graphics functions
 	void drawNeckStuff(double time);  ///< Anything in neck coordinates
@@ -76,8 +70,5 @@ class GuitarGraph: public InstrumentGraph, private GuitarEngine::Listener {
 	float getFretX(unsigned fret) { return instrument::fret_x(fret, m_drums, m_menu.lefty); }
 	float neckWidth() const; ///< Get the currently effective neck width (0.5 or less)
 	// Gameplay rules and scoring
-	GuitarEngine m_engine;
-
-	rust::Box<instrument::Effects> m_effects = instrument::new_effects();
-	rust::Box<recording::Recorder> m_recorder = recording::recorder();
+	rust::Box<instrument::BandSession> m_session;
 };

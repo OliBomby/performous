@@ -133,34 +133,24 @@ pub mod ffi {
         channels: [f32; 4],
     }
 
+    impl Vec<RenderedFret> {}
+
     extern "Rust" {
+        #[derive(ExternType)]
         type Effects;
-        fn new_effects() -> Box<Effects>;
         fn fret_x(fret: u32, drums: bool, lefty: bool) -> f32;
         fn fret_color(fret: u32, drums: bool) -> Tint;
         fn fret_tint(self: &Guitar, fret: u32, time: f64) -> Tint;
         fn neck_strip(self: &Guitar, time: f64, beats: &[f64], out: &mut Vec<Vertex>);
-        fn flash_button(self: &Effects, button: u32);
-        fn hold_buttons(self: &mut Effects, engine: &Guitar);
         fn brightness(self: &Effects, button: u32) -> f32;
-        fn kick(self: &mut Effects);
         fn jump(self: &mut Effects) -> f32;
-        fn ignite(self: &mut Effects, fret: u32);
         fn flames(self: &mut Effects, fret: u32, drums: bool, lefty: bool, out: &mut Vec<Vertex>);
-        fn timing(self: &mut Effects, error: f64);
         fn meter(self: &mut Effects, out: &mut Vec<Vertex>);
-        fn reset_hits(self: &mut Effects, count: usize);
-        fn prepare_notes(
-            self: &mut Effects,
-            engine: &Guitar,
-            time: f64,
-            joining: bool,
-            out: &mut Vec<RenderedFret>,
-        ) -> DrumFill;
         fn neck_glow(self: &Effects) -> Tint;
         fn bar(time: f64, half: f32, out: &mut Vec<Vertex>);
         fn tail_strip(x: f32, rows: &[TailRow], color: Tint, whammy: f32, out: &mut Vec<Vertex>);
 
+        #[derive(ExternType)]
         type Guitar;
         fn neck_beats(time: f64, beats: &[f64], out: &mut Vec<NeckBeat>);
         fn fret_y(time: f32) -> f32;
@@ -183,7 +173,7 @@ pub mod ffi {
         fn solos(self: &Guitar) -> &[Span];
         fn fills(self: &Guitar) -> &[Span];
         fn fill_index(self: &Guitar) -> usize;
-        fn can_activate(self: &Guitar) -> bool;
+        fn pro_mode(self: &Guitar) -> bool;
         fn starpower(self: &Guitar) -> f64;
         fn correctness(self: &Guitar) -> f64;
         fn pressed(self: &Guitar, button: u32) -> bool;
@@ -423,9 +413,41 @@ impl Guitar {
     pub fn fill_index(&self) -> usize {
         self.fill.unwrap_or(self.chart.fills.len())
     }
-    fn fill_span(&self) -> Option<Span> {
+    pub(crate) fn fill_span(&self) -> Option<Span> {
         self.fill.map(|i| self.chart.fills[i])
     }
+    pub fn pro_mode(&self) -> bool {
+        self.pro
+    }
+
+    pub(crate) fn notifications(&self) -> &[Notification] {
+        &self.effects
+    }
+
+    pub(crate) fn drums(&self) -> bool {
+        self.drums
+    }
+
+    /// Apply visual and participation events in emission order, leaving
+    /// only the localized popups and audio sample requests for the host.
+    pub(crate) fn feedback(
+        &mut self,
+        effects: &mut Effects,
+        player: &mut crate::instrument::ffi::Participation,
+    ) -> &[Notification] {
+        self.effects.retain(|n| {
+            match n.effect {
+                Effect::Flame => effects.ignite(n.value as u32),
+                Effect::Kick => effects.kick(),
+                Effect::ErrorMeter => effects.timing(n.value),
+                Effect::Passed => player.note_passed(n.value),
+                _ => return true,
+            }
+            false
+        });
+        &self.effects
+    }
+
     pub fn can_activate(&self) -> bool {
         self.state.meter > 6000.0
     }
@@ -591,9 +613,12 @@ impl Guitar {
         let penalty = settings.miss_penalty;
         let volume = self.miss_volume(settings);
         if self.drums {
+            if !down {
+                return &self.effects;
+            }
             let layer = button >> 8;
             let pad = (button & 255) as usize;
-            if down && layer < 8 && pad < 5 {
+            if layer < 8 && pad < 5 {
                 self.drum_hit(time, layer, pad, penalty, volume);
             }
         } else {

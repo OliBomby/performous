@@ -400,3 +400,76 @@ fn join_panel_hides_unavailable_options_and_dims_fixed_choices() {
         assert!(rows.next().is_none());
     }
 }
+
+#[test]
+fn band_session_keeps_press_order_noise_and_track_changes_in_the_report() {
+    use performous_core::{
+        guitar::ffi::{Part, Settings, Span},
+        instrument::{
+            band_session,
+            ffi::{Action, Dispatch, Route},
+        },
+    };
+    let mut band = band_session(false, false, false);
+    let mut player = participate(-1.);
+    let mut track = Part {
+        name: "Guitar".into(),
+        ..Default::default()
+    };
+    track.lane_mut(96).notes = vec![Span { begin: 1., end: 1. }, Span { begin: 2., end: 2. }];
+    assert!(band.select_part(&track, 4));
+    assert!(!band.select_part(&track, 3));
+    assert_eq!(band.report().charts().len(), 1);
+    assert_eq!(band.report().charts()[0].track, "Guitar");
+    assert_eq!(band.report().charts()[0].level, 4);
+    assert_eq!(band.start_frame(1., Settings::default()), 1.);
+    band.buttons(
+        &Route {
+            button: 0,
+            panel: 1,
+            hold: true,
+            flash: true,
+            action: Action::Idle,
+            fret_action: 0,
+            dispatch: Dispatch::Play,
+        },
+        1.,
+    );
+    assert!(band.game().pressed(1));
+    band.play(0, 1., 0., &mut player);
+    band.play(11, 1., 0., &mut player);
+    band.play(11, 0., 0., &mut player);
+    band.play(0xf01, 0.5, 0.75, &mut player);
+    band.end_frame(&mut player);
+    assert_eq!(band.game().state().streak, 1);
+    assert_eq!(band.game().state().whammy, 0.75);
+    assert_eq!(band.displayed_score(), 5000);
+    band.start_frame(1.2, Settings::default());
+    band.end_frame(&mut player);
+    assert_eq!(player.passed, 1);
+    band.rejoin();
+    assert_eq!(band.displayed_score(), 0);
+    assert_eq!(band.game().state().longest, 0);
+}
+
+#[test]
+fn drum_releases_do_not_repeat_the_last_strike() {
+    use performous_core::{
+        guitar::ffi::{Part, Settings, Span},
+        instrument::band_session,
+    };
+    let mut drum = band_session(true, false, false);
+    let mut player = participate(-1.);
+    let mut track = Part {
+        name: "Drums".into(),
+        ..Default::default()
+    };
+    track.lane_mut(97).notes = vec![Span { begin: 1., end: 1. }, Span { begin: 2., end: 2. }];
+    assert!(drum.select_part(&track, 4));
+    drum.start_frame(1., Settings::default());
+    assert!(!drum.play(1, 1., 0., &mut player));
+    assert!(!drum.play(1, 0., 0., &mut player));
+    drum.end_frame(&mut player);
+    assert_eq!(drum.displayed_score(), 5000);
+    assert_eq!(drum.game().state().streak, 1);
+}

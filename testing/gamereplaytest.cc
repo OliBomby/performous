@@ -7,7 +7,7 @@
 #include <iostream>
 #include <vector>
 
-// Games recorded by the real game, replayed through GuitarEngine or DanceEngine: every frame must end
+// Games recorded by the real game, replayed through the Rust scoring engines: every frame must end
 // with the same score, streak and star meter. Any change of the gameplay rules needs new recordings.
 // The recordings come from scripted players (testing/replays/README.md).
 
