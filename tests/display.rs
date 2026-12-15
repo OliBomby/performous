@@ -180,6 +180,6 @@ fn anaglyph_eyes_sample_the_full_flipped_buffer_with_quarter_height_offsets() {
         assert_eq!(v[0].position, [-0.5, y, 0.]);
         assert_eq!(v[3].position, [0.5, y + h, 0.]);
         assert_eq!(v.map(|p| p.uv), [[0., 1.], [1., 1.], [0., 0.], [1., 0.]]);
-        assert!(!eye.quad.repeating);
+        assert_eq!(eye.quad.wrap, performous_core::textures::ffi::Wrap::Clamp);
     }
 }

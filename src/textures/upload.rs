@@ -52,6 +52,7 @@ pub fn text_raster(width: f64, height: f64) -> Result<Raster, String> {
 // directly to glTexImage2D and glTexSubImage2D.
 const RGB: u32 = 0x1907;
 const RGBA: u32 = 0x1908;
+const SRGB_ALPHA: i32 = 0x8c42;
 const BGR: u32 = 0x80e0;
 const BGRA: u32 = 0x80e1;
 const UNSIGNED_BYTE: u32 = 0x1401;
@@ -133,7 +134,15 @@ impl Storage {
             premultiplied,
             levels,
         };
+        // Only direct Cairo text is premultiplied and linear. Cached SVGs
+        // follow the same sRGB path as other queued images and movies.
         Ok(Transfer {
+            internal_format: if premultiplied {
+                RGBA as i32
+            } else {
+                SRGB_ALPHA
+            },
+            set_max_level: configure && !premultiplied,
             channels,
             element,
             swap,

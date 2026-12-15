@@ -86,10 +86,16 @@ pub mod ffi {
         normal: [f32; 3],
         color: [f32; 4],
     }
+    #[repr(i32)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Wrap {
+        Clamp = 0x812f,
+        Repeat = 0x2901,
+    }
     #[derive(Debug)]
     struct Quad {
         vertices: [Vertex; 4],
-        repeating: bool,
+        wrap: Wrap,
     }
 
     #[namespace = "pix"]
@@ -112,6 +118,8 @@ pub mod ffi {
         levels: u8,
     }
     struct Transfer {
+        internal_format: i32,
+        set_max_level: bool,
         channels: u32,
         element: u32,
         swap: bool,

@@ -1,6 +1,6 @@
 //! Layout in virtual screen units and the four vertices uploaded for each
 //! textured triangle strip. Preserve the order of the original f32 operations.
-use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex};
+use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex, Wrap};
 
 impl Uv {
     pub(crate) const FULL: Self = Self {
@@ -38,7 +38,7 @@ pub fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad {
             Vertex::flat(left, bottom, 0., 0.),
             Vertex::flat(right, bottom, 0., 0.),
         ],
-        repeating: false,
+        wrap: Wrap::Clamp,
     }
 }
 
@@ -53,7 +53,7 @@ pub fn song_icon(sprite: u8, left: f32, top: f32, right: f32, bottom: f32) -> Qu
             Vertex::flat(right, top, end, 0.),
             Vertex::flat(right, bottom, end, 1.),
         ],
-        repeating: false,
+        wrap: Wrap::Clamp,
     }
 }
 
@@ -264,9 +264,14 @@ impl Layout {
                 vertex(x, bottom, uv.left, uv.bottom),
                 vertex(right, bottom, uv.right, uv.bottom),
             ],
-            repeating: [uv.left, uv.top, uv.right, uv.bottom]
+            wrap: if [uv.left, uv.top, uv.right, uv.bottom]
                 .iter()
-                .any(|&v| v < 0. || v > 1.),
+                .any(|&v| v < 0. || v > 1.)
+            {
+                Wrap::Repeat
+            } else {
+                Wrap::Clamp
+            },
         }
     }
 }

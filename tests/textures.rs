@@ -111,7 +111,7 @@ fn camera_replaces_pending_frames_preserves_bgr_and_aligns_rows_for_upload() {
 
 #[test]
 fn texture_strips_match_the_glm_reference_for_all_layout_modes() {
-    use performous_core::textures::ffi::{Anchor, Layout, Sizing, Uv};
+    use performous_core::textures::ffi::{Anchor, Layout, Sizing, Uv, Wrap};
     let mut state = 42u32;
     let mut sample = || {
         state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -161,7 +161,7 @@ fn texture_strips_match_the_glm_reference_for_all_layout_modes() {
             d.height,
             d.left(),
             d.top(virtual_height),
-            f32::from(strip.repeating),
+            f32::from(strip.wrap == Wrap::Repeat),
         ] {
             mix(value);
         }
@@ -259,6 +259,8 @@ fn streamed_storage_reuses_only_compatible_base_images_and_grows_on_resize() {
     assert!(!first.reuse);
     assert!(!first.swap);
     assert_eq!(first.channels, 0x1907);
+    assert_eq!(first.internal_format, 0x8c42);
+    assert!(first.set_max_level);
     assert_eq!(first.element, 0x1401);
     assert!(!image.extend_levels(0));
     assert!(image.extend_levels(2));
@@ -273,6 +275,8 @@ fn streamed_storage_reuses_only_compatible_base_images_and_grows_on_resize() {
     assert!(!alpha.reuse);
     assert!(alpha.swap);
     assert_eq!(alpha.channels, 0x80e1);
+    assert_eq!(alpha.internal_format, 0x1908);
+    assert!(!alpha.set_max_level);
     assert_eq!(alpha.element, 0x8035);
     assert!(image.upload(0, 0, Format { repr: 99 }, false, 0).is_err());
     assert_eq!(image.width, 1280);

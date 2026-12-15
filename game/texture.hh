@@ -53,7 +53,7 @@ inline void OpenGLTexture::drawQuad(Window& window, textures::Quad const& quad) 
 	UseTexture texture(window, *this);
 	glerror.check("texture");
 	// Wrapping belongs to this texture ID, independent of the bound unit.
-	GLint wrap = quad.repeating ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+	auto const wrap = static_cast<GLint>(quad.wrap);
 	if (m_wrap != wrap) {
 		glTexParameteri(type(), GL_TEXTURE_WRAP_S, wrap);
 		glTexParameteri(type(), GL_TEXTURE_WRAP_T, wrap);
