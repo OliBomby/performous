@@ -34,6 +34,8 @@ pub mod profiler;
 pub mod profiles;
 pub mod recording;
 pub mod scores;
+#[cfg(performous_desktop)]
+mod sdl;
 pub mod settings;
 pub mod shader;
 pub mod sing;

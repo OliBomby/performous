@@ -57,6 +57,6 @@ namespace input {
 	};
 	
 	JoyEvent joystickEvent(SDL_Event const& event);
-	Hardware::ptr constructJoysticks();
+	std::string joystickName(int instance);
 	Hardware::ptr constructMidi();
 }

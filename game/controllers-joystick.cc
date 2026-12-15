@@ -1,8 +1,5 @@
 #include "controllers.hh"
 
-#include <memory>
-#include <vector>
-
 namespace input {
 	JoyEvent joystickEvent(SDL_Event const& event) {
 		switch (event.type) {
@@ -18,38 +15,10 @@ namespace input {
 		}
 	}
 
-	struct Joysticks: public Hardware {
-		Joysticks() {
-			for (int id = 0; id < SDL_NumJoysticks(); ++id) {
-				JoyPtr joy(SDL_JoystickOpen(id), SDL_JoystickClose);
-				if (!joy) {
-					SpdLogger::warn(LogSystem::CONTROLLERS, "Joystick {} could not be opened: {}", id, SDL_GetError());
-					continue;
-				}
-				SpdLogger::info(LogSystem::CONTROLLERS,
-					"Joystick {} opened: {} ({} buttons, {} axes, {} hats, {} balls.)",
-					id,
-					nameOf(joy.get()),
-					SDL_JoystickNumButtons(joy.get()),
-					SDL_JoystickNumAxes(joy.get()),
-					SDL_JoystickNumHats(joy.get()),
-					SDL_JoystickNumBalls(joy.get())
-				);
-				m_joysticks.push_back(std::move(joy));
-			}
-		}
-		/// Events carry the SDL instance id (not the device index, which differs after hotplug)
-		std::string getName(int instanceId) const override {
-			return nameOf(SDL_JoystickFromInstanceID(instanceId));
-		}
-		static std::string nameOf(SDL_Joystick* joy) {
-			char const* name = joy ? SDL_JoystickName(joy) : nullptr;
-			return name ? name : "Unknown joystick";  // SDL returns NULL for unknown devices; std::string(NULL) throws
-		}
-		using JoyPtr = std::unique_ptr<SDL_Joystick, decltype(&SDL_JoystickClose)>;
-		std::vector<JoyPtr> m_joysticks;
-
-	};
-
-	Hardware::ptr constructJoysticks() { return std::make_unique<Joysticks>(); }
+	// Preserve the native name bytes and SDL's instance lookup after hotplug.
+	std::string joystickName(int instance) {
+		auto joy = SDL_JoystickFromInstanceID(instance);
+		auto name = joy ? SDL_JoystickName(joy) : nullptr;
+		return name ? name : "Unknown joystick";
+	}
 }

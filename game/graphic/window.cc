@@ -52,9 +52,8 @@ float screenW() { return s_width; }
 float screenH() { return s_height; }
 
 Window::Window()
-: screen(nullptr, &SDL_DestroyWindow), glContext(nullptr, &SDL_GL_DeleteContext) {
-	m_system = std::make_unique<SDLSystem>();
-}
+: m_system(desktop_sdl::initialize()), screen(nullptr, &SDL_DestroyWindow),
+  glContext(nullptr, &SDL_GL_DeleteContext) {}
 
 // Keep SDL handles and the GL context on the display thread. The adapter
 // never accesses m_state while Rust is borrowing it for a window operation.
@@ -136,7 +135,7 @@ struct Window::Backend final: display::Surface {
 };
 
 void Window::start() {
-	SDL_JoystickEventState(SDL_ENABLE);
+	m_system->enable_joysticks();
 	try {
 		m_state.open(Backend(*this), config["graphic/highdpi"].b());
 	} catch (rust::Error const& e) {
@@ -373,13 +372,4 @@ void Window::screenshot() {
 		{static_cast<unsigned>(nativeW), static_cast<unsigned>(nativeH)}, {pixels.data(), pixels.size()});
 	SpdLogger::info(LogSystem::OPENGL, "Screenshot taken, file={} ({}x{}).",
 		assets::path({path.data(), path.size()}), nativeW, nativeH);
-}
-
-Window::SDLSystem::SDLSystem() {
-	if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK))
-		throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
-}
-
-Window::SDLSystem::~SDLSystem() {
-	SDL_Quit();
 }

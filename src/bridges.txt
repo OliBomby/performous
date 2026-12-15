@@ -5,6 +5,7 @@ src/game.rs
 src/cli.rs
 src/cli/desktop.rs
 src/display.rs
+src/sdl.rs
 src/encoding.rs
 src/shader.rs
 src/animation.rs

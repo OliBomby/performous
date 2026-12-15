@@ -10,9 +10,11 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 default = ["webserver"]
+desktop-sdl = ["dep:sdl2"]
 webserver = ["dep:axum", "dep:hostname", "dep:tokio"]
 
 [dependencies]
+sdl2 = { version = "0.38.1", default-features = false, optional = true }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
 hostname = { version = "0.4", optional = true }
 tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time"], optional = true }

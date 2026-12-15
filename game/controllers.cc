@@ -15,7 +15,6 @@ namespace input {
 	}
 
 	struct Controllers::Ports final : ControllerHost {
-		Hardware::ptr joysticks;
 		Hardware::ptr midi;
 
 		MidiRead read_midi(std::size_t slot) noexcept override {
@@ -23,9 +22,9 @@ namespace input {
 		}
 
 		rust::Vec<std::uint8_t> device_name(Source source) const override {
-			auto& hw = source.kind == SourceType::MIDI ? midi : joysticks;
-			if (!hw) throw std::runtime_error("Controller backend unavailable");
-			auto name = hw->getName(static_cast<int>(source.device));
+			auto id = static_cast<int>(source.device);
+			if (source.kind == SourceType::MIDI && !midi) throw std::runtime_error("Controller backend unavailable");
+			auto name = source.kind == SourceType::MIDI ? midi->getName(id) : joystickName(id);
 			rust::Vec<std::uint8_t> result;
 			result.reserve(name.size());
 			for (auto byte : name) result.push_back(static_cast<std::uint8_t>(byte));
@@ -34,7 +33,6 @@ namespace input {
 	};
 
 	Controllers::Controllers(): m_controls(controllers(IcuXmlDecoder{})), m_ports(std::make_unique<Ports>()) {
-		m_ports->joysticks = constructJoysticks();
 		m_ports->midi = constructMidi();
 	}
 	Controllers::~Controllers() = default;

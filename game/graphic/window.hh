@@ -2,6 +2,7 @@
 
 #include "glshader.hh"
 #include "glutil.hh"
+#include "performous-core/src/sdl.rs.h"
 
 #include <SDL_events.h>
 
@@ -69,10 +70,6 @@ class Window {
 
 	struct Backend;
 	struct Painter;
-	struct SDLSystem {
-		SDLSystem();
-		~SDLSystem();
-	};
 
 	const GLuint vertPos = 0;
 	const GLuint vertTexCoord = 1;
@@ -87,7 +84,7 @@ class Window {
 
 	// Destroy GL resources before the context, then the window and SDL.
 
-	std::unique_ptr<SDLSystem> m_system;
+	rust::Box<desktop_sdl::System> m_system;
 	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> screen;
 	std::unique_ptr<std::remove_pointer_t<SDL_GLContext> /* SDL_GLContext is a void* */, void (*)(SDL_GLContext)> glContext;
 	// Programs must be deleted while the context is still current.
