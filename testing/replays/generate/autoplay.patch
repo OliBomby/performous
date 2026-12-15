@@ -235,7 +235,7 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
  
  #include "backgrounds.hh"
  #include "dancegraph.hh"
-@@ -470,6 +471,25 @@
+@@ -470,6 +471,27 @@
  
  void ScreenSing::prepare() {
  	if (!m_stage->ready()) return;
@@ -247,14 +247,16 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +			input::Source source{p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK, 7, n++};
 +			if (p.value("dance", false)) {
 +				input::Claim dev{source, input::DevType::DANCEPAD, input::queue()};
-+				m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(dev)));
-+				dynamic_cast<DanceGraph&>(*m_instruments.back()).autoplay(p, (*autoplaySpec())["end"].get<double>());
++				auto graph = std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(dev));
++				graph->autoplay(p, (*autoplaySpec())["end"].get<double>());
++				m_instruments->add(std::move(graph));
 +				++g_autoplayPending;
 +				continue;
 +			}
 +			input::Claim dev{source, drums ? input::DevType::DRUMS : input::DevType::GUITAR, input::queue()};
-+			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(dev), m_instruments.size()));
-+			dynamic_cast<GuitarGraph&>(*m_instruments.back()).autoplay(p, (*autoplaySpec())["end"].get<double>());
++			auto graph = std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(dev), m_instruments->size());
++			graph->autoplay(p, (*autoplaySpec())["end"].get<double>());
++			m_instruments->add(std::move(graph));
 +			++g_autoplayPending;
 +		}
 +	}

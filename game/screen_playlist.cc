@@ -1,4 +1,6 @@
 ﻿#include "screen_playlist.hh"
+#include "game.hh"
+#include "graphic/transform.hh"
 #include "menu.hh"
 #include "screen_sing.hh"
 #include "playlist.hh"

@@ -1,4 +1,7 @@
 #include "screen_songs.hh"
+#include "game.hh"
+#include "graphic/color_trans.hh"
+#include "graphic/transform.hh"
 
 #include "audio.hh"
 #include "configuration.hh"

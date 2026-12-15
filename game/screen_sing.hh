@@ -9,15 +9,12 @@
 #include "screen.hh"
 #include "texture.hh"
 #include "theme.hh"
-#include "instrumentgraph.hh"
-#include "instruments.hh"
 
 #include "performous-core/src/sing.rs.h"
 
 class Audio;
 class Backgrounds;
 class Database;
-class InstrumentGraph;
 class LayoutSinger;
 class Song;
 class ThemeInstrumentMenu;
@@ -78,7 +75,7 @@ class ScreenSing: public Screen {
 	std::vector<std::unique_ptr<LayoutSinger>> m_layout_singer;
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	textures::Layout m_menuDimensions{};
-	Instruments m_instruments;
+	rust::Box<sing::Band> m_instruments = sing::band();
 	std::shared_ptr<ThemeSing> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "game.hh"
+#include "instruments.hh"
 #include "audio.hh"
 #include "notes.hh"
 #include "controllers.hh"
@@ -26,44 +27,45 @@ class Game;
 class Song;
 class ThemeInstrumentMenu;
 
-class InstrumentGraph {
+class InstrumentGraph: public sing::InstrumentView {
 public:
 	/// Constructor
 	InstrumentGraph(Game &game, Audio& audio, Song const& song, input::Claim dev);
 	/// Virtual destructor
-	virtual ~InstrumentGraph();
+	~InstrumentGraph() override;
 
 	// Interface functions
-	virtual void draw(double time) = 0;
-	virtual void engine() = 0;
+	virtual void draw(double time) override = 0;
+	virtual void engine() override = 0;
 	virtual void process(input::InputEvent const&) {}
 	std::string getTrack() const;
 	std::string getDifficultyString() const;
-	std::string getModeId() const;
+	rust::String trackLabel() const override { return getTrack(); }
+	rust::String modeTitle() const override;
 	void changeTrack(int dir = 1);
 	void changeDifficulty(int dir = 1);
 
 	// General shared functions
-	bool dead() const { return m_player.dead(); }
+	bool dead() const override { return m_player.dead(); }
 	void setupPauseMenu();
 	virtual bool canSaveReport() const { return false; } ///< Can this player's game be saved for a bug report?
 	virtual void saveReport() {}
 	void doUpdates();
-	void drawMenu();
-	void toggleMenu(int forcestate = -1); // 0 = close, 1 = open, -1 = auto/toggle
+	void drawMenu() override;
+	void closeMenu() override { m_menu.nav.open = false; }
 	void togglePause(int);
 	void quit(int);
 	void unjoin();
 
 	// General getters
-	bool joining(double time) const { return m_player.joining(time); }
+	bool joining(double time) const override { return m_player.joining(time); }
 	bool ready() const { return m_player.ready; };
-	bool menuOpen() const { return m_menu.nav.open; }
-	void position(float cx, float width) { m_overlay->position(cx, width); }
-	virtual double correctness() const { return 1.0; }
-	virtual unsigned getScore() const = 0;
-	input::DevType getGraphType() const { return m_dev.device; }
-	virtual double getWhammy() const { return 0; }
+	bool menuOpen() const override { return m_menu.nav.open; }
+	void position(float cx, float width) override { m_overlay->position(cx, width); }
+	virtual double correctness() const override { return 1.0; }
+	virtual unsigned getScore() const override = 0;
+	input::DevType getGraphType() const override { return m_dev.device; }
+	virtual double getWhammy() const override { return 0; }
 	bool isKeyboard() const { return m_dev.source.kind == input::SourceType::KEYBOARD; }
 
   protected:

@@ -1,5 +1,6 @@
 #include "instrumentgraph.hh"
 #include "i18n.hh"
+#include "unicode.hh"
 #include "graphic/glutil.hh"
 #include "theme.hh"
 #include "song.hh"
@@ -37,8 +38,8 @@ std::string InstrumentGraph::getDifficultyString() const {
 	return _(std::string(instrument::level_name(getGraphType(), currentLevel())));
 }
 
-std::string InstrumentGraph::getModeId() const {
-	return std::string(m_tracks->mode_name(currentLevel(), isKeyboard()));
+rust::String InstrumentGraph::modeTitle() const {
+	return UnicodeUtil::toTitle(std::string(m_tracks->mode_name(currentLevel(), isKeyboard())));
 }
 
 void InstrumentGraph::setTrack(std::string const& name) {
@@ -122,11 +123,6 @@ void InstrumentGraph::togglePause(int) {
 void InstrumentGraph::quit(int) {
 	m_game.activateScreen("Songs");
 }
-
-void InstrumentGraph::toggleMenu(int forcestate) {
-	m_menu.nav.open = forcestate == 1 || (forcestate != 0 && !m_menu.nav.open);
-}
-
 
 instrument::Route InstrumentGraph::route(input::InputEvent const& event, double time) {
 	return m_player.route({getGraphType(), isKeyboard(), m_menu.lefty, menuOpen(), event.source.kind,

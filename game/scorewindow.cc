@@ -1,13 +1,12 @@
 #include "scorewindow.hh"
+#include "game.hh"
+#include "graphic/color_trans.hh"
+#include "graphic/transform.hh"
 
 #include "database.hh"
-#include "unicode.hh"
-
-#include <algorithm>
 
 namespace {
 	using highscores::Award;
-	using highscores::Category;
 
 	std::string awardText(Award award) {
 		switch (award) {
@@ -27,7 +26,7 @@ namespace {
 	}
 }
 
-ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& database):
+ScoreWindow::ScoreWindow(Game& game, sing::Band& instruments, Database& database):
   m_game(game),
   m_database(database),
   m_bg(findFile("score_window.svg")),
@@ -38,12 +37,7 @@ ScoreWindow::ScoreWindow(Game& game, Instruments& instruments, Database& databas
 	game.showLogo();
 	auto& board = *m_database.scores;
 	board.collect(*m_database.cur);
-	instruments.erase(std::remove_if(instruments.begin(), instruments.end(), [](auto const& i) {
-		return !highscores::active(i->getScore(), Category::Band);
-	}), instruments.end());
-	for (auto const& i: instruments) {
-		board.instrument(i->getScore(), i->getGraphType(), UnicodeUtil::toTitle(i->getModeId()), i->getTrack());
-	}
+	board.collect_band(instruments);
 	m_rank = awardText(board.rank());
 	m_bg.dimensions.centered(0.0f, 0.0f);
 }

@@ -1,4 +1,5 @@
 #include "backgrounds.hh"
+#include "game.hh"
 #include "chrono.hh"
 #include "config.hh"
 #include "controllers.hh"

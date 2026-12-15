@@ -1,5 +1,7 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+mod band;
+pub use band::{Band, band};
 mod controls;
 mod frame;
 mod load;
@@ -288,6 +290,34 @@ pub mod ffi {
         fill_aspect: f32,
     }
 
+    // SAFETY: Band owns every view exclusively on the main thread. The view
+    // callbacks never store a reference to the band or the stage.
+    unsafe extern "C++" {
+        include!("instruments.hh");
+        type InstrumentView;
+        fn dead(self: &InstrumentView) -> bool;
+        fn joining(self: &InstrumentView, time: f64) -> bool;
+        #[cxx_name = "menuOpen"]
+        fn menu_open(self: &InstrumentView) -> bool;
+        #[cxx_name = "closeMenu"]
+        fn close_menu(self: Pin<&mut InstrumentView>);
+        #[cxx_name = "drawMenu"]
+        fn draw_menu(self: Pin<&mut InstrumentView>) -> Result<()>;
+        fn engine(self: Pin<&mut InstrumentView>) -> Result<()>;
+        fn position(self: Pin<&mut InstrumentView>, center: f32, width: f32);
+        fn draw(self: Pin<&mut InstrumentView>, time: f64) -> Result<()>;
+        fn correctness(self: &InstrumentView) -> f64;
+        #[cxx_name = "getWhammy"]
+        fn whammy(self: &InstrumentView) -> f64;
+        #[cxx_name = "trackLabel"]
+        fn track_label(self: &InstrumentView) -> Result<String>;
+        #[cxx_name = "modeTitle"]
+        fn mode_title(self: &InstrumentView) -> Result<String>;
+        #[cxx_name = "getScore"]
+        fn score(self: &InstrumentView) -> u32;
+        #[cxx_name = "getGraphType"]
+        fn device(self: &InstrumentView) -> DevType;
+    }
     extern "Rust" {
         fn next_load(self: &mut Stage, chart: &Chart) -> Load;
         fn abort_load(self: &mut Stage);
@@ -332,20 +362,23 @@ pub mod ffi {
             instruments: bool,
             singers: bool,
         ) -> Command;
-        fn band_action(
-            self: &Stage,
-            time: f64,
-            instruments: bool,
-            menu: bool,
-            paused: bool,
-        ) -> BandAction;
+        #[derive(ExternType)]
+        type Band;
+        fn band() -> Box<Band>;
+        fn add(self: &mut Band, view: UniquePtr<InstrumentView>);
+        fn clear(self: &mut Band);
+        fn size(self: &Band) -> usize;
+        fn empty(self: &Band) -> bool;
+        fn playing(self: &Band) -> bool;
+        fn prepare(self: &mut Band, stage: &mut Stage, time: f64);
+        fn begin(self: &mut Band, stage: &Stage, time: f64, paused: bool) -> BandAction;
+        fn draw(self: &mut Band, stage: &mut Stage, time: f64) -> Result<()>;
+        fn draw_menus(self: &mut Band) -> Result<()>;
         fn key(self: &mut Stage, input: StageKey) -> Hotkey;
         fn join_attempt(claim: &mut Claim) -> Join;
         fn skip(time: f64, next_lyrics: &[f64]) -> f64;
-        fn lane(index: usize, count: usize) -> Lane;
         fn help_alpha(time: f64) -> f32;
         fn begin_mix(self: &mut Stage);
-        fn instrument(self: &mut Stage, name: &str, correctness: f64, whammy: f64);
         fn translate_stem(self: &mut Stage, name: &str, label: String);
     }
 }

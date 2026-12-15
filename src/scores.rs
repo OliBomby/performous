@@ -48,9 +48,8 @@ pub mod ffi {
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
-        include!("performous-core/src/input.rs.h");
-        #[namespace = "input"]
-        type DevType = crate::input::ffi::DevType;
+        #[namespace = "sing"]
+        type Band = crate::sing::Band;
     }
     #[derive(Copy, Clone, Default)]
     struct Filter {
@@ -133,7 +132,6 @@ pub mod ffi {
             format: &str,
             resources: &Resources,
         ) -> Result<String>;
-        fn active(score: u32, category: Category) -> bool;
         fn place_bar(self: &Bar, target: &mut Layout);
         fn place_score(self: &Bar, target: &mut Layout);
         fn place_label(self: &Bar, target: &mut Layout);
@@ -150,7 +148,7 @@ pub mod ffi {
         fn finish_vocals(self: &mut Board, singers: &mut Singers, vocals: &mut VocalParts);
         fn offset(self: &Board) -> f32;
         fn collect(self: &mut Board, singers: &mut Singers);
-        fn instrument(self: &mut Board, score: u32, device: DevType, track: String, label: &str);
+        fn collect_band(self: &mut Board, band: &mut Band) -> Result<()>;
         fn rank(self: &mut Board) -> Award;
         fn rows(self: &Board) -> &[Placement];
         fn advance(self: &mut Board);

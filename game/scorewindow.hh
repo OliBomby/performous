@@ -2,7 +2,7 @@
 
 class Database;
 
-#include "instruments.hh"
+#include "performous-core/src/sing.rs.h"
 #include "progressbar.hh"
 #include "texture.hh"
 #include "theme.hh"
@@ -10,7 +10,7 @@ class Database;
 /// shows score at end of song
 class ScoreWindow {
   public:
-	ScoreWindow(Game&, Instruments& instruments, Database& database);
+	ScoreWindow(Game&, sing::Band& instruments, Database& database);
 
 	/// draws ScoreWindow
 	void draw();

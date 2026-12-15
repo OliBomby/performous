@@ -90,6 +90,20 @@ impl Board {
         }
     }
 
+    pub fn collect_band(&mut self, band: &mut crate::sing::Band) -> Result<(), cxx::Exception> {
+        band.views
+            .retain(|view| active(view.score(), Category::Band));
+        for view in &band.views {
+            self.instrument(
+                view.score(),
+                view.device(),
+                view.mode_title()?,
+                &view.track_label()?,
+            );
+        }
+        Ok(())
+    }
+
     pub fn instrument(&mut self, score: u32, device: DevType, track: String, label: &str) {
         let category = match device {
             DevType::VOCALS => Category::Singing,

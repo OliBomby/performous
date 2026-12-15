@@ -145,7 +145,7 @@ void ScreenSing::exit() {
 	getGame().controllers.enableEvents(false);
 	m_database.cur->clear();
 	m_score_window.reset();
-	m_instruments.clear();
+	m_instruments->clear();
 	m_layout_singer.clear();
 	m_help.reset();
 	m_pause_icon.reset();
@@ -172,24 +172,13 @@ void ScreenSing::instrumentLayout(double time) {
 
 void ScreenSing::drawInstruments(double time) {
 	auto& window = getGame().getWindow();
-	m_instruments.erase(std::remove_if(m_instruments.begin(), m_instruments.end(),
-		[](auto const& i) { return i->dead(); }), m_instruments.end());
-	bool open = std::any_of(m_instruments.begin(), m_instruments.end(),
-		[](auto const& i) { return i->menuOpen(); });
-	auto action = m_stage->band_action(time, !m_instruments.empty(), open, m_audio.isPaused());
+	auto action = m_instruments->begin(*m_stage, time, m_audio.isPaused());
 	if (action == sing::BandAction::TogglePause) m_audio.togglePause();
 	else if (action == sing::BandAction::Help) {
 		ColorTrans c(window, Color::alpha(sing::help_alpha(time)));
 		m_help->draw(window);
 	}
-	std::size_t index = 0;
-	for (auto& instrument: m_instruments) {
-		instrument->engine();
-		auto lane = sing::lane(index++, m_instruments.size());
-		instrument->position(lane.center, lane.width);
-		instrument->draw(time);
-		m_stage->instrument(instrument->getTrack(), instrument->correctness(), instrument->getWhammy());
-	}
+	m_instruments->draw(*m_stage, time);
 }
 
 void ScreenSing::activateNextScreen()
@@ -218,7 +207,7 @@ sing::Playback ScreenSing::playback(double time) const {
 
 void ScreenSing::grade() {
 	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
-	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
+	m_score_window = std::make_unique<ScoreWindow>(getGame(), *m_instruments, m_database);
 }
 
 void ScreenSing::tryJoin(input::Source source) {
@@ -234,9 +223,9 @@ void ScreenSing::tryJoin(input::Source source) {
 		getGame().flashMessage(msg, 0.0f, 0.1f, 0.1f);
 	} else if (result == sing::Join::Accept) {
 		if (dev->device == input::DevType::DANCEPAD)
-			m_instruments.push_back(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(*dev)));
+			m_instruments->add(std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(*dev)));
 		else
-			m_instruments.push_back(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(*dev), m_instruments.size()));
+			m_instruments->add(std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(*dev), m_instruments->size()));
 	}
 }
 
@@ -247,7 +236,7 @@ void ScreenSing::manageEvent(input::Action const& event) {
 	if (control.try_join) tryJoin(event.source);
 
 	using Cmd = sing::Command;
-	switch (m_stage->after_join(control, state, !m_instruments.empty(), !m_layout_singer.empty())) {
+	switch (m_stage->after_join(control, state, !m_instruments->empty(), !m_layout_singer.empty())) {
 		case Cmd::Fade: m_audio.fadeoutCurrent(); return;
 		case Cmd::Advance: activateNextScreen(); return;
 		case Cmd::Last: return;
@@ -282,8 +271,7 @@ void ScreenSing::screenInput(desktop::ScreenInput const& event) {
 		input.shift = event.shift;
 		input.results = bool(m_score_window);
 		input.dance = m_song->hasDance();
-		input.playing_instrument = std::any_of(m_instruments.begin(), m_instruments.end(),
-			[](auto const& i) { return !i->menuOpen(); });
+		input.playing_instrument = m_instruments->playing();
 	}
 	using Key = sing::Shortcut;
 	auto hotkey = m_stage->key(input);
@@ -342,14 +330,7 @@ void ScreenSing::prepare() {
 	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
 	double time = m_audio.getPosition();
 	if (m_video) m_video->prepare(time);
-	// Menu mangling
-	// We don't allow instrument menus during global menu
-	// except for joining, in which case global menu is closed
-	if (m_stage->menu_open()) {
-		for (auto& i: m_instruments) {
-			if (i->joining(time)) m_stage->set_menu(false); else i->toggleMenu(0);
-		}
-	}
+	m_instruments->prepare(*m_stage, time);
 }
 
 void ScreenSing::draw() {
@@ -386,12 +367,12 @@ void ScreenSing::draw() {
 
 	if (!m_score_window) m_database.cur->update_scoring(m_song->chart.vocals, false);
 	for (std::size_t i = 0; i < m_layout_singer.size(); ++i) {
-		auto position = sing::singer_position(i, m_layout_singer.size(), !m_instruments.empty());
+		auto position = sing::singer_position(i, m_layout_singer.size(), !m_instruments->empty());
 		m_layout_singer[i]->draw(window, time, position);
 	}
 
 	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
-		!m_instruments.empty(), !m_layout_singer.empty(), m_audio.inputs().count() != 0});
+		!m_instruments->empty(), !m_layout_singer.empty(), m_audio.inputs().count() != 0});
 
 	// Compute and draw the timer and the progressbar
 	{
@@ -425,9 +406,7 @@ void ScreenSing::draw() {
 	}
 
 	// Menus on top of everything
-	for (auto& i: m_instruments)
-		if (i->menuOpen())
-			i->drawMenu();
+	m_instruments->draw_menus();
 	if (m_stage->menu_open())
 		drawMenu();
 	if (m_stage->start_default()) activateMenu();
