@@ -127,6 +127,8 @@ pub mod ffi {
         include!("performous-core/src/playlist.rs.h");
         #[namespace = "playlist"]
         type Queue = crate::playlist::Queue;
+        #[namespace = "playlist"]
+        type NowPlaying = crate::playlist::NowPlaying;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
@@ -281,7 +283,8 @@ pub mod ffi {
         type Controls;
         fn queue(self: &Controls) -> &Queue;
         fn load_error(self: Pin<&mut Controls>) -> Result<()>;
-        fn assign_next(self: Pin<&mut Controls>) -> Result<bool>;
+        fn has_stage(self: &Controls) -> Result<bool>;
+        fn playing(self: Pin<&mut Controls>) -> &mut NowPlaying;
         fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
         fn save_order(self: Pin<&mut Controls>) -> Result<()>;
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;

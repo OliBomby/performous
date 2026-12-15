@@ -55,6 +55,7 @@ class Game {
 	desktop::Banners& banners() noexcept { return *m_banners; }
 	void showLogo(bool show = true) { m_banners->show_logo(show); }
 	///global playlist access
+	playlist::NowPlaying& playing() noexcept { return *m_playing; }
 	playlist::Queue const& getCurrentPlayList() const { return *currentPlaylist; }
 #ifdef USE_WEBSERVER
 	void notificationFromWebserver(std::string message) { m_webserverMessage = message; }
@@ -72,6 +73,7 @@ public:
 	rust::Box<input::ControllerState> controllers = input::openControllers();
 
 private:
+	rust::Box<playlist::NowPlaying> m_playing = playlist::now_playing();
 	rust::Box<desktop::Desktop> m_state = desktop::desktop();
 	rust::Box<playlist::Queue> currentPlaylist = playlist::new_queue();
 	rust::Box<desktop::Banners> m_banners;

@@ -43,7 +43,7 @@ namespace browser {
 
 namespace settings { struct Registry; }
 namespace notegraph { struct Painter; }
-namespace playlist { struct Queue; }
+namespace playlist { struct Queue; struct NowPlaying; }
 namespace browser {
 	// A browser interaction never retains an input, title or path. The
 	// current preview stays pinned until its replacement has loaded notes.
@@ -51,7 +51,8 @@ namespace browser {
 		virtual ~Controls() = default;
 		virtual playlist::Queue const& queue() const noexcept = 0;
 		virtual void load_error() = 0;
-		virtual bool assign_next() = 0;
+		virtual bool has_stage() const = 0;
+		virtual playlist::NowPlaying& playing() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
 		virtual void save_order() = 0;
 		virtual void logo(bool) = 0;

@@ -13,7 +13,6 @@ class Songs;
 class Screen;
 
 std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind);
-void selectPlayerSong(Game& game, std::shared_ptr<Song> song);
 
 namespace devices { struct Session; }
 struct MenuSettings final: menus::Preferences {

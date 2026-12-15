@@ -30,11 +30,6 @@ class ScreenSing: public Screen {
 	void prepare();
 	void draw();
 
-	void setSong (std::shared_ptr<Song> song_)
-	{
-		m_song = song_;
-	}
-
   private:
 	struct Host;
 	void setupVocals(bool choose);
@@ -42,7 +37,7 @@ class ScreenSing: public Screen {
 	devices::Session& m_audio;
 	Database& m_database;
 	assets::Backgrounds& m_backgrounds;
-	std::shared_ptr<Song> m_song; /// Pointer to the current song
+	std::shared_ptr<Song> const& song() const noexcept;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

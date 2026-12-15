@@ -14,7 +14,12 @@ use std::pin::Pin;
 // The stage lookup precedes removal. Activating a screen is deferred until
 // the next frame and must not happen if another edit emptied the queue.
 fn start_queue(mut host: Pin<&mut Controls>) -> Result<(), cxx::Exception> {
-    if host.as_mut().assign_next()? {
+    if !host.has_stage()? {
+        return Ok(());
+    }
+    let next = host.queue().take(0);
+    if !next.is_null() {
+        host.as_mut().playing().select_song(next);
         host.activate("Sing")?;
     }
     Ok(())

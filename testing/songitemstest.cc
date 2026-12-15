@@ -437,17 +437,17 @@ TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
 namespace {
 	struct PickerControls final : browser::Controls {
 		rust::Box<playlist::Queue> queued = playlist::new_queue();
-		SongPtr playing;
+		rust::Box<playlist::NowPlaying> selected = playlist::now_playing();
 		mutable unsigned settingsReads = 0;
 		unsigned starts = 0, errors = 0, saves = 0;
 		std::string screen;
 		bool showLogo = false;
 		playlist::Queue const& queue() const noexcept override { return *queued; }
 		void load_error() override { ++errors; }
-		bool assign_next() override {
+		bool has_stage() const override { return true; }
+		playlist::NowPlaying& playing() noexcept override {
 			++starts;
-			playing = queued->take(0);
-			return bool(playing);
+			return *selected;
 		}
 		void activate(rust::Str name) override { screen = std::string(name); }
 		void save_order() override { ++saves; }
@@ -488,7 +488,9 @@ TEST_F(SongCatalog, BrowserChecksNormalPlayButAppendsDirectlyFromThePlaylistMenu
 	press(Button::START);
 	EXPECT_EQ(host.errors, 1u);
 	EXPECT_EQ(host.starts, 1u);
-	EXPECT_EQ(host.playing, song);
+	EXPECT_EQ(host.selected->stage_song(), song);
+	EXPECT_FALSE(host.selected->score_song());
+	host.selected->begin_entry();
 	EXPECT_EQ(host.screen, "Sing");
 	EXPECT_TRUE(host.queued->empty());
 	host.screen.clear();
@@ -500,7 +502,8 @@ TEST_F(SongCatalog, BrowserChecksNormalPlayButAppendsDirectlyFromThePlaylistMenu
 	EXPECT_EQ(host.errors, 1u);
 	EXPECT_EQ(host.starts, 2u);
 	EXPECT_EQ(host.screen, "Sing");
-	EXPECT_EQ(host.playing, earlier);
+	EXPECT_EQ(host.selected->stage_song(), earlier);
+	EXPECT_EQ(host.selected->score_song(), song);
 	ASSERT_EQ(host.queued->size(), 1u);
 	EXPECT_EQ(host.queued->snapshot()->items[0].song, song);
 	press(Button::NONE, Menu::B_PREV);

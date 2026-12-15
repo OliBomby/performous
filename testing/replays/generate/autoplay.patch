@@ -56,7 +56,7 @@ diff --git a/game/main.cc b/game/main.cc
  
  // Screens
  #include "screen_sing.hh"
-@@ -115,6 +117,20 @@
+@@ -115,6 +117,19 @@
  
  	library::Progress const& library_progress() const noexcept override { return songs.progress(); }
  	bool begin_frame() noexcept override {
@@ -66,8 +66,7 @@ diff --git a/game/main.cc b/game/main.cc
 +			bool found = false;
 +			for (std::size_t i = 0; i < songs.size(); ++i) {
 +				if (songFolder(*songs[i]).string().find((*autoplaySpec())["song"].get<std::string>()) == std::string::npos) continue;
-+				auto& ss = dynamic_cast<ScreenSing&>(*gm.getScreen("Sing"));
-+				ss.setSong(songs[i]);
++				gm.playing().select_song(songs[i]);
 +				gm.activateScreen("Sing");
 +				found = true;
 +				break;
@@ -98,7 +97,7 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +			auto kind = p["keyboard"].get<bool>() ? input::SourceType::KEYBOARD : input::SourceType::JOYSTICK;
 +			auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
 +				p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
-+			m_stage->instruments().add(TextRenderer{}, m_audio.output(), *m_song, {{kind, 7, channel++}, device, input::queue()});
++			m_stage->instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
 +			++g_autoplayPending;
 +		}
 +	}

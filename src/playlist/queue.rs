@@ -8,6 +8,38 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// The selection belongs to the desktop, independent of later queue edits.
+/// Keep the original chart for score entry until the next round is graded.
+pub struct NowPlaying {
+    stage: SharedPtr<Chart>,
+    scores: SharedPtr<Chart>,
+}
+
+pub fn now_playing() -> Box<NowPlaying> {
+    Box::new(NowPlaying {
+        stage: SharedPtr::null(),
+        scores: SharedPtr::null(),
+    })
+}
+
+impl NowPlaying {
+    pub fn select_song(&mut self, song: SharedPtr<Chart>) {
+        self.stage = song;
+    }
+
+    pub fn begin_entry(&mut self) {
+        self.scores = self.stage.clone();
+    }
+
+    pub fn stage_song(&self) -> &SharedPtr<Chart> {
+        &self.stage
+    }
+
+    pub fn score_song(&self) -> &SharedPtr<Chart> {
+        &self.scores
+    }
+}
+
 pub struct Queue {
     state: Mutex<State>,
     edited: AtomicBool,

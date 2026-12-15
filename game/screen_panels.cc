@@ -68,7 +68,6 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	Songs& songs;
 	Database& database;
 	assets::Backgrounds& backgrounds;
-	SongPtr song;
 	MenuSettings menu;
 	TextRenderer renderer;
 	std::unique_ptr<browser::SongAccess> access;
@@ -101,13 +100,6 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	}
 	notegraph::Painter const& painter() const override { return renderer; }
 	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
-	bool assign_next() override {
-		auto& stage = dynamic_cast<ScreenSing&>(*game.getScreen("Sing"));
-		auto next = queue().take(0);
-		if (!next) return false;
-		stage.setSong(std::move(next));
-		return true;
-	}
 	void save_order() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
 	void load_notes(SongPtr const& song) override {
@@ -137,16 +129,17 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	}
 	std::uint32_t random_index() const noexcept override { return std::rand(); }
 	SongPtr pick(std::size_t index) const override { return songs[index]; }
-	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
+	playlist::NowPlaying& playing() noexcept override { return game.playing(); }
 
 	profiles::EntryHost& entry_host() noexcept override { return *this; }
 	profiles::EntryFrame entry_frame() override {
+		auto const& song = game.playing().score_song();
 		if (!song) throw std::logic_error("Missing song for player selection");
 		return {*database.m_data, profiles::resources(), song->vocals, game.getAudio()};
 	}
-	bool qualifies() const override { return database.reachedHiscore(song); }
+	bool qualifies() const override { return database.reachedHiscore(game.playing().score_song()); }
 	void save_scores() override { database.save(); }
-	bool submit(profiles::ScoreEntry& entry) override { return database.submit(song, entry); }
+	bool submit(profiles::ScoreEntry& entry) override { return database.submit(game.playing().score_song(), entry); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 
 	void notice(devices::Notice message) override {
@@ -176,7 +169,6 @@ public:
 	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images), menu(owner, owner.getAudio()),
 	  view(menus::panel_screen(kind, TextRenderer{})) {}
 
-	void setSong(SongPtr next) { song = std::move(next); }
 	void enter() override { open(false); }
 	void reloadGL() override { open(true); }
 	void exit() override { view->leave(*this); }
@@ -202,8 +194,4 @@ public:
 
 std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind) {
 	return std::make_unique<ScreenPanels>(game, songs, database, images, kind);
-}
-
-void selectPlayerSong(Game& game, SongPtr song) {
-	dynamic_cast<ScreenPanels&>(*game.getScreen("Players")).setSong(std::move(song));
 }

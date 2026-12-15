@@ -40,6 +40,10 @@ ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, 
 	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
+std::shared_ptr<Song> const& ScreenSing::song() const noexcept {
+	return getGame().playing().stage_song();
+}
+
 struct ScreenSing::Host final: sing::StageHost {
 	ScreenSing& screen;
 	Game& game;
@@ -52,11 +56,11 @@ struct ScreenSing::Host final: sing::StageHost {
 		pass.render({runtime(), TextRenderer{}, game.getWindow(), chart(), screen.m_backgrounds,
 		             screen.m_audio, *screen.m_database.m_data});
 	}
-	sing::VocalScoring scoring() noexcept override { return {screen.m_database.m_data->singers(), screen.m_song->vocals}; }
+	sing::VocalScoring scoring() noexcept override { return {screen.m_database.m_data->singers(), screen.song()->vocals}; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
-	library::Chart const& chart() const noexcept override { return *screen.m_song; }
+	library::Chart const& chart() const noexcept override { return *screen.song(); }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
 	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
 	bool camera() override {
@@ -66,13 +70,13 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void video() override { runtime().media().open_movie(TextRenderer{}, chart()); }
 	void graphics() override { screen.reloadGL(); }
-	void notes() override { loadSong(*screen.m_song, library::LoadPass::Notes, false); }
+	void notes() override { loadSong(*screen.song(), library::LoadPass::Notes, false); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	void voices() override { screen.setupVocals(true); }
 	void hide_logo() override { game.showLogo(false); }
-	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *screen.m_song, output()}; }
+	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *screen.song(), output()}; }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
 	void play_instruments(double time) override {
@@ -82,22 +86,22 @@ struct ScreenSing::Host final: sing::StageHost {
 		runtime().instruments().add(TextRenderer{}, output(), chart(), std::move(device));
 	}
 	void grade() override {
-		runtime().grade_song(TextRenderer{}, screen.m_song->vocals, *screen.m_database.m_data, game.banners());
+		runtime().grade_song(TextRenderer{}, screen.song()->vocals, *screen.m_database.m_data, game.banners());
 	}
 	bool empty_results() const override { return state().empty_results(screen.m_database.m_data->scores()); }
 	void setup_vocals() override { screen.setupVocals(false); }
-	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
+	void mark_broken() override { screen.m_database.setBroken(screen.song(), true); }
 	bool post_scores() override {
-		screen.m_database.addSong(screen.m_song);
-		return screen.m_database.reachedHiscore(screen.m_song);
+		screen.m_database.addSong(screen.song());
+		return screen.m_database.reachedHiscore(screen.song());
 	}
-	void player_song() override { selectPlayerSong(game, screen.m_song); }
+	void player_song() override { game.playing().begin_entry(); }
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
 	void flash(rust::Str key) override { game.flashSetting(key); }
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
-		loadSong(*screen.m_song, library::LoadPass::Reload);
-		screen.m_database.setBroken(screen.m_song, chart().broken);
+		loadSong(*screen.song(), library::LoadPass::Reload);
+		screen.m_database.setBroken(screen.song(), chart().broken);
 	}
 	void reenter() override { screen.enter(); }
 	void reset_lyrics() override { runtime().reset_lyrics(); }
@@ -114,17 +118,17 @@ void ScreenSing::enter() {
 
 void ScreenSing::setupVocals(bool choose) {
 	m_stage->open_vocals({TextRenderer{}, m_audio, getGame().getCurrentPlayList()},
-		m_song->vocals, *m_database.m_data, choose);
+		song()->vocals, *m_database.m_data, choose);
 }
 
 void ScreenSing::reloadGL() {
-	m_stage->reload_screen(TextRenderer{}, *m_song);
+	m_stage->reload_screen(TextRenderer{}, *song());
 }
 
 void ScreenSing::exit() {
 	try {
 		m_stage->leave_song(TextRenderer{}, getGame().controllers->router(), m_database.m_data->singers(),
-			*m_song, m_audio, getGame().banners());
+			*song(), m_audio, getGame().banners());
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());
 	}

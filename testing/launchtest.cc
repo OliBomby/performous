@@ -614,7 +614,8 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		std::size_t reset_filter() override { log.emplace_back("clear"); return 0; }
 		std::uint32_t random_index() const noexcept override { return 0; }
 		std::shared_ptr<Song> pick(std::size_t) const override { return {}; }
-		void set_song(std::shared_ptr<Song>) override { log.emplace_back("song"); }
+		rust::Box<playlist::NowPlaying> selected = playlist::now_playing();
+		playlist::NowPlaying& playing() noexcept override { log.emplace_back("song"); return *selected; }
 		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
 	} host;
 	auto viewer = playlist::list();

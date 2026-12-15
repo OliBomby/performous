@@ -4,7 +4,7 @@
 mod art;
 pub use art::{Art, art};
 mod queue;
-pub use queue::{Queue, new_queue};
+pub use queue::{NowPlaying, Queue, new_queue, now_playing};
 mod screen;
 mod view;
 pub use view::{List, list};
@@ -129,7 +129,7 @@ pub mod ffi {
         fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn random_index(self: &ScreenHost) -> u32;
         fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Chart>>;
-        fn set_song(self: Pin<&mut ScreenHost>, song: SharedPtr<Chart>) -> Result<()>;
+        fn playing(self: Pin<&mut ScreenHost>) -> &mut NowPlaying;
         fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
     }
 
@@ -149,6 +149,13 @@ pub mod ffi {
             button: NavButton,
             axis: NavMenu,
         ) -> Result<()>;
+        #[derive(ExternType)]
+        type NowPlaying;
+        fn now_playing() -> Box<NowPlaying>;
+        fn select_song(self: &mut NowPlaying, song: SharedPtr<Chart>);
+        fn begin_entry(self: &mut NowPlaying);
+        fn stage_song(self: &NowPlaying) -> &SharedPtr<Chart>;
+        fn score_song(self: &NowPlaying) -> &SharedPtr<Chart>;
         #[derive(ExternType)]
         type Queue;
         fn new_queue() -> Box<Queue>;

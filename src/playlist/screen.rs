@@ -53,7 +53,7 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
         }
         next = host.pick(host.random_index() as usize % count)?;
     }
-    host.as_mut().set_song(next)?;
+    host.as_mut().playing().select_song(next);
     host.activate("Sing")?;
     Ok(true)
 }
@@ -113,7 +113,7 @@ impl List {
                 play_next(host)?;
             }
             Update::Play => {
-                host.as_mut().set_song(selection.song)?;
+                host.as_mut().playing().select_song(selection.song);
                 host.activate("Sing")?;
             }
             Update::Shuffle | Update::Rebuild => {

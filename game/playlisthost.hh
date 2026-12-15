@@ -19,6 +19,7 @@ namespace playlist {
 	}
 
 	struct Queue;
+	struct NowPlaying;
 	struct Art;
 	struct ScreenHost {
 		virtual ~ScreenHost() = default;
@@ -36,7 +37,7 @@ namespace playlist {
 		virtual std::size_t reset_filter() = 0;
 		virtual std::uint32_t random_index() const noexcept = 0;
 		virtual std::shared_ptr<Song> pick(std::size_t) const = 0;
-		virtual void set_song(std::shared_ptr<Song>) = 0;
+		virtual NowPlaying& playing() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
 	};
 }
