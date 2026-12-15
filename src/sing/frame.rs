@@ -1,6 +1,6 @@
 //! Keep the audio and song state from the end of the instrument pass until
 //! the timer has been drawn. The results countdown advances during drawing.
-use super::{Stage, advance, ffi::*, select_menu, timer};
+use super::{Stage, StagePass, advance, ffi::*, select_menu, timer};
 use crate::settings::ffi::Item;
 use crate::textures::ffi::Layout;
 use std::pin::Pin;
@@ -116,7 +116,7 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
     let length = host.output().duration();
     let time = host.output().position()
         - f64::from(host.settings().read("audio/video_delay", Item::decimal)?);
-    host.as_mut().draw_backdrop(time)?;
+    host.as_mut().paint(&StagePass::Backdrop(time))?;
 
     // Instruments can toggle pause. Lyrics see the value before the
     // instrument pass, but the timer and end-of-song logic see it after.
@@ -139,7 +139,7 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
         difficulty: settings.read("game/difficulty", Item::count)?.into(),
         pitch: settings.read("game/pitch", Item::flag)?,
     };
-    host.as_mut().draw_singers(frame)?;
+    host.as_mut().paint(&StagePass::Singers(frame))?;
     let scene = Scene {
         playback: playback(&host, time)?,
         length,
@@ -149,7 +149,7 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
         microphones: host.microphones()?,
     };
     let hud = host.state().hud(host.chart(), scene);
-    host.as_mut().draw_timer(&hud)?;
+    host.as_mut().paint(&StagePass::Timer(&hud))?;
     finish_stage(host, &hud)
 }
 
@@ -176,7 +176,7 @@ pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageRes
             if outcome == Outcome::Fade {
                 host.output().fade_out(crate::playback::MIX_RATE.into(), 1.);
             }
-            host.as_mut().draw_results()?;
+            host.as_mut().paint(&StagePass::Results)?;
         }
         Outcome::Grade => {
             let seconds = host.results_timeout()?;
@@ -185,14 +185,14 @@ pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageRes
         }
     }
 
-    host.as_mut().draw_instrument_menus()?;
+    host.as_mut().paint(&StagePass::InstrumentMenus)?;
     if host.as_mut().runtime().menu_open() {
-        host.as_mut().draw_stage_menu()?;
+        host.as_mut().paint(&StagePass::Menu)?;
     }
     if host.as_mut().runtime().start_default() {
         select_menu(host.as_mut(), false)?;
     }
-    Ok(host.draw_title()?)
+    Ok(host.paint(&StagePass::Title)?)
 }
 
 pub fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout) {

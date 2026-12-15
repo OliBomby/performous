@@ -48,17 +48,12 @@ struct ScreenSing::Host final: sing::StageHost {
 	void prepare_video(double time) override {
 		runtime().media().prepare(TextRenderer{}, time);
 	}
-	void draw_backdrop(double time) override {
-		runtime().draw_backdrop(TextRenderer{}, game.getWindow(), screen.m_backgrounds, time);
+	void paint(sing::StagePass const& pass) override {
+		pass.render({runtime(), TextRenderer{}, game.getWindow(), chart(), screen.m_backgrounds,
+		             screen.m_audio, *screen.m_database.m_data});
 	}
 	sing::VocalScoring scoring() noexcept override { return {screen.m_database.m_data->singers(), screen.m_song->vocals}; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
-	void draw_singers(sing::VocalFrame frame) override {
-		runtime().draw_voices(TextRenderer{}, game.getWindow(), screen.m_song->vocals, screen.m_database.m_data->singers(), frame);
-	}
-	void draw_timer(sing::Hud const& hud) override {
-		runtime().draw_clock(TextRenderer{}, game.getWindow(), chart(), hud);
-	}
 	explicit Host(ScreenSing& target): screen(target), game(target.getGame()) {}
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
 	library::Chart const& chart() const noexcept override { return *screen.m_song; }
@@ -77,7 +72,6 @@ struct ScreenSing::Host final: sing::StageHost {
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	void voices() override { screen.setupVocals(true); }
 	void hide_logo() override { game.showLogo(false); }
-	void help(float alpha) override { state().draw_help(TextRenderer{}, game.getWindow(), alpha); }
 	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *screen.m_song, output()}; }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
@@ -91,14 +85,6 @@ struct ScreenSing::Host final: sing::StageHost {
 		runtime().grade_song(TextRenderer{}, screen.m_song->vocals, *screen.m_database.m_data, game.banners());
 	}
 	bool empty_results() const override { return state().empty_results(screen.m_database.m_data->scores()); }
-	void draw_results() override {
-		runtime().draw_results(TextRenderer{}, game.getWindow(), screen.m_database.m_data->scores());
-	}
-	void draw_instrument_menus() override { runtime().instruments().draw_menus(TextRenderer{}, game.getWindow()); }
-	void draw_stage_menu() override {
-		runtime().paint_menu(TextRenderer{}, game.getWindow(), screen.m_audio.inputs());
-	}
-	void draw_title() override { runtime().draw_title(TextRenderer{}, game.getWindow()); }
 	void setup_vocals() override { screen.setupVocals(false); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
 	bool post_scores() override {

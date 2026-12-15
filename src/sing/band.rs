@@ -22,7 +22,9 @@ pub fn play_stage(mut host: std::pin::Pin<&mut StageHost>, time: f64) -> super::
         let paused = host.output().paused();
         match host.as_mut().runtime().begin_band(time, paused) {
             BandAction::TogglePause => host.output().pause(!host.output().paused()),
-            BandAction::Help => host.as_mut().help(super::help_alpha(time))?,
+            BandAction::Help => host
+                .as_mut()
+                .paint(&super::StagePass::Help(super::help_alpha(time)))?,
             _ => {}
         }
         if !host.as_mut().runtime().instruments.empty() {

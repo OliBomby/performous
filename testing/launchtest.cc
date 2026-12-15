@@ -266,27 +266,31 @@ namespace {
 
 		sing::Stage const& state() const noexcept override { return *stage; }
 		void prepare_video(double) override { events.emplace_back("prepare"); }
-		void draw_backdrop(double) override { events.emplace_back("backdrop"); }
+		void paint(sing::StagePass const& pass) override {
+			auto layer = std::string(pass.layer());
+			if (layer == "singers") checkVocals(pass.vocal_frame());
+			if (layer == "timer") checkTimer(pass.timer_scene());
+			if (layer == "help") EXPECT_FLOAT_EQ(pass.help_opacity(), 1.f);
+			events.emplace_back(std::move(layer));
+		}
 		rust::Box<vocals::Singers> singers = vocals::singers();
 		sing::VocalScoring scoring() noexcept override {
 			events.emplace_back("scoring");
 			return {*singers, song.vocals};
 		}
 		bool microphones() const override { return true; }
-		void draw_singers(sing::VocalFrame frame) override {
+		void checkVocals(sing::VocalFrame const& frame) {
 			EXPECT_EQ(frame.difficulty, 3u);
 			EXPECT_TRUE(frame.pitch);
 			auto const& scene = frame.scene;
 			EXPECT_TRUE(scene.paused);
 			EXPECT_EQ(scene.karaoke, 2u);
 			EXPECT_TRUE(scene.progressive);
-			events.emplace_back("singers");
 		}
-		void draw_timer(sing::Hud const& hud) override {
-			EXPECT_FALSE(hud.scene.playback.paused);
-			EXPECT_TRUE(hud.scene.playback.playing);
-			EXPECT_TRUE(hud.scene.microphones);
-			events.emplace_back("timer");
+		void checkTimer(sing::Scene const& scene) {
+			EXPECT_FALSE(scene.playback.paused);
+			EXPECT_TRUE(scene.playback.playing);
+			EXPECT_TRUE(scene.microphones);
 		}
 		sing::Stage& runtime() noexcept override { return *stage; }
 		library::Chart const& chart() const noexcept override { return song; }
@@ -324,7 +328,6 @@ namespace {
 		}
 		void hide_logo() override { events.emplace_back("hide"); }
 		bool highscore = false;
-		void help(float) override { events.emplace_back("help"); }
 		bool resumeDuringMix = false;
 		sing::MixInputs mix_inputs() noexcept override {
 			if (resumeDuringMix) sound->pause(false);
@@ -341,10 +344,6 @@ namespace {
 		void grade() override { events.emplace_back("grade"); }
 		bool empty = false;
 		bool empty_results() const override { return empty; }
-		void draw_results() override { events.emplace_back("results"); }
-		void draw_instrument_menus() override { events.emplace_back("instruments"); }
-		void draw_stage_menu() override { events.emplace_back("menu"); }
-		void draw_title() override { events.emplace_back("title"); }
 		void setup_vocals() override { events.emplace_back("vocals"); }
 		void mark_broken() override { events.emplace_back("broken"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }

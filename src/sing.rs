@@ -25,7 +25,9 @@ mod band;
 pub use band::{Band, play_stage};
 mod controls;
 mod frame;
+mod pass;
 pub use frame::{Outcome, finish_stage, place_hud, prepare_stage, render_stage, stage_event};
+use pass::StagePass;
 mod load;
 mod screen;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
@@ -125,6 +127,16 @@ pub mod ffi {
         output: &'a Output,
     }
 
+    struct StageCanvas<'a> {
+        stage: &'a mut Stage,
+        painter: &'a Painter,
+        window: Pin<&'a mut Window>,
+        chart: &'a Chart,
+        backgrounds: &'a mut Backgrounds,
+        audio: &'a Session,
+        store: &'a mut Store,
+    }
+
     struct VocalScoring<'a> {
         singers: &'a mut Singers,
         vocals: &'a mut VocalParts,
@@ -141,11 +153,9 @@ pub mod ffi {
         fn settings(self: &StageHost) -> &Registry;
         fn state(self: &StageHost) -> &Stage;
         fn prepare_video(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn draw_backdrop(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
+        fn paint(self: Pin<&mut StageHost>, pass: &StagePass) -> Result<()>;
         fn scoring(self: Pin<&mut StageHost>) -> VocalScoring<'_>;
         fn microphones(self: &StageHost) -> Result<bool>;
-        fn draw_singers(self: Pin<&mut StageHost>, frame: VocalFrame) -> Result<()>;
-        fn draw_timer(self: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
         fn chart(self: &StageHost) -> &Chart;
         fn output(self: &StageHost) -> &Output;
@@ -159,7 +169,6 @@ pub mod ffi {
         fn label(self: &StageHost, name: &str) -> Result<String>;
         fn voices(self: Pin<&mut StageHost>) -> Result<()>;
         fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
-        fn help(self: Pin<&mut StageHost>, alpha: f32) -> Result<()>;
         fn mix_inputs(self: Pin<&mut StageHost>) -> MixInputs<'_>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
@@ -167,10 +176,6 @@ pub mod ffi {
         fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn grade(self: Pin<&mut StageHost>) -> Result<()>;
         fn empty_results(self: &StageHost) -> Result<bool>;
-        fn draw_results(self: Pin<&mut StageHost>) -> Result<()>;
-        fn draw_instrument_menus(self: Pin<&mut StageHost>) -> Result<()>;
-        fn draw_stage_menu(self: Pin<&mut StageHost>) -> Result<()>;
-        fn draw_title(self: Pin<&mut StageHost>) -> Result<()>;
         fn setup_vocals(self: Pin<&mut StageHost>) -> Result<()>;
         fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
@@ -391,6 +396,7 @@ pub mod ffi {
         fill_aspect: f32,
     }
 
+    #[derive(Copy, Clone)]
     struct VocalScene {
         time: f64,
         paused: bool,
@@ -399,6 +405,7 @@ pub mod ffi {
         progressive: bool,
     }
 
+    #[derive(Copy, Clone)]
     struct VocalFrame {
         scene: VocalScene,
         difficulty: u32,
@@ -451,12 +458,6 @@ pub mod ffi {
             banners: &mut Banners,
         ) -> Result<()>;
         fn empty_results(self: &Stage, board: &Board) -> bool;
-        fn draw_results(
-            self: &mut Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            board: &Board,
-        ) -> Result<()>;
         fn leave_song(
             self: &mut Stage,
             painter: &Painter,
@@ -467,46 +468,17 @@ pub mod ffi {
             banners: &mut Banners,
         ) -> Result<()>;
         fn reset_lyrics(self: &mut Stage);
-        fn draw_backdrop(
-            self: &mut Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            choices: &mut Backgrounds,
-            time: f64,
-        ) -> Result<()>;
-        fn draw_voices(
-            self: &mut Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            parts: &VocalParts,
-            singers: &mut Singers,
-            frame: VocalFrame,
-        ) -> Result<()>;
-        fn draw_help(
-            self: &Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            alpha: f32,
-        ) -> Result<()>;
-        fn draw_clock(
-            self: &mut Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            chart: &Chart,
-            hud: &Hud,
-        ) -> Result<()>;
-        fn draw_title(self: &mut Stage, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
+        type StagePass<'a>;
+        fn render(self: &StagePass, canvas: StageCanvas) -> Result<()>;
+        fn layer(self: &StagePass) -> &'static str;
+        fn vocal_frame(self: &StagePass) -> Result<VocalFrame>;
+        fn timer_scene(self: &StagePass) -> Result<Scene>;
+        fn help_opacity(self: &StagePass) -> Result<f32>;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn finish_stage(host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         #[derive(ExternType)]
         type Stage;
         fn stage() -> Box<Stage>;
-        fn paint_menu(
-            self: &mut Stage,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            inputs: &Inputs,
-        ) -> Result<()>;
         fn menu_open(self: &Stage) -> bool;
         fn set_menu(self: &mut Stage, open: bool);
         fn reset(self: &mut Stage);
@@ -539,7 +511,6 @@ pub mod ffi {
         fn render_stage(host: Pin<&mut StageHost>) -> Result<()>;
         fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<()>;
         fn play_stage(host: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn draw_menus(self: &mut Band, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
     }
 }
