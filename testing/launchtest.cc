@@ -477,6 +477,17 @@ TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {
 TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	struct Target final: display::RenderTarget {
 		std::vector<std::string> steps;
+		display::Transforms stack = display::transforms();
+		bool fail = false;
+		unsigned released = 0;
+		float screen_height() const noexcept override { return 0.75f; }
+		display::Transforms& layers() noexcept override { return stack; }
+		void sync_layers(bool) noexcept override {}
+		void release_texture() noexcept override {
+			EXPECT_TRUE(stack.colors.empty());
+			EXPECT_EQ(stack.projections.size(), 1u);
+			++released;
+		}
 		void notice(rust::Str) override { steps.emplace_back("warn"); }
 		void setup(bool stereo) override { steps.emplace_back(stereo ? "stereo" : "mono"); }
 		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
@@ -485,7 +496,12 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			steps.emplace_back("composite");
 			return {800, 1200};
 		}
-		void draw_eye(display::Eye const& eye) override { steps.emplace_back(eye.additive ? "right" : "left"); }
+		void draw_eye(display::Eye const& eye) override {
+			EXPECT_EQ(stack.colors.size(), 1u);
+			EXPECT_EQ(stack.projections.size(), 1u);
+			steps.emplace_back(eye.additive ? "right" : "left");
+			if (fail && eye.additive) throw std::runtime_error("Right eye upload failed");
+		}
 	} target;
 	display::render(target, false, false, 0, false);
 	display::render(target, true, false, 0, false);
@@ -494,6 +510,14 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	display::render(target, true, true, 1, false);
 	EXPECT_THAT(target.steps, ElementsAre("mono", "direct", "warn", "mono", "direct", "mono", "direct",
 		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
+	target.fail = true;
+	auto released = target.released;
+	EXPECT_THROW(display::render(target, true, true, 1, false), rust::Error);
+	EXPECT_EQ(target.released, released + 1);
+	EXPECT_TRUE(target.stack.colors.empty());
+	EXPECT_TRUE(target.stack.projections.empty());
+	display::render(target, false, false, 0, false);
+	EXPECT_EQ(target.steps.back(), "direct");
 }
 
 TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibrary) {

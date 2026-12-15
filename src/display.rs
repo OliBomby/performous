@@ -40,6 +40,12 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("surfacehost.hh");
         type RenderTarget;
+        // Only borrow the stack for one push or pop. A draw callback may
+        // render another frame on the same window and transform stack.
+        fn screen_height(self: &RenderTarget) -> f32;
+        fn layers(self: Pin<&mut RenderTarget>) -> &mut Transforms;
+        fn sync_layers(self: Pin<&mut RenderTarget>, color_only: bool);
+        fn release_texture(self: Pin<&mut RenderTarget>);
         fn notice(self: Pin<&mut RenderTarget>, message: &str) -> Result<()>;
         fn setup(self: Pin<&mut RenderTarget>, stereo: bool) -> Result<()>;
         fn direct(self: Pin<&mut RenderTarget>, split: bool) -> Result<()>;
@@ -200,9 +206,6 @@ pub mod ffi {
         fn premultiply(self: &mut LyricColors);
         fn no_highlight() -> LyricColors;
         fn transforms() -> Transforms;
-        fn push(self: &mut Transforms, layer: Layer, transform: &Matrix) -> bool;
-        fn pop(self: &mut Transforms, layer: Layer) -> bool;
-        fn tint(self: &mut Transforms, r: f32, g: f32, b: f32, a: f32) -> bool;
         fn uniforms(alignment: u32) -> Uniforms;
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
@@ -214,7 +217,6 @@ pub mod ffi {
             mode: u32,
             fullscreen: bool,
         ) -> Result<()>;
-        fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix;
         fn render_window(
             target: Pin<&mut RenderTarget>,
             surface: &Surface,

@@ -5,12 +5,10 @@
 #include "rust/cxx.h"
 #include "performous-core/src/image.rs.h"
 
-#include "color_trans.hh"
 #include "configuration.hh"
 #include "controllers.hh"
 #include "game.hh"
 #include "log.hh"
-#include "view_trans.hh"
 
 #include <optional>
 
@@ -190,6 +188,14 @@ struct Window::Painter final: display::RenderTarget {
 	Painter(Window& w, Game& g, desktop::Layer l, glutil::GLErrorChecker& e):
 	  window(w), game(g), layer(l), glerror(e) {}
 
+	float screen_height() const noexcept override { return virtH(); }
+	display::Transforms& layers() noexcept override { return window.m_transforms; }
+	void sync_layers(bool colorOnly) noexcept override {
+		if (colorOnly) window.updateColor();
+		else window.updateTransforms();
+	}
+	void release_texture() noexcept override { texture.reset(); }
+
 	void notice(rust::Str message) override { game.flashMessage(std::string(message)); }
 
 	void setup(bool stereo) override {
@@ -229,7 +235,6 @@ struct Window::Painter final: display::RenderTarget {
 	}
 
 	void draw_eye(display::Eye const& eye) override {
-		ColorTrans color(game.getWindow(), eye.matrix);
 		if (eye.additive) {
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
@@ -240,7 +245,6 @@ struct Window::Painter final: display::RenderTarget {
 
 void Window::render(Game& game, desktop::Layer layer) {
 	glutil::GLErrorChecker glerror("Window::render");
-	ViewTrans trans(*this);
 	Painter painter(*this, game, layer, glerror);
 	try {
 		display::render_window(painter, Backend(*this), m_system->fullscreen());

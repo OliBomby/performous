@@ -8,11 +8,16 @@ namespace display {
 	struct Rect;
 	struct Extent;
 	struct Eye;
+	struct Transforms;
 
 	// One draw on the GL thread. The adapter holds the active texture
 	// binding until both eyes have been drawn or drawing unwinds.
 	struct RenderTarget {
 		virtual ~RenderTarget() = default;
+		virtual float screen_height() const noexcept = 0;
+		virtual Transforms& layers() noexcept = 0;
+		virtual void sync_layers(bool colorOnly) noexcept = 0;
+		virtual void release_texture() noexcept = 0;
 		virtual void notice(rust::Str message) = 0;
 		virtual void setup(bool stereo) = 0;
 		virtual void direct(bool split) = 0;

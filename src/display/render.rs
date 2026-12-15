@@ -2,13 +2,45 @@
 //! a shared buffer before combining them on the drawable surface.
 use super::{
     composite_eye,
-    ffi::{Item, Matrix, Registry, RenderTarget, Surface},
+    ffi::{Item, Layer, Matrix, Registry, RenderTarget, Surface},
     stereo,
 };
 use std::{cell::Cell, pin::Pin};
 
+struct Scope<'a> {
+    target: Pin<&'a mut RenderTarget>,
+    layer: Layer,
+    composite: bool,
+}
+
+impl<'a> Scope<'a> {
+    fn push(mut target: Pin<&'a mut RenderTarget>, layer: Layer, matrix: &Matrix) -> Self {
+        if target.as_mut().layers().push(layer, matrix) {
+            target.as_mut().sync_layers(layer == Layer::Color);
+        }
+        Self {
+            target,
+            layer,
+            composite: false,
+        }
+    }
+}
+
+impl Drop for Scope<'_> {
+    fn drop(&mut self) {
+        // Release the framebuffer texture after the last eye's color has
+        // been restored and before restoring the outer projection.
+        if self.composite {
+            self.target.as_mut().release_texture();
+        }
+        if self.target.as_mut().layers().pop(self.layer) {
+            self.target.as_mut().sync_layers(self.layer == Layer::Color);
+        }
+    }
+}
+
 pub fn render(
-    mut target: Pin<&mut RenderTarget>,
+    target: Pin<&mut RenderTarget>,
     requested: bool,
     supported: bool,
     mode: u32,
@@ -17,6 +49,9 @@ pub fn render(
     thread_local! {
         static WARNED: Cell<bool> = const { Cell::new(false) };
     }
+    let projection = super::projection(target.screen_height(), 0., 0., 1.);
+    let mut frame = Scope::push(target, Layer::Frustum, &projection);
+    let mut target = frame.target.as_mut();
     // A loading callback can draw another frame. Publish the warning
     // state before entering any native callbacks.
     let mut warned = WARNED.get();
@@ -37,10 +72,12 @@ pub fn render(
         return target.direct(pass.enabled);
     }
     target.as_mut().render_buffer()?;
+    frame.composite = true;
     let size = target.as_mut().composite()?;
     for right in [false, true] {
         let eye = composite_eye(mode, right, size);
-        target.as_mut().draw_eye(&eye)?;
+        let mut color = Scope::push(target.as_mut(), Layer::Color, &eye.matrix);
+        color.target.as_mut().draw_eye(&eye)?;
     }
     Ok(())
 }
