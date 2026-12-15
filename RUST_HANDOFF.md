@@ -211,7 +211,7 @@ The most recent completed changes are as follows.
 * `cbb1d80f` caches translated stage tracks and shares their command
   names with the output queue. `39411e11` handles timing-track selection,
   pause and duet actions, section navigation and guide tones in Rust.
-  `bash /tmp/stagemix` compares the guide using the new shortcut handler.
+  `bash /tmp/audioroute/mix` compares the guide using the new shortcut handler.
   `bash /tmp/stageduetverify` uses input actions in duet and pause menus.
 * `ab22c848` keeps scan events, timestamp decisions and asset discovery
   messages in Rust. `2fb2ee15` reads the chart directly for instrument
@@ -247,6 +247,11 @@ The most recent completed changes are as follows.
   `4a3a148c` owns the desktop session in Rust. `a142eb1a` batches loading
   squares, song icons and instrument effects in reusable Rust buffers.
 
+* `de72acc3` and `1e7a6609` remove the C++ microphone, ring buffer and
+  singing engine adapters. The PortAudio callback hands the interleaved
+  signal and stereo block to Rust. Scoring lives in Rust Singers.
+  `b048a68b` shares the preview decoder's original duration with the chart.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -259,8 +264,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `a142eb1a`. All 725 files matched the staging copy. Linux release
-passed 241 CTest cases. Windows under Wine passed 240 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
+from `b048a68b`. All 725 files matched the staging copy. Linux release
+passed 210 CTest cases. Windows under Wine passed 209 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
@@ -333,8 +338,13 @@ before use and adapt them to changed interfaces.
   `bash /tmp/voicetimes` afterward without background builds for timing.
   `bash /tmp/asanvoices` runs the same load and release cycle 1,005 times.
   `bash /tmp/staffcompare` compares five singer positions and seeks.
-  `bash /tmp/playbacktest`, `bash /tmp/multicmp`, `bash /tmp/duetverify` and `bash /tmp/stagemix`
-  compare other singing frames and the mix with guide tones and rests.
+  `bash /tmp/voiceroute/playtest`, `bash /tmp/multicmp`, `bash /tmp/duetverify`
+  and `bash /tmp/audioroute/mix` compare other singing frames and the mix
+  with guide tones and rests. Recreate the temporary desktop Rust build
+  under /tmp/voiceroute using a fresh copy of the core and its inject.py
+  script for the deterministic pitch tests. Keep all injections out of
+  the checkout. The first two tests depend on that archive. The device
+  screen replay uses /tmp/voiceroute/dev.py and /tmp/voiceroute/record dev.
 * `bash /tmp/transformdesktop` rebuilds the temporary desktop probes,
   including the two-microphone vertex and uniform captures. Keep the
   same order because the later scripts reuse the earlier link commands.

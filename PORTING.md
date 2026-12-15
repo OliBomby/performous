@@ -2277,3 +2277,50 @@ portable directory matched the ZIP. Both desktop decoders returned all
 6,309 and 3,903 pictures from the two local AVIs. The Windows reader
 under Wine took 21.50 and 5.83 seconds and Linux took 20.29 and 5.81
 seconds. Those are decode times for the complete videos.
+
+### Microphone routing, vocal sessions and opening previews
+
+`de72acc3` constructs capture routes in Rust before starting each
+PortAudio stream. The callback receives the interleaved buffer and the
+Rust capture routes share the sample rings with practice and scoring.
+Rust publishes all monitor resamplers together after device setup.
+Mixing retains the music, pass-through, sample and synth order. The
+desktop now passes the entire stereo block to Rust. The old analyzer
+and ring buffer adapters are gone. Their test cases run in Rust.
+
+The 620-block comparison, including the guide, rests, effects, fades,
+track controls, pause and replacement playback, matched all 317,440
+floating point samples. Linux passed 214 desktop tests and 213 with
+sanitizers. Rust passed 410 tests on stable, 1.88 and release and 406
+under Wine. The separate microphone comparison checked every sample of
+six stereo blocks against the previous pass-through sequence.
+
+`1e7a6609` removes the native scoring engine. Rust joins the selected
+parts to the microphones, owns the worker, stops it before grading and
+applies final updates on the render thread. The Rust microphone palette
+also supplies the audio settings grid. The host still preserves platform
+hash iteration order for the columns. All 59 grid frames and states
+matched. The 382 singing frames matched after both changes, including the
+duet menu, timed pitch and silence, two microphones, results and karaoke.
+The deterministic pitch comparison uses an isolated build with injected
+readings. Linux passed 208 desktop tests, and Windows under Wine and the
+Linux sanitizer build each passed 207. Rust passed 412 tests on stable,
+1.88 and release and 408 under Wine.
+
+`b048a68b` moves duration caching and probes to Rust. If the preview is
+missing a cue and duration, the browser can use the container duration
+from the newly opened backing decoder. It checks the file against the
+chart after note loading. This keeps the original duration even if the
+stream changes format or other stems run longer. Explicit previews,
+jukebox and INI cues skip the lookup. Playlist-only queries still use a
+zero-rate probe. Failed probes and durations below a second can be retried.
+
+Opening a local 43-second click track took a median 34.52 ms with a
+separate probe and 17.57 ms with reuse over 15 alternating pairs after
+warmup. Both chose the five-second cue. Eight preview starts with a fixed
+cue matched all 4,096 samples and 368 beat timestamps from the original.
+The 76 browser and 59 playlist frames and states matched. Linux passed
+210 desktop tests and Linux with C++ sanitizers and Windows under Wine
+passed 209. Rust passed 414 tests on stable, 1.88 and release and 410
+under Wine. Clippy passed with warnings denied and the macOS universal
+Rust archive matched both thin builds at all three revisions.
