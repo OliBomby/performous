@@ -2527,3 +2527,47 @@ under Wine recorded 75 consecutive frames per clip in preview seconds
 31–34 and 150 in gameplay seconds 1–7, with playback resuming after
 forward and reverse seeks. No audio underrun or FFmpeg error appeared
 in that run. Native Windows hardware still needs a playback check.
+
+### Desktop events, playback and player entry
+
+* `6edd6f1c` moves SDL event dispatch to Rust. Song selection, singing
+  and player entry still receive non-key activity. Other menus can skip
+  events they ignore. In four paired trials with 128 text and pointer
+  pairs per frame, the median event pass took 10.35 µs compared with
+  14.19 µs at `d7ed6e21`. Empty polls took 6.19 µs compared with
+  5.71 µs. The volume, fullscreen, screenshot and dialog actions matched.
+  Six alternating intro runs with software Mesa, 60 warmup frames and
+  360 measured frames gave median and 95th percentile frame times of
+  5.51 and 5.87 ms compared with 6.23 and 6.65 ms. These measurements
+  cover the intro on this machine. Other screens need separate timing.
+* `28a852e2` puts stream ownership, microphone routing, callback state
+  and shutdown in Rust. Stop every stream before closing any, including
+  handles whose start failed. The native adapter still calls PortAudio.
+  All 317,440 output samples matched the reference byte for byte with
+  two stems and guide tones. All 439 frames matched across the staff,
+  duet, device screen, microphone, results and karaoke comparisons.
+  The Linux desktop passed 215 tests and the sanitizer build passed
+  214 plus the video seek and reload run. Both slices of the universal
+  macOS Rust archive matched their individual builds.
+* The portable Windows build at `28a852e2` passed 214 desktop tests under
+  Wine. All 725 packaged files matched staging. Startup succeeded with
+  locked logs and playback succeeded from a Unicode path. The supplied
+  AVI files were visible at song selection and during play. The Linux
+  and Windows readers returned 6,309 and 3,903 ordered frames. Both
+  timed builds showed 75 consecutive frames per clip in preview seconds
+  31–34 and 150 in gameplay seconds 1–7. Forward and backward seeks
+  resumed and neither timed run logged an audio underrun or FFmpeg error.
+  Both Windows runs used Wine. No user videos are in the package.
+* `632c83dd` and `0c3e3b83` move player filtering, award submission and
+  the localized text and portrait selection into Rust. ICU still handles
+  locale matching. Check qualification after awarding the prior score
+  because a tie can fill the last available place. Replaying search,
+  cancellation, player creation and backspace produced identical records
+  and all 55 reference frames.
+* `a29e45d5` parses fresh headers and restores cached charts in the Rust
+  loader. Keep the saved random index, rebuild localized keys and reuse
+  the same live song when a second folder includes a cache hit. Fresh,
+  stale and valid cache runs with malformed files and overlapping folders
+  matched the previous build's logs and JSON in four comparisons. The
+  local Rust suites passed 450 tests on stable, Rust 1.88 and release,
+  and 445 under Wine. Clippy passed with warnings denied.
