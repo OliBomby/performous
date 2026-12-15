@@ -1,6 +1,6 @@
 //! Text measurements use Pango's pixel extents before the texture is scaled
 //! back down to screen units. Tab positions are integer pixel coordinates.
-use super::ffi::{Cell, Font, TabStops, TextLayout, TextRaster, TextSize, TextTheme};
+use super::ffi::{Cell, Font, Ink, Raster, TabStops, TextLayout, TextSize, TextTheme};
 use std::pin::Pin;
 
 pub fn font(
@@ -97,12 +97,26 @@ pub fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops {
 }
 
 impl TextTheme {
-    pub fn shape(
+    fn ink(&self, font: Font) -> Ink {
+        Ink {
+            fill: self.fill,
+            stroke: self.stroke,
+            inset: 0.5 * font.border,
+            border: font.border,
+            miter_limit: self.miter_limit,
+            join: font.join,
+            cap: font.cap,
+            fill_enabled: self.fill[3] > 0.,
+            stroke_enabled: self.stroke[3] > 0.,
+        }
+    }
+
+    pub(super) fn rasterize(
         &self,
         mut layout: Pin<&mut TextLayout>,
         bytes: &[u8],
         factor: f32,
-    ) -> super::AssetResult<TextRaster> {
+    ) -> super::AssetResult<(Raster, TextSize)> {
         let font = self.raster_font(factor)?;
         let stops = if bytes.contains(&b'\t') {
             // Column measurement applies the quality multiplier twice.
@@ -122,15 +136,16 @@ impl TextTheme {
         if let Some(stops) = stops {
             layout.as_mut().tabs(&stops)?;
         }
-        let pixels = layout.extents(bytes)?;
+        let pixels = layout.as_mut().extents(bytes)?;
         let width = pixels.width + font.border;
         let height = pixels.height + font.border;
-        let bitmap = crate::textures::text_raster(width.into(), height.into())?;
+        let mut bitmap = crate::textures::text_raster(width.into(), height.into())?;
+        layout.paint(&self.ink(font), &mut bitmap)?;
         let size = TextSize {
             width: width / font.scale,
             height: height / font.scale,
         };
-        Ok(TextRaster { font, size, bitmap })
+        Ok((bitmap, size))
     }
 }
 
@@ -144,6 +159,34 @@ fn measure_tabs<E>(
         cell.width = width(&text[cell.start..cell.start + cell.len])?;
     }
     Ok(tab_stops(&fields, scale, width(b"WWWW")?))
+}
+
+#[cfg(test)]
+#[test]
+fn glyph_ink_keeps_subpixel_margins_and_independent_fill_and_outline() {
+    let mut theme = TextTheme {
+        fill: [1., 0., 0., 0.],
+        stroke: [0., 0., 1., 0.25],
+        miter_limit: 2.,
+        ..TextTheme::default()
+    };
+    let font = Font {
+        border: 3.5,
+        join: 1,
+        cap: 2,
+        ..Font::default()
+    };
+    let ink = theme.ink(font);
+    assert_eq!(ink.inset, 1.75);
+    assert!(!ink.fill_enabled);
+    assert!(ink.stroke_enabled);
+    assert_eq!(ink.stroke, theme.stroke);
+    assert_eq!((ink.join, ink.cap, ink.miter_limit), (1, 2, 2.));
+    theme.fill[3] = 0.2;
+    theme.stroke[3] = 0.;
+    let ink = theme.ink(font);
+    assert!(ink.fill_enabled);
+    assert!(!ink.stroke_enabled);
 }
 
 #[cfg(test)]

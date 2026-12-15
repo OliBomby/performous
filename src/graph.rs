@@ -86,10 +86,16 @@ pub mod ffi {
         height: f32,
     }
 
-    struct TextRaster {
-        font: Font,
-        size: TextSize,
-        bitmap: Raster,
+    struct Ink {
+        fill: [f32; 4],
+        stroke: [f32; 4],
+        inset: f32,
+        border: f32,
+        miter_limit: f32,
+        join: u8,
+        cap: u8,
+        fill_enabled: bool,
+        stroke_enabled: bool,
     }
 
     #[repr(u8)]
@@ -276,17 +282,12 @@ pub mod ffi {
         fn translate(self: &Painter, key: &str) -> Result<String>;
         fn title_case(self: &Painter, key: &str) -> Result<String>;
         fn screen_height(self: &Painter) -> f32;
-        fn render(
-            self: &Painter,
-            bytes: &[u8],
-            style: &TextTheme,
-            factor: f32,
-            size: &mut TextSize,
-            area: &mut Layout,
-        ) -> Result<SharedPtr<Texture>>;
-        // A layout is borrowed from the renderer for a single upload. Pango
-        // copies the family, text and stops before returning from each call.
+        fn text_layout(self: &Painter) -> Result<UniquePtr<TextLayout>>;
+        fn upload_text(self: &Painter, bitmap: &Raster) -> Result<SharedPtr<Texture>>;
+        // Pango copies the family, text and stops. Cairo releases its surface
+        // before returning the exclusive bitmap borrow to Rust.
         type TextLayout;
+        fn paint(self: Pin<&mut TextLayout>, ink: &Ink, bitmap: &mut Raster) -> Result<()>;
         fn configure(self: Pin<&mut TextLayout>, font: &Font, family: &str) -> Result<()>;
         fn extents(self: Pin<&mut TextLayout>, bytes: &[u8]) -> Result<TextSize>;
         fn tabs(self: Pin<&mut TextLayout>, stops: &TabStops) -> Result<()>;
@@ -474,12 +475,6 @@ pub mod ffi {
         type Media;
         fn clear(self: &mut Media);
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
-        fn shape(
-            self: &TextTheme,
-            layout: Pin<&mut TextLayout>,
-            bytes: &[u8],
-            factor: f32,
-        ) -> Result<TextRaster>;
         type MenuLabels;
         type Text;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;

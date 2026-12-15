@@ -28,6 +28,6 @@ struct TextRenderer final: notegraph::Painter {
 	rust::String title_case(rust::Str) const override;
 	float screen_height() const noexcept override;
 	void lyric_colors(Window&, display::LyricColors const&) const noexcept override;
-	std::shared_ptr<Texture> render(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style,
-		float factor, notegraph::TextSize& size, textures::Layout& area) const override;
+	std::unique_ptr<notegraph::TextLayout> text_layout() const override;
+	std::shared_ptr<Texture> upload_text(textures::Raster const&) const override;
 };

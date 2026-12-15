@@ -20,6 +20,7 @@ namespace {
 	struct Layout final: notegraph::TextLayout {
 		std::unique_ptr<PangoLayout, decltype(&g_object_unref)> layout{nullptr, g_object_unref};
 
+		void paint(notegraph::Ink const&, textures::Raster&) override;
 		void configure(notegraph::Font const& font, rust::Str family) override {
 			std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>
 				desc(pango_font_description_new(), pango_font_description_free);
@@ -58,15 +59,11 @@ void TextRenderer::lyric_colors(Window& window, display::LyricColors const& colo
 	window.updateLyricHighlight(colors);
 }
 
-std::shared_ptr<Texture> TextRenderer::render(rust::Slice<std::uint8_t const> bytes,
-	notegraph::TextTheme const& style, float m, notegraph::TextSize& size, textures::Layout& area) const {
-	Layout native;
-	auto shaped = style.shape(native, bytes, m);
-	auto& layout = native.layout;
-	auto const border = shaped.font.border;
-	// The raster outlives the Cairo context and surface, including during
-	// exception unwinding. Upload the same allocation after Cairo flushes.
-	auto& bitmap = shaped.bitmap;
+std::unique_ptr<notegraph::TextLayout> TextRenderer::text_layout() const {
+	return std::make_unique<Layout>();
+}
+
+void Layout::paint(notegraph::Ink const& ink, textures::Raster& bitmap) {
 	std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
 	  cairo_image_surface_create_for_data(bitmap.pixels.empty() ? nullptr : bitmap.pixels.data(), CAIRO_FORMAT_ARGB32,
 	      static_cast<int>(bitmap.width), static_cast<int>(bitmap.height), static_cast<int>(bitmap.width * 4)),
@@ -79,22 +76,22 @@ std::shared_ptr<Texture> TextRenderer::render(rust::Slice<std::uint8_t const> by
 	cairo_push_group_with_content (dc.get(), CAIRO_CONTENT_COLOR_ALPHA);
 	cairo_set_operator(dc.get(),CAIRO_OPERATOR_SOURCE);
 	// Add Pango line and path to proper position on the DC
-	cairo_move_to(dc.get(), 0.5f * border, 0.5f * border);  // Margins needed for border stroke to fit in
+	cairo_move_to(dc.get(), ink.inset, ink.inset);  // Margins needed for border stroke to fit in
 	pango_cairo_update_layout(dc.get(), layout.get());
 	pango_cairo_layout_path(dc.get(), layout.get());
 	// Render text
-	if (style.fill[3] > 0.0f) {
-		cairo_set_source_rgba(dc.get(), style.fill[0], style.fill[1], style.fill[2], style.fill[3]);
+	if (ink.fill_enabled) {
+		cairo_set_source_rgba(dc.get(), ink.fill[0], ink.fill[1], ink.fill[2], ink.fill[3]);
 		cairo_fill_preserve(dc.get());
 	}
 	// Render text border
-	if (style.stroke[3] > 0.0f) {
+	if (ink.stroke_enabled) {
 		// Use proper line-joins and caps.
-		cairo_set_line_join (dc.get(), static_cast<cairo_line_join_t>(shaped.font.join));
-		cairo_set_line_cap (dc.get(), static_cast<cairo_line_cap_t>(shaped.font.cap));
-		cairo_set_miter_limit(dc.get(), style.miter_limit);
-		cairo_set_line_width(dc.get(), border);
-		cairo_set_source_rgba(dc.get(), style.stroke[0], style.stroke[1], style.stroke[2], style.stroke[3]);
+		cairo_set_line_join (dc.get(), static_cast<cairo_line_join_t>(ink.join));
+		cairo_set_line_cap (dc.get(), static_cast<cairo_line_cap_t>(ink.cap));
+		cairo_set_miter_limit(dc.get(), ink.miter_limit);
+		cairo_set_line_width(dc.get(), ink.border);
+		cairo_set_source_rgba(dc.get(), ink.stroke[0], ink.stroke[1], ink.stroke[2], ink.stroke[3]);
 		cairo_stroke(dc.get());
 	}
 	cairo_pop_group_to_source(dc.get());
@@ -103,9 +100,10 @@ std::shared_ptr<Texture> TextRenderer::render(rust::Slice<std::uint8_t const> by
 	if (cairo_status(dc.get()) != CAIRO_STATUS_SUCCESS)
 		throw std::runtime_error(cairo_status_to_string(cairo_status(dc.get())));
 	cairo_surface_flush(surface.get());
+}
+
+std::shared_ptr<Texture> TextRenderer::upload_text(textures::Raster const& bitmap) const {
 	auto image = std::make_shared<Texture>();
 	image->load(bitmap, true);
-	area = image->dimensions;
-	size = shaped.size;
 	return image;
 }

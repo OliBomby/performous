@@ -152,14 +152,19 @@ impl Text {
     }
 
     fn upload(&mut self, painter: &Painter, changed: bool) -> Result<(), String> {
+        // A cache hit needs no native layout. On a miss, use one layout
+        // adapter for the phrase, configuring Pango anew for each glyph.
+        let mut layout = cxx::UniquePtr::<super::ffi::TextLayout>::null();
         rebuild(&mut self.run, &mut self.images, changed, |bytes| {
-            let mut size = TextSize::default();
-            let image = painter
-                .render(bytes, &self.style, self.factor, &mut size, &mut self.area)
-                .map_err(|e| e.to_string())?;
-            if image.is_null() {
-                return Err("Failed to render text".into());
+            if layout.is_null() {
+                layout = painter.text_layout().map_err(|e| e.to_string())?;
             }
+            let (bitmap, size) = self
+                .style
+                .rasterize(layout.pin_mut(), bytes, self.factor)
+                .map_err(|e| e.to_string())?;
+            let image = painter.upload_text(&bitmap).map_err(|e| e.to_string())?;
+            self.area = painter.area(image.as_ref().ok_or("Failed to render text")?);
             Ok((image, size))
         })
     }
