@@ -110,6 +110,9 @@ pub mod ffi {
         type Live = crate::library::ffi::Live;
         #[namespace = ""]
         type Song = crate::library::ffi::Song;
+        include!("performous-core/src/game.rs.h");
+        #[namespace = "desktop"]
+        type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -122,6 +125,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songview.hh");
         type SongAccess;
+        fn store_order(self: Pin<&mut SongAccess>, order: u16) -> Result<()>;
+        fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
         fn changed(self: &SongAccess) -> Result<bool>;
         fn snapshot(self: Pin<&mut SongAccess>, consume: bool) -> Result<Vec<Live>>;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
@@ -208,19 +213,14 @@ pub mod ffi {
         type Screen;
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
-        fn edit(self: &mut Screen, text: &[u8]);
         fn search(self: &Screen) -> &str;
         fn menu(self: &Screen) -> u32;
         fn jukebox(self: &Screen) -> bool;
         fn popup_open(self: &Screen) -> bool;
         fn popup_index(self: &Screen) -> usize;
         fn playlist_titles(self: &Screen) -> &[String];
-        fn leave_jukebox(self: &mut Screen);
         fn empty_message(self: &Screen, kind: u16) -> &str;
         fn prompt(self: &Screen, empty: bool, kind: u16, order: u16, playlist_empty: bool) -> &str;
-        fn handle(self: &mut Screen, button: NavButton, axis: NavMenu, context: Context)
-        -> Command;
-        fn shortcut(self: &mut Screen, scancode: u32, modifier: bool) -> Shortcut;
         fn select_preview(self: &mut Screen, action: Preview, files: &Music) -> bool;
         fn playing(self: &Screen) -> &Music;
         fn stop_preview(self: &mut Screen);
@@ -253,11 +253,28 @@ pub mod ffi {
         fn new_browser(order: u16) -> Box<Browser>;
         fn set_filter(self: &mut Browser, filter: &str) -> bool;
         fn order(self: &Browser) -> Order;
-        fn set_order(self: &mut Browser, order: u16);
-        fn change_order(self: &mut Browser, direction: i32);
         fn kind(self: &Browser) -> u16;
         fn change_kind(self: &mut Browser, direction: i32);
-        fn cycle(self: &mut Browser, category: u16);
+        fn control(
+            self: &mut Browser,
+            picker: &mut Screen,
+            access: Pin<&mut SongAccess>,
+            button: NavButton,
+            axis: NavMenu,
+            playlist_empty: bool,
+        ) -> Result<Command>;
+        fn key_input(
+            self: &mut Browser,
+            picker: &mut Screen,
+            access: Pin<&mut SongAccess>,
+            event: &ScreenInput,
+        ) -> Result<bool>;
+        fn sort_specific(
+            self: &mut Browser,
+            access: Pin<&mut SongAccess>,
+            order: u16,
+            descending: bool,
+        ) -> Result<()>;
         fn update(self: &mut Browser, access: Pin<&mut SongAccess>) -> Result<()>;
         fn preview(
             self: &mut Browser,

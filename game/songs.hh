@@ -37,8 +37,8 @@ class Songs {
 	size_t size() const { return m_browser->visible().size(); }
 	/// true if empty
 	bool empty() const { return m_browser->visible().empty(); }
-	/// advances to next song
-	void advance(int diff);
+	browser::Command control(browser::Screen& picker, input::Action const& event, bool playlistEmpty);
+	bool keyInput(browser::Screen& picker, desktop::ScreenInput const& event);
 	/// sets to a specified song index
 	void setToTarget(int target);
 	/// get current id
@@ -56,11 +56,7 @@ class Songs {
 	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1};
 	/// Change song type filter (diff is normally -1 or 1; 0 has special meaning of reset)
 	void typeChange(SortChange diff);
-	/// Cycle song type filters by filter category (0 = none, 1..4 = different categories)
-	void typeCycle(unsigned short cat);
 	unsigned short sortNum() const { return static_cast<unsigned short>(m_browser->order()); }
-	/// Change sorting mode (diff is normally -1 or 1)
-	void sortChange(Game&, SortChange diff);
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
 	bool doneLoading() const { return m_progress->done(); }
 	bool takeLoadNotice() { return m_progress->take_notice(); }
@@ -75,7 +71,6 @@ class Songs {
 	void reload_internal(std::vector<std::string> const& system, std::vector<std::string> const& user);
 	struct FolderVisitor;
 	void filter_internal();
-	void arrange(bool descending);
 
 	std::string m_songlist;
 	// The loading thread and browser exchange snapshots under m_mutex.

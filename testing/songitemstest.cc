@@ -2,6 +2,7 @@
 #include "game/configuration.hh"
 #include "game/songitems.hh"
 #include "game/unicode.hh"
+#include "performous-core/src/game.rs.h"
 #include "performous-core/src/browser.rs.h"
 #include "performous-core/src/library.rs.h"
 #include <gtest/gtest.h>
@@ -190,6 +191,10 @@ namespace {
 	struct BrowserAccess final : browser::SongAccess {
 		rust::Box<library::Store> store = library::store();
 		bool failSort = false;
+		std::uint16_t order = 0;
+		unsigned reloads = 0;
+		void store_order(std::uint16_t value) override { order = value; }
+		void reload() override { ++reloads; }
 		bool changed() const override { return store->changed(); }
 		rust::Vec<library::Live> snapshot(bool consume) override {
 			return consume ? store->read_changes() : store->snapshot();
@@ -298,4 +303,42 @@ TEST_F(SongCatalog, PreviewDefersRefreshAndRestartsEqualFilesOnlyAtEnd) {
 	EXPECT_FALSE(silence.song);
 	EXPECT_FALSE(source.store->changed());
 	EXPECT_FALSE(preview().replace);
+}
+
+TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChanges) {
+	BrowserAccess source;
+	auto view = browser::new_browser(1);
+	auto picker = browser::screen();
+	auto first = example();
+	auto second = example();
+	source.store->publish(first);
+	source.store->publish(second);
+	view->refresh(source);
+	using Button = input::NavButton;
+	auto press = [&](Button button) {
+		return view->control(*picker, source, button, input::NavMenu::NONE, true);
+	};
+	press(Button::END);
+	EXPECT_EQ(view->selected(), second);
+	desktop::ScreenInput key{};
+	key.pressed = true;
+	key.code = 43;
+	EXPECT_TRUE(view->key_input(*picker, source, key));
+	EXPECT_EQ(source.order, 2u);
+	EXPECT_EQ(view->selected(), second);
+	key.code = 21;
+	EXPECT_FALSE(view->key_input(*picker, source, key));
+	EXPECT_EQ(source.reloads, 0u);
+	key.modified = true;
+	EXPECT_FALSE(view->key_input(*picker, source, key));
+	EXPECT_EQ(source.reloads, 1u);
+	key.code = 65;
+	EXPECT_FALSE(view->key_input(*picker, source, key));
+	EXPECT_EQ(view->kind(), 1u);
+	EXPECT_TRUE(view->visible().empty());
+	press(Button::CANCEL);
+	EXPECT_EQ(view->kind(), 0u);
+	EXPECT_EQ(view->visible().size(), 2u);
+	EXPECT_EQ(press(Button::START).action, browser::Action::Play);
+	EXPECT_EQ(source.order, 2u);
 }

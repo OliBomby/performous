@@ -59,9 +59,7 @@ void ScreenSongs::exit() {
 
 void ScreenSongs::manageEvent(input::Action const& event) {
 	using browser::Action;
-	auto command = m_picker->handle(event.button, event.menu,
-		{m_songs.empty(), m_songs.typeNum() != 0,
-		 getGame().getCurrentPlayList().isEmpty()});
+	auto command = m_songs.control(*m_picker, event, getGame().getCurrentPlayList().isEmpty());
 	switch (command.action) {
 		case Action::Idle: break;
 		case Action::Pause: m_audio.togglePause(); break;
@@ -83,38 +81,17 @@ void ScreenSongs::manageEvent(input::Action const& event) {
 			SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
 			getGame().activateScreen("Playlist");
 			break;
-		case Action::Select: m_songs.setToTarget(command.amount); break;
-		case Action::Advance: m_songs.advance(command.amount); break;
-		case Action::Sort: m_songs.sortChange(getGame(), static_cast<Songs::SortChange>(command.amount)); break;
-		case Action::Filter: m_songs.typeChange(static_cast<Songs::SortChange>(command.amount)); break;
+		case Action::Sort: writeConfig(getGame(), false); break;
 		case Action::Seek: m_audio.seek(command.amount); break;
 		case Action::Play: if (addSong()) sing(); break;
 		case Action::Queue: addSong(); break;
-		case Action::ClearSearch: m_songs.setFilter(m_picker->search()); break;
 		case Action::Intro: getGame().activateScreen("Intro"); break;
+		default: break;
 	}
 }
 
 void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
-	// Handle less common, keyboard only keys
-	if (event.typed) {
-		m_picker->edit(event.text);
-		m_songs.setFilter(m_picker->search());
-	}
-	else if (event.pressed) {
-		using browser::Shortcut;
-		switch (m_picker->shortcut(event.code, event.modified)) {
-			case Shortcut::Ignore: break;
-			case Shortcut::Backspace: m_songs.setFilter(m_picker->search()); break;
-			case Shortcut::Reload: m_songs.reload(); m_songs.setFilter(m_picker->search()); break;
-			case Shortcut::Sort: m_songs.sortChange(getGame(), Songs::SortChange::FORWARD); break;
-			case Shortcut::Vocals: m_songs.typeCycle(2); break;
-			case Shortcut::Band: m_songs.typeCycle(3); break;
-			case Shortcut::FullBand: m_songs.typeCycle(4); break;
-			case Shortcut::Dance: m_songs.typeCycle(1); break;
-		}
-	}
-	if (m_songs.empty()) m_picker->leave_jukebox();
+	if (m_songs.keyInput(*m_picker, event)) writeConfig(getGame(), false);
 }
 
 void ScreenSongs::update() {

@@ -1,7 +1,9 @@
 //! Controller priority and transitions for the song picker and jukebox.
-use super::Screen;
 use super::ffi::{Action, Command, Context, Shortcut};
+use super::ffi::{ScreenInput, SongAccess};
+use super::{Browser, Screen};
 use crate::input::ffi::{NavButton, NavMenu};
+use std::pin::Pin;
 
 fn command(action: Action, amount: i32) -> Command {
     Command { action, amount }
@@ -136,5 +138,122 @@ impl Screen {
             65 => Shortcut::Dance,
             _ => Shortcut::Ignore,
         }
+    }
+}
+
+impl Browser {
+    fn apply_search(
+        &mut self,
+        picker: &Screen,
+        access: Pin<&mut SongAccess>,
+    ) -> Result<(), String> {
+        if self.set_filter(picker.search()) {
+            self.refresh(access)?;
+        }
+        Ok(())
+    }
+
+    fn reorder(
+        &mut self,
+        mut access: Pin<&mut SongAccess>,
+        descending: bool,
+    ) -> Result<(), String> {
+        // Expose the new setting before sorting, even if a sort key fails.
+        access
+            .as_mut()
+            .store_order(self.order.repr)
+            .map_err(|e| e.to_string())?;
+        self.sort_view(&access, descending)
+    }
+
+    pub fn sort_specific(
+        &mut self,
+        access: Pin<&mut SongAccess>,
+        order: u16,
+        descending: bool,
+    ) -> Result<(), String> {
+        self.set_order(order);
+        self.reorder(access, descending)
+    }
+
+    /// Apply list operations against the same snapshot used for the menu
+    /// decision. Only screen, playlist, audio and save commands leave Rust.
+    pub fn control(
+        &mut self,
+        picker: &mut Screen,
+        access: Pin<&mut SongAccess>,
+        button: NavButton,
+        axis: NavMenu,
+        playlist_empty: bool,
+    ) -> Result<Command, String> {
+        let cmd = picker.handle(
+            button,
+            axis,
+            Context {
+                empty: self.visible.is_empty(),
+                filtered: self.kind != 0,
+                playlist_empty,
+            },
+        );
+        match cmd.action {
+            Action::Select | Action::Advance => {
+                self.navigate(cmd.amount, cmd.action == Action::Advance)
+            }
+            Action::Sort => {
+                self.change_order(cmd.amount);
+                self.reorder(access, false)?;
+                return Ok(cmd);
+            }
+            Action::Filter => {
+                self.change_kind(cmd.amount);
+                self.refresh(access)?;
+            }
+            Action::ClearSearch => self.apply_search(picker, access)?,
+            _ => return Ok(cmd),
+        }
+        Ok(command(Action::Idle, 0))
+    }
+
+    /// Returns true if the screen must write the updated sort order.
+    pub fn key_input(
+        &mut self,
+        picker: &mut Screen,
+        mut access: Pin<&mut SongAccess>,
+        event: &ScreenInput<'_>,
+    ) -> Result<bool, String> {
+        let mut save = false;
+        if event.typed {
+            picker.edit(event.text);
+            self.apply_search(picker, access)?;
+        } else if event.pressed {
+            let shortcut = picker.shortcut(event.code, event.modified);
+            match shortcut {
+                Shortcut::Backspace | Shortcut::Reload => {
+                    if shortcut == Shortcut::Reload {
+                        access.as_mut().reload().map_err(|e| e.to_string())?;
+                    }
+                    self.apply_search(picker, access)?;
+                }
+                Shortcut::Sort => {
+                    self.change_order(1);
+                    self.reorder(access, false)?;
+                    save = true;
+                }
+                Shortcut::Vocals | Shortcut::Band | Shortcut::FullBand | Shortcut::Dance => {
+                    self.cycle(match shortcut {
+                        Shortcut::Vocals => 2,
+                        Shortcut::Band => 3,
+                        Shortcut::FullBand => 4,
+                        _ => 1,
+                    });
+                    self.refresh(access)?;
+                }
+                _ => (),
+            }
+        }
+        if self.visible.is_empty() {
+            picker.leave_jukebox();
+        }
+        Ok(save)
     }
 }

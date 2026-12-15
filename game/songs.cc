@@ -119,6 +119,9 @@ struct Songs::SongAccess final : browser::SongAccess {
 	icu::UnicodeString term;
 	icu::ErrorCode error;
 
+	void store_order(std::uint16_t order) override { config["songs/sort-order"].ui() = order; }
+	void reload() override { songs.reload(); }
+
 	bool changed() const override {
 		std::shared_lock lock(songs.m_mutex);
 		return songs.m_store->changed();
@@ -200,26 +203,19 @@ void Songs::typeChange(SortChange diff) {
 	filter_internal();
 }
 
-void Songs::typeCycle(unsigned short cat) {
-	m_browser->cycle(cat);
-	filter_internal();
+browser::Command Songs::control(browser::Screen& picker, input::Action const& event, bool playlistEmpty) {
+	SongAccess access(*this);
+	return m_browser->control(picker, access, event.button, event.menu, playlistEmpty);
 }
 
-void Songs::sortChange(Game& game, SortChange diff) {
-	m_browser->change_order(to_underlying(diff));
-	config["songs/sort-order"].ui() = sortNum();
-	arrange(false);
-	writeConfig(game, false);
+bool Songs::keyInput(browser::Screen& picker, desktop::ScreenInput const& event) {
+	SongAccess access(*this);
+	return m_browser->key_input(picker, access, event);
 }
 
 void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
-	m_browser->set_order(sortOrder);
-	config["songs/sort-order"].ui() = sortNum();
-	arrange(descending);
-}
-
-void Songs::arrange(bool descending) {
-	m_browser->sort_view(SongAccess(*this), descending);
+	SongAccess access(*this);
+	m_browser->sort_specific(access, sortOrder, descending);
 }
 
 SongPtr Songs::currentPtr() const {
@@ -277,8 +273,4 @@ void Songs::dumpSongs_internal() {
 
 void Songs::setToTarget(int target) {
 	m_browser->navigate(target, false);
-}
-
-void Songs::advance(int diff) {
-	m_browser->navigate(diff, true);
 }
