@@ -2,6 +2,7 @@
 #include <iostream>
 #include <fstream>
 #include <thread>
+#include <chrono>
 #include <fcntl.h>
 #include <cstdio>
 #include <random>
@@ -18,6 +19,7 @@
 
 #include "common.hh"
 #include "game/image.hh"
+#include "game/texturejobqueue.hh"
 
 const std::vector<uint8_t> PNG_IMAGE{ 0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x08,0x02,0x00,0x00,0x00,0x90,0x77,0x53,0xde,0x00,0x00,0x00,0x0c,0x49,0x44,0x41,0x54,0x08,0xd7,0x63,0x58,0xca,0xc0,0x00,0x00,0x01,0xf3,0x00,0xa6,0x8e,0x7e,0x59,0x91,0x00,0x00,0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82 };
 
@@ -143,4 +145,30 @@ TEST(Bitmap, ResizeRejectsDimensionsThatWouldOverflow) {
     textures::Raster bitmap{};
     EXPECT_THROW(bitmap.resize(32768, 32769), rust::Error);
     EXPECT_TRUE(bitmap.pixels.empty());
+}
+
+TEST(Bitmap, QueuedArtworkUsesOriginalPixelsAndRowPadding) {
+    TextureJobQueue queue;
+    for (auto image: {&JPEG_IMAGE, &WEBP_IMAGE, &PNG_IMAGE}) {
+        auto filename = tmpTestFile(*image);
+        textures::Raster raster{};
+        bool ready = false;
+        queue.push(filename, [&](textures::Raster& result) {
+            raster = std::move(result);
+            ready = true;
+        });
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!ready && std::chrono::steady_clock::now() < deadline) {
+            queue.apply();
+            if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        fs::remove(filename);
+        ASSERT_TRUE(ready);
+        EXPECT_EQ(raster.width, 1u);
+        EXPECT_EQ(raster.height, 1u);
+        bool jpeg = image == &JPEG_IMAGE;
+        EXPECT_EQ(raster.format, jpeg ? pix::Format::RGB : pix::Format::CHAR_RGBA);
+        std::vector<uint8_t> expected = jpeg ? std::vector<uint8_t>{164, 0, 0, 0} : std::vector<uint8_t>{165, 0, 0, 255};
+        EXPECT_EQ(std::vector<uint8_t>(raster.pixels.begin(), raster.pixels.end()), expected);
+    }
 }

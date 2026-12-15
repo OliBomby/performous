@@ -40,22 +40,9 @@ pub mod ffi {
     }
     extern "Rust" {
         fn identify(filename: &[u8]) -> Kind;
-        type Png;
-        fn open_png(filename: &[u8]) -> Result<Box<Png>>;
-        fn size(self: &Png) -> Size;
-        fn decode(self: &mut Png, pixels: &mut [u8]) -> Result<()>;
         fn screenshot_buffer(width: i32, height: i32) -> Result<Vec<u8>>;
         fn save_screenshot(home: &[u8], size: Size, pixels: &[u8]) -> Result<Vec<u8>>;
-        fn save_svg_cache(filename: &[u8], size: Size, pixels: &[u8]) -> Result<()>;
-        fn svg_cache_path(
-            root: &[u8],
-            relative: &[u8],
-            source: &[u8],
-            factor: f32,
-        ) -> Result<Vec<u8>>;
-        fn cache_current(source: &[u8], cache: &[u8]) -> bool;
         fn svg_size(width: f64, height: f64, factor: f32, round: bool) -> Result<Size>;
-        fn rgba_from_bgra(pixels: &mut [u8]);
         fn crop(pixels: &mut [u8], source: Size, area: Area, channels: u8) -> bool;
     }
 }

@@ -1,6 +1,6 @@
 //! The decoder owns one native raster at a time. Delivery and OpenGL
 //! callbacks remain on the desktop thread.
-use super::{Jobs, ffi};
+use super::{Jobs, artwork};
 use std::io;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -21,10 +21,7 @@ pub fn worker() -> io::Result<Box<Worker>> {
                 if request.ticket == 0 {
                     break;
                 }
-                let mut frame = ffi::Raster::default();
-                if ffi::decode_texture(&request.path, &mut frame).is_err() {
-                    frame = ffi::Raster::default();
-                }
+                let mut frame = artwork::load(&request.path);
                 frame.ticket = request.ticket;
                 queue.finish(frame);
             }

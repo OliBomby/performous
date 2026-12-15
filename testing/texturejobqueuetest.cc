@@ -71,7 +71,11 @@ namespace {
 // fixture callback before publishing any jobs and clear it after joining.
 static std::function<void(textures::Raster&, fs::path const&)> testDecoder;
 
-void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& frame) {
+void textures::render_svg(Bytes path, float, Raster& frame) {
+	testDecoder(frame, assets::path(path));
+}
+
+void textures::unsupported_image(Bytes path, Raster& frame) {
 	testDecoder(frame, assets::path(path));
 }
 

@@ -1,0 +1,192 @@
+//! Image dispatch and the premultiplied PNG cache for SVG artwork.
+use super::ffi::{self, Format, Raster};
+use crate::{
+    assets,
+    image::{
+        self,
+        ffi::{Kind, Size},
+    },
+    library::native_path,
+    logging::{
+        ffi::{Level, System},
+        record,
+    },
+    settings,
+};
+use std::io;
+
+fn label(path: &[u8]) -> String {
+    let name = assets::display_path(path, &assets::locations().base.bytes);
+    let bytes = name.as_ref().map_or(path, |name| &name.bytes);
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn log(level: Level, message: String) {
+    record(System::IMAGE, level, message.as_bytes());
+}
+
+fn png(path: &[u8]) -> Result<Raster, String> {
+    log(
+        Level::Debug,
+        format!("Loading PNG file, path={}", label(path)),
+    );
+    let failed = || "Reading PNG failed".to_owned();
+    let mut image = image::open_png(path).map_err(|_| failed())?;
+    let size = image.size();
+    let mut frame = Raster::default();
+    frame
+        .resize(size.width, size.height)
+        .map_err(|_| failed())?;
+    image.decode(&mut frame.pixels).map_err(|_| failed())?;
+    Ok(frame)
+}
+
+fn cache_name(source: &[u8], factor: f32) -> io::Result<Vec<u8>> {
+    let locations = assets::locations();
+    let parent = native_path(source)?
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    let relative = assets::relative_name(parent, native_path(&locations.share.bytes)?)?;
+    image::svg_cache_path(
+        &locations.cache.bytes,
+        relative.as_os_str().as_encoded_bytes(),
+        source,
+        factor,
+    )
+}
+
+fn svg(
+    source: &[u8],
+    cache: io::Result<Vec<u8>>,
+    render: impl FnOnce(&mut Raster) -> Result<(), String>,
+) -> Result<Raster, String> {
+    let skipped = |error: &str| {
+        log(
+            Level::Debug,
+            format!("Skipping SVG cache for {}: {error}", label(source)),
+        )
+    };
+    match &cache {
+        Ok(path) if image::cache_current(source, path) => match png(path) {
+            Ok(frame) => return Ok(frame),
+            Err(error) => skipped(&error),
+        },
+        Err(error) => skipped(&error.to_string()),
+        _ => {}
+    }
+    log(
+        Level::Debug,
+        format!("Loading SVG file, path={}.", label(source)),
+    );
+    let mut frame = Raster::default();
+    render(&mut frame)?;
+    image::rgba_from_bgra(&mut frame.pixels);
+    frame.format = Format::Rgba;
+    let size = Size {
+        width: frame.width,
+        height: frame.height,
+    };
+    if let Ok(path) = cache
+        && !path.is_empty()
+        && let Err(error) = image::save_svg_cache(&path, size, &frame.pixels)
+    {
+        log(
+            Level::Warning,
+            format!("Unable to cache {}: {error}", label(source)),
+        );
+    }
+    Ok(frame)
+}
+
+fn encoded(path: &[u8], kind: &str) -> Result<Vec<u8>, String> {
+    log(
+        Level::Debug,
+        format!("Loading {kind} file, path={}", label(path)),
+    );
+    assets::read_file(path)
+        .map_err(|_| format!("File cannot be read: {}", String::from_utf8_lossy(path)))
+}
+
+fn webp(data: &[u8]) -> Result<Raster, String> {
+    let (mut width, mut height) = (0, 0);
+    if !ffi::webp_info(data, &mut width, &mut height) || width <= 0 || height <= 0 {
+        return Err("Failed Checking WEBP file".into());
+    }
+    let mut frame = Raster::default();
+    frame.resize(width as u32, height as u32)?;
+    if !ffi::webp_rgba(data, &mut frame.pixels, width * 4) {
+        return Err("Failed Decoding WEBP file".into());
+    }
+    Ok(frame)
+}
+
+fn decode(path: &[u8]) -> Result<Raster, String> {
+    match image::identify(path) {
+        Kind::Png => png(path),
+        Kind::Webp => webp(&encoded(path, "WEBP")?),
+        Kind::Jpeg => {
+            let mut frame = Raster {
+                format: Format::Rgb,
+                ..Raster::default()
+            };
+            ffi::decode_jpeg(path, &encoded(path, "JPEG")?, &mut frame)
+                .map_err(|e| e.to_string())?;
+            Ok(frame)
+        }
+        Kind::Svg => {
+            let factor = settings::svg_lod();
+            svg(path, cache_name(path, factor), |frame| {
+                ffi::render_svg(path, factor, frame).map_err(|e| e.to_string())
+            })
+        }
+        _ => {
+            let mut frame = Raster::default();
+            ffi::unsupported_image(path, &mut frame).map_err(|e| e.to_string())?;
+            Ok(frame)
+        }
+    }
+}
+
+pub(super) fn load(path: &[u8]) -> Raster {
+    decode(path).unwrap_or_else(|error| {
+        log(
+            Level::Error,
+            format!("Error loading texture, exception={error}"),
+        );
+        Raster::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn damaged_svg_cache_is_replaced_then_reused_without_rendering() {
+        let dir = std::env::temp_dir().join(format!("performous-svg-cache-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("logo.svg");
+        let cache = dir.join("logo.png");
+        fs::write(&source, b"<svg></svg>").unwrap();
+        fs::write(&cache, b"truncated").unwrap();
+        let source = source.as_os_str().as_encoded_bytes();
+        let cache = cache.as_os_str().as_encoded_bytes();
+        let first = svg(source, Ok(cache.into()), |raster| {
+            raster.resize(2, 1)?;
+            raster.format = Format::Argb;
+            raster.pixels.copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(first.pixels, [3, 2, 1, 4, 7, 6, 5, 8]);
+        assert_eq!(first.format, Format::Rgba);
+        let hit = svg(source, Ok(cache.into()), |_| panic!("render on cache hit")).unwrap();
+        assert_eq!(first.pixels, hit.pixels);
+        assert_eq!(hit.aspect, 2.);
+        let direct = decode(cache).unwrap();
+        assert_eq!(hit.pixels, direct.pixels);
+        assert_eq!(hit.format, direct.format);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

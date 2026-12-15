@@ -1,48 +1,23 @@
 #include "texture.hh"
 
 #include "configuration.hh"
-#include "game.hh"
 #include "graphic/video_driver.hh"
 #include "log.hh"
-#include "screen.hh"
 #include "svg.hh"
 #include "texturejobqueue.hh"
 #include "texturedecode.hh"
-#include "util.hh"
 
-#include <cctype>
 #include <stdexcept>
-#include <sstream>
 #include <type_traits>
-#include <vector>
 
-void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& bitmap) {
+void textures::render_svg(Bytes path, float factor, Raster& frame) {
+	loadSVG(frame, assets::path(path), factor);
+}
+
+void textures::unsupported_image(Bytes path, Raster&) {
 	auto name = assets::path(path);
-	try {
-		if (!fs::is_regular_file(name))
-		{
-			throw std::runtime_error("File not found: " + name.string());
-		}
-		else
-		{
-			const ImageType image_type{getImageType(name)};
-			if (image_type == ImageType::SVG)
-				loadSVG(bitmap, name);
-			else if (image_type == ImageType::JPEG)
-				loadJPEG(bitmap, name);
-			else if (image_type == ImageType::PNG)
-				loadPNG(bitmap, name);
-			else if (image_type == ImageType::WEBP)
-				loadWEBP(bitmap, name);
-			else
-				throw std::runtime_error("Unknown image file format: " + name.string());
-		}
-	}
-	catch (std::exception& e) {
-		SpdLogger::error(LogSystem::IMAGE, "Error loading texture, exception={}", e.what());
-		bitmap = {};
-		bitmap.format = pix::Format::CHAR_RGBA;
-	}
+	if (!fs::is_regular_file(name)) throw std::runtime_error("File not found: " + name.string());
+	throw std::runtime_error("Unknown image file format: " + name.string());
 }
 
 namespace {

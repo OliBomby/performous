@@ -4,4 +4,4 @@
 
 namespace textures { struct Raster; }
 
-void loadSVG(textures::Raster& bitmap, fs::path const& filename);
+void loadSVG(textures::Raster& bitmap, fs::path const& filename, float factor);

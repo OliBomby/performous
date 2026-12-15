@@ -1,23 +1,14 @@
 #include "assets.hh"
 #include "image.hh"
-#include "log.hh"
+#include "texturedecode.hh"
 
 #include <jpeglib.h>
 #include <webp/decode.h>
 
 #include <string>
-#include <cstring>
 #include <csetjmp>
 
 namespace {
-	rust::Vec<std::uint8_t> readFile(fs::path const& filename) {
-		try {
-			return assets::read_file(assets::bytes(filename.u8string()));
-		} catch (std::exception const&) {
-			throw std::runtime_error("File cannot be read: " + filename.string());
-		}
-	}
-
 	struct my_jpeg_error_mgr {
 		struct jpeg_error_mgr pub;	/* "public" fields */
 		jmp_buf setjmp_buffer;	/* for return to caller */
@@ -49,7 +40,7 @@ namespace {
 		}
 	}
 	static void term_source(j_decompress_ptr /*cinfo*/) {}
-	static void jpeg_mem_src(j_decompress_ptr cinfo, void* buffer, long nbytes) {
+	static void jpeg_mem_src(j_decompress_ptr cinfo, void const* buffer, long nbytes) {
 		if (!cinfo->src) {   /* first time for this JPEG object? */
 			cinfo->src = static_cast<jpeg_source_mgr*>(
 			  (*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_PERMANENT, sizeof(jpeg_source_mgr))
@@ -62,30 +53,14 @@ namespace {
 		src->resync_to_restart = jpeg_resync_to_restart; /* use default method */
 		src->term_source = term_source;
 		src->bytes_in_buffer = nbytes;
-		src->next_input_byte = static_cast<JOCTET*>(buffer);
+		src->next_input_byte = static_cast<JOCTET const*>(buffer);
 	}
 	#endif
 }
 
-void loadPNG(textures::Raster& bitmap, fs::path const& filename) {
-	SpdLogger::debug(LogSystem::IMAGE, "Loading PNG file, path={}", filename);
-	try {
-		bitmap.format = pix::Format::CHAR_RGBA;
-		auto png = images::open_png(assets::bytes(filename.u8string()));
-		auto size = png->size();
-		bitmap.resize(size.width, size.height);
-		png->decode({bitmap.pixels.data(), bitmap.pixels.size()});
-	} catch (std::exception const&) {
-		bitmap = {};
-		throw std::runtime_error("Reading PNG failed");
-	}
-}
-
-void loadJPEG(textures::Raster& bitmap, fs::path const& filename) {
-	SpdLogger::debug(LogSystem::IMAGE, "Loading JPEG file, path={}", filename);
-	bitmap.format = pix::Format::RGB;
+void textures::decode_jpeg(Bytes path, Bytes data, Raster& bitmap) {
+	auto filename = assets::path(path);
 	struct my_jpeg_error_mgr jerr;
-	auto data = readFile(filename);
 	jpeg_decompress_struct cinfo;
 	cinfo.err = jpeg_std_error(&jerr.pub);
 	jerr.pub.error_exit = my_jpeg_error_exit;
@@ -115,16 +90,12 @@ void loadJPEG(textures::Raster& bitmap, fs::path const& filename) {
 	jpeg_destroy_decompress(&cinfo);
 }
 
-void loadWEBP(textures::Raster& bitmap, fs::path const& filename) {
-	SpdLogger::debug(LogSystem::IMAGE, "Loading WEBP file, path={}", filename);
-	auto data = readFile(filename);
-	int width, height;
-	if (!WebPGetInfo(data.data(), data.size(), &width, &height) || width <= 0 || height <= 0)
-		throw std::runtime_error("Failed Checking WEBP file");
-	bitmap.format = pix::Format::CHAR_RGBA;
-	bitmap.resize(static_cast<unsigned>(width), static_cast<unsigned>(height));
-	if (!WebPDecodeRGBAInto(data.data(), data.size(), bitmap.pixels.data(), bitmap.pixels.size(), width * 4))
-		throw std::runtime_error("Failed Decoding WEBP file");
+bool textures::webp_info(Bytes data, int& width, int& height) {
+	return WebPGetInfo(data.data(), data.size(), &width, &height);
+}
+
+bool textures::webp_rgba(Bytes data, rust::Slice<std::uint8_t> pixels, int stride) {
+	return WebPDecodeRGBAInto(data.data(), data.size(), pixels.data(), pixels.size(), stride) != nullptr;
 }
 
 ImageType getImageType(fs::path const& path) {

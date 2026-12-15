@@ -116,6 +116,10 @@ fn relative(target: &Path, parent: &Path) -> PathBuf {
     result
 }
 
+pub(crate) fn relative_name(path: &Path, base: &Path) -> io::Result<PathBuf> {
+    Ok(relative(&resolve(path)?, &resolve(base)?))
+}
+
 /// Filenames appear as supplied in diagnostics. Inside the installation
 /// show the top-level directory too, but leave the base itself absolute.
 pub fn display_path(input: &[u8], base: &[u8]) -> io::Result<Name> {

@@ -1,5 +1,6 @@
 //! One decoder serves ordered texture requests. A cancelled request can never
 //! deliver its pixels to a later texture, including one with the same filename.
+mod artwork;
 mod camera;
 mod capture;
 pub use capture::{Capture, open_camera};
@@ -153,7 +154,11 @@ pub mod ffi {
     // nor the raster. The worker exclusively owns the raster during I/O.
     unsafe extern "C++" {
         include!("texturedecode.hh");
-        fn decode_texture(path: &[u8], frame: &mut Raster) -> Result<()>;
+        fn render_svg(path: &[u8], factor: f32, frame: &mut Raster) -> Result<()>;
+        fn decode_jpeg(path: &[u8], data: &[u8], frame: &mut Raster) -> Result<()>;
+        fn webp_info(data: &[u8], width: &mut i32, height: &mut i32) -> bool;
+        fn webp_rgba(data: &[u8], pixels: &mut [u8], stride: i32) -> bool;
+        fn unsupported_image(path: &[u8], frame: &mut Raster) -> Result<()>;
     }
 
     extern "Rust" {

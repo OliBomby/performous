@@ -1,7 +1,5 @@
 ﻿#include "svg.hh"
 
-#include "assets.hh"
-#include "performous-core/src/settings.rs.h"
 #include "image.hh"
 #include "log.hh"
 
@@ -14,23 +12,7 @@
 #include <librsvg/rsvg-cairo.h>
 #endif
 
-void loadSVG(textures::Raster& bitmap, fs::path const& filename) {
-	float factor = settings::svg_lod();
-	// Try to load a cached PNG instead
-	fs::path cache;
-	try {
-		auto relative = fs::relative(filename.parent_path(), PathCache::getShareDir());
-		auto name = images::svg_cache_path(assets::bytes(PathCache::getCacheDir().u8string()),
-			assets::bytes(relative.u8string()), assets::bytes(filename.u8string()), factor);
-		cache = assets::path({name.data(), name.size()});
-		if (images::cache_current(assets::bytes(filename.u8string()), assets::bytes(cache.u8string()))) {
-			loadPNG(bitmap, cache);
-			return;
-		}
-	} catch (std::exception const& error) {
-		SpdLogger::debug(LogSystem::IMAGE, "Skipping SVG cache for {}: {}", filename, error.what());
-	}
-	SpdLogger::debug(LogSystem::IMAGE, "Loading SVG file, path={}.", filename);
+void loadSVG(textures::Raster& bitmap, fs::path const& filename, float factor) {
 	// Open the SVG file in librsvg
 #if !GLIB_CHECK_VERSION(2, 36, 0)   // Avoid deprecation warnings
 	g_type_init();
@@ -78,13 +60,4 @@ void loadSVG(textures::Raster& bitmap, fs::path const& filename) {
 	rsvg_handle_render_cairo(svgHandle.get(), dc.get());
 #endif
 	cairo_surface_flush(surface.get());
-	images::rgba_from_bgra({bitmap.pixels.data(), bitmap.pixels.size()});
-	bitmap.format = pix::Format::CHAR_RGBA;
-	// Write to cache so that it can be loaded faster the next time
-	if (cache.empty()) return;
-	try {
-		images::save_svg_cache(assets::bytes(cache.u8string()), size, {bitmap.pixels.data(), bitmap.pixels.size()});
-	} catch (std::exception const& error) {
-		SpdLogger::warn(LogSystem::IMAGE, "Unable to cache {}: {}", filename, error.what());
-	}
 }

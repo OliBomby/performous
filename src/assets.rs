@@ -8,6 +8,7 @@ mod search;
 pub use backgrounds::{Backgrounds, backgrounds};
 pub use install::system_paths;
 pub use log_paths::{LogPaths, log_paths};
+pub(crate) use resolve::relative_name;
 pub use resolve::{display_path, resolve_roots};
 pub use search::{Installation, bootstrap, installation, locations};
 
@@ -56,7 +57,6 @@ pub mod ffi {
         fn themes(self: &Installation) -> Result<Vec<Name>>;
         fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
         fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
-        fn read_file(file: &[u8]) -> Result<Vec<u8>>;
 
         type Backgrounds;
         fn backgrounds(self: &Installation) -> Result<Box<Backgrounds>>;
