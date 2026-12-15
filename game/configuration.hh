@@ -13,11 +13,6 @@ struct Config {
 };
 extern Config config;
 
-inline settings::Control& stringList(settings::Item& item) {
-	item.check_list();
-	return item.value;
-}
-
 inline std::string nativeText(rust::Slice<std::uint8_t const> bytes) {
 	return {bytes.begin(), bytes.end()};
 }

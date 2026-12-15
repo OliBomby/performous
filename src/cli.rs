@@ -39,7 +39,7 @@ pub mod ffi {
     extern "C++" {
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
-        type Session = crate::devices::Session;
+        type Discovery = crate::devices::ffi::Discovery;
         include!("performous-core/src/logging.rs.h");
         #[namespace = "logging"]
         type Level = crate::logging::ffi::Level;
@@ -47,7 +47,9 @@ pub mod ffi {
         #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
-        type Control = crate::settings::ffi::Control;
+        type Registry = crate::settings::Registry;
+        #[namespace = "settings"]
+        type Labels = crate::settings::ffi::Labels;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type JoyEvent = crate::input::ffi::JoyEvent;
@@ -70,9 +72,11 @@ pub mod ffi {
         code: i32,
         message: String,
     }
-    struct AudioHelp {
-        session: Box<Session>,
-        report: String,
+    struct AudioProbe<'a> {
+        devices: &'a Discovery,
+        backend: &'a mut Item,
+        labels: &'a Labels,
+        config: &'a Registry,
     }
     struct Features {
         midi: bool,
@@ -94,8 +98,9 @@ pub mod ffi {
         fn finish_platform(self: Pin<&mut Application>);
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
-        fn audio_help(self: Pin<&mut Application>) -> AudioHelp;
-        fn list(self: Pin<&mut Application>, name: &str) -> &mut Control;
+        // Only the backend item is mutable during discovery. The other
+        // settings supply routes and levels, never another backend handle.
+        fn audio_probe(self: Pin<&mut Application>) -> AudioProbe<'_>;
         fn setting(self: Pin<&mut Application>, name: &str) -> Result<&mut Item>;
         type TestWindow;
         fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
@@ -113,7 +118,7 @@ pub mod ffi {
             args: Vec<Argument>,
             package: &str,
             version: &str,
-        ) -> bool;
+        ) -> Result<bool>;
         fn argument(value: &[u8]) -> Argument;
     }
 }

@@ -4,12 +4,14 @@ mod art;
 mod backends;
 mod panel;
 pub use art::{DeviceScreen, device_screen};
-use backends::{detect, discover_names, discover_report, resolve_api};
+pub(crate) use backends::discover_report;
+use backends::{detect, discover_names, resolve_api};
 mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
+pub(crate) use startup::open_audio;
 pub use startup::{Callback, Session};
-use startup::{idle_session, open_audio, start_streams};
+use startup::{idle_session, start_streams};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "devices")]

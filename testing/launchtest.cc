@@ -188,18 +188,36 @@ namespace {
 			for (auto key: {"graphic/window_width", "graphic/window_height"})
 				*config->setting(key) = settings::blank_item("int");
 		}
-		cli::AudioHelp audio_help() noexcept override {
+		struct Probe final: devices::Discovery, settings::Labels {
+			std::int32_t api_count() const noexcept override { return 1; }
+			devices::Lookup lookup(std::int32_t) const noexcept override { return {0, false}; }
+			devices::Api describe(std::int32_t, bool) const override { return {8, "ALSA", 1}; }
+			devices::Device device(std::int32_t, std::int32_t) const override {
+				return {0, 0, "Test device", {}, 2, 2};
+			}
+			std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const&) const override {
+				ADD_FAILURE() << "Audio overrides must not be used by --audiohelp";
+				return {};
+			}
+			settings::BackendName backend(std::int32_t) const override { return {0, true, "ALSA"}; }
+			rust::Vec<std::uint8_t> translate(Bytes) const override { return {}; }
+			rust::String item_count(std::size_t) const override { return {}; }
+		} probe;
+		cli::AudioProbe audio_probe() noexcept override {
 			calls.emplace_back("devices");
-			return {devices::idle_session(), "Test device\n"};
+			auto& backend = *config->setting("audio/backend");
+			backend = settings::blank_item("uint");
+			backend.value.labels.emplace_back("Auto");
+			config->setting("audio/devices")->value.text.clear();
+			return {probe, backend, probe, *config};
 		}
-		settings::Item& setting(rust::Str name) override { return *config->setting(name); }
-		settings::Control& list(rust::Str name) noexcept override {
-			calls.emplace_back(std::string(name));
-			return setting(name).value;
+		settings::Item& setting(rust::Str name) override {
+			if (name == "paths/songs" || name == "audio/devices") calls.emplace_back(std::string(name));
+			return *config->setting(name);
 		}
 		std::vector<std::string> values(rust::Str name) {
 			std::vector<std::string> result;
-			for (auto const& field: setting(name).value.text)
+			for (auto const& field: config->setting(name)->value.text)
 				result.emplace_back(field.bytes.begin(), field.bytes.end());
 			return result;
 		}
@@ -279,7 +297,10 @@ TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "--audiohelp", "--jstest", "--audio", "line", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "devices",
-	    ::testing::StartsWith("out Test device\nExample --audio parameters\n")));
+	    ::testing::StartsWith("out PortAudio backends:\n"
+	        "             └---#0: ALSA (1 devices):\n"
+	        "                   └---#0: Test device (2 in, 2 out)\n"
+	        "Example --audio parameters\n")));
 	app.audioAvailable = false;
 	ASSERT_FALSE(app.run({"--log", "debug"}));
 	EXPECT_THAT(app.calls, ElementsAre("level debug", "audio", "error Pa_Initialize failed: Device unavailable (-9985)\n"));

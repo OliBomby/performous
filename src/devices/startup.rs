@@ -262,7 +262,7 @@ fn start_one(
         .map_err(|e| e.to_string())
 }
 
-pub(super) fn open_audio(
+pub(crate) fn open_audio(
     host: &Discovery,
     backend: &mut Item,
     labels: &Labels,

@@ -6,14 +6,13 @@
 #include <memory>
 
 namespace logging { enum class Level: std::uint8_t; }
-namespace settings { struct Control; }
 
 namespace cli {
 	struct Build;
 	struct Application;
 	std::unique_ptr<Application> start_desktop(Build&) noexcept;
 	struct AudioInit;
-	struct AudioHelp;
+	struct AudioProbe;
 	struct Features;
 	struct TestEvent;
 
@@ -35,8 +34,7 @@ namespace cli {
 		virtual void finish_platform() noexcept = 0;
 		virtual Features features() const noexcept = 0;
 		virtual void configure() noexcept = 0;
-		virtual AudioHelp audio_help() noexcept = 0;
-		virtual settings::Control& list(rust::Str name) noexcept = 0;
+		virtual AudioProbe audio_probe() noexcept = 0;
 		virtual settings::Item& setting(rust::Str name) = 0;
 		virtual std::unique_ptr<TestWindow> joystick_test() = 0;
 		virtual std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept = 0;

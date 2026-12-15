@@ -86,7 +86,7 @@ pub(super) fn discover_names(host: &Discovery) -> Result<Vec<String>, String> {
     Ok(backend_names(discover(host, false)?))
 }
 
-pub(super) fn discover_report(host: &Discovery) -> Result<String, String> {
+pub(crate) fn discover_report(host: &Discovery) -> Result<String, String> {
     Ok(backend_report(&discover(host, true)?))
 }
 

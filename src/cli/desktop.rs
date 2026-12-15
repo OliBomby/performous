@@ -25,9 +25,16 @@ pub fn desktop() -> ExitCode {
     let mut build = ffi::Build::default();
     let mut app = ffi::start_desktop(&mut build);
     let args = std::env::args_os().skip(1).map(native_argument).collect();
-    if launch(app.pin_mut(), args, &build.package, &build.version) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match launch(app.pin_mut(), args, &build.package, &build.version) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            // Keep the logger and console alive for the startup diagnostic.
+            #[cfg(feature = "desktop-sdl")]
+            crate::sdl::report_fatal(error.to_string().as_bytes());
+            #[cfg(not(feature = "desktop-sdl"))]
+            eprintln!("FATAL ERROR: {error}");
+            std::process::abort()
+        }
     }
 }

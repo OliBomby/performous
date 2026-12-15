@@ -240,11 +240,10 @@ public:
 		config.live->load(UnicodeUtil::codecs());
 	}
 
-	cli::AudioHelp audio_help() noexcept override {
-		return {openAudio(), devices::discover_report(portaudio::apis())};
+	cli::AudioProbe audio_probe() noexcept override {
+		return {portaudio::apis(), config["audio/backend"], configLabels(), *config.live};
 	}
 
-	settings::Control& list(rust::Str name) noexcept override { return stringList(config[name]); }
 	settings::Item& setting(rust::Str name) override { return config[name]; }
 
 	std::unique_ptr<cli::TestWindow> joystick_test() override {

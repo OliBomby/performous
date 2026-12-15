@@ -65,22 +65,22 @@ pub(super) fn launch(
     args: Vec<Argument>,
     package: &str,
     version: &str,
-) -> bool {
+) -> Result<bool, Box<dyn std::error::Error>> {
     let options = parse(args);
     if !options.diagnostic.is_empty() {
         app.as_mut().print(true, &options.diagnostic);
     }
     if let Some(exit) = early_exit(&options, package, version) {
-        return match exit {
+        return Ok(match exit {
             Exit::Failure => false,
             Exit::Print(message) => {
                 app.as_mut().print(false, message.as_bytes());
                 true
             }
-        };
+        });
     }
     if !initialize(app.as_mut(), &options.log.bytes) {
-        return false;
+        return Ok(false);
     }
     let features = app.features();
     let report = feature_report(
@@ -96,17 +96,22 @@ pub(super) fn launch(
         let message = b"Starting the audio subsystem for audiohelp (errors printed on console may be ignored).";
         logging::record(System::LOGGER, Level::Notice, message);
         // Keep the probed streams open until stdout has flushed.
-        let mut help = app.as_mut().audio_help();
-        help.report.push_str(audio_usage());
-        app.print(false, help.report.as_bytes());
-        return true;
+        let probe = app.as_mut().audio_probe();
+        let _session =
+            crate::devices::open_audio(probe.devices, probe.backend, probe.labels, probe.config)?;
+        let mut report = crate::devices::discover_report(probe.devices)?;
+        report.push_str(audio_usage());
+        app.print(false, report.as_bytes());
+        return Ok(true);
     }
     for (name, list) in [
         ("paths/songs", options.folders),
         ("audio/devices", options.devices),
     ] {
         if !list.is_empty() {
-            let fields = &mut app.as_mut().list(name).text;
+            let item = app.as_mut().setting(name)?;
+            item.check_list()?;
+            let fields = &mut item.value.text;
             fields.clear();
             fields.extend(
                 list.into_iter()
@@ -132,7 +137,7 @@ pub(super) fn launch(
         crate::game::run(app.open_game(&options.songlist.bytes));
     }
     logging::record(System::LOGGER, Level::Info, b"Exiting normally.");
-    true
+    Ok(true)
 }
 
 #[cfg(test)]
