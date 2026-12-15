@@ -51,28 +51,17 @@ void ScreenSongs::exit() {
 struct ScreenSongs::Controls final: browser::Controls {
 	ScreenSongs& screen;
 	Game& game;
-	playlist::Queue const& queue;
-
-	explicit Controls(ScreenSongs& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
-	std::size_t queue_size() const override { return queue.size(); }
-	void append(SongPtr song) override { queue.push(std::move(song)); }
+	explicit Controls(ScreenSongs& s): screen(s), game(s.getGame()) {}
+	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
 	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
-	void start_queue() override {
+	bool assign_next() override {
 		auto& stage = dynamic_cast<ScreenSing&>(*game.getScreen("Sing"));
-		if (auto next = queue.take(0)) {
-			stage.setSong(next);
-			game.activateScreen("Sing");
-		}
+		auto next = queue().take(0);
+		if (!next) return false;
+		stage.setSong(std::move(next));
+		return true;
 	}
-	void shuffle() override { queue.shuffle(); }
-	void clear_queue() override { queue.clear(); }
-	void selected_option(rust::Str name) override {
-		SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(name));
-	}
-	void activate(rust::Str name) override {
-		if (name == "Playlist") SpdLogger::debug(LogSystem::LOGGER, "Entering screen=Playlist...");
-		game.activateScreen(std::string(name));
-	}
+	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void save_order() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
 	bool has_preview() const noexcept override { return bool(screen.m_previewSong); }

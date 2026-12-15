@@ -2,7 +2,7 @@
 //! Deferred edits take effect after drawing the old menu and before covers.
 use super::{
     List, covers,
-    ffi::{Caption, Choice, Schedule, ScreenHost, Selection, Update},
+    ffi::{Caption, Choice, NavButton, NavMenu, Schedule, ScreenHost, Update},
 };
 use std::pin::Pin;
 
@@ -29,7 +29,7 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
     if !host.has_stage()? {
         return Ok(false);
     }
-    let mut next = host.as_mut().take_next()?;
+    let mut next = host.queue().take(0);
     if next.is_null() {
         let count = host.as_mut().reset_filter()?;
         if count == 0 {
@@ -48,12 +48,12 @@ impl List {
         host.as_mut().progress("Initializing webcam...", 0.1)?;
         crate::textures::camera_available(host.as_mut().camera());
         host.as_mut().toggle_pause()?;
-        if self.enter(host.timeout()?, host.autoplay()?, host.empty()?) {
+        if self.enter(host.timeout()?, host.autoplay()?, host.queue().empty()) {
             // Activation is deferred until the next screen transition.
             host.as_mut().activate("Songs")?;
         }
         host.as_mut().progress("Loading song timestamps...", 0.2)?;
-        self.refresh(host.as_mut())?;
+        self.refresh(&host)?;
         host.graphics()
     }
 
@@ -65,20 +65,16 @@ impl List {
         Ok(())
     }
 
-    fn refresh(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
-        let count = host.as_mut().snapshot()?;
+    fn refresh(&mut self, host: &ScreenHost) -> Result<(), cxx::Exception> {
+        let songs = host.queue().snapshot();
         let timeout = host.timeout()?;
         let mut schedule = Schedule::default();
-        let mut titles = Vec::with_capacity(count + 1);
-        for i in 0..count {
-            let item = host.as_mut().track(i)?;
-            let caption = schedule.caption(
-                i as u32 + 1,
-                item.artist,
-                item.title,
-                item.duration,
-                timeout,
-            );
+        let mut titles = Vec::with_capacity(songs.items.len() + 1);
+        for (i, entry) in songs.items.iter().enumerate() {
+            let duration = host.duration(&entry.song)?;
+            let info = &entry.song.info;
+            let caption =
+                schedule.caption(i as u32 + 1, &info.artist, &info.title, duration, timeout);
             titles.push(host.translate(&caption)?);
         }
         titles.push(host.translate("View more options")?);
@@ -86,11 +82,13 @@ impl List {
         Ok(())
     }
 
-    pub fn apply(
+    pub fn dispatch(
         &mut self,
         mut host: Pin<&mut ScreenHost>,
-        selection: Selection,
+        button: NavButton,
+        axis: NavMenu,
     ) -> Result<(), cxx::Exception> {
+        let selection = host.queue().dispatch(self, button, axis);
         match selection.update {
             Update::Pause => host.toggle_pause()?,
             Update::Show => {
@@ -112,9 +110,9 @@ impl List {
             }
             Update::Shuffle | Update::Rebuild => {
                 if selection.update == Update::Shuffle {
-                    host.as_mut().shuffle()?;
+                    host.queue().shuffle()?;
                 }
-                self.refresh(host)?;
+                self.refresh(&host)?;
             }
             Update::Browse => host.activate("Songs")?,
             _ => {}
@@ -139,11 +137,11 @@ impl List {
             },
             selected: self.selected() as usize,
         })?;
-        if host.as_mut().edited() {
-            self.refresh(host.as_mut())?;
+        if host.queue().take_edit() {
+            self.refresh(&host)?;
         }
-        let positions = covers(host.as_mut().snapshot()?);
-        host.covers(&positions)?;
+        let songs = host.queue().snapshot();
+        host.covers(&songs, &covers(songs.items.len()))?;
         Ok(())
     }
 }

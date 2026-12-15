@@ -103,14 +103,9 @@ pub mod ffi {
         selected: usize,
     }
 
-    struct TrackInfo<'a> {
-        artist: &'a str,
-        title: &'a str,
-        duration: f64,
-    }
-
-    // SAFETY: track strings borrow the current snapshot and are consumed
-    // before the next host call. The adapter does not touch the List.
+    // SAFETY: The queue outlives each desktop call. Duration probes may
+    // fill a chart's cached length, so only borrow its fields afterwards.
+    // The adapter never retains a menu frame or calls back into the list.
     unsafe extern "C++" {
         include!("playlisthost.hh");
         fn shuffle_entries(songs: &mut [Entry]) -> Result<()>;
@@ -118,18 +113,15 @@ pub mod ffi {
         fn progress(self: Pin<&mut ScreenHost>, message: &str, value: f32) -> Result<()>;
         fn camera(self: Pin<&mut ScreenHost>) -> Result<bool>;
         fn autoplay(self: &ScreenHost) -> Result<bool>;
-        fn empty(self: &ScreenHost) -> Result<bool>;
+        fn queue(self: &ScreenHost) -> &Queue;
         fn graphics(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn release_theme(self: Pin<&mut ScreenHost>);
         fn release_sources(self: Pin<&mut ScreenHost>);
-        fn snapshot(self: Pin<&mut ScreenHost>) -> Result<usize>;
-        fn track<'a>(self: Pin<&'a mut ScreenHost>, index: usize) -> Result<TrackInfo<'a>>;
+        fn duration(self: &ScreenHost, song: &SharedPtr<Chart>) -> Result<f64>;
         fn timeout(self: &ScreenHost) -> Result<u32>;
         fn translate(self: &ScreenHost, key: &str) -> Result<String>;
         fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
-        fn shuffle(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn has_stage(self: &ScreenHost) -> Result<bool>;
-        fn take_next(self: Pin<&mut ScreenHost>) -> Result<SharedPtr<Chart>>;
         fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn random_index(self: &ScreenHost) -> u32;
         fn pick(self: &ScreenHost, index: usize) -> Result<SharedPtr<Chart>>;
@@ -138,8 +130,7 @@ pub mod ffi {
         fn background(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn webcam(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn menu(self: Pin<&mut ScreenHost>, frame: &MenuFrame) -> Result<()>;
-        fn edited(self: Pin<&mut ScreenHost>) -> bool;
-        fn covers(self: Pin<&mut ScreenHost>, positions: &Covers) -> Result<()>;
+        fn covers(self: Pin<&mut ScreenHost>, songs: &Snapshot, positions: &Covers) -> Result<()>;
     }
 
     extern "Rust" {
@@ -164,9 +155,13 @@ pub mod ffi {
         fn list() -> Box<List>;
         fn start(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn leave(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
-        fn apply(self: &mut List, host: Pin<&mut ScreenHost>, selection: Selection) -> Result<()>;
+        fn dispatch(
+            self: &mut List,
+            host: Pin<&mut ScreenHost>,
+            button: NavButton,
+            axis: NavMenu,
+        ) -> Result<()>;
         fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
-        fn dispatch(self: &Queue, list: &mut List, button: NavButton, axis: NavMenu) -> Selection;
         #[derive(ExternType)]
         type Queue;
         fn new_queue() -> Box<Queue>;
@@ -174,9 +169,7 @@ pub mod ffi {
         fn size(self: &Queue) -> usize;
         fn empty(self: &Queue) -> bool;
         fn snapshot(self: &Queue) -> SharedPtr<Snapshot>;
-        fn shuffle(self: &Queue) -> Result<()>;
         fn notify_edit(self: &Queue);
-        fn take_edit(self: &Queue) -> bool;
         fn take(self: &Queue, index: usize) -> SharedPtr<Chart>;
         fn remove(self: &Queue, index: usize) -> bool;
         fn swap(self: &Queue, from: usize, to: usize);

@@ -246,13 +246,9 @@ pub mod ffi {
     // the borrowed browser or picker during a command.
     unsafe extern "C++" {
         type Controls;
-        fn queue_size(self: &Controls) -> Result<usize>;
-        fn append(self: Pin<&mut Controls>, song: SharedPtr<Chart>) -> Result<()>;
+        fn queue(self: &Controls) -> &Queue;
         fn load_error(self: Pin<&mut Controls>) -> Result<()>;
-        fn start_queue(self: Pin<&mut Controls>) -> Result<()>;
-        fn shuffle(self: Pin<&mut Controls>) -> Result<()>;
-        fn clear_queue(self: Pin<&mut Controls>) -> Result<()>;
-        fn selected_option(self: Pin<&mut Controls>, label: &str) -> Result<()>;
+        fn assign_next(self: Pin<&mut Controls>) -> Result<bool>;
         fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
         fn save_order(self: Pin<&mut Controls>) -> Result<()>;
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;

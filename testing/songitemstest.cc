@@ -399,19 +399,19 @@ TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
 
 namespace {
 	struct PickerControls final : browser::Controls {
-		std::vector<SongPtr> queued;
+		rust::Box<playlist::Queue> queued = playlist::new_queue();
+		SongPtr playing;
 		SongPtr preview;
 		unsigned starts = 0, errors = 0, replacements = 0, saves = 0;
-		std::string lastOption;
 		std::string screen;
 		bool showLogo = false;
-		std::size_t queue_size() const override { return queued.size(); }
-		void append(SongPtr song) override { queued.push_back(std::move(song)); }
+		playlist::Queue const& queue() const noexcept override { return *queued; }
 		void load_error() override { ++errors; }
-		void start_queue() override { ++starts; }
-		void shuffle() override { std::reverse(queued.begin(), queued.end()); }
-		void clear_queue() override { queued.clear(); }
-		void selected_option(rust::Str name) override { lastOption = std::string(name); }
+		bool assign_next() override {
+			++starts;
+			playing = queued->take(0);
+			return bool(playing);
+		}
 		void activate(rust::Str name) override { screen = std::string(name); }
 		void save_order() override { ++saves; }
 		void logo(bool show) override { showLogo = show; }
@@ -452,22 +452,28 @@ TEST_F(SongCatalog, BrowserChecksNormalPlayButAppendsDirectlyFromThePlaylistMenu
 	EXPECT_FALSE(output->paused());
 	press(Button::NONE, Menu::B_NEXT);
 	press(Button::START);
-	ASSERT_EQ(host.queued.size(), 1u);
-	EXPECT_EQ(host.queued.front(), song);
+	ASSERT_EQ(host.queued->size(), 1u);
+	EXPECT_EQ(host.queued->snapshot()->items[0].song, song);
 	EXPECT_EQ(host.starts, 0u);
 	song->status = library::LoadStatus::ParserError;
 	press(Button::START);
 	EXPECT_EQ(host.errors, 1u);
 	EXPECT_EQ(host.starts, 1u);
-	EXPECT_EQ(host.queued.size(), 1u);
+	EXPECT_EQ(host.playing, song);
+	EXPECT_EQ(host.screen, "Sing");
+	EXPECT_TRUE(host.queued->empty());
+	host.screen.clear();
+	auto earlier = example();
+	host.queued->push(earlier);
 	press(Button::NONE, Menu::B_NEXT);
 	press(Button::START);
 	press(Button::START);
 	EXPECT_EQ(host.errors, 1u);
 	EXPECT_EQ(host.starts, 2u);
-	EXPECT_EQ(host.lastOption, "Play queue");
-	ASSERT_EQ(host.queued.size(), 2u);
-	EXPECT_EQ(host.queued.back(), song);
+	EXPECT_EQ(host.screen, "Sing");
+	EXPECT_EQ(host.playing, earlier);
+	ASSERT_EQ(host.queued->size(), 1u);
+	EXPECT_EQ(host.queued->snapshot()->items[0].song, song);
 	press(Button::NONE, Menu::B_PREV);
 	press(Button::NONE, Menu::A_NEXT);
 	EXPECT_EQ(host.saves, 1u);

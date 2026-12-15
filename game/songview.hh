@@ -48,13 +48,9 @@ namespace browser {
 	// current preview stays pinned until its replacement has loaded notes.
 	struct Controls {
 		virtual ~Controls() = default;
-		virtual std::size_t queue_size() const = 0;
-		virtual void append(std::shared_ptr<Song>) = 0;
+		virtual playlist::Queue const& queue() const noexcept = 0;
 		virtual void load_error() = 0;
-		virtual void start_queue() = 0;
-		virtual void shuffle() = 0;
-		virtual void clear_queue() = 0;
-		virtual void selected_option(rust::Str) = 0;
+		virtual bool assign_next() = 0;
 		virtual void activate(rust::Str) = 0;
 		virtual void save_order() = 0;
 		virtual void logo(bool) = 0;

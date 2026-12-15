@@ -28,9 +28,8 @@ _("Initializing webcam...") _("Loading song timestamps...")
 struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	ScreenPlaylist& screen;
 	Game& game;
-	playlist::Queue const& queue;
-	std::shared_ptr<playlist::Snapshot const> songs;
-	explicit Host(ScreenPlaylist& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
+	explicit Host(ScreenPlaylist& s): screen(s), game(s.getGame()) {}
+	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
 	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
 	bool camera() override {
 		if (!config["graphic/webcam"].b() || !Webcam::enabled()) return false;
@@ -38,25 +37,14 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 		return true;
 	}
 	bool autoplay() const override { return config["game/autoplay"].b(); }
-	bool empty() const override { return queue.empty(); }
 	void graphics() override { screen.reloadGL(); }
 	void release_theme() noexcept override { screen.m_art->clear(); }
 	void release_sources() noexcept override { screen.m_background.reset(); screen.m_cam.reset(); }
-	std::size_t snapshot() override {
-		songs = queue.snapshot();
-		return songs->items.size();
-	}
-	playlist::TrackInfo track(std::size_t index) override {
-		auto& song = *songs->items.at(index).song;
-		auto duration = song.duration_seconds();
-		return {song.info.artist, song.info.title, duration};
-	}
+	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
 	void toggle_pause() override { screen.m_audio.toggle_pause(); }
-	void shuffle() override { queue.shuffle(); }
 	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
-	SongPtr take_next() override { return queue.take(0); }
 	std::size_t reset_filter() override {
 		screen.m_songs.setFilter("");
 		return screen.m_songs.size();
@@ -79,9 +67,8 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void menu(playlist::MenuFrame const& frame) override {
 		screen.m_art->menu(TextRenderer{}, game.getWindow(), frame);
 	}
-	bool edited() noexcept override { return queue.take_edit(); }
-	void covers(playlist::Covers const& positions) override {
-		screen.m_art->covers(TextRenderer{}, game.getWindow(), *songs, positions);
+	void covers(playlist::Snapshot const& songs, playlist::Covers const& positions) override {
+		screen.m_art->covers(TextRenderer{}, game.getWindow(), songs, positions);
 	}
 };
 
@@ -105,8 +92,7 @@ void ScreenPlaylist::exit() {
 
 void ScreenPlaylist::manageEvent(input::Action const& event) {
 	Host host(*this);
-	auto selection = host.queue.dispatch(*m_viewer, event.button, event.menu);
-	m_viewer->apply(host, std::move(selection));
+	m_viewer->dispatch(host, event.button, event.menu);
 }
 
 void ScreenPlaylist::draw() {

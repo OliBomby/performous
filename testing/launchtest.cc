@@ -487,8 +487,14 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibrary) {
 	struct Viewer final : playlist::ScreenHost {
 		std::vector<std::string> log;
-		std::size_t count = 2;
-		bool changed = false;
+		rust::Box<playlist::Queue> songs = playlist::new_queue();
+		playlist::Queue const& queue() const noexcept override { return *songs; }
+		void add(char const* title) {
+			auto song = std::make_shared<Song>(library::empty_chart(0));
+			song->info.artist = "artist";
+			song->info.title = title;
+			songs->push(std::move(song));
+		}
 		bool automatic = false;
 		void progress(rust::Str message, float value) override {
 			log.emplace_back(std::string(message));
@@ -496,20 +502,14 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 		}
 		bool camera() override { log.emplace_back("open"); throw std::runtime_error("camera unavailable"); }
 		bool autoplay() const override { return automatic; }
-		bool empty() const override { return count == 0; }
 		void graphics() override { log.emplace_back("load"); }
 		void release_theme() noexcept override { log.emplace_back("theme"); }
 		void release_sources() noexcept override { log.emplace_back("sources"); }
-		std::size_t snapshot() override { log.emplace_back("snapshot"); return count; }
-		playlist::TrackInfo track(std::size_t index) override {
-			return {"artist", index ? "second" : "first", 3.75};
-		}
+		double duration(std::shared_ptr<Song> const&) const override { return 3.75; }
 		std::uint32_t timeout() const override { return automatic ? 0 : 5; }
 		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
 		void toggle_pause() override { log.emplace_back("pause"); }
-		void shuffle() override { log.emplace_back("shuffle"); }
 		bool has_stage() const override { return true; }
-		std::shared_ptr<Song> take_next() override { log.emplace_back("next"); return {}; }
 		std::size_t reset_filter() override { log.emplace_back("clear"); return 0; }
 		std::uint32_t random_index() const noexcept override { return 0; }
 		std::shared_ptr<Song> pick(std::size_t) const override { return {}; }
@@ -524,37 +524,45 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 			}
 			if (!frame.captions.empty()) log.emplace_back("popup");
 		}
-		bool edited() noexcept override { return std::exchange(changed, false); }
-		void covers(playlist::Covers const& positions) override { log.emplace_back("covers " + std::to_string(positions.count)); }
+		void covers(playlist::Snapshot const& songs, playlist::Covers const& positions) override {
+			EXPECT_EQ(songs.items.size(), positions.count);
+			log.emplace_back("covers " + std::to_string(positions.count));
+		}
 	} host;
 	auto viewer = playlist::list();
+	host.add("first");
+	host.add("second");
 	viewer->start(host);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
-		"Loading song timestamps...", "snapshot", "load"));
+		"Loading song timestamps...", "load"));
 	host.log.clear();
-	host.count = 3;
-	host.changed = true;
+	host.add("third");
+	host.songs->notify_edit();
 	viewer->draw(host);
 	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
-		"#2: artist - second +00:00:08", "View more options", "snapshot", "snapshot", "covers 3"));
+		"#2: artist - second +00:00:08", "View more options", "covers 3"));
+	host.log.clear();
+	viewer->draw(host);
+	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
+		"#2: artist - second +00:00:08", "#3: artist - third +00:00:17", "View more options", "covers 3"));
 
 	host.log.clear();
 	viewer->leave(host);
 	EXPECT_THAT(host.log, ElementsAre("theme", "pause", "sources"));
 	host.log.clear();
-	host.count = 0;
+	host.songs->clear();
 	viewer->start(host);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause", "Songs",
-		"Loading song timestamps...", "snapshot", "load"));
+		"Loading song timestamps...", "load"));
 	viewer->leave(host);
 	host.log.clear();
 	host.automatic = true;
 	viewer->start(host);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
-		"Loading song timestamps...", "snapshot", "load"));
+		"Loading song timestamps...", "load"));
 	host.log.clear();
 	viewer->draw(host);
-	EXPECT_THAT(host.log, ElementsAre("background", "next", "clear", "Songs"));
+	EXPECT_THAT(host.log, ElementsAre("background", "clear", "Songs"));
 }
 
 TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {

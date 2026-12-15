@@ -5,7 +5,20 @@ use super::{
     ffi::{Action, Controls, NavButton, NavMenu, Output, SongAccess},
 };
 use crate::library::ffi::{LoadStatus, Music};
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
 use std::pin::Pin;
+
+// The stage lookup precedes removal. Activating a screen is deferred until
+// the next frame and must not happen if another edit emptied the queue.
+fn start_queue(mut host: Pin<&mut Controls>) -> Result<(), cxx::Exception> {
+    if host.as_mut().assign_next()? {
+        host.activate("Sing")?;
+    }
+    Ok(())
+}
 
 impl Browser {
     pub fn dispatch(
@@ -17,26 +30,33 @@ impl Browser {
         button: NavButton,
         axis: NavMenu,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let empty = host.queue_size()? == 0;
+        let empty = host.queue().empty();
         let command = self.control(picker, access.as_mut(), button, axis, empty)?;
         match command.action {
             Action::Pause => output.pause(!output.paused()),
             Action::Seek => output.seek_all(f64::from(command.amount), true),
             Action::Sort => host.save_order()?,
-            Action::ViewQueue => host.activate("Playlist")?,
+            Action::ViewQueue => {
+                record(System::LOGGER, Level::Debug, b"Entering screen=Playlist...");
+                host.activate("Playlist")?;
+            }
             Action::Intro => host.activate("Intro")?,
             Action::PlayQueue | Action::Shuffle | Action::ClearQueue | Action::Back => {
-                host.as_mut()
-                    .selected_option(&picker.playlist_titles()[command.amount as usize])?;
+                let label = &picker.playlist_titles()[command.amount as usize];
+                record(
+                    System::LOGGER,
+                    Level::Debug,
+                    format!("Selected menu option={label}").as_bytes(),
+                );
                 match command.action {
                     Action::PlayQueue => {
                         // This popup appends the selection directly. Only
                         // normal Play and Queue check for a parse error.
-                        host.as_mut().append(self.selected())?;
-                        host.start_queue()?;
+                        host.queue().push(self.selected());
+                        start_queue(host)?;
                     }
-                    Action::Shuffle => host.shuffle()?,
-                    Action::ClearQueue => host.clear_queue()?,
+                    Action::Shuffle => host.queue().shuffle()?,
+                    Action::ClearQueue => host.queue().clear(),
                     _ => (),
                 }
             }
@@ -48,12 +68,12 @@ impl Browser {
                 if song.status == LoadStatus::ParserError {
                     host.as_mut().load_error()?;
                 } else {
-                    host.as_mut().append(selected)?;
+                    host.queue().push(selected);
                 }
                 // The original checks the size even after showing an error:
                 // a single previously queued song can still be started.
-                if host.queue_size()? == 1 && command.action == Action::Play {
-                    host.start_queue()?;
+                if host.queue().size() == 1 && command.action == Action::Play {
+                    start_queue(host)?;
                 }
             }
             _ => (),
