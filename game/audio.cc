@@ -93,7 +93,3 @@ devices::Discovery const& portaudio::apis() noexcept {
 	static HostApis catalog;
 	return catalog;
 }
-
-void restartAudio(devices::Session& audio) {
-	audio.restart_audio(portaudio::apis(), configLabels(), *config.live);
-}

@@ -66,7 +66,6 @@ _("Play") _("Shuffle") _("View playlist") _("Clear playlist") _("Back")
 #endif
 
 class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
-                          private devices::Panel,
                           private profiles::EntryHost, private playlist::ScreenHost,
                           private browser::PickerHost, private browser::Controls {
 	Game& game;
@@ -88,7 +87,7 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	void save_config(bool system) override { writeConfig(game, system); }
 	void flash(rust::Str key) override { game.banners().notice(assets::bytes(_(std::string(key)))); }
 	void finish() override { game.runtime().finish(); }
-	devices::Panel& devices_panel() noexcept override { return *this; }
+	devices::Session& audio_mut() noexcept override { return game.getAudio(); }
 	menus::PracticeAccess practice_access() noexcept override {
 		return {game.runtime(), game.controllers().router(), game.getAudio()};
 	}
@@ -147,10 +146,6 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	void activate(rust::Str name) override { game.activateScreen(name); }
 
 	void pause() override { game.getAudio().toggle_pause(); }
-	settings::Item& preferences() override { return config["audio/devices"]; }
-	void restart() override { restartAudio(game.getAudio()); }
-	void music() override { game.getAudio().menu_music(*config.live); }
-	rust::Slice<devices::Route const> routes() const override { return game.getAudio().inputs().routes(); }
 
 public:
 	ScreenPanels(Game& owner, Songs& library): game(owner), songs(library) {}

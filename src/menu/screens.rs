@@ -95,7 +95,7 @@ impl PanelScreen {
             Self::Playlist { list, art } => list.start(host.playlist_host(), art),
             Self::Songs(picker) => picker.enter(host.picker_host(), painter),
             Self::Players(players) => players.enter(host.entry_host(), painter),
-            Self::Audio(screen) => screen.open(painter, host.devices_panel(), discovery, labels),
+            Self::Audio(screen) => screen.open(painter, host, discovery, labels),
             Self::Folders(picker) => picker.open(painter, host.options()),
         }
     }
@@ -116,19 +116,27 @@ impl PanelScreen {
         Ok(())
     }
 
-    pub fn key(&mut self, host: Pin<&mut PanelHost>, event: &ScreenInput<'_>) -> AssetResult<()> {
+    pub fn key(
+        &mut self,
+        mut host: Pin<&mut PanelHost>,
+        event: &ScreenInput<'_>,
+    ) -> AssetResult<()> {
         match self {
             Self::Intro(intro) => intro.key(host.options(), event)?,
             Self::Songs(picker) => picker.key(host.picker_host(), event)?,
             Self::Players(players) => players.key(host.entry_host(), event)?,
             Self::Practice(_) | Self::Playlist { .. } => {}
-            Self::Audio(screen) => screen.active().key(host.devices_panel(), event)?,
+            Self::Audio(screen) => screen.active().key(&mut host, event)?,
             Self::Folders(_) => paths_key(host.options(), event)?,
         }
         Ok(())
     }
 
-    pub fn navigate(&mut self, host: Pin<&mut PanelHost>, event: &Navigation) -> AssetResult<()> {
+    pub fn navigate(
+        &mut self,
+        mut host: Pin<&mut PanelHost>,
+        event: &Navigation,
+    ) -> AssetResult<()> {
         match self {
             Self::Intro(intro) => intro.dispatch(host.options(), event.button)?,
             Self::Practice(_) => {
@@ -137,9 +145,7 @@ impl PanelScreen {
                     .desktop
                     .practice(access.router, access.audio.output(), event)?;
             }
-            Self::Audio(screen) => screen
-                .active()
-                .dispatch(host.devices_panel(), event.button)?,
+            Self::Audio(screen) => screen.active().dispatch(&mut host, event.button)?,
             Self::Playlist { list, .. } => {
                 list.dispatch(host.playlist_host(), event.button, event.menu)?
             }

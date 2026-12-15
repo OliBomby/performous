@@ -49,26 +49,9 @@ pub mod ffi {
         type Item = crate::settings::ffi::Item;
         #[namespace = "settings"]
         type Labels = crate::settings::ffi::Labels;
-        include!("performous-core/src/game.rs.h");
-        #[namespace = "desktop"]
-        type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
-    }
-
-    // SAFETY: Panel is confined to the device screen. The current routes
-    // and preferences are borrowed only until the next host operation.
-    unsafe extern "C++" {
-        type Panel;
-        fn notice(self: Pin<&mut Panel>, message: &str) -> Result<()>;
-        fn activate(self: Pin<&mut Panel>, name: &str) -> Result<()>;
-        fn pause(self: Pin<&mut Panel>) -> Result<()>;
-        fn preferences(self: Pin<&mut Panel>) -> Result<&mut Item>;
-        fn save_config(self: Pin<&mut Panel>, system: bool) -> Result<()>;
-        fn restart(self: Pin<&mut Panel>) -> Result<()>;
-        fn music(self: Pin<&mut Panel>) -> Result<()>;
-        fn routes(self: &Panel) -> Result<&[Route]>;
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -187,7 +170,6 @@ pub mod ffi {
         fn inputs(self: &Session) -> &Inputs;
         fn output(self: &Session) -> &Output;
         fn toggle_pause(self: &Session);
-        fn menu_music(self: &Session, settings: &Registry) -> Result<()>;
         fn fade_music(self: &Session, settings: &Registry) -> Result<()>;
         fn load_theme_effect(
             self: &mut Session,
@@ -203,12 +185,6 @@ pub mod ffi {
         fn receive(self: &Callback, input: &[f32]);
         fn render(self: &Callback, output: &mut [f32]) -> bool;
 
-        type Assignment;
-        fn assignment(devices: Vec<Device>, colors: Vec<String>) -> Box<Assignment>;
-        fn enter(self: &mut Assignment, panel: Pin<&mut Panel>) -> Result<()>;
-        fn dispatch(self: &mut Assignment, panel: Pin<&mut Panel>, button: NavButton)
-        -> Result<()>;
-        fn key(self: &mut Assignment, panel: Pin<&mut Panel>, event: &ScreenInput) -> Result<()>;
     }
 }
 

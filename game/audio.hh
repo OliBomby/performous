@@ -10,5 +10,3 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-
-void restartAudio(devices::Session& audio);

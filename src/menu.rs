@@ -47,8 +47,6 @@ pub mod ffi {
         #[namespace = "devices"]
         type Session = crate::devices::Session;
         #[namespace = "devices"]
-        type Panel = crate::devices::ffi::Panel;
-        #[namespace = "devices"]
         type Discovery = crate::devices::ffi::Discovery;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
@@ -102,7 +100,7 @@ pub mod ffi {
         fn playlist_host(self: Pin<&mut PanelHost>) -> Pin<&mut PlaylistHost>;
         fn entry_host(self: Pin<&mut PanelHost>) -> Pin<&mut EntryHost>;
         fn options(self: Pin<&mut PanelHost>) -> Pin<&mut Preferences>;
-        fn devices_panel(self: Pin<&mut PanelHost>) -> Pin<&mut Panel>;
+        fn audio_mut(self: Pin<&mut PanelHost>) -> &mut Session;
         fn practice_access(self: Pin<&mut PanelHost>) -> PracticeAccess<'_>;
         fn rescan(self: Pin<&mut PanelHost>) -> Result<()>;
         fn banners(self: Pin<&mut PanelHost>) -> &mut Banners;

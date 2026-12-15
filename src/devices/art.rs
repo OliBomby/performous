@@ -2,7 +2,7 @@
 //! text are rebuilt on every visit, before enumerating available devices.
 use super::{
     Assignment,
-    ffi::{Discovery, Labels, Panel},
+    ffi::{Discovery, Labels},
 };
 use crate::graph::{
     self,
@@ -35,7 +35,7 @@ impl DeviceScreen {
     pub fn open(
         &mut self,
         painter: &Painter,
-        mut panel: Pin<&mut Panel>,
+        mut panel: Pin<&mut crate::menu::ffi::PanelHost>,
         discovery: &Discovery,
         labels: &Labels,
     ) -> Result<()> {
@@ -65,7 +65,7 @@ impl DeviceScreen {
         // Native hash iteration order determines the microphone columns.
         let colors = SampleOrder::columns(&mic_names())?;
         self.assignment = super::assignment(devices, colors);
-        self.assignment.enter(panel.as_mut())?;
+        self.assignment.enter(&mut panel)?;
         self.size_icons(painter)
     }
 

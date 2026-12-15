@@ -10,7 +10,7 @@ namespace notegraph { struct Painter; }
 namespace browser { struct PickerHost; }
 namespace assets { struct Backgrounds; }
 namespace playlist { struct ScreenHost; }
-namespace devices { struct Panel; struct Session; }
+namespace devices { struct Session; }
 namespace desktop { struct Banners; }
 namespace profiles { struct EntryHost; }
 namespace settings { struct Item; struct Labels; struct LocaleHost; }
@@ -29,7 +29,7 @@ namespace menus {
 		virtual browser::PickerHost& picker_host() noexcept = 0;
 		virtual playlist::ScreenHost& playlist_host() noexcept = 0;
 		virtual Preferences& options() noexcept = 0;
-		virtual devices::Panel& devices_panel() noexcept = 0;
+		virtual devices::Session& audio_mut() noexcept = 0;
 		virtual profiles::EntryHost& entry_host() noexcept = 0;
 		virtual PracticeAccess practice_access() noexcept = 0;
 		virtual void rescan() = 0;
