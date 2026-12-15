@@ -52,6 +52,7 @@ class Game {
 	/// Returns finished state
 	bool isFinished() const;
 	/// Show performous logo
+	desktop::Banners& banners() noexcept { return *m_banners; }
 	void showLogo(bool show = true) { m_banners->show_logo(show); }
 	///global playlist access
 	playlist::Queue const& getCurrentPlayList() const { return *currentPlaylist; }

@@ -6,8 +6,10 @@ mod controls;
 mod frame;
 pub use frame::{Outcome, finish_stage, place_hud, prepare_stage, render_stage, stage_event};
 mod load;
+mod screen;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
+use screen::load_stage;
 mod menu;
 mod navigation;
 pub use navigation::{advance, select_menu, stage_action};
@@ -45,6 +47,11 @@ pub mod ffi {
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
+        #[namespace = "desktop"]
+        type Banners = crate::game::Banners;
+        include!("performous-core/src/playlist.rs.h");
+        #[namespace = "playlist"]
+        type Queue = crate::playlist::Queue;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -58,6 +65,8 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
+        #[namespace = "notegraph"]
+        type Media = crate::graph::Media;
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
         #[namespace = ""]
@@ -388,6 +397,13 @@ pub mod ffi {
         type Commands = crate::instrument::ffi::Commands;
     }
 
+    struct VocalSetup<'a> {
+        painter: &'a Painter,
+        audio: &'a Session,
+        queue: &'a Queue,
+        limit: usize,
+    }
+
     struct BandFrame<'a> {
         painter: &'a Painter,
         output: &'a Output,
@@ -400,15 +416,41 @@ pub mod ffi {
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
-        fn reload(self: &mut Stage, painter: &Painter, prompts: Prompts) -> Result<()>;
-        fn setup_vocals(
+        fn load_stage(host: Pin<&mut StageHost>, painter: &Painter) -> Result<()>;
+        fn media(self: &mut Stage) -> &mut Media;
+        fn reload_screen(self: &mut Stage, painter: &Painter, chart: &Chart) -> Result<()>;
+        fn open_vocals(
+            self: &mut Stage,
+            setup: VocalSetup,
+            parts: &mut VocalParts,
+            singers: &mut Singers,
+            board: &mut Board,
+            choose: bool,
+        ) -> Result<()>;
+        fn grade_song(
             self: &mut Stage,
             painter: &Painter,
             parts: &mut VocalParts,
             singers: &mut Singers,
             board: &mut Board,
+            banners: &mut Banners,
+        ) -> Result<()>;
+        fn has_results(self: &Stage) -> bool;
+        fn empty_results(self: &Stage, board: &Board) -> bool;
+        fn draw_results(
+            self: &mut Stage,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            board: &Board,
+        ) -> Result<()>;
+        fn leave_song(
+            self: &mut Stage,
+            painter: &Painter,
+            router: &mut Router,
+            singers: &mut Singers,
+            chart: &mut Chart,
             audio: &Session,
-            mode: u32,
+            banners: &mut Banners,
         ) -> Result<()>;
         fn reset_lyrics(self: &mut Stage);
         fn borders(
@@ -444,13 +486,6 @@ pub mod ffi {
         #[derive(ExternType)]
         type Stage;
         fn stage() -> Box<Stage>;
-        fn choose_parts(
-            self: &mut Stage,
-            players: usize,
-            tracks: &VocalParts,
-            labels: VoiceLabels,
-        ) -> bool;
-        fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
         fn paint_menu(
             self: &mut Stage,
             painter: &Painter,
@@ -469,7 +504,6 @@ pub mod ffi {
         #[derive(ExternType)]
         type Band;
         fn instruments(self: &mut Stage) -> &mut Band;
-        fn clear_views(self: &mut Stage);
         fn add(
             self: &mut Band,
             painter: &Painter,
@@ -515,6 +549,8 @@ pub struct Stage {
     instruments: Band,
     singers: VocalViews,
     visuals: visuals::Visuals,
+    media: crate::graph::Media,
+    results: Option<Box<crate::scores::ScorePanel>>,
 }
 
 pub fn stage() -> Box<Stage> {
@@ -530,9 +566,9 @@ impl Stage {
         &mut self.singers
     }
 
-    // Drop views before the screen releases textures and the song drops
-    // its notes. Instruments can still borrow both for the life of a song.
+    // Drop views before releasing the background and the song's notes.
     pub fn clear_views(&mut self) {
+        self.results = None;
         self.instruments.clear();
         self.singers.clear();
         self.visuals.clear_views();

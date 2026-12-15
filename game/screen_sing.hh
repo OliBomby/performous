@@ -1,8 +1,8 @@
 #pragma once
 
-#include <optional>
+#include <memory>
 
-#include "audio.hh" // for AUDIO_MAX_ANALYZERS
+#include "audio.hh"
 #include "configuration.hh"
 #include "menu.hh"
 #include "opengl_text.hh"
@@ -30,8 +30,6 @@ class ScreenSing: public Screen {
 	void prepare();
 	void draw();
 
-	void setupVocals();
-
 	void setSong (std::shared_ptr<Song> song_)
 	{
 		m_song = song_;
@@ -39,16 +37,12 @@ class ScreenSing: public Screen {
 
   private:
 	struct Host;
-	void grade();
-	void createPauseMenu();
-	void prepareVoicesMenu();
+	void setupVocals(bool choose);
 
 	devices::Session& m_audio;
 	Database& m_database;
 	assets::Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
-	std::optional<rust::Box<highscores::ScorePanel>> m_score_window;
-	rust::Box<notegraph::Media> m_media = notegraph::media();
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

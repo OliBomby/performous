@@ -160,6 +160,7 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        #[derive(ExternType)]
         type Banners;
         fn banners(painter: &Painter) -> Result<Box<Banners>>;
         fn show_logo(self: &mut Banners, show: bool);

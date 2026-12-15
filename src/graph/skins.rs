@@ -17,6 +17,17 @@ pub(crate) fn load_label(
 }
 
 impl Painter {
+    pub(crate) fn caption(
+        &self,
+        name: &str,
+        comment: &str,
+    ) -> Result<crate::menu::ffi::Caption, cxx::Exception> {
+        Ok(crate::menu::ffi::Caption {
+            name: self.translate(name)?,
+            comment: self.translate(comment)?,
+        })
+    }
+
     pub(crate) fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
         load_label(self, file, self.text_lod()?)
     }
