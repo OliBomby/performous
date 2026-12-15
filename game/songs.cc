@@ -17,17 +17,11 @@
 #include <stdexcept>
 
 Songs::Songs(Database& database, std::string const& songlist)
- : m_browser(browser::new_browser(config["songs/sort-order"].ui())), m_database(database),
-   m_loader(library::loader(database.songIndex(), assets::bytes(songlist))) {
-	reload();
-}
+ : m_collection(browser::collection(*config.live, database.songIndex(), assets::bytes(songlist))),
+   m_database(database) {}
 
 void Songs::reload() {
-	m_loader->reload_configured(*config.live);
-}
-
-void Songs::setFilter(rust::Str query) {
-	if (m_browser->set_filter(query)) filter_internal();
+	m_collection.loader->reload_configured(*config.live);
 }
 
 struct Songs::SongAccess final : browser::SongAccess {
@@ -39,7 +33,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 	void store_order(std::uint16_t order) override { config["songs/sort-order"].set_count(order); }
 	void reload() override { songs.reload(); }
 
-	library::Store const& library_store() const noexcept override { return songs.m_loader->progress().songs(); }
+	library::Store const& library_store() const noexcept override { return songs.progress().songs(); }
 
 	void prepare_filter(rust::Str query) override {
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
@@ -85,35 +79,35 @@ struct Songs::SongAccess final : browser::SongAccess {
 
 void Songs::update() {
 	SongAccess access(*this);
-	m_browser->update(access);
+	m_collection.view->update(access);
 }
 
 void Songs::preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output, browser::BrowserArt& art) {
 	SongAccess access(*this);
-	m_browser->update_player(picker, access, host, output, art);
+	m_collection.view->update_player(picker, access, host, output, art);
 }
 
-void Songs::filter_internal() {
+void Songs::setFilter(rust::Str query) {
 	SongAccess access(*this);
-	m_browser->refresh(access);
+	m_collection.view->search(access, query);
 }
 
 void Songs::typeChange(SortChange diff) {
-	m_browser->change_kind(to_underlying(diff));
-	filter_internal();
+	SongAccess access(*this);
+	m_collection.view->filter_kind(access, to_underlying(diff));
 }
 
 void Songs::control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output) {
 	SongAccess access(*this);
-	m_browser->dispatch(picker, access, host, output, event.button, event.menu);
+	m_collection.view->dispatch(picker, access, host, output, event.button, event.menu);
 }
 
 bool Songs::keyInput(browser::Screen& picker, desktop::ScreenInput const& event) {
 	SongAccess access(*this);
-	return m_browser->key_input(picker, access, event);
+	return m_collection.view->key_input(picker, access, event);
 }
 
 void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
 	SongAccess access(*this);
-	m_browser->sort_specific(access, sortOrder, descending);
+	m_collection.view->sort_specific(access, sortOrder, descending);
 }

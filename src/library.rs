@@ -5,7 +5,7 @@ mod import;
 mod loader;
 mod worker;
 use store::BrowserGuard;
-use worker::{Loader, loader};
+pub(crate) use worker::{Loader, loader};
 mod parser;
 pub use chart::empty_chart;
 mod diagnostics;
@@ -30,9 +30,6 @@ pub mod ffi {
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Name = crate::assets::ffi::Name;
-        include!("performous-core/src/settings.rs.h");
-        #[namespace = "settings"]
-        type Registry = crate::settings::Registry;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
@@ -255,10 +252,6 @@ pub mod ffi {
         fn collate(self: &mut Chart, artist: &[u8], title: &[u8], filename: &[u8]);
         fn cache_header(self: &Chart) -> Result<Header>;
         fn drop_notes(self: &mut Chart);
-        type Loader;
-        fn loader(index: &SongIndex, directory: &[u8]) -> Box<Loader>;
-        fn reload_configured(self: &Loader, settings: &Registry) -> Result<()>;
-        fn progress(self: &Loader) -> &Progress;
         #[derive(ExternType)]
         type Progress;
         fn progress() -> Box<Progress>;

@@ -27,32 +27,27 @@ class Songs {
 	/// reloads songlist
 	void reload();
 	/// array access
-	SongPtr const& operator[](std::size_t pos) const { return m_browser->rows().at(m_browser->visible().at(pos)).song; }
+	SongPtr const& operator[](std::size_t pos) const { return view().rows().at(view().visible().at(pos)).song; }
 	/// number of songs
-	size_t size() const { return m_browser->visible().size(); }
+	size_t size() const { return view().visible().size(); }
 	/// true if empty
-	bool empty() const { return m_browser->visible().empty(); }
+	bool empty() const { return view().visible().empty(); }
 	void control(browser::Screen& picker, input::Action const& event, browser::Controls& host, playback::Output const& output);
 	bool keyInput(browser::Screen& picker, desktop::ScreenInput const& event);
-	browser::Browser const& view() const { return *m_browser; }
+	browser::Browser const& view() const { return *m_collection.view; }
 	/// Match the query with the active ICU collator.
 	void setFilter(rust::Str query);
-	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1};
-	/// Change song type filter (diff is normally -1 or 1; 0 has special meaning of reset)
+	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1 };
 	void typeChange(SortChange diff);
+	bool doneLoading() const { return progress().done(); }
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
-	bool doneLoading() const { return m_loader->progress().done(); }
-	library::Progress const& progress() const { return m_loader->progress(); }
+	library::Progress const& progress() const { return m_collection.loader->progress(); }
 	/// Keep a UI operation or a web query on a single view of the list.
-	auto lockBrowser() const { return m_loader->progress().browser_guard(); }
+	auto lockBrowser() const { return progress().browser_guard(); }
 
   private:
 	struct SongAccess;
 
-	void filter_internal();
-
-	rust::Box<browser::Browser> m_browser;
+	browser::Collection m_collection;
 	Database& m_database;
-	// Cancel and join the scan before releasing its browser and catalog.
-	rust::Box<library::Loader> m_loader;
 };

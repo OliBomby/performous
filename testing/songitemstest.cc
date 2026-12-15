@@ -231,6 +231,16 @@ namespace {
 	};
 }
 
+TEST_F(SongCatalog, CollectionValidatesSongPathsBeforeLaunchingAScan) {
+	auto index = catalog::song_index();
+	auto& order = config["songs/sort-order"];
+	order = settings::blank_item("uint");
+	order.set_count(2);
+	config["paths/system-songs"] = settings::blank_item("string_list");
+	config["paths/songs"] = settings::blank_item("string");
+	EXPECT_THROW(browser::collection(*config.live, *index, {}), rust::Error);
+}
+
 TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacement) {
 	BrowserAccess source;
 	auto view = browser::new_browser(1);
@@ -248,8 +258,8 @@ TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacemen
 	source.store->clear();
 	source.store->publish(second);
 	source.store->publish(first);
-	view->set_filter("title");
-	view->refresh(source);
+	view->search(source, "title");
+	view->search(source, "title");
 	ASSERT_EQ(source.queries.size(), 1u);
 	EXPECT_EQ(source.queries.front(), "Title\nThe Band\n\n\n<blank>");
 	ASSERT_EQ(view->visible().size(), 2u);

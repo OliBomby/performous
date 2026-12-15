@@ -142,15 +142,20 @@ impl Screen {
 }
 
 impl Browser {
-    fn apply_search(
-        &mut self,
-        picker: &Screen,
-        access: Pin<&mut SongAccess>,
-    ) -> Result<(), String> {
-        if self.set_filter(picker.search()) {
+    pub fn search(&mut self, access: Pin<&mut SongAccess>, query: &str) -> Result<(), String> {
+        if self.set_filter(query) {
             self.refresh(access)?;
         }
         Ok(())
+    }
+
+    pub fn filter_kind(
+        &mut self,
+        access: Pin<&mut SongAccess>,
+        direction: i32,
+    ) -> Result<(), String> {
+        self.change_kind(direction);
+        self.refresh(access)
     }
 
     fn reorder(
@@ -204,11 +209,8 @@ impl Browser {
                 self.reorder(access, false)?;
                 return Ok(cmd);
             }
-            Action::Filter => {
-                self.change_kind(cmd.amount);
-                self.refresh(access)?;
-            }
-            Action::ClearSearch => self.apply_search(picker, access)?,
+            Action::Filter => self.filter_kind(access, cmd.amount)?,
+            Action::ClearSearch => self.search(access, picker.search())?,
             _ => return Ok(cmd),
         }
         Ok(command(Action::Idle, 0))
@@ -224,7 +226,7 @@ impl Browser {
         let mut save = false;
         if event.typed {
             picker.edit(event.text);
-            self.apply_search(picker, access)?;
+            self.search(access, picker.search())?;
         } else if event.pressed {
             let shortcut = picker.shortcut(event.code, event.modified);
             match shortcut {
@@ -232,7 +234,7 @@ impl Browser {
                     if shortcut == Shortcut::Reload {
                         access.as_mut().reload().map_err(|e| e.to_string())?;
                     }
-                    self.apply_search(picker, access)?;
+                    self.search(access, picker.search())?;
                 }
                 Shortcut::Sort => {
                     self.change_order(1);

@@ -12,7 +12,7 @@ mod prompts;
 mod view;
 #[cfg(any(test, all(windows, target_env = "gnu")))]
 mod wide_path;
-use crate::animation::Animation;
+use crate::{animation::Animation, library::Loader};
 use cycle::Cycle;
 use ffi::{Chart, Key, Order};
 pub use layout::{covers, icons, jukebox_cover, jukebox_title, pulse, queued_cover};
@@ -38,6 +38,13 @@ pub mod ffi {
         FileTime,
         Creator,
     }
+    // Keep progress accessible while a display operation borrows the view.
+    // The desktop drops fields in reverse order, joining the scanner first.
+    struct Collection {
+        view: Box<Browser>,
+        loader: Box<Loader>,
+    }
+
     struct WebOrder {
         valid: bool,
         order: Order,
@@ -135,6 +142,10 @@ pub mod ffi {
         type Live = crate::library::ffi::Live;
         #[namespace = "library"]
         type Store = crate::library::Store;
+        #[namespace = "library"]
+        type Progress = crate::library::Progress;
+        #[namespace = "catalog"]
+        type SongIndex = crate::catalog::SongIndex;
         include!("performous-core/src/scores.rs.h");
         #[namespace = "highscores"]
         type Book = crate::scores::Book;
@@ -293,12 +304,24 @@ pub mod ffi {
             suppress: bool,
         ) -> Result<()>;
 
+        type Loader;
+        fn reload_configured(self: &Loader, settings: &Registry) -> Result<()>;
+        fn progress(self: &Loader) -> &Progress;
+        fn collection(
+            settings: &Registry,
+            index: &SongIndex,
+            directory: &[u8],
+        ) -> Result<Collection>;
         type Browser;
         fn new_browser(order: u16) -> Box<Browser>;
-        fn set_filter(self: &mut Browser, filter: &str) -> bool;
+        fn search(self: &mut Browser, access: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn order(self: &Browser) -> Order;
         fn kind(self: &Browser) -> u16;
-        fn change_kind(self: &mut Browser, direction: i32);
+        fn filter_kind(
+            self: &mut Browser,
+            access: Pin<&mut SongAccess>,
+            direction: i32,
+        ) -> Result<()>;
         fn dispatch(
             self: &mut Browser,
             picker: &mut Screen,
@@ -377,6 +400,18 @@ pub struct Browser {
     rows: Vec<ffi::Live>,
     visible: Vec<usize>,
     target: usize,
+}
+
+fn collection(
+    settings: &ffi::Registry,
+    index: &ffi::SongIndex,
+    directory: &[u8],
+) -> Result<ffi::Collection, Box<dyn std::error::Error>> {
+    let order = settings.read("songs/sort-order", crate::settings::ffi::Item::count)?;
+    let view = new_browser(order);
+    let loader = crate::library::loader(index, directory);
+    loader.reload_configured(settings)?;
+    Ok(ffi::Collection { view, loader })
 }
 
 pub fn new_browser(order: u16) -> Box<Browser> {

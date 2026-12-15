@@ -14,7 +14,7 @@ pub struct Loader {
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
-pub(super) fn loader(songs: &SongIndex, export: &[u8]) -> Box<Loader> {
+pub(crate) fn loader(songs: &SongIndex, export: &[u8]) -> Box<Loader> {
     Box::new(Loader {
         progress: progress(),
         songs: songs.clone(),
