@@ -31,14 +31,14 @@ struct ScreenSing::Host final: sing::StageHost {
 	ScreenSing& screen;
 	Game& game;
 	// Unwind the background transform even if a texture or camera fails.
-	std::optional<Transform> far;
+	std::optional<Transform> backdropTransform;
 	sing::Stage const& state() const noexcept override { return *screen.m_stage; }
 	void prepare_video(double time) override {
 		if (screen.m_video) screen.m_video->prepare(time);
 	}
 	double video_delay() const override { return config["audio/video_delay"].f(); }
 	sing::Layers begin_background() override {
-		far.emplace(game.getWindow(), farTransform());
+		backdropTransform.emplace(game.getWindow(), farTransform());
 		auto& image = screen.m_background;
 		if (!image || image->empty()) {
 			auto path = screen.m_backgrounds.getRandom();
@@ -63,7 +63,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		theme.bg_bottom.draw(game.getWindow());
 		theme.bg_top.dimensions.fixed_width(1.0f).top_at(-offset);
 		theme.bg_top.draw(game.getWindow());
-		far.reset();
+		backdropTransform.reset();
 	}
 	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->chart.vocals, false); }
 	std::uint32_t karaoke_mode() const override { return config["game/karaoke_mode"].ui(); }
