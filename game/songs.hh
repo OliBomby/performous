@@ -23,7 +23,7 @@ class Songs {
 	Songs(Database& database, std::string const& songlist = std::string());
 	/// updates filtered songlist
 	void update();
-	void preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output);
+	void preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output, browser::BrowserArt& art);
 	/// reloads songlist
 	void reload();
 	/// array access

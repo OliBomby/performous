@@ -497,7 +497,6 @@ pub mod ffi {
         fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
         fn pause_camera(self: &Media, paused: bool);
-        fn load_picture(self: &mut Media, painter: &Painter, file: &[u8]) -> Result<()>;
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;

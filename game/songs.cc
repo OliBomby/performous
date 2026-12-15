@@ -88,9 +88,9 @@ void Songs::update() {
 	m_browser->update(access);
 }
 
-void Songs::preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output) {
+void Songs::preview(browser::Screen& picker, browser::Controls& host, playback::Output const& output, browser::BrowserArt& art) {
 	SongAccess access(*this);
-	m_browser->update_player(picker, access, host, output);
+	m_browser->update_player(picker, access, host, output, art);
 }
 
 void Songs::filter_internal() {

@@ -87,9 +87,10 @@ impl Browser {
         access: Pin<&mut SongAccess>,
         mut host: Pin<&mut Controls>,
         output: &Output,
+        art: &mut super::BrowserArt,
     ) -> Result<(), Box<dyn std::error::Error>> {
         host.as_mut().logo(!picker.jukebox())?;
-        if host.has_preview() {
+        if !host.pinned_song().is_null() {
             picker.collect_beats(host.as_mut().preview_chart()?);
         }
         let change = self.preview(picker, access, output)?;
@@ -100,8 +101,12 @@ impl Browser {
             host.as_mut().load_notes(&change.song)?;
         }
         let silent = change.song.is_null();
-        host.as_mut().replace_media(change.song)?;
-        let suppress = host.suppress_center()?;
+        art.media.clear();
+        host.as_mut().pin_song(change.song)?;
+        let suppress = host.settings().read(
+            "audio/suppress_center_channel",
+            crate::settings::ffi::Item::flag,
+        )?;
         if silent {
             output.play_files(&Music::default(), true, suppress, 1., 0.)?;
             return Ok(());
@@ -111,15 +116,6 @@ impl Browser {
         // the pinned chart has been updated and playback has started.
         let chart = host.as_mut().preview_chart()?;
         picker.play_preview(chart, output, suppress)?;
-        let video = !chart.video.bytes.is_empty();
-        let image = chart.preview_background();
-        if !image.is_empty() {
-            let path = image.to_vec();
-            host.as_mut().background(&path)?;
-        }
-        if video && host.videos_enabled()? {
-            host.start_video()?;
-        }
-        Ok(())
+        art.show_preview(host.painter()?, host.pinned_song())
     }
 }

@@ -35,6 +35,8 @@ namespace browser {
 	};
 }
 
+namespace settings { struct Registry; }
+namespace notegraph { struct Painter; }
 namespace playlist { struct Queue; }
 namespace browser {
 	// A browser interaction never retains an input, title or path. The
@@ -47,13 +49,11 @@ namespace browser {
 		virtual void activate(rust::Str) = 0;
 		virtual void save_order() = 0;
 		virtual void logo(bool) = 0;
-		virtual bool has_preview() const noexcept = 0;
+		virtual std::shared_ptr<Song> const& pinned_song() const noexcept = 0;
 		virtual library::Chart& preview_chart() = 0;
 		virtual void load_notes(std::shared_ptr<Song> const&) = 0;
-		virtual void replace_media(std::shared_ptr<Song>) = 0;
-		virtual bool suppress_center() const = 0;
-		virtual bool videos_enabled() const = 0;
-		virtual void background(rust::Slice<std::uint8_t const>) = 0;
-		virtual void start_video() = 0;
+		virtual void pin_song(std::shared_ptr<Song>) = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
+		virtual notegraph::Painter const& painter() const = 0;
 	};
 }

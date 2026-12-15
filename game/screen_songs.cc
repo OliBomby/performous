@@ -61,7 +61,7 @@ struct ScreenSongs::Controls final: browser::Controls {
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void save_order() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
-	bool has_preview() const noexcept override { return bool(screen.m_previewSong); }
+	SongPtr const& pinned_song() const noexcept override { return screen.m_previewSong; }
 	library::Chart& preview_chart() override {
 		if (!screen.m_previewSong) throw std::logic_error("No active song preview");
 		return *screen.m_previewSong;
@@ -70,17 +70,10 @@ struct ScreenSongs::Controls final: browser::Controls {
 		if (!song) throw std::logic_error("No song to load");
 		loadSong(*song, library::LoadPass::Notes);
 	}
-	void replace_media(SongPtr song) override {
-		screen.m_art->preview_media().clear();
-		screen.m_previewSong = std::move(song);
-	}
-	bool suppress_center() const override { return config["audio/suppress_center_channel"].b(); }
-	bool videos_enabled() const override { return config["graphic/video"].b(); }
-	void background(rust::Slice<std::uint8_t const> path) override {
-		try { screen.m_art->preview_media().load_picture(TextRenderer{}, path); }
-		catch (std::exception const&) {}
-	}
-	void start_video() override { screen.m_art->preview_media().open_movie(TextRenderer{}, preview_chart()); }
+	void pin_song(SongPtr song) override { screen.m_previewSong = std::move(song); }
+	settings::Registry const& settings() const noexcept override { return *config.live; }
+	TextRenderer renderer;
+	notegraph::Painter const& painter() const override { return renderer; }
 };
 
 void ScreenSongs::manageEvent(input::Action const& event) {
@@ -95,7 +88,7 @@ void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
 
 void ScreenSongs::update() {
 	Controls host(*this);
-	try { m_songs.preview(*m_picker, host, m_audio.output()); }
+	try { m_songs.preview(*m_picker, host, m_audio.output(), *m_art); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 

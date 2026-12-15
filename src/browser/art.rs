@@ -47,8 +47,18 @@ impl BrowserArt {
         Ok(())
     }
 
-    pub fn preview_media(&mut self) -> &mut graph::Media {
-        &mut self.media
+    pub(super) fn show_preview(&mut self, painter: &Painter, chart: &Chart) -> Result<()> {
+        // A missing background is optional. Movie open errors are reported
+        // through the normal frame error handler.
+        let _ = self.media.load_picture(painter, chart.preview_background());
+        if !chart.video.bytes.is_empty()
+            && painter
+                .settings()
+                .read("graphic/video", crate::settings::ffi::Item::flag)?
+        {
+            self.media.open_movie(painter, chart)?;
+        }
+        Ok(())
     }
 
     pub fn clear(&mut self) {

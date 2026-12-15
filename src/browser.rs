@@ -110,8 +110,8 @@ pub mod ffi {
         type Window = crate::graph::ffi::Window;
         #[namespace = ""]
         type Texture = crate::graph::ffi::Texture;
-        #[namespace = "notegraph"]
-        type Media = crate::graph::Media;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/playlist.rs.h");
         #[namespace = "playlist"]
         type Queue = crate::playlist::Queue;
@@ -257,14 +257,12 @@ pub mod ffi {
         fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
         fn save_order(self: Pin<&mut Controls>) -> Result<()>;
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;
-        fn has_preview(self: &Controls) -> bool;
+        fn pinned_song(self: &Controls) -> &SharedPtr<Chart>;
         fn preview_chart(self: Pin<&mut Controls>) -> Result<&mut Chart>;
         fn load_notes(self: Pin<&mut Controls>, song: &SharedPtr<Chart>) -> Result<()>;
-        fn replace_media(self: Pin<&mut Controls>, song: SharedPtr<Chart>) -> Result<()>;
-        fn suppress_center(self: &Controls) -> Result<bool>;
-        fn videos_enabled(self: &Controls) -> Result<bool>;
-        fn background(self: Pin<&mut Controls>, path: &[u8]) -> Result<()>;
-        fn start_video(self: Pin<&mut Controls>) -> Result<()>;
+        fn pin_song(self: Pin<&mut Controls>, song: SharedPtr<Chart>) -> Result<()>;
+        fn settings(self: &Controls) -> &Registry;
+        fn painter(self: &Controls) -> Result<&Painter>;
     }
 
     extern "Rust" {
@@ -272,7 +270,6 @@ pub mod ffi {
         fn browser_art() -> Box<BrowserArt>;
         fn reload(self: &mut BrowserArt, painter: &Painter) -> Result<()>;
         fn clear(self: &mut BrowserArt);
-        fn preview_media(self: &mut BrowserArt) -> &mut Media;
         type Screen;
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
@@ -317,6 +314,7 @@ pub mod ffi {
             access: Pin<&mut SongAccess>,
             host: Pin<&mut Controls>,
             output: &Output,
+            art: &mut BrowserArt,
         ) -> Result<()>;
         fn control(
             self: &mut Browser,

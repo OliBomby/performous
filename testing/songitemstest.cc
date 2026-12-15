@@ -418,17 +418,15 @@ namespace {
 		void activate(rust::Str name) override { screen = std::string(name); }
 		void save_order() override { ++saves; }
 		void logo(bool show) override { showLogo = show; }
-		bool has_preview() const noexcept override { return bool(preview); }
+		SongPtr const& pinned_song() const noexcept override { return preview; }
 		library::Chart& preview_chart() override { return *preview; }
 		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
-		void replace_media(SongPtr song) override {
+		void pin_song(SongPtr song) override {
 			++replacements;
 			preview = std::move(song);
 		}
-		bool suppress_center() const override { return false; }
-		bool videos_enabled() const override { return true; }
-		void background(rust::Slice<std::uint8_t const>) override { FAIL() << "Unexpected background"; }
-		void start_video() override { FAIL() << "Unexpected video"; }
+		settings::Registry const& settings() const noexcept override { return *config.live; }
+		notegraph::Painter const& painter() const override { throw std::logic_error("Unexpected preview artwork"); }
 	};
 }
 
@@ -492,7 +490,9 @@ TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
 	host.preview = example();
 	host.preview->music.set_track("MAIN", assets::bytes("old.ogg"));
 	picker->select_preview(browser::Preview::Restart, host.preview->music);
-	auto update = [&] { view->update_player(*picker, source, host, *output); };
+	config["audio/suppress_center_channel"] = settings::blank_item("bool");
+	auto art = browser::browser_art();
+	auto update = [&] { view->update_player(*picker, source, host, *output, *art); };
 	previewTime += 299ms;
 	update();
 	EXPECT_TRUE(host.showLogo);
