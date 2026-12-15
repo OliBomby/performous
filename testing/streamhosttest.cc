@@ -124,6 +124,49 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 	EXPECT_THROW(devices::discover_names(host), rust::Error);
 }
 
+TEST(DeviceSetup, configuresBackendLabelsAndRereadsRoutesBeforeRestart) {
+	struct Probe final: devices::Discovery {
+		std::int32_t api_count() const noexcept override { return 1; }
+		devices::Lookup lookup(std::int32_t) const noexcept override { return {0, false}; }
+		devices::Api describe(std::int32_t, bool) const override { return {8, "ALSA", 1}; }
+		devices::Device device(std::int32_t, std::int32_t) const override { return {}; }
+	} probe;
+	struct Labels final: settings::Labels {
+		mutable std::vector<std::int32_t> seen;
+		settings::BackendName backend(std::int32_t id) const override {
+			seen.push_back(id);
+			return {0, true, "ALSA"};
+		}
+		rust::Vec<std::uint8_t> translate(rust::Slice<std::uint8_t const>) const override { return {}; }
+		rust::String item_count(std::size_t) const override { return {}; }
+	} labels;
+	DeviceSetup host;
+	auto registry = settings::registry();
+	auto& backend = *registry->setting("audio/backend");
+	backend = settings::blank_item("uint");
+	backend.name = "audio/backend";
+	backend.value.labels.emplace_back("Auto");
+	backend.value.current.count = 8;
+	auto& rules = *registry->setting("audio/devices");
+	rules = settings::blank_item("string_list");
+	std::string line = "dev=USB out=2";
+	rules.value.append({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
+	auto session = devices::open_audio(host, probe, backend, labels, *registry);
+	EXPECT_THAT(labels.seen, ElementsAre(8, 8));
+	EXPECT_EQ(std::string(backend.previous), "ALSA");
+	EXPECT_EQ(backend.value.current.count, 1u);
+	ASSERT_TRUE(session->is_open());
+	backend.value.current.count = 0;
+	rules.kind = "string";
+	EXPECT_THROW(session->restart_audio(host, labels, *registry), rust::Error);
+	EXPECT_TRUE(session->is_open());
+	rules.kind = "string_list";
+	rules.value.text.clear();
+	session->restart_audio(host, labels, *registry);
+	EXPECT_FALSE(session->is_open());
+	EXPECT_THAT(labels.seen, ElementsAre(8, 8, 1337, 1337));
+}
+
 TEST(DeviceSetup, restartReleasesOldDevicesBeforeEnumerationAndResetsPlayback) {
 	DeviceSetup host;
 	settings::Control config{};

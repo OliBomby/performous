@@ -8,8 +8,8 @@ use backends::{detect, discover_names, discover_report};
 mod startup;
 use crate::input::ffi::NavButton;
 use ffi::{Action, Channel, Device, Grid, Route};
-use startup::start_streams;
 pub use startup::{Callback, Session};
+use startup::{open_audio, start_streams};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "devices")]
@@ -165,6 +165,19 @@ pub mod ffi {
         fn discover_report(host: &Discovery) -> Result<String>;
         #[derive(ExternType)]
         type Session;
+        fn open_audio(
+            host: Pin<&mut StreamHost>,
+            discovery: &Discovery,
+            backend: &mut Item,
+            labels: &Labels,
+            settings: &Registry,
+        ) -> Result<Box<Session>>;
+        fn restart_audio(
+            self: &mut Session,
+            host: Pin<&mut StreamHost>,
+            labels: &Labels,
+            settings: &Registry,
+        ) -> Result<()>;
         fn start_streams(
             host: Pin<&mut StreamHost>,
             selected: &str,

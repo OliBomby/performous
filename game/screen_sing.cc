@@ -135,7 +135,7 @@ void ScreenSing::enter() {
 }
 
 void ScreenSing::setupVocals(bool choose) {
-	m_stage->open_vocals({TextRenderer{}, m_audio, getGame().getCurrentPlayList(), AUDIO_MAX_ANALYZERS},
+	m_stage->open_vocals({TextRenderer{}, m_audio, getGame().getCurrentPlayList()},
 		m_song->vocals, *m_database.cur, *m_database.scores, choose);
 }
 

@@ -72,10 +72,3 @@ void readConfig() {
 	theme.ui();
 	theme.install_themes();
 }
-
-void populateBackends(rust::Vec<rust::String> const& names) {
-	auto& backend = config["audio/backend"];
-	backend.ui();
-	backend.add_backends({names.data(), names.size()});
-	backend.select_initial(displayValue(backend));
-}

@@ -62,10 +62,9 @@ impl Stage {
             painter,
             audio,
             queue,
-            limit,
         } = setup;
         if choose {
-            let count = audio.inputs().count().min(limit);
+            let count = audio.inputs().count().min(crate::playback::MAX_ANALYZERS);
             let labels = VoiceLabels {
                 start: painter.caption("Start", "Start performing")?,
                 quit: painter.caption("Quit", "Exit to song browser")?,

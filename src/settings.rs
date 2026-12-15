@@ -243,8 +243,6 @@ pub mod ffi {
         fn at_default(self: &Item, factory: bool) -> Result<bool>;
         fn adjustable(self: &Item) -> bool;
         fn install_themes(self: &mut Item) -> Result<()>;
-        fn add_backends(self: &mut Item, names: &[String]);
-        fn select_initial(self: &mut Item, label: &str) -> Result<()>;
         fn enum_name(self: &Item) -> &str;
         fn label(self: &Item, labels: &Labels) -> Result<Vec<u8>>;
         fn contains(self: &Control, bytes: &[u8]) -> bool;

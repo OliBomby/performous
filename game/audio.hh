@@ -11,7 +11,5 @@
 #include <optional>
 #include <string>
 
-const unsigned AUDIO_MAX_ANALYZERS = 11;
-
 rust::Box<devices::Session> openAudio();
 void restartAudio(devices::Session& audio);

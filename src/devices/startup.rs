@@ -1,9 +1,9 @@
 use super::{
     Streams, backend,
-    ffi::{Device, NativeStream, Routing, StreamHost},
+    ffi::{Device, Discovery, Labels, NativeStream, Routing, StreamHost},
     parse,
 };
-use crate::playback::{Capture, Inputs, Output, capture};
+use crate::playback::{Capture, Inputs, MAX_ANALYZERS, Output, capture};
 use crate::{
     logging::{
         ffi::{Level, System},
@@ -76,6 +76,26 @@ impl Session {
         file: &str,
     ) -> std::io::Result<()> {
         self.load_effect(name, &settings.theme_path(file)?)
+    }
+
+    pub fn restart_audio(
+        &mut self,
+        host: Pin<&mut StreamHost>,
+        labels: &Labels,
+        settings: &Registry,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // Resolve the new configuration before stopping the current streams.
+        let backend = settings.setting("audio/backend");
+        let selected = backend.label(labels)?;
+        let rules = settings.setting("audio/devices");
+        rules.check_list()?;
+        self.restart_streams(
+            host,
+            std::str::from_utf8(&selected)?,
+            &rules.value.text,
+            MAX_ANALYZERS,
+        )?;
+        Ok(())
     }
 
     pub fn restart_streams(
@@ -234,6 +254,31 @@ fn start_one(
         .pin_mut()
         .start_stream(callback)
         .map_err(|e| e.to_string())
+}
+
+pub(super) fn open_audio(
+    host: Pin<&mut StreamHost>,
+    discovery: &Discovery,
+    backend: &mut Item,
+    labels: &Labels,
+    settings: &Registry,
+) -> Result<Box<Session>, Box<dyn std::error::Error>> {
+    let names = super::discover_names(discovery)?;
+    backend.count()?;
+    backend.add_backends(&names);
+    // The configuration holds the numeric API ID until the menu selects
+    // its initial entry. Resolve again using the resulting menu index.
+    let initial = backend.label(labels)?;
+    backend.select_initial(std::str::from_utf8(&initial)?)?;
+    let selected = backend.label(labels)?;
+    let rules = settings.setting("audio/devices");
+    rules.check_list()?;
+    Ok(start_streams(
+        host,
+        std::str::from_utf8(&selected)?,
+        &rules.value.text,
+        MAX_ANALYZERS,
+    )?)
 }
 
 pub(super) fn start_streams(

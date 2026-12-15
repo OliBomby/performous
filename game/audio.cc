@@ -60,11 +60,6 @@ namespace {
 	};
 
 	struct StreamFactory final: ::devices::StreamHost {
-		std::string selected = displayValue(config["audio/backend"]);
-		rust::Slice<settings::Field const> rules() const {
-			auto const& fields = stringList(config["audio/devices"]).text;
-			return {fields.data(), fields.size()};
-		}
 		rust::String description() const override {
 			return devices::discover_report(portaudio::apis());
 		}
@@ -78,12 +73,11 @@ namespace {
 }
 
 rust::Box<devices::Session> openAudio() {
-	populateBackends(devices::discover_names(portaudio::apis()));
 	StreamFactory factory;
-	return devices::start_streams(factory, factory.selected, factory.rules(), AUDIO_MAX_ANALYZERS);
+	return devices::open_audio(factory, portaudio::apis(), config["audio/backend"], configLabels(), *config.live);
 }
 
 void restartAudio(devices::Session& audio) {
 	StreamFactory factory;
-	audio.restart_streams(factory, factory.selected, factory.rules(), AUDIO_MAX_ANALYZERS);
+	audio.restart_audio(factory, configLabels(), *config.live);
 }

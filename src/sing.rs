@@ -407,7 +407,6 @@ pub mod ffi {
         painter: &'a Painter,
         audio: &'a Session,
         queue: &'a Queue,
-        limit: usize,
     }
 
     struct BandFrame<'a> {

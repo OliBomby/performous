@@ -12,7 +12,9 @@ use crate::vocals::{
     ffi::{Feedback, StarColor, Updates},
 };
 
-const PALETTE: [(&str, [f32; 3]); 11] = [
+pub(crate) const MAX_ANALYZERS: usize = 11;
+
+const PALETTE: [(&str, [f32; 3]); MAX_ANALYZERS] = [
     ("blue", [0., 43.75 / 255., 1.]),
     ("red", [1., 0., 0.]),
     ("green", [0., 1., 0.]),
