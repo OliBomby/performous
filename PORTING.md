@@ -2,7 +2,8 @@
 
 The target is a standalone Rust Performous desktop game on Linux, Windows and
 macOS. The web frontend and game assets stay in place. The temporary boundary
-is a Rust static library linked into the game and its test host. The original
+uses a Rust entry object for the desktop and a Rust static library shared
+by the game and the native test host. The original
 reference is commit `d7ed6e21`. Do not remove the remaining desktop code until
 the corresponding paths can be exercised in Rust.
 
@@ -2909,3 +2910,35 @@ in that run. Native Windows hardware still needs a playback check.
   25 fps at 1920×1080 and 1274×720 delivered all 75 preview and 150
   gameplay frames per stream and resumed after seeks on Linux. No
   FFmpeg error or underrun appeared in the timing runs.
+
+### Rust startup, preferences and live controls
+
+* `013fb4fb` controls device assignment, restart and route verification.
+  All 59 audio panel frames and states matched. `eac6bbe0` handles folder
+  navigation without requiring UTF-8 for native preferences. `7bd09462`
+  draws both portraits and routes name entry and score submission.
+  The 485-frame screen comparison, settings files and player database
+  matched. Linux passed 237 desktop tests and 236 with native sanitizers.
+* `72edcaea` starts the game in game/main.rs and keeps NativeApplication
+  alive through the Rust launcher. CMake builds the library and emits a
+  separate entry object to keep the test runner's main independent.
+  The 32 CLI comparisons matched exit codes and both output streams,
+  including Unicode and non-UTF-8 arguments. Both macOS Rust archive
+  and entry object slices matched their respective universal builds.
+  Linux passed 238 desktop tests, 237 with native sanitizers and 493
+  Rust desktop tests on stable, release and 1.88.
+* `1e715e12` drops the SDL2main entry shim. The host calls SDL_SetMainReady
+  before initialization. The x64 MinGW package passed 237 desktop tests
+  under Wine, started from a Unicode path, and reached gameplay with both
+  logs held open. All 725 files matched the staged release. Native macOS
+  and Windows runs, including the MSVC entry setting, remain unverified.
+* `da5c444d` routes configuration input through Rust, including shortcut
+  modifiers and shader failure recovery. `193c10b4` resolves themes,
+  languages and audio backends. Preserve the difference between the
+  saved PortAudio host ID and the index of its name in the menu.
+* `f684ae6b` replaces ConfigItem throughout the desktop with settings::Item.
+  Rust validates typed reads, writes and edits. The native map still
+  provides stable addresses for menu bindings. The original C++ tests
+  moved to tests/settings.rs. All 19 settings tests and 50 related native
+  tests passed. The preferences replay matched all 59 reference frames
+  and four XML saves byte for byte.

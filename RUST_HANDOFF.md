@@ -20,8 +20,8 @@ game port and avoid cybersecurity work per the user's explicit direction.
 
 ## Where to resume
 
-The desktop still requires CMake and a C++ host. Cargo builds a Rust
-library, with CXX as temporary scaffolding. Substantial work remains.
+Rust owns desktop startup and shutdown. CMake still links a C++ host
+with the Rust core and entry object through CXX. Substantial work remains.
 Start by checking the branch and working tree, then continue implementing.
 The most recent completed changes are as follows.
 
@@ -364,21 +364,30 @@ The most recent completed changes are as follows.
 * `e1b23f88` runs browser commands and preview replacement in Rust.
   Hold the previous preview until the new notes have loaded. `48d4589c`
   draws the main menu in Rust using the previous frame's title widths.
+* `013fb4fb`, `eac6bbe0` and `7bd09462` move audio device setup, the
+  folder picker, player portraits and score submission into Rust.
+* `72edcaea` and `1e715e12` start the desktop game in game/main.rs.
+  src/cli/desktop.rs owns the native application through shutdown. The host
+  initializes SDL. Keep SDL2main out of the Windows link.
+* `da5c444d`, `193c10b4` and `f684ae6b` move menu changes, theme, locale
+  and audio backend choices, and checked settings access into Rust. Native
+  screens now use settings::Item directly. The ConfigItem class is gone.
 
-Continue moving screen logic, media and host ownership to Rust. Important
+Keep tests focused on changed code and space out Windows packages, as
+requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
-server thread and UI callbacks also remain. Preserve the web frontend. Finish the Rust
-desktop entry point, replace temporary bridges and build dependencies, and
+server thread and UI callbacks also remain. Preserve the web frontend. Replace
+temporary bridges and build dependencies and
 verify packaging and native runs on all three platforms. Do not remove
 the reference inputs or substitute approximations to reach a line count.
 
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `ca6e22b0`. All 725 files matched the staging copy. Linux release
-passed 233 CTest cases. Windows under Wine passed 232 GoogleTests. Desktop
+from `1e715e12`. All 725 files matched the staging copy. Linux release
+passed 238 CTest cases. Windows under Wine passed 237 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
