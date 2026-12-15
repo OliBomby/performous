@@ -4,8 +4,8 @@ mod layers;
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
 pub(crate) use skins::{
-    audio_devices_theme, counters, instrument_menu_theme, load_label, popup_text, result_text,
-    sing_theme, songs_theme,
+    audio_devices_theme, counters, instrument_menu_theme, load_label, playlist_screen_theme,
+    popup_text, result_text, sing_theme, songs_theme,
 };
 mod skins;
 use skins::*;
@@ -455,16 +455,6 @@ pub mod ffi {
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
         type MenuLabels;
-        fn draw_option(
-            self: &mut MenuLabels,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            bytes: &[u8],
-            area: &Layout,
-
-            height: f32,
-        ) -> Result<f32>;
-
         type Text;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
@@ -477,14 +467,7 @@ pub mod ffi {
             window: Pin<&mut Window>,
             text: &CxxString,
         ) -> Result<()>;
-        fn draw_bytes(
-            self: &mut Label,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            bytes: &[u8],
-        ) -> Result<()>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
-        fn playlist_screen_theme(painter: &Painter) -> Result<PlaylistScreenTheme>;
         fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         type Graph;

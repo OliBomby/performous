@@ -188,7 +188,7 @@ pub(crate) fn instrument_menu_theme(
     Ok(theme)
 }
 
-pub(super) fn playlist_screen_theme(
+pub(crate) fn playlist_screen_theme(
     painter: &Painter,
 ) -> Result<PlaylistScreenTheme, cxx::Exception> {
     Ok(PlaylistScreenTheme {

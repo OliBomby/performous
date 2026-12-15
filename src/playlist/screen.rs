@@ -129,22 +129,21 @@ impl List {
             return Ok(());
         }
         host.as_mut().webcam()?;
-        let layout = self.layout();
-        for row in &layout.rows[..layout.count] {
-            let title = &self.titles()[row.index];
-            host.as_mut().title(title.as_bytes(), layout.x, row)?;
-        }
-        if !self.choices().is_empty() {
-            host.as_mut().popup(&self.captions, self.selected())?;
-        }
+        host.as_mut().menu(&super::ffi::MenuFrame {
+            layout: self.layout(),
+            titles: self.titles(),
+            captions: if self.choices().is_empty() {
+                &[]
+            } else {
+                &self.captions
+            },
+            selected: self.selected() as usize,
+        })?;
         if host.as_mut().edited() {
             self.refresh(host.as_mut())?;
         }
         let positions = covers(host.as_mut().snapshot()?);
-        for i in (0..positions.count).rev() {
-            let matrix = crate::display::cover_transform(positions.x[i], 0.045, 0., -0.);
-            host.as_mut().cover(i, &matrix)?;
-        }
+        host.covers(&positions)?;
         Ok(())
     }
 }
@@ -156,4 +155,12 @@ fn the_two_continue_options_have_distinct_help_text() {
         labels(Choice::Start),
         ("Continue", "Start the song already!")
     );
+}
+
+#[test]
+fn cover_stack_only_draws_the_front_nine_in_back_to_front_order() {
+    let positions = super::covers(12);
+    let indices: Vec<_> = positions.layers().map(|(index, _)| index).collect();
+    assert_eq!(indices, [8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    assert!(super::covers(0).layers().next().is_none());
 }

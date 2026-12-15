@@ -6,8 +6,6 @@
 #include <memory>
 #include <random>
 
-namespace menus { struct Caption; struct Row; }
-namespace display { struct Matrix; }
 namespace playlist {
 	// Keep the platform's shuffle algorithm and random engine. Rust lends
 	// the queue exclusively while the permutation is applied.
@@ -16,6 +14,8 @@ namespace playlist {
 	}
 
 	struct TrackInfo;
+	struct MenuFrame;
+	struct Covers;
 	// Each adapter holds its own view of the queue. An edit during
 	// drawing never invalidates the track labels or cover being drawn.
 	struct ScreenHost {
@@ -42,9 +42,8 @@ namespace playlist {
 		virtual void activate(rust::Str) = 0;
 		virtual void background() = 0;
 		virtual void webcam() = 0;
-		virtual void title(rust::Slice<std::uint8_t const>, float x, menus::Row const&) = 0;
-		virtual void popup(rust::Slice<menus::Caption const>, std::uint32_t selected) = 0;
+		virtual void menu(MenuFrame const&) = 0;
 		virtual bool edited() noexcept = 0;
-		virtual void cover(std::size_t index, display::Matrix const&) = 0;
+		virtual void covers(Covers const&) = 0;
 	};
 }

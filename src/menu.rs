@@ -6,7 +6,7 @@ use folders::{FolderPicker, folder_picker};
 mod intro;
 mod paint;
 mod popup;
-pub use popup::{Popup, popup};
+pub use popup::Popup;
 mod preferences;
 use preferences::paths_key;
 
@@ -187,25 +187,6 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        #[derive(ExternType)]
-        type Popup;
-        fn popup() -> Box<Popup>;
-        fn reload(self: &mut Popup, painter: &Painter) -> Result<()>;
-        fn clear(self: &mut Popup);
-        fn titles(
-            self: &mut Popup,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            titles: &[String],
-            selected: usize,
-        ) -> Result<()>;
-        fn captions(
-            self: &mut Popup,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            captions: &[Caption],
-            selected: usize,
-        ) -> Result<()>;
         type Intro;
         type FolderPicker;
         fn folder_picker() -> Box<FolderPicker>;

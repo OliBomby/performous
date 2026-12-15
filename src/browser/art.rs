@@ -81,10 +81,6 @@ impl Default for CoverCache {
     }
 }
 
-pub fn cover_cache() -> Box<CoverCache> {
-    Box::default()
-}
-
 fn carousel_area(mut area: Layout) -> Layout {
     area.middle(0.)
         .screen_center(0.)

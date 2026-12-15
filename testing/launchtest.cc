@@ -516,13 +516,15 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
 		void background() override { log.emplace_back("background"); }
 		void webcam() override { log.emplace_back("camera"); }
-		void title(rust::Slice<std::uint8_t const> text, float, menus::Row const&) override {
-			auto name = std::string(text.begin(), text.end());
-			log.emplace_back(name.substr(0, name.find("  ")));
+		void menu(playlist::MenuFrame const& frame) override {
+			for (std::size_t i = 0; i < frame.layout.count; ++i) {
+				auto name = std::string(frame.titles[frame.layout.rows[i].index]);
+				log.emplace_back(name.substr(0, name.find("  ")));
+			}
+			if (!frame.captions.empty()) log.emplace_back("popup");
 		}
-		void popup(rust::Slice<menus::Caption const>, std::uint32_t) override { log.emplace_back("popup"); }
 		bool edited() noexcept override { return std::exchange(changed, false); }
-		void cover(std::size_t index, display::Matrix const&) override { log.emplace_back(std::to_string(index)); }
+		void covers(playlist::Covers const& positions) override { log.emplace_back("covers " + std::to_string(positions.count)); }
 	} host;
 	auto viewer = playlist::list();
 	viewer->start(host);
@@ -533,7 +535,7 @@ TEST(Launch, PlaylistDrawsOldTitlesBeforeRefreshingCoversAndStopsForAnEmptyLibra
 	host.changed = true;
 	viewer->draw(host);
 	EXPECT_THAT(host.log, ElementsAre("background", "camera", "#1: artist - first +00:00:00",
-		"#2: artist - second +00:00:08", "View more options", "snapshot", "snapshot", "2", "1", "0"));
+		"#2: artist - second +00:00:08", "View more options", "snapshot", "snapshot", "covers 3"));
 
 	host.log.clear();
 	viewer->leave(host);

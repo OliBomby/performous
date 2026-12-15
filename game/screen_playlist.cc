@@ -40,7 +40,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	bool autoplay() const override { return config["game/autoplay"].b(); }
 	bool empty() const override { return queue.empty(); }
 	void graphics() override { screen.reloadGL(); }
-	void release_theme() noexcept override { screen.m_popup->clear(); screen.theme.reset(); }
+	void release_theme() noexcept override { screen.m_art->clear(); }
 	void release_sources() noexcept override { screen.m_background.reset(); screen.m_cam.reset(); }
 	std::size_t snapshot() override {
 		songs = queue.snapshot();
@@ -76,22 +76,12 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void webcam() override {
 		if (screen.m_cam && config["graphic/webcam"].b()) screen.m_cam->render();
 	}
-	void title(rust::Slice<std::uint8_t const> text, float x, menus::Row const& row) override {
-		auto& window = game.getWindow();
-		auto& theme = *screen.theme;
-		if (row.selected) {
-			theme.option_selected.dimensions.left_at(x).center(row.y);
-			theme.option_selected.draw_bytes(TextRenderer{}, window, text);
-		} else {
-			theme.options->draw_option(TextRenderer{}, window, text, textures::layout(0).left_at(x).center(row.y), virtH());
-		}
-	}
-	void popup(rust::Slice<menus::Caption const> captions, std::uint32_t selected) override {
-		screen.m_popup->captions(TextRenderer{}, game.getWindow(), captions, selected);
+	void menu(playlist::MenuFrame const& frame) override {
+		screen.m_art->menu(TextRenderer{}, game.getWindow(), frame);
 	}
 	bool edited() noexcept override { return queue.take_edit(); }
-	void cover(std::size_t index, display::Matrix const& matrix) override {
-		screen.m_covers->queued(TextRenderer{}, game.getWindow(), *songs->items.at(index).song, matrix);
+	void covers(playlist::Covers const& positions) override {
+		screen.m_art->covers(TextRenderer{}, game.getWindow(), *songs, positions);
 	}
 };
 
@@ -105,9 +95,7 @@ void ScreenPlaylist::enter() {
 }
 
 void ScreenPlaylist::reloadGL() {
-	theme = std::make_unique<notegraph::PlaylistScreenTheme>(notegraph::playlist_screen_theme(TextRenderer{}));
-	m_popup->reload(TextRenderer{});
-	m_covers->reload(TextRenderer{});
+	m_art->reload(TextRenderer{});
 }
 
 void ScreenPlaylist::exit() {

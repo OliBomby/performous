@@ -1,7 +1,7 @@
 //! Song list navigation, filtering and ordering. The browser owns a snapshot of
 //! the live songs. The host supplies ICU matching, file times and database scores.
 mod art;
-pub use art::{BrowserArt, CoverCache, browser_art, cover_cache};
+pub use art::{BrowserArt, CoverCache, browser_art};
 mod controls;
 mod cycle;
 mod input;
@@ -277,16 +277,6 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        type CoverCache;
-        fn cover_cache() -> Box<CoverCache>;
-        fn reload(self: &mut CoverCache, painter: &Painter) -> Result<()>;
-        fn queued(
-            self: &mut CoverCache,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            song: &Chart,
-            matrix: &Matrix,
-        ) -> Result<()>;
         type BrowserArt;
         fn browser_art() -> Box<BrowserArt>;
         fn reload(self: &mut BrowserArt, painter: &Painter) -> Result<()>;

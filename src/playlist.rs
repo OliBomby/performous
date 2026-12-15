@@ -1,6 +1,8 @@
 //! Queue operations from the song browser, playlist menu and web server.
 //! Frames keep a shared snapshot until all titles and covers have been drawn.
 
+mod art;
+pub use art::{Art, art};
 mod queue;
 pub use queue::{Queue, new_queue};
 mod screen;
@@ -21,11 +23,11 @@ pub mod ffi {
         type Layout = crate::menu::ffi::Layout;
         #[namespace = "menus"]
         type Caption = crate::menu::ffi::Caption;
-        #[namespace = "menus"]
-        type Row = crate::menu::ffi::Row;
-        include!("performous-core/src/display.rs.h");
-        #[namespace = "display"]
-        type Matrix = crate::display::ffi::Matrix;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
@@ -94,6 +96,13 @@ pub mod ffi {
         count: usize,
     }
 
+    struct MenuFrame<'a> {
+        layout: Layout,
+        titles: &'a [String],
+        captions: &'a [Caption],
+        selected: usize,
+    }
+
     struct TrackInfo<'a> {
         artist: &'a str,
         title: &'a str,
@@ -128,13 +137,29 @@ pub mod ffi {
         fn activate(self: Pin<&mut ScreenHost>, screen: &str) -> Result<()>;
         fn background(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn webcam(self: Pin<&mut ScreenHost>) -> Result<()>;
-        fn title(self: Pin<&mut ScreenHost>, title: &[u8], x: f32, row: &Row) -> Result<()>;
-        fn popup(self: Pin<&mut ScreenHost>, captions: &[Caption], selected: u32) -> Result<()>;
+        fn menu(self: Pin<&mut ScreenHost>, frame: &MenuFrame) -> Result<()>;
         fn edited(self: Pin<&mut ScreenHost>) -> bool;
-        fn cover(self: Pin<&mut ScreenHost>, index: usize, transform: &Matrix) -> Result<()>;
+        fn covers(self: Pin<&mut ScreenHost>, positions: &Covers) -> Result<()>;
     }
 
     extern "Rust" {
+        type Art;
+        fn art() -> Box<Art>;
+        fn reload(self: &mut Art, painter: &Painter) -> Result<()>;
+        fn clear(self: &mut Art);
+        fn menu(
+            self: &mut Art,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            frame: &MenuFrame,
+        ) -> Result<()>;
+        fn covers(
+            self: &mut Art,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            songs: &Snapshot,
+            positions: &Covers,
+        ) -> Result<()>;
         type List;
         fn list() -> Box<List>;
         fn start(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
@@ -242,4 +267,10 @@ pub fn covers(length: usize) -> Covers {
         *x = -0.4 + 0.9 * (i as f32 / 9.0);
     }
     result
+}
+
+impl Covers {
+    fn layers(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
+        self.x[..self.count].iter().copied().enumerate().rev()
+    }
 }

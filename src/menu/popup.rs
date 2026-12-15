@@ -17,10 +17,6 @@ pub struct Popup {
     theme: Option<InstrumentMenuTheme>,
 }
 
-pub fn popup() -> Box<Popup> {
-    Box::default()
-}
-
 impl Popup {
     pub fn reload(&mut self, painter: &Painter) -> Result<()> {
         self.theme = Some(graph::instrument_menu_theme(painter)?);
