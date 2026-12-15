@@ -1,4 +1,6 @@
 find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin" REQUIRED)
+find_program(RUSTC_EXECUTABLE rustc HINTS "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin" REQUIRED)
+set(rust_targets)
 
 set(rust_dir "${CMAKE_BINARY_DIR}/cargo")
 set(rust_output "${rust_dir}/release")
@@ -20,6 +22,7 @@ if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8)
         list(APPEND rust_env "PATH=${mingw_bin}:$ENV{PATH}")
     endif()
     set(rust_target x86_64-pc-windows-gnu)
+    list(APPEND rust_targets ${rust_target})
     list(APPEND rust_args --target ${rust_target})
     set(rust_output "${rust_dir}/${rust_target}/release")
     list(APPEND rust_env
@@ -41,6 +44,7 @@ elseif(APPLE)
         else()
             message(FATAL_ERROR "Unsupported macOS architecture for Performous Rust core: ${arch}")
         endif()
+        list(APPEND rust_targets ${rust_target})
         list(APPEND rust_args --target ${rust_target})
         set(rust_output "${rust_dir}/${rust_target}/release")
         list(APPEND rust_archives "${rust_output}/${rust_name}")
@@ -60,6 +64,9 @@ elseif(APPLE)
 endif()
 
 set(rust_lib "${rust_output}/${rust_name}")
+set(rust_main "${rust_output}/performous-main.o")
+set(main_script "${CMAKE_CURRENT_LIST_DIR}/PerformousMain.cmake")
+set(main_source "${CMAKE_SOURCE_DIR}/game/main.rs")
 file(GLOB_RECURSE rust_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.rs")
 # Ninja must know which headers Cargo may replace before checking the
 # C++ dependency files. Otherwise it can link objects built for an older ABI.
@@ -73,16 +80,20 @@ set(bridge_headers)
 foreach(bridge IN LISTS bridges)
     list(APPEND bridge_headers "${rust_dir}/cxxbridge/performous-core/${bridge}.h")
 endforeach()
-add_custom_command(OUTPUT "${rust_lib}"
+add_custom_command(OUTPUT "${rust_lib}" "${rust_main}"
     BYPRODUCTS ${bridge_headers} ${rust_archives}
     COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${CARGO_EXECUTABLE}"
         build --lib --locked --release --target-dir "${rust_dir}" ${rust_args}
     ${rust_merge}
+    COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${CMAKE_COMMAND}"
+        "-Dcompiler=${RUSTC_EXECUTABLE}" "-Dsource=${main_source}" "-Dmain=${rust_main}"
+        "-Dtargets=${rust_targets}" "-Dcargo_dir=${rust_dir}" "-Dlipo=${CMAKE_LIPO}"
+        -P "${main_script}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    DEPENDS "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/controllerhost.hh game/controllerfilter.cc game/application.hh game/streamhost.hh game/mixorder.hh game/surfacehost.hh game/shaderhost.hh game/texthost.hh game/encodinghost.hh game/chrono.hh game/capture.hh game/codec.hh game/tempo.hh game/framehost.hh game/dialog.hh game/logplatform.hh game/logplatform.cc game/screen.hh game/song_fwd.hh game/songloader.hh game/scorehost.hh game/stagehost.hh game/playlisthost.hh game/introhost.hh game/instruments.hh game/xmlcodec.hh game/songview.hh game/webhost.hh game/texturedecode.hh ${rust_sources}
-    COMMENT "Building Performous Rust core and C++ bindings"
+    DEPENDS "${main_script}" "${main_source}" "${bridge_list}" Cargo.toml Cargo.lock build.rs game/controllers-buttons.ii game/controllerhost.hh game/controllerfilter.cc game/application.hh game/streamhost.hh game/mixorder.hh game/surfacehost.hh game/shaderhost.hh game/texthost.hh game/encodinghost.hh game/chrono.hh game/capture.hh game/codec.hh game/tempo.hh game/framehost.hh game/dialog.hh game/logplatform.hh game/logplatform.cc game/screen.hh game/song_fwd.hh game/songloader.hh game/scorehost.hh game/stagehost.hh game/playlisthost.hh game/introhost.hh game/instruments.hh game/xmlcodec.hh game/songview.hh game/webhost.hh game/texturedecode.hh ${rust_sources}
+    COMMENT "Building Performous Rust desktop entry, core and bindings"
     VERBATIM)
-add_custom_target(performous_cargo DEPENDS "${rust_lib}")
+add_custom_target(performous_cargo DEPENDS "${rust_lib}" "${rust_main}")
 add_library(performous_core INTERFACE)
 add_dependencies(performous_core performous_cargo)
 target_include_directories(performous_core SYSTEM INTERFACE "${rust_dir}/cxxbridge")

@@ -1,6 +1,7 @@
 #include "common.hh"
 #include "performous-core/src/display.rs.h"
 #include "performous-core/src/cli.rs.h"
+#include "performous-core/src/cli/desktop.rs.h"
 #include "performous-core/src/game.rs.h"
 
 #include "performous-core/src/playback.rs.h"
@@ -145,6 +146,24 @@ namespace {
 			return cli::launch(*this, std::move(list), "Game", "v");
 		}
 	};
+}
+
+// The test executable supplies its own process entry and application.
+// No SDL, audio or graphics device is needed for startup diagnostics.
+std::unique_ptr<cli::Application> cli::start_desktop(cli::Build& build) noexcept {
+	build.package = "Game";
+	build.version = "test";
+	return std::make_unique<TestApplication>();
+}
+
+TEST(Launch, DesktopVersionUsesTheHostBuildBeforeOpeningAnyDevices) {
+	cli::Build build{};
+	auto app = cli::start_desktop(build);
+	rust::Vec<cli::Argument> args;
+	std::string flag("--version");
+	args.push_back(cli::argument({reinterpret_cast<std::uint8_t const*>(flag.data()), flag.size()}));
+	ASSERT_TRUE(cli::launch(*app, std::move(args), build.package, build.version));
+	EXPECT_EQ(dynamic_cast<TestApplication&>(*app).calls, std::vector<std::string>{"out Game test\n"});
 }
 
 TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {

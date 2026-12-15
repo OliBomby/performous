@@ -1,3 +1,4 @@
+#define SDL_MAIN_HANDLED
 #include "backgrounds.hh"
 #include "game.hh"
 #include "chrono.hh"
@@ -26,8 +27,8 @@
 #include "screen_playlist.hh"
 
 #include "performous-core/src/cli.rs.h"
+#include "performous-core/src/cli/desktop.rs.h"
 #include <boost/predef/os/windows.h>
-#include <cstring>
 #include <fmt/format.h>
 #include <SDL.h>
 
@@ -343,6 +344,9 @@ public:
 // objects alive through the final game callback, then release them in reverse
 // order. On Windows the console already exists when logging starts.
 class NativeApplication final : public cli::Application {
+#if BOOST_OS_WINDOWS
+	Platform console;
+#endif
 	std::optional<portaudio::Init> audioSystem;
 	std::optional<SpdLogger> logger;
 #if !BOOST_OS_WINDOWS
@@ -408,21 +412,12 @@ public:
 	}
 };
 
-int main(int argc, char** argv) {
-	// Installed first so that it covers everything below. See fatalErrorHandler() for why we
-	// use this instead of wrapping main() in a try/catch.
+std::unique_ptr<cli::Application> cli::start_desktop(cli::Build& build) noexcept {
 	std::set_terminate(fatalErrorHandler);
-#if BOOST_OS_WINDOWS
-	// Establish the CRT descriptors before the logger redirects stderr.
-	Platform platform;
-#endif
+	SDL_SetMainReady();
+	auto app = std::make_unique<NativeApplication>();
 	std::srand(static_cast<unsigned>(std::time(nullptr)));
-	// Use the arguments delivered by SDL, including non-UTF-8 paths on Unix.
-	rust::Vec<cli::Argument> args;
-	for (int i = 1; i < argc; ++i) {
-		auto bytes = reinterpret_cast<std::uint8_t const*>(argv[i]);
-		args.push_back(cli::argument({bytes, std::strlen(argv[i])}));
-	}
-	NativeApplication app;
-	return cli::launch(app, std::move(args), PACKAGE, VERSION) ? EXIT_SUCCESS : EXIT_FAILURE;
+	build.package = PACKAGE;
+	build.version = VERSION;
+	return app;
 }

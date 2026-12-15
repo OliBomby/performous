@@ -7,6 +7,9 @@
 
 namespace cli {
 	struct Argument;
+	struct Build;
+	struct Application;
+	std::unique_ptr<Application> start_desktop(Build&) noexcept;
 	struct Features;
 	struct TestEvent;
 

@@ -97,7 +97,8 @@ endif()
 set(SOURCES ${SOURCE_FILES} ${HEADER_FILES} ${RESOURCE_FILES})
 
 # Build main executable
-add_executable(performous ${SUBSYSTEM_WIN32} ${SOURCES})
+set_source_files_properties("${rust_main}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+add_executable(performous ${SUBSYSTEM_WIN32} ${SOURCES} "${rust_main}")
 target_link_libraries(performous PRIVATE performous_core)
 if(MSVC)
 	# Our manifest already carries trustInfo; stop the linker adding a second copy.

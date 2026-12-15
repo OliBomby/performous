@@ -7,8 +7,11 @@ fn main() {
     // CMake links the desktop codecs and image decoder.
     println!("cargo:rerun-if-env-changed=PERFORMOUS_DESKTOP");
     let mut build = cxx_build::bridges(bridges.clone());
+    println!("cargo:rustc-check-cfg=cfg(performous_desktop)");
     if std::env::var_os("PERFORMOUS_DESKTOP").is_none() {
         build.define("PERFORMOUS_CORE_ONLY", None);
+    } else {
+        println!("cargo:rustc-cfg=performous_desktop");
     }
     build
         .include("game")

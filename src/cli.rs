@@ -1,6 +1,10 @@
 //! Desktop command line. Preserve Boost.Program_options short groups, unique
 //! long prefixes, composing device and path lists, and diagnostic precedence.
 use ffi::{Argument, Options};
+#[cfg(performous_desktop)]
+mod desktop;
+#[cfg(performous_desktop)]
+pub use desktop::desktop;
 mod joystick;
 mod launch;
 use launch::launch;
@@ -78,6 +82,7 @@ pub mod ffi {
         fn open_game(self: Pin<&mut Application>, songlist: &[u8]) -> UniquePtr<FrameHost>;
     }
 
+    impl UniquePtr<Application> {}
     extern "Rust" {
         fn launch(
             app: Pin<&mut Application>,
@@ -87,6 +92,35 @@ pub mod ffi {
         ) -> bool;
         fn argument(value: &[u8]) -> Argument;
     }
+}
+
+// SDL passes UTF-8 paths on Windows. Unix paths can contain arbitrary
+// nonzero bytes, so converting through a String would lose filenames.
+#[cfg(any(performous_desktop, test))]
+fn native_argument(value: std::ffi::OsString) -> Argument {
+    #[cfg(windows)]
+    let bytes = value.to_string_lossy().as_bytes().to_vec();
+    #[cfg(not(windows))]
+    let bytes = value.into_encoded_bytes();
+    Argument { bytes }
+}
+
+#[test]
+fn native_arguments_preserve_spaces_unicode_and_empty_values() {
+    for s in ["", "Song folder/夏", "--songlist=Zoë"] {
+        assert_eq!(native_argument(s.into()).bytes, s.as_bytes());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn native_arguments_preserve_non_utf8_folder_names() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let bytes = b"songs/\xff";
+    assert_eq!(
+        native_argument(OsString::from_vec(bytes.to_vec())).bytes,
+        bytes
+    );
 }
 
 pub fn argument(value: &[u8]) -> Argument {
