@@ -13,13 +13,12 @@ use sdl2::{
 };
 
 #[cfg(feature = "desktop-sdl")]
-impl Surface {
+impl Registry {
     fn window_settings(&self) -> Result<Rect, String> {
-        let config = self.settings();
-        let width = config.read("graphic/window_width", Item::integer)?;
-        let height = config.read("graphic/window_height", Item::integer)?;
-        let x = config.read("graphic/window_pos_x", Item::integer)?;
-        let y = config.read("graphic/window_pos_y", Item::integer)?;
+        let width = self.read("graphic/window_width", Item::integer)?;
+        let height = self.read("graphic/window_height", Item::integer)?;
+        let x = self.read("graphic/window_pos_x", Item::integer)?;
+        let y = self.read("graphic/window_pos_y", Item::integer)?;
         Ok(Rect {
             x,
             y,
@@ -87,7 +86,7 @@ fn dimensions((w, h): (i32, i32), (nw, nh): (i32, i32), canvas: Extent) -> Strin
 #[cfg(feature = "desktop-sdl")]
 impl crate::sdl::System {
     fn create(&mut self, surface: &Surface, setup: &Context, title: &str) -> Result<(), String> {
-        let requested = surface.window_settings()?;
+        let requested = surface.settings().window_settings()?;
         let count = self.video.num_video_displays().unwrap_or(-1);
         if count <= 0 {
             return Err(format!(
@@ -197,11 +196,8 @@ impl crate::sdl::System {
         Ok(())
     }
 
-    pub fn apply_mode(
-        &mut self,
-        surface: std::pin::Pin<&mut Surface>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let fullscreen = surface.settings().read("graphic/fullscreen", Item::flag)?;
+    pub fn apply_mode(&mut self, settings: &Registry) -> Result<(), Box<dyn std::error::Error>> {
+        let fullscreen = settings.read("graphic/fullscreen", Item::flag)?;
         let plan = self.events.window.resize(fullscreen);
         if !plan.update && !plan.toggle && !plan.restore {
             return Ok(());
@@ -226,7 +222,7 @@ impl crate::sdl::System {
             }
         }
         if plan.restore {
-            let mut win = surface.window_settings()?;
+            let mut win = settings.window_settings()?;
             win.x = self.events.window.x;
             win.y = self.events.window.y;
             log(
@@ -249,13 +245,11 @@ impl crate::sdl::System {
             self.video.disable_screen_saver();
         } else {
             self.video.enable_screen_saver();
-            surface
-                .settings()
+            settings
                 .setting("graphic/window_width")
                 .edit()
                 .set_integer(width)?;
-            surface
-                .settings()
+            settings
                 .setting("graphic/window_height")
                 .edit()
                 .set_integer(height)?;

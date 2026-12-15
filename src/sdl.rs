@@ -22,7 +22,7 @@ mod ffi {
         #[namespace = "shaders"]
         type Handles = crate::shader::ffi::Handles;
         #[namespace = "settings"]
-        type Item = crate::settings::ffi::Item;
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Surface = crate::display::ffi::Surface;
@@ -45,11 +45,11 @@ mod ffi {
         -> Result<()>;
         fn start(
             self: &mut System,
-            surface: Pin<&mut Surface>,
+            surface: &Surface,
             title: &str,
             handles: &mut Handles,
         ) -> Result<()>;
-        fn apply_mode(self: &mut System, surface: Pin<&mut Surface>) -> Result<()>;
+        fn apply_mode(self: &mut System, settings: &Registry) -> Result<()>;
         fn events(self: &mut System) -> &mut EventSource;
         fn poll_test(self: &mut System) -> TestEvent;
         fn fullscreen(self: &System) -> bool;
@@ -140,13 +140,13 @@ impl System {
 
     fn start(
         &mut self,
-        surface: std::pin::Pin<&mut ffi::Surface>,
+        surface: &ffi::Surface,
         title: &str,
         handles: &mut ffi::Handles,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.open(&surface, title)?;
-        self.build_shaders(&surface, handles)?;
-        self.apply_mode(surface)?;
+        self.open(surface, title)?;
+        self.build_shaders(surface, handles)?;
+        self.apply_mode(surface.settings())?;
         if let Some(window) = self.window.as_mut() {
             window.show();
         }

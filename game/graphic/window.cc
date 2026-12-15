@@ -66,8 +66,7 @@ struct Window::Backend final: display::Surface {
 
 void Window::start() {
 	try {
-		Backend backend(*this);
-		m_system->start(backend, PACKAGE " " VERSION, m_handles);
+		m_system->start(Backend(*this), PACKAGE " " VERSION, m_handles);
 	} catch (rust::Error const& e) {
 		throw std::runtime_error(e.what());
 	}
@@ -223,8 +222,7 @@ void Window::swap() {
 }
 
 void Window::resize() {
-	Backend backend(*this);
-	m_system->apply_mode(backend);
+	m_system->apply_mode(*config.live);
 }
 
 void Window::screenshot() {
