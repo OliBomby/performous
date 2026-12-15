@@ -174,7 +174,7 @@ pub(super) fn intro_theme(painter: &Painter) -> Result<IntroTheme, cxx::Exceptio
     })
 }
 
-pub(super) fn instrument_menu_theme(
+pub(crate) fn instrument_menu_theme(
     painter: &Painter,
 ) -> Result<InstrumentMenuTheme, cxx::Exception> {
     let mut theme = InstrumentMenuTheme {

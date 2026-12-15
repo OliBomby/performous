@@ -41,7 +41,7 @@ void ScreenSongs::enter() {
 
 void ScreenSongs::reloadGL() {
 	theme = std::make_unique<notegraph::SongsTheme>(notegraph::songs_theme(TextRenderer{}));
-	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
+	m_popup->reload(TextRenderer{});
 	m_songbg_default = std::make_unique<Texture>(findFile("songs_bg_default.svg"));
 	m_songbg_ground = std::make_unique<Texture>(findFile("songs_bg_ground.svg"));
 	m_covers.reload();
@@ -50,7 +50,7 @@ void ScreenSongs::reloadGL() {
 
 void ScreenSongs::exit() {
 	m_covers.clear();
-	m_menuTheme.reset();
+	m_popup->clear();
 	m_instrumentList.reset();
 	theme.reset();
 	m_video.reset();
@@ -212,8 +212,7 @@ struct ScreenSongs::Painter final: browser::Painter {
 	}
 	void high_scores(Text text) override { screen.theme->hiscores.draw_bytes(TextRenderer{}, window, text); }
 	void popup(rust::Slice<rust::String const> titles, std::size_t selected) override {
-		MenuOverlay panel(window, *screen.m_menuTheme);
-		screen.m_menuWidth = menus::paint_titles(panel, screen.m_menuWidth, titles, selected);
+		screen.m_popup->titles(TextRenderer{}, window, titles, selected);
 	}
 };
 

@@ -175,27 +175,27 @@ impl Stage {
 
     pub fn paint_menu(
         &self,
-        painter: std::pin::Pin<&mut OverlayPainter>,
-        width: f32,
+        popup: &mut Popup,
+        painter: &Painter,
+        window: std::pin::Pin<&mut Window>,
+        icon: &Texture,
         inputs: &Inputs,
-    ) -> Result<f32, cxx::Exception> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(current) = self.rows().get(self.cursor()) else {
-            return Ok(width);
+            return Ok(());
         };
         let rows = self.rows().iter().map(|row| {
-            let color = (row.player < inputs.count()).then(|| {
-                let tint = crate::playback::mic_color(inputs.name(row.player));
-                [tint.r, tint.g, tint.b, tint.a]
-            });
+            let color = (row.player < inputs.count())
+                .then(|| crate::playback::mic_color(inputs.name(row.player)));
             (row.caption.name.as_str(), color)
         });
-        menu::paint_overlay(
+        popup.draw(
             painter,
-            width,
+            window,
+            Some(icon),
             rows,
             self.cursor(),
-            &current.caption.comment,
-            -0.08,
+            (&current.caption.comment, -0.08),
         )
     }
 

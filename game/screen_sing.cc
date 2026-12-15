@@ -133,8 +133,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
 	void draw_stage_menu() override {
-		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme, screen.m_player_icon.get());
-		screen.m_menuWidth = screen.m_stage->paint_menu(panel, screen.m_menuWidth, screen.m_audio.inputs());
+		runtime().paint_menu(*screen.m_popup, TextRenderer{}, game.getWindow(), *screen.m_player_icon, screen.m_audio.inputs());
 	}
 	void draw_title() override { screen.theme->songinfo.draw_bytes(TextRenderer{}, game.getWindow(), screen.m_stage->song_label()); }
 	void setup_vocals() override { screen.setupVocals(); }
@@ -216,7 +215,7 @@ void ScreenSing::reloadGL() {
 		{_("Press 1 to join guitar!"), _("Press GREEN to join!")},
 		{_("Press SPACE to join drums!"), _("KICK to join!")}
 	});
-	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
+	m_popup->reload(TextRenderer{});
 	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg")); // For duet menu
 	m_help = std::make_unique<Texture>(findFile("instrumenthelp.svg"));
@@ -238,7 +237,7 @@ void ScreenSing::exit() {
 	m_video.reset();
 	m_background.reset();
 	m_song->drop_notes();
-	m_menuTheme.reset();
+	m_popup->clear();
 	theme.reset();
 	m_stage->reset();
 	fadeMusic(m_audio, 0);

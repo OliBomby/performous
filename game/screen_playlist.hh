@@ -31,12 +31,11 @@ public:
 	void reloadGL();
 private:
 	struct Host;
-	float m_menuWidth = 0.f;
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Backgrounds& m_backgrounds;
 	SongCovers m_covers;
-	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
+	rust::Box<menus::Popup> m_popup = menus::popup();
 	std::unique_ptr<notegraph::PlaylistScreenTheme> theme;
 	std::unique_ptr<Texture> m_background;
 	rust::Box<playlist::List> m_viewer = playlist::list();

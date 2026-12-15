@@ -43,8 +43,7 @@ private:
 	std::unique_ptr<notegraph::SongsTheme> theme;
 	SongPtr m_previewSong;
 	std::unique_ptr<Texture> m_instrumentList;
-	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
+	rust::Box<menus::Popup> m_popup = menus::popup();
 	SongCovers m_covers;
 	rust::Box<browser::Screen> m_picker = browser::screen();
-	float m_menuWidth = 0.f;
 };

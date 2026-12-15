@@ -8,16 +8,6 @@
 namespace display { struct Matrix; }
 namespace settings { struct Item; }
 namespace menus {
-	struct OverlayPainter {
-		using Text = rust::Slice<std::uint8_t const>;
-		virtual ~OverlayPainter() = default;
-		virtual float line_height() const = 0;
-		virtual void backdrop(float width, float height) = 0;
-		virtual float label(Text, bool selected, float x, float y) = 0;
-		virtual void icon(std::array<float, 4> color, float x, float y, float height) = 0;
-		virtual void hint(Text, float bottom) = 0;
-	};
-
 	struct Row;
 	// Borrows the current theme and configuration bindings for one frame.
 	struct IntroPainter {

@@ -41,7 +41,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	bool autoplay() const override { return config["game/autoplay"].b(); }
 	bool empty() const override { return queue.empty(); }
 	void graphics() override { screen.reloadGL(); }
-	void release_theme() noexcept override { screen.m_menuTheme.reset(); screen.theme.reset(); }
+	void release_theme() noexcept override { screen.m_popup->clear(); screen.theme.reset(); }
 	void release_sources() noexcept override { screen.m_background.reset(); screen.m_cam.reset(); }
 	std::size_t snapshot() override {
 		songs = queue.snapshot();
@@ -88,8 +88,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 		}
 	}
 	void popup(rust::Slice<menus::Caption const> captions, std::uint32_t selected) override {
-		MenuOverlay panel(game.getWindow(), *screen.m_menuTheme);
-		screen.m_menuWidth = menus::paint_captions(panel, screen.m_menuWidth, captions, selected);
+		screen.m_popup->captions(TextRenderer{}, game.getWindow(), captions, selected);
 	}
 	bool edited() noexcept override { return queue.take_edit(); }
 	void cover(std::size_t index, display::Matrix const& matrix) override {
@@ -112,7 +111,7 @@ void ScreenPlaylist::enter() {
 
 void ScreenPlaylist::reloadGL() {
 	theme = std::make_unique<notegraph::PlaylistScreenTheme>(notegraph::playlist_screen_theme(TextRenderer{}));
-	m_menuTheme = std::make_unique<notegraph::InstrumentMenuTheme>(notegraph::instrument_menu_theme(TextRenderer{}));
+	m_popup->reload(TextRenderer{});
 	m_covers.reload();
 }
 

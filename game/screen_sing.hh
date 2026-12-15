@@ -57,8 +57,7 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_pause_icon;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
-	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
-	float m_menuWidth = 0.f;
+	rust::Box<menus::Popup> m_popup = menus::popup();
 	std::shared_ptr<notegraph::SingTheme> theme;
 	// Existing singers keep their lyric labels through a graphics reload.
 	std::shared_ptr<notegraph::SingTheme> m_vocalTheme;
