@@ -26,8 +26,7 @@ namespace desktop {
 		virtual void load_sample(rust::Str name, rust::Str file) noexcept = 0;
 		virtual std::unique_ptr<sing::StageHost> make_stage() noexcept = 0;
 		virtual std::unique_ptr<menus::PanelHost> make_panel(ScreenKind) noexcept = 0;
-		virtual void leave_screen(std::size_t index) noexcept = 0;
-		virtual void enter_screen(std::size_t index) noexcept = 0;
+		virtual Desktop const& views() const noexcept = 0;
 		virtual void screenshot() = 0;
 		virtual void screenshot_notice(rust::Str message) noexcept = 0;
 		virtual void ready() noexcept = 0;

@@ -39,6 +39,7 @@ impl Desktop {
     fn keys_only(&self) -> bool {
         matches!(
             self.active
+                .get()
                 .and_then(|i| self.screens.get(i))
                 .map(|s| s.name.as_str()),
             Some("Intro" | "Paths" | "AudioDevices" | "Playlist" | "Practice")

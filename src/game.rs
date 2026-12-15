@@ -119,8 +119,7 @@ pub mod ffi {
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
         fn make_stage(self: Pin<&mut FrameHost>) -> UniquePtr<StageHost>;
         fn make_panel(self: Pin<&mut FrameHost>, kind: ScreenKind) -> UniquePtr<PanelHost>;
-        fn leave_screen(self: Pin<&mut FrameHost>, index: usize);
-        fn enter_screen(self: Pin<&mut FrameHost>, index: usize);
+        fn views(self: &FrameHost) -> &Desktop;
         fn screenshot(self: Pin<&mut FrameHost>) -> Result<()>;
         fn screenshot_notice(self: Pin<&mut FrameHost>, message: &str);
         fn ready(self: Pin<&mut FrameHost>);
@@ -182,8 +181,6 @@ pub mod ffi {
         #[derive(ExternType)]
         type Desktop;
         fn desktop() -> Box<Desktop>;
-        fn enter_screen(self: &Desktop, index: usize) -> Result<()>;
-        fn leave_screen(self: &Desktop, index: usize) -> Result<()>;
         fn close_screen(self: &Desktop) -> Result<()>;
         fn reload_screen(self: &Desktop) -> Result<()>;
         fn prepare(self: &Desktop) -> Result<()>;
@@ -215,10 +212,16 @@ struct RegisteredScreen {
     view: Option<RefCell<View>>,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Transition {
+    Leave(usize),
+    Enter(usize),
+}
+
 pub struct Desktop {
     screens: Vec<RegisteredScreen>,
     pending: Cell<Option<usize>>,
-    active: Option<usize>,
+    active: Cell<Option<usize>>,
     finished: Cell<bool>,
     screenshot: bool,
 }
@@ -227,7 +230,7 @@ pub fn desktop() -> Box<Desktop> {
     Box::new(Desktop {
         screens: Vec::new(),
         pending: Cell::new(None),
-        active: None,
+        active: Cell::new(None),
         finished: Cell::new(false),
         screenshot: false,
     })
@@ -259,7 +262,7 @@ impl Desktop {
     }
 
     fn current_screen(&self) -> Option<&RegisteredScreen> {
-        self.active.and_then(|index| self.screen(index))
+        self.active.get().and_then(|index| self.screen(index))
     }
 
     pub fn has_stage(&self) -> Result<bool, String> {
@@ -306,14 +309,38 @@ impl Desktop {
 
     // Consume a request before exit/enter callbacks. Either callback may
     // schedule the next transition without replacing the one in progress.
-    pub fn next_screen(&mut self) -> Slot {
+    fn next_screen(&self) -> Slot {
         self.pending.take().into()
     }
     pub fn current(&self) -> Slot {
-        self.active.into()
+        self.active.get().into()
     }
-    pub fn entered(&mut self, screen: Slot) {
-        self.active = (screen.present && screen.index < self.screens.len()).then_some(screen.index);
+    fn entered(&self, screen: Slot) {
+        self.active
+            .set((screen.present && screen.index < self.screens.len()).then_some(screen.index));
+    }
+
+    fn transition(
+        &self,
+        mut visit: impl FnMut(&Self, Transition) -> crate::graph::AssetResult<()>,
+    ) -> crate::graph::AssetResult<()> {
+        let next = self.next_screen();
+        if next.present {
+            if let Some(current) = self.active.get() {
+                visit(self, Transition::Leave(current))?;
+            }
+            self.active.set(None);
+            visit(self, Transition::Enter(next.index))?;
+            self.entered(next);
+        }
+        Ok(())
+    }
+
+    fn update_screen(&self) -> crate::graph::AssetResult<()> {
+        self.transition(|state, change| match change {
+            Transition::Leave(index) => state.leave_screen(index),
+            Transition::Enter(index) => state.enter_screen(index),
+        })
     }
 
     pub fn finish(&self) {
@@ -401,6 +428,7 @@ impl Desktop {
         };
         let screen = self
             .active
+            .get()
             .and_then(|i| self.screens.get(i))
             .map(|entry| entry.name.as_str());
         let key = if matches!(screen, Some("Sing" | "Practice")) {
@@ -545,6 +573,64 @@ mod tests {
         claim.events.push(event);
         assert_eq!(next_practice_sample(&mut claim), "");
         assert!(claim.events.next_event().is_none());
+    }
+
+    #[test]
+    fn transitions_consume_one_request_even_when_both_views_queue_another() {
+        let mut game = desktop();
+        for name in ["Intro", "Songs", "Sing"] {
+            game.register_screen(name.to_owned(), None);
+        }
+        game.activate("Intro").unwrap();
+        let mut events = vec![];
+        for _ in 0..4 {
+            game.transition(|state, change| {
+                events.push(change);
+                match change {
+                    Transition::Leave(index) => {
+                        assert_eq!(state.current().index, index);
+                        assert!(state.current().present);
+                        if index == 0 {
+                            state.activate("Intro")?;
+                        }
+                    }
+                    Transition::Enter(index) => {
+                        assert!(!state.current().present);
+                        match index {
+                            0 => state.activate("Songs")?,
+                            1 => state.activate("Sing")?,
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+        use Transition::{Enter, Leave};
+        assert_eq!(events, [Enter(0), Leave(0), Enter(1), Leave(1), Enter(2)]);
+        assert_eq!(game.current().index, 2);
+    }
+
+    #[test]
+    fn transition_failure_preserves_the_last_completed_boundary() {
+        let mut game = desktop();
+        game.register_screen("Songs".to_owned(), None);
+        game.activate("Songs").unwrap();
+        game.update_screen().unwrap();
+        game.activate("Songs").unwrap();
+        let error = game.transition(|_, _| Err("leave".into())).unwrap_err();
+        assert_eq!(error.to_string(), "leave");
+        assert!(game.current().present);
+        game.activate("Songs").unwrap();
+        let error = game
+            .transition(|_, op| match op {
+                Transition::Leave(_) => Ok(()),
+                Transition::Enter(_) => Err("enter".into()),
+            })
+            .unwrap_err();
+        assert_eq!(error.to_string(), "enter");
+        assert!(!game.current().present);
     }
 
     #[test]

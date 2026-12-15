@@ -17,6 +17,7 @@ class Game {
   public:
 	Game(Window& window);
 	~Game();
+	desktop::Desktop const& runtime() const { return *m_session->runtime; }
 	desktop::Desktop& runtime() { return *m_session->runtime; }
 	/// Switches active screen
 	void activateScreen(rust::Str name);

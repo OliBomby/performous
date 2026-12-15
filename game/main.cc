@@ -76,8 +76,7 @@ public:
 		return makePanel(gm, songs);
 	}
 
-	void leave_screen(std::size_t index) noexcept override { gm.runtime().leave_screen(index); }
-	void enter_screen(std::size_t index) noexcept override { gm.runtime().enter_screen(index); }
+	desktop::Desktop const& views() const noexcept override { return gm.runtime(); }
 	void screenshot() override { window.screenshot(); }
 	void screenshot_notice(rust::Str message) noexcept override {
 		gm.banners().notice(assets::bytes(_(std::string(message))));

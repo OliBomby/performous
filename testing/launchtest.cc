@@ -59,14 +59,7 @@ namespace {
 			calls.emplace_back("create " + std::to_string(static_cast<unsigned>(kind)));
 			return {};
 		}
-		void leave_screen(std::size_t index) noexcept override {
-			calls.emplace_back("leave " + std::to_string(index));
-			if (index == 0) state->activate("Sing");
-		}
-		void enter_screen(std::size_t index) noexcept override {
-			calls.emplace_back("enter " + std::to_string(index));
-			if (index == 0) state->activate("Songs");
-		}
+		desktop::Desktop const& views() const noexcept override { return *state; }
 		void screenshot() override { calls.emplace_back("capture"); }
 		void screenshot_notice(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
 		void ready() noexcept override { calls.emplace_back("ready"); }
@@ -74,6 +67,7 @@ namespace {
 		library::Progress const& library_progress() const noexcept override { return *progress; }
 		void loaded(std::size_t) noexcept override { ADD_FAILURE() << "Unexpected library notification"; }
 		settings::Registry const& begin_frame() noexcept override {
+			state->activate(frames == 0 ? "Songs" : "Sing");
 			if (++frames == 2) state->finish();
 			calls.emplace_back("begin");
 			batchTime.reset();
@@ -306,9 +300,9 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "catalog", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
+		"Entering main menu... 80", "Loading complete! 100", "ready", "begin", "draw", "swap", "prepare", "controllers",
 		"ok", "audio/preview_volume 65", "start", "resize",
-		"begin", "capture", "Screenshot taken!", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
+		"begin", "capture", "Screenshot taken!", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
@@ -324,7 +318,7 @@ TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
 	ASSERT_NE(begin, app.calls.end());
 	EXPECT_THAT(std::vector<std::string>(begin, app.calls.end()), ElementsAre(
 		"draw", "swap", "prepare", "ERROR: prepare failed",
-		"begin", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers",
+		"begin", "draw", "swap", "prepare", "controllers",
 		"ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
 }
 

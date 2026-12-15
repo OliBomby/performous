@@ -124,19 +124,19 @@ impl Desktop {
     }
 
     pub fn close_screen(&self) -> AssetResult<()> {
-        self.dispatch(self.active, View::leave)
+        self.dispatch(self.active.get(), View::leave)
     }
 
     pub fn reload_screen(&self) -> AssetResult<()> {
-        self.dispatch(self.active, |view| view.enter(true))
+        self.dispatch(self.active.get(), |view| view.enter(true))
     }
 
     pub fn prepare(&self) -> AssetResult<()> {
-        self.dispatch(self.active, View::prepare)
+        self.dispatch(self.active.get(), View::prepare)
     }
 
     pub fn draw(&self) -> AssetResult<()> {
-        self.dispatch(self.active, View::draw)
+        self.dispatch(self.active.get(), View::draw)
     }
 
     pub fn is_intro(&self) -> bool {
@@ -147,10 +147,10 @@ impl Desktop {
     }
 
     pub fn input(&self, event: &ScreenInput<'_>) -> AssetResult<()> {
-        self.dispatch(self.active, |view| view.input(event))
+        self.dispatch(self.active.get(), |view| view.input(event))
     }
 
     pub fn navigate(&self, event: &Action) -> AssetResult<()> {
-        self.dispatch(self.active, |view| view.navigate(event))
+        self.dispatch(self.active.get(), |view| view.navigate(event))
     }
 }

@@ -17,24 +17,10 @@ const SCREENS: [(ScreenKind, &str); 8] = [
     (ScreenKind::Playlist, "Playlist"),
 ];
 
-fn update_screen(mut host: Pin<&mut FrameHost>) {
-    // Take the request before calling either screen. An exit or enter
-    // callback may queue a different destination for the next frame.
-    let state = host.as_mut().runtime();
-    let next = state.next_screen();
-    if !next.present {
-        return;
-    }
-    let current = state.current();
-    if current.present {
-        host.as_mut().leave_screen(current.index);
-    }
-    host.as_mut().runtime().entered(Default::default());
-    host.as_mut().enter_screen(next.index);
-    host.runtime().entered(next);
-}
-
-fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
+fn begin_frame(
+    mut host: Pin<&mut FrameHost>,
+    progress: &Progress,
+) -> crate::graph::AssetResult<bool> {
     let benchmark = host
         .as_mut()
         .begin_frame()
@@ -64,8 +50,8 @@ fn begin_frame(mut host: Pin<&mut FrameHost>, progress: &Progress) -> bool {
             "Screenshot failed!"
         });
     }
-    update_screen(host);
-    benchmark
+    host.views().update_screen()?;
+    Ok(benchmark)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -193,7 +179,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) -> crate::graph::AssetRe
         .activate("Intro")
         .expect("registered intro screen");
     host.as_mut().loading("Entering main menu...", 0.8);
-    update_screen(host.as_mut());
+    host.views().update_screen()?;
     host.as_mut().loading("Loading complete!", 1.);
     host.as_mut().ready();
     let start = steady_ticks();
@@ -205,19 +191,23 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) -> crate::graph::AssetRe
     // Take one independent handle so native callbacks can borrow the
     // desktop mutably without aliasing the progress object inside it.
     let progress = host.library_progress().clone();
-    run_frames(host.as_mut(), start, &progress);
+    run_frames(host.as_mut(), start, &progress)?;
     let _saving = progress.lock_browser();
     host.save();
     Ok(())
 }
 
-fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
+fn run_frames(
+    mut host: Pin<&mut FrameHost>,
+    start: i64,
+    progress: &Progress,
+) -> crate::graph::AssetResult<()> {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
     while !host.as_mut().runtime().finished() {
         profile.begin_frame(steady_ticks());
         let mut drawing = Some(progress.lock_browser());
-        let benchmark = begin_frame(host.as_mut(), progress);
+        let benchmark = begin_frame(host.as_mut(), progress)?;
         timer.draw(benchmark, &mut profile, steady_ticks, |op| {
             if op == FrameOp::Swap {
                 drawing.take();
@@ -256,6 +246,7 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
             );
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
