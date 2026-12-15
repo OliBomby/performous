@@ -229,6 +229,11 @@ The most recent completed changes are as follows.
   `bash /tmp/withdisplay 116 bash /tmp/recordplayer TAG` using fresh tags.
   Compare against /tmp/podiumframesold and /tmp/pickplayerframesbefore.
 
+* `b7eb7a95` prepares guitar and drum notes in Rust. `fc97dfa0` prepares
+  dance geometry and judgments. `5f9c2419` and `f8802256` replaced the
+  dance and guitar engine adapters with Rust sessions. The graphs still
+  draw, localize, play samples and supply the shared platform RNG.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include game startup and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -241,9 +246,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `c9838917`. All 725 files matched the staging copy. Linux release
-passed 244 CTest cases. Windows under Wine passed 243 GoogleTests and
-371 selected Rust tests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
+from `5f9c2419`. All 725 files matched the staging copy. Linux release
+passed 241 CTest cases. Windows under Wine passed 240 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
@@ -306,7 +310,10 @@ before use and adapt them to changed interfaces.
   Copy /tmp/keyframes0/devices to /tmp/keyreference before running
   `bash /tmp/keytiming` or `bash /tmp/keysingle`. The earlier direct
   keyboard injection scripts predate removal of the native keyboard class.
-  `bash /tmp/ctrlinstreplay` checks guitar, drum and dance screens.
+  The first half of /tmp/ctrlinstreplay checks the menus. The guitar and
+  drum comparison now injects synthetic effects into a temporary copy
+  of the Rust core. See /tmp/bandsynth/run.py and /tmp/bandsynth/check.
+  Rebuild the temporary copy before using these scripts.
   `bash /tmp/ctrlcheckmappedinput` injects hardware names and compares assignments
   with and without a custom controllers.xml.
 * `bash /tmp/packedbuild` compares a 575-note test song. Run

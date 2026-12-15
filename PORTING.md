@@ -2107,3 +2107,40 @@ paging, searching for Zoë, cancellation, Unicode backspace, creating Ava
 and entering four scores. All 55 frames matched the previous desktop.
 Saved XML matched after excluding only the wall-clock save timestamps.
 The desktop passed 241 tests after the move of profile tests to Rust.
+
+### Instrument sessions and visible notes
+
+`b7eb7a95` collects guitar and drum frets, hit animation state and fill
+markers in one Rust pass. A pinned Linux release benchmark used twenty
+two-fret chords at eighth-second intervals and sampled times from 1.000
+to 1.995 seconds. Eight alternating pairs of runs yielded 96 timed
+batches per version with 10,000 frames per batch. The checksum of fret
+positions, opacity, scale, color, cap and whammy matched. Median time per
+frame preparing these notes fell from 1,195 to 800 ns and the 95th
+percentile from 1,237 to 877 ns. This excludes GL submission and audio.
+
+`fc97dfa0` computes the dance beat strip, arrow heads and tails, judgments
+and clock stops in Rust. `5f9c2419` runs the live dance session, including
+input, rejoining, streaks and reports. The small native step sort preserves
+the platform's ordering of equal end times. The portable Windows package
+at this revision passed 240 desktop tests under Wine. Both supplied AVI
+files played in preview and behind gameplay lyrics. The Windows reader
+returned 6,309 frames in 20.35 s and 3,903 in 7.07 s without pacing.
+
+`f8802256` runs the corresponding guitar and drum session in Rust. Holding
+a button still precedes routing the event through the menu. A drum release
+is recorded but cannot score a strike or repeat an effect. Whammy uses
+the desktop random stream shared with sound effects and rendering. Both
+native engine classes have been removed. The replay reader exercises
+the Rust scoring models directly. Both patched autoplay graph sources
+compiled separately.
+
+Across guitar, drums and dance, all 114 menu images, 300 gameplay images
+and 300 gameplay states matched the original desktop. The temporary
+comparison harness injects extra flames, kick and timing flashes using a
+test-only build that exposes those Rust effects. The normal Linux build
+passed 241 tests and the C++ sanitizer build passed 240 plus a playback
+run with changing video dimensions. The selected Rust suites passed 384
+tests on Linux stable, Rust 1.88 and release. Clippy passed with warnings
+denied. The Windows Rust suites passed 380 tests under Wine. Both slices of the universal macOS Rust archive matched the
+separate builds. Native Mac application and hardware checks remain open.
