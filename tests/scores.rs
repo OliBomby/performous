@@ -400,3 +400,59 @@ fn scorebook_keeps_the_first_profile_and_rechecks_after_each_award() {
     let rows = book.snapshot(Vec::new());
     assert!(rows.scores.iter().all(|row| row.player == 2));
 }
+
+#[test]
+fn starting_vocals_preserves_results_until_a_microphone_has_a_track() {
+    use performous_core::{
+        charts::vocal_parts,
+        devices::ffi::{Mic, Routing},
+        playback::{capture, inputs, output, singers},
+        sing::{ffi::VoiceLabels, stage},
+    };
+    let mut scene = stage();
+    let mut singers = singers();
+    let mut board = scores::board();
+    board.singer(5000, BLUE);
+    let mut inputs = inputs();
+    let output = output();
+    let mut parts = vocal_parts(1);
+    assert!(scene.choose_parts(0, &parts, VoiceLabels::default()));
+    let voices = singers.select_parts(&mut scene, &parts);
+    assert_eq!(voices.layout_names, "DummyTrack0");
+    board
+        .start_vocals(&mut singers, &inputs, &mut parts, &voices, &output)
+        .unwrap();
+    assert_eq!(board.rows().len(), 1);
+    inputs
+        .connect(
+            &mut capture(1),
+            0,
+            48000.,
+            &Routing {
+                playback: false,
+                mics: vec![Mic {
+                    channel: 0,
+                    name: "blue".into(),
+                }],
+            },
+        )
+        .unwrap();
+    let mut empty = vocal_parts(0);
+    assert!(scene.choose_parts(1, &empty, VoiceLabels::default()));
+    let voices = singers.select_parts(&mut scene, &empty);
+    assert!(voices.layout_names.is_empty());
+    board
+        .start_vocals(&mut singers, &inputs, &mut empty, &voices, &output)
+        .unwrap();
+    assert_eq!(board.rows().len(), 1);
+    assert!(scene.choose_parts(1, &parts, VoiceLabels::default()));
+    let voices = singers.select_parts(&mut scene, &parts);
+    board
+        .start_vocals(&mut singers, &inputs, &mut parts, &voices, &output)
+        .unwrap();
+    assert!(board.rows().is_empty());
+    assert_eq!(singers.wave_order(), &[0]);
+    board.finish_vocals(&mut singers, &mut parts);
+    singers.select_parts(&mut scene, &parts);
+    assert!(singers.wave_order().is_empty());
+}

@@ -165,6 +165,8 @@ pub mod ffi {
         #[namespace = "sing"]
         type Stage = crate::sing::Stage;
         #[namespace = "sing"]
+        type Voices = crate::sing::ffi::Voices;
+        #[namespace = "sing"]
         type Shortcut = crate::sing::ffi::Shortcut;
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
@@ -210,13 +212,7 @@ pub mod ffi {
         type Singers;
         fn singers() -> Box<Singers>;
         fn clear(self: &mut Singers);
-        fn start_scoring(
-            self: &mut Singers,
-            inputs: &Inputs,
-            vocals: &mut VocalParts,
-            selected: &[u16],
-            output: &Output,
-        ) -> Result<()>;
+        fn select_parts(self: &mut Singers, stage: &mut Stage, vocals: &VocalParts) -> Voices;
         fn update_scoring(self: &mut Singers, vocals: &mut VocalParts, finish: bool);
         fn wave_order(self: &Singers) -> &[usize];
         fn wave(self: &Singers, player: usize) -> &Wave;
@@ -228,6 +224,7 @@ pub mod ffi {
         type Capture;
         fn capture(channels: usize) -> Box<Capture>;
         fn receive(self: &Capture, samples: &[f32]);
+        #[derive(ExternType)]
         type Inputs;
         fn inputs() -> Box<Inputs>;
         fn connect(

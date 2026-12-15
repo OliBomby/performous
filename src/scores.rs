@@ -31,6 +31,14 @@ pub mod ffi {
         include!("performous-core/src/playback.rs.h");
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
+        #[namespace = "microphone"]
+        type Inputs = crate::playback::Inputs;
+        #[namespace = "playback"]
+        type Output = crate::playback::Output;
+        #[namespace = "sing"]
+        type Voices = crate::sing::ffi::Voices;
+        #[namespace = "charts"]
+        type VocalParts = crate::charts::ffi::VocalParts;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
@@ -121,9 +129,16 @@ pub mod ffi {
         fn active(score: u32, category: Category) -> bool;
         type Board;
         fn board() -> Box<Board>;
-        fn slide_in(self: &mut Board);
+        fn start_vocals(
+            self: &mut Board,
+            singers: &mut Singers,
+            inputs: &Inputs,
+            vocals: &mut VocalParts,
+            voices: &Voices,
+            output: &Output,
+        ) -> Result<()>;
+        fn finish_vocals(self: &mut Board, singers: &mut Singers, vocals: &mut VocalParts);
         fn offset(self: &Board) -> f32;
-        fn clear(self: &mut Board);
         fn collect(self: &mut Board, singers: &mut Singers);
         fn instrument(self: &mut Board, score: u32, device: DevType, track: String, label: &str);
         fn rank(self: &mut Board) -> Award;

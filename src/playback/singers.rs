@@ -93,6 +93,26 @@ pub fn singers() -> Box<Singers> {
 }
 
 impl Singers {
+    pub fn select_parts(
+        &mut self,
+        stage: &mut crate::sing::Stage,
+        vocals: &VocalParts,
+    ) -> crate::sing::ffi::Voices {
+        self.clear();
+        let mut voices = stage.start_parts(vocals);
+        for &index in &voices.visible {
+            let track = vocals
+                .tracks
+                .get(usize::from(index))
+                .unwrap_or(&vocals.fallback);
+            if !voices.layout_names.is_empty() {
+                voices.layout_names.push_str(", ");
+            }
+            voices.layout_names.push_str(&track.name);
+        }
+        voices
+    }
+
     pub fn start_scoring(
         &mut self,
         inputs: &super::Inputs,

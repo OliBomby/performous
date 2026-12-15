@@ -98,24 +98,15 @@ void ScreenSing::prepareVoicesMenu() {
 }
 
 void ScreenSing::setupVocals() {
-	m_database.cur->clear();
-	auto voices = m_stage->start_parts(m_song->chart.vocals);
+	auto& vocals = m_song->chart.vocals;
+	auto voices = m_database.cur->select_parts(*m_stage, vocals);
 	if (!voices.visible.empty()) {
 		m_layout_singer.clear();
-		std::string names;
-		for (auto index: voices.visible) {
-			auto& track = m_song->getVocalTrack(index);
-			if (!names.empty()) names += ", ";
-			names += std::string(track.name);
-			m_layout_singer.push_back(std::make_unique<LayoutSinger>(track, m_database, theme));
-		}
-		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", names);
-		if (m_audio.inputs().count() != 0) {
-			auto selected = rust::Slice<std::uint16_t const>(voices.selected.data(), voices.selected.size());
-			m_database.scores->clear();
-			m_database.cur->start_scoring(m_audio.inputs(), m_song->chart.vocals, selected, m_audio.output());
-		}
+		for (auto index: voices.visible)
+			m_layout_singer.push_back(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
+		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
 	}
+	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
 	createPauseMenu();
 	m_audio.pause(false);
 }
@@ -226,8 +217,7 @@ sing::Playback ScreenSing::playback(double time) const {
 }
 
 void ScreenSing::grade() {
-	m_database.cur->update_scoring(m_song->chart.vocals, true);
-	m_database.scores->slide_in();
+	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
 	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_instruments, m_database);
 }
 

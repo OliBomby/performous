@@ -237,6 +237,7 @@ pub mod ffi {
     }
     #[derive(Default)]
     struct Voices {
+        layout_names: String,
         selected: Vec<u16>,
         visible: Vec<u16>,
         combined: bool,
@@ -310,7 +311,6 @@ pub mod ffi {
             tracks: &VocalParts,
             labels: VoiceLabels,
         ) -> bool;
-        fn start_parts(self: &mut Stage, tracks: &VocalParts) -> Voices;
         fn pause_options(self: &mut Stage, skip: bool, labels: PauseLabels);
         fn rows(self: &Stage) -> &[StageRow];
         fn cursor(self: &Stage) -> usize;

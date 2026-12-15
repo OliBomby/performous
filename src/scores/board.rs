@@ -1,6 +1,6 @@
 //! Final results are shared by the score window and the player entry screen.
 //! Keep the difficulty in the stored track and show its short label on the bar.
-use super::ffi::{Award, Category, Entry, Placement};
+use super::ffi::{Award, Category, Entry, Inputs, Output, Placement, VocalParts, Voices};
 use super::{History, active, award, bar};
 use crate::animation::Animation;
 use crate::input::ffi::DevType;
@@ -20,6 +20,28 @@ pub fn board() -> Box<Board> {
 }
 
 impl Board {
+    /// Lyric-only layouts still have a selected track when no mic is open.
+    /// Keep the previous results until a new scoring session actually starts.
+    pub fn start_vocals(
+        &mut self,
+        singers: &mut Singers,
+        inputs: &Inputs,
+        vocals: &mut VocalParts,
+        voices: &Voices,
+        output: &Output,
+    ) -> std::io::Result<()> {
+        if voices.visible.is_empty() || inputs.count() == 0 {
+            return Ok(());
+        }
+        self.clear();
+        singers.start_scoring(inputs, vocals, &voices.selected, output)
+    }
+
+    pub fn finish_vocals(&mut self, singers: &mut Singers, vocals: &mut VocalParts) {
+        singers.update_scoring(vocals, true);
+        self.slide_in();
+    }
+
     pub fn slide_in(&mut self) {
         let mut slide = Animation::new(f64::from(0.8f32), 2.);
         slide.target = 0.;
