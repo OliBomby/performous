@@ -16,10 +16,6 @@
 #include <type_traits>
 #include <vector>
 
-Shader& getShader(Window& window, std::string const& name) {
-	return window.shader(name);  // FIXME
-}
-
 void textures::decode_texture(rust::Slice<std::uint8_t const> path, textures::Raster& bitmap) {
 	auto name = assets::path(path);
 	try {

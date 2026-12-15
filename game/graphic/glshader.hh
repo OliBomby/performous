@@ -1,81 +1,28 @@
 #pragma once
 
-#include "../fs.hh"
 #include "glutil.hh"
-#include <map>
-#include <string>
-#include <vector>
-#include <epoxy/gl.h>
+#include "performous-core/src/shader.rs.h"
+#include <memory>
 
-namespace shaders { struct Source; }
+std::unique_ptr<shaders::Driver> shaderDriver();
 
-struct Uniform {
-	GLint id;
-	explicit Uniform(GLint id): id(id) {}
-	void set(int value) { glUniform1i(id, value); }
-	void set(float value) { glUniform1f(id, value); }
-	void set(int x, int y) { glUniform2i(id, x, y); }
-	void set(float x, float y) { glUniform2f(id, x, y); }
-	void set(int x, int y, int z) { glUniform3i(id, x, y, z); }
-	void set(float x, float y, float z) { glUniform3f(id, x, y, z); }
-	void set(int x, int y, int z, int w) { glUniform4i(id, x, y, z, w); }
-	void set(float x, float y, float z, float w) { glUniform4f(id, x, y, z, w); }
-};
+inline void bindShader(GLuint program) {
+	glutil::GLErrorChecker ec("Shader::bind");
+	glUseProgram(program);
+}
 
-struct Shader {
-	Shader(const Shader&) = delete;
-	const Shader& operator=(const Shader&) = delete;
-	/// Print compile errors and such
-	/// @param id of shader or program
-	void dumpInfoLog(GLuint id);
-
-	/// Bind uniform blocks to their respective indexes.
-	void bindUniformBlocks();
-
-	Shader(std::string const& name);
-	~Shader();
-	void compile(shaders::Source const& source);
-	/** Links all compiled shaders to a shader program. */
-	Shader& link();
-
-	/** Binds the shader into use. */
-	Shader& bind();
-
-	/** Allow setting uniforms in a chain. Shader needs to be in use.*/
-
-
-	/** Get uniform location. Uses caching internally. */
-	Uniform operator[](const std::string& uniform);
-
-	// Some operators
-	bool operator==(const Shader& rhs) const { return program == rhs.program; }
-	bool operator!=(const Shader& rhs) const { return program != rhs.program; }
+/// Restore the previous program after drawing a textured or colored object.
+struct UseShader {
+	explicit UseShader(GLuint program) {
+		GLint current = 0;
+		glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+		m_old = static_cast<GLuint>(current);
+		bindShader(program);
+	}
+	UseShader(UseShader const&) = delete;
+	UseShader& operator=(UseShader const&) = delete;
+	~UseShader() { glUseProgram(m_old); }
 
 private:
-	std::string name; ///< for debugging purposes only
-	GLuint program = 0; ///< shader program object id
-	typedef std::vector<GLuint> ShaderObjects;
-	ShaderObjects shader_ids;
-
-	typedef std::map<std::string, GLint> UniformMap;
-	UniformMap uniforms; ///< Cached uniform locations, use operator[] to access
-
-};
-
-
-/** Temporarily switch shader in a RAII manner. */
-struct UseShader {
-	UseShader(Shader& new_shader): m_shader(new_shader) {
-		GLint _temp;
-		glGetIntegerv(GL_CURRENT_PROGRAM, &_temp);
-		m_old = static_cast<GLuint>(_temp);
-		m_shader.bind();
-	}
-	~UseShader() { glUseProgram(m_old); }
-	/// Access the bound shader
-	Shader& operator()() { return m_shader; }
-
-  private:
-	Shader& m_shader;
 	GLuint m_old;
 };

@@ -10,7 +10,7 @@ void Object3d::load(fs::path const& filepath, fs::path const& texturepath, float
 }
 
 void Object3d::draw(Window& window) {
-	UseShader us(getShader(window, "3dobject"));
+	UseShader us(window.programs().object);
 	if (m_texture) {
 		UseTexture tex(window, *m_texture);
 		glutil::drawVertices(GL_TRIANGLES, m_vertices.data(), static_cast<GLsizei>(m_vertices.size()));

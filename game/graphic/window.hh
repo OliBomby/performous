@@ -1,14 +1,11 @@
 #pragma once
 
-#include "shader_manager.hh"
-
 #include "glshader.hh"
 #include "glutil.hh"
 
 #include <SDL_events.h>
 
 #include <functional>
-#include <map>
 #include <memory>
 
 struct SDL_Surface;
@@ -52,9 +49,7 @@ class Window {
 	GLuint const& VBO() const { return Window::m_vbo; }
 	FBO& getFBO();
 
-	/// Construct a new shader or return an existing one by name
-	Shader& shader(std::string const& name);
-	/// Compiles and links all shaders.
+	shaders::Handles const& programs() const { return m_handles; }
 	void createShaders();
 	void resetShaders();
 	void updateColor();
@@ -89,12 +84,12 @@ class Window {
 	display::Transforms m_transforms = display::transforms();
 	std::unique_ptr<FBO> m_fbo;
 
-	// Careful, Shaders depends on SDL_Window, thus m_shaders need to be
-	// destroyed before screen (and thus be creater after)
-	// Keep the sequence of following members
+	// Destroy GL resources before the context, then the window and SDL.
 
 	std::unique_ptr<SDLSystem> m_system;
 	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> screen;
 	std::unique_ptr<std::remove_pointer_t<SDL_GLContext> /* SDL_GLContext is a void* */, void (*)(SDL_GLContext)> glContext;
-	std::unique_ptr<ShaderManager> m_shaderManager;
+	// Programs must be deleted while the context is still current.
+	rust::Box<shaders::Programs> m_programs = shaders::programs(shaderDriver());
+	shaders::Handles m_handles{};
 };

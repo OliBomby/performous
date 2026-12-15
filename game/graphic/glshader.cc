@@ -1,137 +1,80 @@
 #include "glshader.hh"
 
-#include "glutil.hh"
 #include "video_driver.hh"
 #include "window.hh"
-#include "../log.hh"
-
 #include "../assets.hh"
-#include "performous-core/src/shader.rs.h"
+#include "../log.hh"
 #include <algorithm>
 #include <stdexcept>
 
-using namespace glutil;
+namespace {
+	static_assert(GL_GEOMETRY_SHADER == 0x8dd9 && GL_VERTEX_SHADER == 0x8b31 && GL_FRAGMENT_SHADER == 0x8b30);
 
-/// Dumps Shader/Program InfoLog
-void Shader::dumpInfoLog(GLuint id) {
-	GLint maxLength = 0;
+	struct OpenGL final: shaders::Driver {
+		rust::Vec<std::uint8_t> read_source(shaders::Source const& source) const override {
+			auto filename = findFile(std::string(source.file));
+			SpdLogger::info(LogSystem::OPENGL, "Compiling shader {}", filename);
+			return source.read(assets::bytes(filename.u8string()));
+		}
 
-	if (glIsShader(id)) glGetShaderiv(id, GL_INFO_LOG_LENGTH, &maxLength);
-	else glGetProgramiv(id, GL_INFO_LOG_LENGTH, &maxLength);
-
-	if (maxLength <= 0) return;
-	std::vector<GLchar> log(static_cast<std::size_t>(maxLength));
-	GLsizei length = 0;
-	if (glIsShader(id)) glGetShaderInfoLog(id, maxLength, &length, log.data());
-	else glGetProgramInfoLog(id, maxLength, &length, log.data());
-	if (length <= 0) return;
-	auto message = shaders::diagnostic(name, {reinterpret_cast<std::uint8_t const*>(log.data()),
-		static_cast<std::size_t>(std::min(length, maxLength))}, SpdLogger::newLineDec);
-	if (!message.empty()) SpdLogger::error(LogSystem::OPENGL, "{}", std::string(message));
-}
-
-void Shader::bindUniformBlocks() {
-	glUseProgram(program);
-	glBindBuffer(GL_UNIFORM_BUFFER, Window::UBO());
-	// Keep the UBO allocated in Window::initBuffers. Reallocation here
-	// discards the lyric colors initialized for the other programs.
-	auto bind = [this](char const* block, GLuint binding, GLintptr offset, GLsizeiptr size) {
-		GLuint index = glGetUniformBlockIndex(program, block);
-		if (index == GL_INVALID_INDEX) return;
-		glutil::GLErrorChecker ec("Shader::bindUniformBlocks");
-		ec.check("glBindBufferRange()");
-		glBindBufferRange(GL_UNIFORM_BUFFER, binding, Window::UBO(), offset, size);
-		ec.check("glUniformBlockBinding()");
-		glUniformBlockBinding(program, index, binding);
+		GLenum error() const noexcept override { return glGetError(); }
+		GLuint new_stage(GLenum type) const noexcept override { return glCreateShader(type); }
+		void upload(GLuint id, rust::Slice<std::uint8_t const> bytes) const override {
+			if (bytes.empty() || bytes[bytes.size() - 1] != 0) throw std::invalid_argument("Unterminated shader source");
+			auto code = reinterpret_cast<char const*>(bytes.data());
+			glShaderSource(id, 1, &code, nullptr);
+		}
+		void compile(GLuint id) const noexcept override { glCompileShader(id); }
+		bool compiled(GLuint id) const noexcept override {
+			GLint status = GL_FALSE;
+			glGetShaderiv(id, GL_COMPILE_STATUS, &status);
+			return status == GL_TRUE;
+		}
+		GLuint new_program() const noexcept override { return glCreateProgram(); }
+		void attach(GLuint program, GLuint stage) const noexcept override { glAttachShader(program, stage); }
+		void link(GLuint program) const noexcept override { glLinkProgram(program); }
+		void detach(GLuint program, GLuint stage) const noexcept override { glDetachShader(program, stage); }
+		bool linked(GLuint id) const noexcept override {
+			GLint status = GL_FALSE;
+			glGetProgramiv(id, GL_LINK_STATUS, &status);
+			return status == GL_TRUE;
+		}
+		rust::Vec<std::uint8_t> info(GLuint id) const override {
+			GLint capacity = 0;
+			if (glIsShader(id)) glGetShaderiv(id, GL_INFO_LOG_LENGTH, &capacity);
+			else glGetProgramiv(id, GL_INFO_LOG_LENGTH, &capacity);
+			if (capacity <= 0) return {};
+			rust::Vec<std::uint8_t> bytes;
+			bytes.reserve(static_cast<std::size_t>(capacity));
+			for (GLint i = 0; i < capacity; ++i) bytes.push_back(0);
+			GLsizei length = 0;
+			auto out = reinterpret_cast<GLchar*>(bytes.data());
+			if (glIsShader(id)) glGetShaderInfoLog(id, capacity, &length, out);
+			else glGetProgramInfoLog(id, capacity, &length, out);
+			bytes.truncate(static_cast<std::size_t>(std::clamp(length, 0, capacity)));
+			return bytes;
+		}
+		void activate(GLuint program, bool blocks) const noexcept override {
+			glUseProgram(program);
+			if (blocks) glBindBuffer(GL_UNIFORM_BUFFER, Window::UBO());
+		}
+		void bind_block(GLuint program, rust::Str name, GLuint slot, std::size_t offset, std::size_t size) const override {
+			auto index = glGetUniformBlockIndex(program, std::string(name).c_str());
+			if (index == GL_INVALID_INDEX) return;
+			glutil::GLErrorChecker ec("Shader::bindUniformBlocks");
+			ec.check("glBindBufferRange()");
+			glBindBufferRange(GL_UNIFORM_BUFFER, slot, Window::UBO(), static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
+			ec.check("glUniformBlockBinding()");
+			glUniformBlockBinding(program, index, slot);
+		}
+		GLint location(GLuint program, rust::Str name) const override {
+			return glGetUniformLocation(program, std::string(name).c_str());
+		}
+		void delete_stage(GLuint id) const noexcept override { glDeleteShader(id); }
+		void delete_program(GLuint id) const noexcept override { glDeleteProgram(id); }
 	};
-	auto const& blocks = glutil::uniforms();
-	bind("shaderMatrices", 7, 0, sizeof(display::Matrices));
-	bind("stereoParams", 8, blocks.stereo, sizeof(display::StereoParams));
-	bind("lyricColors", 9, blocks.lyrics, sizeof(display::LyricColors));
-	bind("danceNote", 10, blocks.dance, sizeof(display::DanceNote));
 }
 
-Shader::Shader(std::string const& name): name(name), program(0) {}
-
-Shader::~Shader() {
-	glDeleteProgram(program);
-	std::for_each(shader_ids.begin(), shader_ids.end(), glDeleteShader);
-}
-
-void Shader::compile(shaders::Source const& source) {
-	auto filename = findFile(std::string(source.file));
-	SpdLogger::info(LogSystem::OPENGL, "Compiling shader {}", filename);
-	auto bytes = source.read(assets::bytes(filename.u8string()));
-	GLenum type;
-	switch (source.stage) {
-		case shaders::Stage::Geometry: type = GL_GEOMETRY_SHADER; break;
-		case shaders::Stage::Vertex: type = GL_VERTEX_SHADER; break;
-		case shaders::Stage::Fragment: type = GL_FRAGMENT_SHADER; break;
-		default: throw std::logic_error("Unknown shader stage");
-	}
-	glutil::GLErrorChecker ec("Shader::compile");
-	// Keep ownership even when the driver rejects a shader or reporting fails.
-	shader_ids.reserve(3);
-	GLuint id = glCreateShader(type);
-	if (!id) throw std::runtime_error(filename.filename().string() + ": Couldn't create shader.");
-	shader_ids.push_back(id);
-	ec.check("glCreateShader");
-	auto code = reinterpret_cast<char const*>(bytes.data());
-	glShaderSource(id, 1, &code, nullptr);
-	ec.check("glShaderSource");
-	glCompileShader(id);
-	ec.check("glCompileShader");
-	GLint status = GL_FALSE;
-	glGetShaderiv(id, GL_COMPILE_STATUS, &status);
-	dumpInfoLog(id);
-	if (status != GL_TRUE) throw std::runtime_error(filename.filename().string() + ": Shader compile error.");
-}
-
-Shader& Shader::link() {
-	glutil::GLErrorChecker ec("Shader::link");
-	if (program) throw std::runtime_error("Shader already linked.");
-	// Create the program id
-	program = glCreateProgram();
-	ec.check("glCreateProgram");
-	if (program == 0) {
-		throw std::runtime_error("Couldn't create shader program.");
-	}
-	// Attach all compiled shaders to it
-	for (auto id : shader_ids) glAttachShader(program, id);
-	ec.check("glAttachShader");
-
-	// Link and check status
-	glLinkProgram(program);
-
-	// always detach shaders, linked or not, they need to be detached
-	for (auto id : shader_ids) glDetachShader(program, id);
-
-	GLint status = GL_FALSE;
-	glGetProgramiv(program, GL_LINK_STATUS, &status);
-	dumpInfoLog(program);
-	if (status != GL_TRUE) {
-		throw std::runtime_error("Something went wrong linking the shader program.");
-	}
-	ec.check("glLinkProgram");
-
-	return *this;
-}
-
-
-Shader& Shader::bind() {
-	glutil::GLErrorChecker ec("Shader::bind");
-	glUseProgram(program);
-	return *this;
-}
-
-
-Uniform Shader::operator[](const std::string& uniform) {
-	bind();
-	// Try to use a cached value
-	auto it = uniforms.find(uniform);
-	if (it != uniforms.end()) return Uniform(it->second);
-	// Get the value and cache it
-	GLint var = glGetUniformLocation(program, uniform.c_str());
-	if (var == -1) throw std::logic_error("GLSL shader '" + name + "' uniform variable '" + uniform + "' not found.");
-	return Uniform(uniforms[uniform] = var);
+std::unique_ptr<shaders::Driver> shaderDriver() {
+	return std::make_unique<OpenGL>();
 }

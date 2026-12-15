@@ -1,0 +1,209 @@
+//! GL object ownership is confined to the thread with the current context.
+//! Reserve a place for each stage before creating it, including on an error path.
+use super::{
+    diagnostic,
+    ffi::{Driver, Handles, Source, Stage, Uniforms},
+    sources,
+};
+use crate::{
+    display::{
+        self,
+        ffi::{DanceNote, Diagnostic, LyricColors, Matrices, StereoParams},
+    },
+    logging::{
+        ffi::{Level, System},
+        record,
+    },
+};
+use std::collections::BTreeMap;
+
+pub struct Programs {
+    driver: cxx::UniquePtr<Driver>,
+    entries: BTreeMap<String, Program>,
+}
+
+#[derive(Default)]
+struct Program {
+    id: u32,
+    stages: Vec<u32>,
+    uniforms: BTreeMap<String, i32>,
+}
+
+pub fn programs(driver: cxx::UniquePtr<Driver>) -> Result<Box<Programs>, &'static str> {
+    if driver.is_null() {
+        return Err("Missing OpenGL driver.");
+    }
+    Ok(Box::new(Programs {
+        driver,
+        entries: BTreeMap::new(),
+    }))
+}
+
+fn error(message: String) {
+    if !message.is_empty() {
+        record(System::OPENGL, Level::Error, message.as_bytes());
+    }
+}
+
+struct Check<'a>(&'a Driver);
+impl<'a> Check<'a> {
+    fn enter(driver: &'a Driver, label: &str) -> Self {
+        error(display::diagnostic(
+            Diagnostic::Enter,
+            label,
+            driver.error(),
+        ));
+        Self(driver)
+    }
+    fn at(&self, label: &str) {
+        error(display::diagnostic(
+            Diagnostic::Checkpoint,
+            label,
+            self.0.error(),
+        ));
+    }
+    fn report(&self, name: &str, id: u32) -> Result<(), String> {
+        let log = self.0.info(id).map_err(|e| e.to_string())?;
+        error(diagnostic(name, &log, "             └---"));
+        Ok(())
+    }
+}
+impl Drop for Check<'_> {
+    fn drop(&mut self) {
+        error(display::diagnostic(Diagnostic::Leave, "", self.0.error()));
+    }
+}
+
+impl Program {
+    fn compile(&mut self, driver: &Driver, source: &Source) -> Result<(), String> {
+        let bytes = driver.read_source(source).map_err(|e| e.to_string())?;
+        let file = source.file.rsplit('/').next().unwrap_or_default();
+        let kind = match source.stage {
+            Stage::Geometry => 0x8dd9,
+            Stage::Vertex => 0x8b31,
+            Stage::Fragment => 0x8b30,
+            _ => return Err("Unknown shader stage".into()),
+        };
+        let check = Check::enter(driver, "Shader::compile");
+        if self.stages.is_empty() {
+            self.stages.reserve(3);
+        }
+        let id = driver.new_stage(kind);
+        if id == 0 {
+            return Err(format!("{file}: Couldn't create shader."));
+        }
+        self.stages.push(id);
+        check.at("glCreateShader");
+        driver.upload(id, &bytes).map_err(|e| e.to_string())?;
+        check.at("glShaderSource");
+        driver.compile(id);
+        check.at("glCompileShader");
+        let ok = driver.compiled(id);
+        check.report(&source.program, id)?;
+        if !ok {
+            return Err(format!("{file}: Shader compile error."));
+        }
+        Ok(())
+    }
+
+    fn link(&mut self, driver: &Driver, name: &str) -> Result<(), String> {
+        let check = Check::enter(driver, "Shader::link");
+        if self.id != 0 {
+            return Err("Shader already linked.".into());
+        }
+        self.id = driver.new_program();
+        check.at("glCreateProgram");
+        if self.id == 0 {
+            return Err("Couldn't create shader program.".into());
+        }
+        for &stage in &self.stages {
+            driver.attach(self.id, stage);
+        }
+        check.at("glAttachShader");
+        driver.link(self.id);
+        // Detach before querying status, even on a failed link.
+        for &stage in &self.stages {
+            driver.detach(self.id, stage);
+        }
+        let ok = driver.linked(self.id);
+        check.report(name, self.id)?;
+        if !ok {
+            return Err("Something went wrong linking the shader program.".into());
+        }
+        check.at("glLinkProgram");
+        Ok(())
+    }
+
+    fn bind(&self, driver: &Driver, blocks: &Uniforms) -> Result<(), String> {
+        driver.activate(self.id, true);
+        for (name, slot, offset, size) in [
+            ("shaderMatrices", 7, 0, size_of::<Matrices>()),
+            ("stereoParams", 8, blocks.stereo, size_of::<StereoParams>()),
+            ("lyricColors", 9, blocks.lyrics, size_of::<LyricColors>()),
+            ("danceNote", 10, blocks.dance, size_of::<DanceNote>()),
+        ] {
+            driver
+                .bind_block(self.id, name, slot, offset, size)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+impl Programs {
+    pub fn build(&mut self, stereo: bool, blocks: &Uniforms) -> Result<Handles, String> {
+        for source in sources(stereo) {
+            let program = self.entries.entry(source.program.clone()).or_default();
+            program.compile(&self.driver, &source)?;
+            if source.stage == Stage::Fragment {
+                program.link(&self.driver, &source.program)?;
+                program.bind(&self.driver, blocks)?;
+            }
+        }
+        // Pass a compact set of handles to the renderer once per rebuild.
+        Ok(Handles {
+            color: self.entries["color"].id,
+            texture: self.entries["texture"].id,
+            object: self.entries["3dobject"].id,
+            dance: self.entries["dancenote"].id,
+        })
+    }
+
+    pub fn uniform(&mut self, program: &str, name: &str) -> Result<i32, String> {
+        let entry = self.entries.entry(program.to_owned()).or_default();
+        {
+            let _check = Check::enter(&self.driver, "Shader::bind");
+            self.driver.activate(entry.id, false);
+        }
+        if let Some(&id) = entry.uniforms.get(name) {
+            return Ok(id);
+        }
+        let id = self
+            .driver
+            .location(entry.id, name)
+            .map_err(|e| e.to_string())?;
+        if id == -1 {
+            return Err(format!(
+                "GLSL shader '{program}' uniform variable '{name}' not found."
+            ));
+        }
+        entry.uniforms.insert(name.to_owned(), id);
+        Ok(id)
+    }
+
+    pub fn reset(&mut self) {
+        for program in self.entries.values() {
+            self.driver.delete_program(program.id);
+            for &id in &program.stages {
+                self.driver.delete_stage(id);
+            }
+        }
+        self.entries.clear();
+    }
+}
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        self.reset();
+    }
+}

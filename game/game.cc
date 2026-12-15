@@ -72,7 +72,7 @@ void Game::drawLoading() {
 	drawNotifications();
 	auto markers = m_state->loading_vertices();
 	ColorTrans c(m_window, Color(0.2f, 0.7f, 0.7f, m_state->loading_alpha()));
-	UseShader shader(getShader(m_window, "color"));
+	UseShader shader(m_window.programs().color);
 	glutil::drawVertices(GL_TRIANGLES, markers.data(), static_cast<GLsizei>(markers.size()));
 }
 

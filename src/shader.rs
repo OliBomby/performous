@@ -1,6 +1,8 @@
 //! Shader stages in compilation order, theme source expansion and driver logs.
+mod program;
 use crate::assets::read_file;
 use ffi::{Source, Stage};
+pub use program::{Programs, programs};
 use std::io;
 
 #[allow(unsafe_code)]
@@ -18,10 +20,55 @@ pub mod ffi {
         defines: String,
         stage: Stage,
     }
+    #[derive(Debug, Default)]
+    struct Handles {
+        color: u32,
+        texture: u32,
+        object: u32,
+        dance: u32,
+    }
+
+    // SAFETY: the renderer owns this driver and uses it on the GL thread.
+    // Uploads copy bytes before returning. Driver calls retain no borrows.
+    unsafe extern "C++" {
+        include!("shaderhost.hh");
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Uniforms = crate::display::ffi::Uniforms;
+        type Driver;
+        fn read_source(self: &Driver, source: &Source) -> Result<Vec<u8>>;
+        fn error(self: &Driver) -> u32;
+        fn new_stage(self: &Driver, kind: u32) -> u32;
+        fn upload(self: &Driver, id: u32, bytes: &[u8]) -> Result<()>;
+        fn compile(self: &Driver, id: u32);
+        fn compiled(self: &Driver, id: u32) -> bool;
+        fn new_program(self: &Driver) -> u32;
+        fn attach(self: &Driver, program: u32, stage: u32);
+        fn link(self: &Driver, program: u32);
+        fn detach(self: &Driver, program: u32, stage: u32);
+        fn linked(self: &Driver, id: u32) -> bool;
+        fn info(self: &Driver, id: u32) -> Result<Vec<u8>>;
+        fn activate(self: &Driver, program: u32, blocks: bool);
+        fn bind_block(
+            self: &Driver,
+            program: u32,
+            name: &str,
+            slot: u32,
+            offset: usize,
+            size: usize,
+        ) -> Result<()>;
+        fn location(self: &Driver, program: u32, name: &str) -> Result<i32>;
+        fn delete_stage(self: &Driver, id: u32);
+        fn delete_program(self: &Driver, id: u32);
+    }
+
     extern "Rust" {
-        fn sources(stereo: bool) -> Vec<Source>;
+        type Programs;
+        fn programs(driver: UniquePtr<Driver>) -> Result<Box<Programs>>;
+        fn build(self: &mut Programs, stereo: bool, blocks: &Uniforms) -> Result<Handles>;
+        fn reset(self: &mut Programs);
+        fn uniform(self: &mut Programs, program: &str, name: &str) -> Result<i32>;
         fn read(self: &Source, path: &[u8]) -> Result<Vec<u8>>;
-        fn diagnostic(program: &str, text: &[u8], indent: &str) -> String;
     }
 }
 

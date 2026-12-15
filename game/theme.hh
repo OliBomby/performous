@@ -2,6 +2,7 @@
 
 #include "opengl_text.hh"
 #include "texture.hh"
+#include <map>
 #include <string>
 
 /// abstract theme class

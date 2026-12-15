@@ -319,7 +319,7 @@ namespace {
 		auto dim = textures::layout(aspect);
 		dim.fixed_width(1.0f);
 		auto quad = textures::solid(dim.left(), dim.top(virtH()), dim.right_edge(), dim.bottom_edge(virtH()));
-		getShader(window, "texture").bind();
+		bindShader(window.programs().texture);
 		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 	}
 }

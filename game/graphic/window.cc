@@ -88,7 +88,6 @@ struct Window::Backend final: display::Surface {
 		return handle() != nullptr;
 	}
 	bool create_gl() const override {
-		owner.m_shaderManager = std::make_unique<ShaderManager>();
 		owner.glContext.reset(SDL_GL_CreateContext(handle()));
 		return owner.glContext != nullptr;
 	}
@@ -165,10 +164,10 @@ void Window::createShaders() {
 		SpdLogger::warning(LogSystem::OPENGL, "Stereo3D was enabled but the 'GL_ARB_viewport_array' extension is unsupported; will now disable Stereo3D.");
 		stereo = false;
 	}
-	for (auto const& source: shaders::sources(stereo)) {
-		auto& program = shader(std::string(source.program));
-		program.compile(source);
-		if (source.stage == shaders::Stage::Fragment) program.link().bindUniformBlocks();
+	try {
+		m_handles = m_programs->build(stereo, glutil::uniforms());
+	} catch (rust::Error const& e) {
+		throw std::runtime_error(e.what());
 	}
 
 	// Initialize even the identity matrices before skipping redundant uploads.
@@ -177,12 +176,9 @@ void Window::createShaders() {
 	view(0);  // For loading screens
 }
 
-Shader& Window::shader(std::string const& name) {
-	return m_shaderManager->createOrGet(name);
-}
-
 void Window::resetShaders() {
-	m_shaderManager->resetShaders();
+	m_handles = {};
+	m_programs->reset();
 	createShaders();
 }
 
@@ -300,7 +296,7 @@ void Window::view(unsigned num) {
 	glEnable(GL_BLEND);
 	if (GL_EXT_framebuffer_sRGB) glEnable(GL_FRAMEBUFFER_SRGB);
 	glerror.check("setup");
-	shader("color").bind();
+	bindShader(m_handles.color);
 	// Setup views (with black bars for cropping)
 	auto [nativeW, nativeH] = nativeSize(screen.get());
 	auto views = display::viewports(nativeW, nativeH, {s_width, s_height}, num != 0);

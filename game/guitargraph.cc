@@ -212,7 +212,7 @@ void GuitarGraph::drawNeckStuff(double time) {
 		}
 	}
 
-	UseShader us(getShader(window, "color"));
+	UseShader us(window.programs().color);
 	m_session->effects().meter(m_vertices);
 	drawTriangles(m_vertices);
 }
@@ -328,7 +328,7 @@ void GuitarGraph::drawInfo(double time) {
 /// Draw a bar for drum bass pedal/note
 void GuitarGraph::drawBar(double time, float h) {
 	auto& window = m_game.getWindow();
-	UseShader shader(getShader(window, "color"));
+	UseShader shader(window.programs().color);
 	instrument::bar(time, h, m_vertices);
 	drawStrip(m_vertices);
 }

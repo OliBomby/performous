@@ -115,7 +115,7 @@ void DanceGraph::draw(double time) {
 			glutil::drawVertices(GL_TRIANGLE_STRIP, m_scene.beats.data(), static_cast<GLsizei>(m_scene.beats.size()));
 		}
 		{
-			UseShader us(getShader(window, "dancenote"));
+			UseShader us(window.programs().dance);
 			for (auto const& cursor: m_scene.cursors) drawArrow(cursor, m_arrows_cursor);
 		}
 		for (auto const& note: m_scene.notes) drawNote(note);
@@ -127,7 +127,7 @@ void DanceGraph::drawNote(dance::RenderedArrow const& note) {
 	auto& window = m_game.getWindow();
 	auto const& block = note.sprite.block;
 	{
-		UseShader us(getShader(window, "dancenote"));
+		UseShader us(window.programs().dance);
 		drawArrow(note.sprite, block.kind == 2 ? m_arrows_hold : block.kind == 3 ? m_mine : m_arrows);
 		if (note.has_tail) {
 			auto const& tail = m_scene.tails.at(note.tail_index);

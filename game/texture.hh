@@ -17,8 +17,6 @@
 
 inline constexpr textures::Uv fullTexture{0.0f, 0.0f, 1.0f, 1.0f};
 
-Shader& getShader(Window&, std::string const& name);
-
 /** @short A RAII wrapper for allocating/deallocating OpenGL texture ID **/
 template <GLenum Type> class OpenGLTexture {
   public:
@@ -26,7 +24,6 @@ template <GLenum Type> class OpenGLTexture {
 	const OpenGLTexture& operator=(const OpenGLTexture&) = delete;
 	/// return Type
 	static GLenum type() { return Type; };
-	static Shader& shader(Window& window) { return getShader(window, "texture"); }
 	OpenGLTexture(): m_id() { glGenTextures(1, &m_id); }
 	~OpenGLTexture() { glDeleteTextures(1, &m_id); }
 	/// returns id
@@ -52,7 +49,7 @@ class UseTexture {
 	  m_shader(
 		  /* hack of the year */
 		  (glutil::GLErrorChecker("UseTexture"), glActiveTexture(GL_TEXTURE0),
-		  glBindTexture(Type, tex.id()), tex.shader(window))) {
+		  glBindTexture(Type, tex.id()), window.programs().texture)) {
 	  }
 
   private:

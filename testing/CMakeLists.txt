@@ -13,6 +13,7 @@ set(SOURCE_FILES
 	"guitarenginetest.cc"
 	"hiscoretest.cc"
 	"launchtest.cc"
+	"shaderhosttest.cc"
 	"streamhosttest.cc"
 	"midifiletest.cc"
 	"notegraphscalerfactorytest.cc"
