@@ -3147,3 +3147,24 @@ in that run. Native Windows hardware still needs a playback check.
 * `556861aa` reads the borrowed browser, live queue, scorebook, settings
   and playback clock directly from Rust. Both desktop checks passed.
   All 38 song-picker frames and navigation states matched the reference.
+* `786df8f0` scopes texture uploads and cancellations to the Rust
+  display loader. Two Rust checks and four desktop checks passed.
+  All 21 guitar frames and scores matched the C++ reference.
+* `ff3c6579` and `6d5f9993` replace the remaining dance, guitar and
+  drum player classes. Rust samples live miss settings, builds localized
+  menus, changes tracks, drains controller inputs and saves reports.
+  The display adapter still supplies raw drawing calls, platform random
+  values and notifications. Four targeted Rust checks and six desktop
+  checks passed. All 84 frames and score states matched C++ across
+  guitar, drums, menu transitions and dance. An isolated build with
+  the updated autoplay patch saved three reports. All 44 guitar, 20
+  drum and 12 dance inputs matched the scripts through the last frame.
+* `e36eaf8c` moves singing screen setup, grading and teardown into Rust.
+  Five menu checks and four desktop checks passed. All 52 captured
+  duet frames and microphone and menu states matched the reference.
+* `92749856` removes the native model transform guard and uses the
+  Rust display stack for the full gameplay backdrop. The focused
+  layer order check and both desktop checks passed. The generated
+  1274×720 H.264 AVI delivered 75 of 75 preview frames and 150 of
+  150 gameplay frames at 25 fps with consecutive timestamps. Both
+  gameplay seeks resumed frame uploads.

@@ -418,6 +418,20 @@ The most recent completed changes are as follows.
   duration probes ahead of chart field borrows and recycle pixels only
   after the GL upload. The two generated AVI patterns still delivered
   every measured frame in preview and play.
+* `786df8f0` moves texture loader ownership, cancellation tickets and
+  alternate fretboard prefetch to Rust. Drop the loader on the display
+  thread after screens release their artwork.
+* `ff3c6579` and `6d5f9993` move the remaining instrument players into
+  `src/instrument/player.rs`. The stage owns them in join order. The
+  old graph classes are gone. Use the updated autoplay patch in an
+  isolated copy for new reports. The inputs stay on the original song
+  clock through dance stops. Use the Rust player for any new probes.
+* `e36eaf8c` moves song media, voice setup, result panels and exit order
+  to the Rust stage. Release singer and lane resources before dropping
+  chart notes. Keep the autoplay message alternation across songs.
+* `92749856` moves the singing background transform and layer order
+  into Rust. The playlist shares the camera draw path. Instrument
+  `runtime().media().prepare` for the stage clock in temporary probes.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
