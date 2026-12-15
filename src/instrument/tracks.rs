@@ -175,7 +175,6 @@ impl Tracks {
                     offer(level);
                 }
             }
-            _ => (),
         }
         order
     }

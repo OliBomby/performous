@@ -159,7 +159,7 @@ impl Panel {
                     if mark.key == 0 {
                         let arrow = art
                             .arrows
-                            .get(mark.kind.repr as usize)
+                            .get(mark.kind as usize)
                             .ok_or("Unknown menu arrow")?;
                         painter.image_at(window.as_mut(), arrow, &area)?;
                     } else {

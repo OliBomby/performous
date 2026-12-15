@@ -1,4 +1,6 @@
 //! Dance chart clock, panel state and scoring. Chart time freezes during stops.
+#[cfg(test)]
+mod tests;
 mod track;
 pub use track::{Lane, lane, ordered_steps};
 mod session;
@@ -8,13 +10,22 @@ pub use view::{View, beat_strip, icon, new_view, tail};
 
 #[allow(unsafe_code)] // Only the generated CXX bindings.
 #[cxx::bridge(namespace = "dance")]
-pub mod ffi {
-    #[derive(Clone, Copy, Default)]
-    struct Stop {
-        time: f64,
-        duration: f64,
+mod native {
+    extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Vertex = crate::textures::ffi::Vertex;
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type DanceNote = crate::display::ffi::DanceNote;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
+        #[namespace = ""]
+        type Texture = crate::graph::ffi::Texture;
     }
-
     #[derive(Clone, Copy, Default)]
     struct Step {
         begin: f64,
@@ -28,131 +39,13 @@ pub mod ffi {
         score: i32,
     }
 
-    #[derive(Default)]
-    struct Score {
-        points: f64,
-        streak: i32,
-        longest: i32,
-        milestone: i32,
-    }
-
-    struct Frame {
-        time: f64,
-        stopped: bool,
-        passed: usize,
-    }
-
-    struct Layout {
-        panels: u32,
-        scale: f32,
-        x: [f32; 10],
-        cursor: f32,
-        width: f32,
-    }
-
-    struct Beat {
-        y: f32,
-        alpha: f32,
-        texture: f32,
-    }
-
-    struct Arrow {
-        index: usize,
-        x: f32,
-        y: f32,
-        kind: i32,
-        middle: f32,
-        length: f32,
-        glow: bool,
-        holding: bool,
-    }
-
-    extern "C++" {
-        include!("performous-core/src/charts.rs.h");
-        #[namespace = "charts"]
-        type DanceTracks = crate::charts::ffi::DanceTracks;
-        #[namespace = "charts"]
-        type Steps = crate::charts::ffi::Steps;
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Vertex = crate::textures::ffi::Vertex;
-        include!("performous-core/src/display.rs.h");
-        #[namespace = "display"]
-        type DanceNote = crate::display::ffi::DanceNote;
-        include!("performous-core/src/instrument.rs.h");
-        #[namespace = "instrument"]
-        type Participation = crate::instrument::ffi::Participation;
-        #[namespace = "instrument"]
-        type EventBatch = crate::instrument::ffi::EventBatch;
-        #[namespace = "instrument"]
-        type Panel = crate::instrument::ffi::Panel;
-        #[namespace = "instrument"]
-        type Artwork = crate::instrument::Artwork;
-        include!("performous-core/src/graph.rs.h");
-        #[namespace = "notegraph"]
-        type Painter = crate::graph::ffi::Painter;
-        #[namespace = ""]
-        type Window = crate::graph::ffi::Window;
-        #[namespace = ""]
-        type Texture = crate::graph::ffi::Texture;
-        #[namespace = "instrument"]
-        type Overlay = crate::instrument::Overlay;
-        #[namespace = "display"]
-        type Matrix = crate::display::ffi::Matrix;
-        #[namespace = "instrument"]
-        type Tracks = crate::instrument::Tracks;
-        #[namespace = "input"]
-        type Claim = crate::input::ffi::Claim;
-        include!("performous-core/src/recording.rs.h");
-        #[namespace = "recording"]
-        type Recorder = crate::recording::Recorder;
-    }
     struct Icon {
         vertices: [Vertex; 4],
     }
-    struct Tail {
-        vertices: [Vertex; 6],
-    }
-    #[derive(Default)]
-    struct Feedback {
-        label: &'static str,
-        glow: f32,
-        depth: f32,
-        alpha: f32,
-        width: f32,
-        height: f32,
-    }
-
     struct Sprite {
         block: DanceNote,
         icon: Icon,
     }
-    struct RenderedArrow {
-        sprite: Sprite,
-        has_tail: bool,
-        tail_index: usize,
-        translate_rank: bool,
-        feedback: Feedback,
-    }
-    #[derive(Default)]
-    struct Scene {
-        beats: Vec<Vertex>,
-        cursors: Vec<Sprite>,
-        notes: Vec<RenderedArrow>,
-        tails: Vec<Tail>,
-    }
-
-    struct LaneFrame<'a> {
-        time: f64,
-        beats: &'a [f64],
-        menu: bool,
-    }
-    struct Viewport {
-        center: f32,
-        width: f32,
-        transform: Matrix,
-    }
-
     // SAFETY: the painter consumes both slices on the display thread.
     // The sort permutes a uniquely borrowed slice of plain step records.
     unsafe extern "C++" {
@@ -166,64 +59,104 @@ pub mod ffi {
             tail: &[Vertex],
         ) -> Result<()>;
     }
+}
 
-    extern "Rust" {
-        type Lane;
-        fn lane(painter: &Painter, charts: &DanceTracks, tracks: &mut Tracks) -> Result<Box<Lane>>;
-        fn set_mode(self: &mut Lane, track: &str) -> Result<()>;
-        fn draw(
-            self: &Lane,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            session: &mut Session,
-            art: &mut Artwork,
-            overlay: &mut Overlay,
-            frame: LaneFrame,
-        ) -> Result<()>;
-        fn select_level(
-            self: &mut Session,
-            charts: &DanceTracks,
-            track: &str,
-            level: i32,
-        ) -> Result<bool>;
-        fn ordered_steps(chart: &Steps) -> Result<Vec<Step>>;
-        type Session;
-        fn session(tracks: &DanceTracks) -> Box<Session>;
-        fn select_steps(self: &mut Session, track: &str, level: u32, steps: Vec<Step>);
-        fn level(self: &Session) -> u32;
-        fn notes_begin(self: &Session) -> f64;
-        fn game(self: &Session) -> &Dance;
-        fn report(self: &Session) -> &Recorder;
-        fn start_frame(
-            self: &mut Session,
-            song_time: f64,
-            penalty: bool,
-            participant: &mut Participation,
-        ) -> Frame;
-        fn events(
-            self: &mut Session,
-            device: &mut Claim,
-            player: &mut Participation,
-            menu: &mut Panel,
-            tracks: &Tracks,
-        ) -> EventBatch;
-        fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
-        fn rejoin(self: &mut Session);
-        fn displayed_score(self: &Session) -> u32;
-        fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
-        type Dance;
-        fn player(tracks: &DanceTracks) -> Box<Dance>;
-        fn accuracy(error: f64) -> f64;
-        fn points(error: f64) -> i32;
-        fn set_steps(self: &mut Dance, steps: Vec<Step>);
-        fn reset_score(self: &mut Dance);
-        fn begin_frame(self: &mut Dance, song_time: f64) -> Frame;
-        fn input(self: &mut Dance, time: f64, panel: u32, pressed: bool, penalty: bool);
-        fn update(self: &mut Dance, time: f64, penalty: bool) -> i32;
-        fn pressed(self: &Dance, panel: u32) -> bool;
-        fn score(self: &Dance) -> &Score;
-        fn factor(self: &Dance) -> f64;
-        fn steps(self: &Dance) -> &[Step];
+pub mod ffi {
+    pub use super::native::{
+        DanceNote, Icon, Painter, Sprite, Step, Texture, Vertex, Window, sort_steps,
+    };
+    pub use crate::{
+        charts::ffi::{DanceTracks, Steps},
+        display::ffi::Matrix,
+        input::ffi::Claim,
+        instrument::{
+            Artwork, Overlay, Tracks,
+            ffi::{EventBatch, Panel, Participation},
+        },
+        recording::Recorder,
+    };
+    #[derive(Clone, Copy, Default)]
+    pub struct Stop {
+        pub time: f64,
+        pub duration: f64,
+    }
+
+    #[derive(Default)]
+    pub struct Score {
+        pub points: f64,
+        pub streak: i32,
+        pub longest: i32,
+        pub milestone: i32,
+    }
+
+    pub struct Frame {
+        pub time: f64,
+        pub stopped: bool,
+        pub passed: usize,
+    }
+
+    pub struct Layout {
+        pub panels: u32,
+        pub scale: f32,
+        pub x: [f32; 10],
+        pub cursor: f32,
+        pub width: f32,
+    }
+
+    pub struct Beat {
+        pub y: f32,
+        pub alpha: f32,
+        pub texture: f32,
+    }
+
+    pub struct Arrow {
+        pub index: usize,
+        pub x: f32,
+        pub y: f32,
+        pub kind: i32,
+        pub middle: f32,
+        pub length: f32,
+        pub glow: bool,
+        pub holding: bool,
+    }
+
+    pub struct Tail {
+        pub vertices: [Vertex; 6],
+    }
+    #[derive(Default)]
+    pub struct Feedback {
+        pub label: &'static str,
+        pub glow: f32,
+        pub depth: f32,
+        pub alpha: f32,
+        pub width: f32,
+        pub height: f32,
+    }
+
+    pub struct RenderedArrow {
+        pub sprite: Sprite,
+        pub has_tail: bool,
+        pub tail_index: usize,
+        pub translate_rank: bool,
+        pub feedback: Feedback,
+    }
+    #[derive(Default)]
+    pub struct Scene {
+        pub beats: Vec<Vertex>,
+        pub cursors: Vec<Sprite>,
+        pub notes: Vec<RenderedArrow>,
+        pub tails: Vec<Tail>,
+    }
+
+    pub struct LaneFrame<'a> {
+        pub time: f64,
+        pub beats: &'a [f64],
+        pub menu: bool,
+    }
+    pub struct Viewport {
+        pub center: f32,
+        pub width: f32,
+        pub transform: Matrix,
     }
 }
 

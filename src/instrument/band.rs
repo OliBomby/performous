@@ -1,21 +1,53 @@
 //! Guitar, bass and drum frame sequencing. Held frets and menu flashes
 //! are updated even when the menu consumes the event before scoring.
 mod neck;
+#[cfg(test)]
+mod tests;
 pub use neck::{Neck, neck};
 
 use super::{
     Overlay, Tracks, displayed_score,
-    ffi::{
-        BandSignals, BatchEnd, Claim, Counter, Dispatch, EventBatch, Hint, Panel, Participation,
-        Route,
-    },
+    ffi::{BatchEnd, Claim, Counter, Dispatch, EventBatch, Hint, Panel, Participation, Route},
 };
 use crate::guitar::{
     Effect, Effects, Guitar,
     ffi::{Part, Settings},
     new_effects, new_guitar,
 };
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
 use crate::recording::{Recorder, recorder};
+use crate::sing::ffi::BandFrame;
+
+/// Sample pause, sound and translation state at the event that needs it.
+/// A miss with a specific pad must leave the shared random sequence alone.
+pub(super) trait Feedback {
+    fn paused(&self) -> bool;
+    fn random_index(&self) -> u32;
+    fn sample(&self, name: &str);
+    fn message(&self, key: &str) -> Result<String, cxx::Exception>;
+    fn drum_time(&self, time: f64) -> Result<String, cxx::Exception>;
+}
+
+impl Feedback for BandFrame<'_> {
+    fn paused(&self) -> bool {
+        self.output.paused()
+    }
+    fn random_index(&self) -> u32 {
+        crate::platform::random::index() as u32
+    }
+    fn sample(&self, name: &str) {
+        self.output.trigger(name.into());
+    }
+    fn message(&self, key: &str) -> Result<String, cxx::Exception> {
+        self.painter.translate(key)
+    }
+    fn drum_time(&self, time: f64) -> Result<String, cxx::Exception> {
+        self.locale.decimal(time, false)
+    }
+}
 
 pub struct BandSession {
     game: Box<Guitar>,
@@ -79,14 +111,14 @@ impl BandSession {
     /// Return to the graph for a menu adjustment that could replace this
     /// session. Miss samples and whammy share the platform RNG, so play
     /// sounds before reading the next input.
-    pub fn events(
+    pub(super) fn events(
         &mut self,
         device: &mut Claim,
         player: &mut Participation,
         menu: &mut Panel,
         tracks: &Tracks,
         overlay: &mut Overlay,
-        signals: &BandSignals,
+        signals: &impl Feedback,
     ) -> Result<EventBatch, cxx::Exception> {
         while let Some((route, value)) = player.next_input(device, menu, self.time) {
             self.buttons(&route, value);
@@ -109,7 +141,12 @@ impl BandSession {
             let layer = route.button >> 8;
             let fret = route.button & 255;
             if drums && value != 0. && layer < 8 && fret < 5 {
-                signals.drum_hit(self.time, layer, fret)?;
+                let time = signals.drum_time(self.time)?;
+                record(
+                    System::INSTRUMENTS,
+                    Level::Debug,
+                    format!("DrumHit={time}, Layer={layer}, Fret={fret}.").as_bytes(),
+                );
             }
             if self.play(route.button, value, noise, player) {
                 self.notify(overlay, signals)?;
@@ -155,11 +192,11 @@ impl BandSession {
         self.game.feedback(&mut self.effects, player)
     }
 
-    pub fn finish(
+    pub(super) fn finish(
         &mut self,
         player: &mut Participation,
         overlay: &mut Overlay,
-        signals: &BandSignals,
+        signals: &impl Feedback,
     ) -> Result<(), cxx::Exception> {
         if self.end_frame(player) {
             self.notify(overlay, signals)?;
@@ -167,13 +204,13 @@ impl BandSession {
         Ok(())
     }
 
-    fn notify(&self, overlay: &mut Overlay, signals: &BandSignals) -> Result<(), cxx::Exception> {
+    fn notify(&self, overlay: &mut Overlay, signals: &impl Feedback) -> Result<(), cxx::Exception> {
         for &event in self.game.notifications() {
             match event {
                 Effect::Miss(fret) => {
                     signals.sample(miss_audio(self.game.drums(), fret, || {
                         signals.random_index()
-                    }))?
+                    }));
                 }
                 Effect::Power => overlay.power(
                     signals.message("God Mode\nActivated!")?,

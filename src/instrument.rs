@@ -19,254 +19,14 @@ pub(crate) use player::Player;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
-pub mod ffi {
+mod native {
     extern "C++" {
-        include!("performous-core/src/menu.rs.h");
-        #[namespace = "menus"]
-        type Caption = crate::menu::ffi::Caption;
-        #[namespace = "menus"]
-        type State = crate::menu::ffi::State;
         include!("performous-core/src/graph.rs.h");
-        #[namespace = "notegraph"]
-        type Painter = crate::graph::ffi::Painter;
         #[namespace = ""]
         type Texture = crate::graph::ffi::Texture;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
-        #[namespace = "playback"]
-        type Output = crate::playback::Output;
-        include!("performous-core/src/guitar.rs.h");
-        type Band = crate::guitar::ffi::Band;
-        type Part = crate::guitar::ffi::Part;
-        type Guitar = crate::guitar::Guitar;
-        type Effects = crate::guitar::Effects;
-        type Settings = crate::guitar::ffi::Settings;
-        type Tint = crate::guitar::ffi::Tint;
-        include!("performous-core/src/recording.rs.h");
-        #[namespace = "recording"]
-        type Recorder = crate::recording::Recorder;
-        include!("performous-core/src/input.rs.h");
-        #[namespace = "input"]
-        type DevType = crate::input::ffi::DevType;
-        #[namespace = "input"]
-        type NavButton = crate::input::ffi::NavButton;
-        #[namespace = "input"]
-        type SourceType = crate::input::ffi::SourceType;
-        #[namespace = "input"]
-        type Claim = crate::input::ffi::Claim;
     }
-    struct Controls {
-        player: Participation,
-        art: Box<Artwork>,
-    }
-    struct BandInfo {
-        time: f64,
-        menu: bool,
-    }
-    #[derive(Debug)]
-    struct Participation {
-        join_time: f64,
-        passed: u32,
-        countdown: i32,
-        ready: bool,
-    }
-
-    #[derive(Debug)]
-    struct Popup {
-        alpha: f32,
-        depth: f32,
-        y: f32,
-        reverse: bool,
-    }
-    #[derive(Debug)]
-    struct Menu {
-        scale: f32,
-        height: f32,
-        step: f32,
-        margin: f32,
-        text: f32,
-        left: f32,
-        right: f32,
-        vertical: f32,
-        hint_left: f32,
-        hint_right: f32,
-        left_key: u8,
-        right_key: u8,
-        up_down: bool,
-        drum_keys: bool,
-        y: f32,
-    }
-    #[derive(Debug, Clone, Copy)]
-    struct Control {
-        device: DevType,
-        keyboard: bool,
-        lefty: bool,
-        menu: bool,
-        source: SourceType,
-        nav: NavButton,
-        button: u32,
-        value: f64,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Action {
-        Idle,
-        Open,
-        Close,
-        Previous,
-        Next,
-        Decrease,
-        Increase,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Dispatch {
-        Play,
-        Skip,
-        Reopen,
-        Adjust,
-    }
-    #[derive(Debug)]
-    struct Route {
-        button: u32,
-        panel: u32,
-        hold: bool,
-        flash: bool,
-        action: Action,
-        fret_action: i32,
-        dispatch: Dispatch,
-    }
-    #[derive(Debug)]
-    struct Track {
-        name: String,
-        levels: Vec<i32>,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Search {
-        Initial,
-        Keep,
-        Step,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Choice {
-        Keep,
-        Track,
-        Level,
-        Rejoin,
-    }
-    #[derive(Debug)]
-    struct Change {
-        choice: Choice,
-        level: i32,
-    }
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum Item {
-        Close,
-        Track,
-        Difficulty,
-        Lefty,
-        Rejoin,
-        Report,
-        Restart,
-        Quit,
-    }
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum MarkKind {
-        Up,
-        Down,
-        Left,
-        Right,
-        LeftKey,
-        RightKey,
-    }
-    #[derive(Debug)]
-    struct Mark {
-        kind: MarkKind,
-        x: f32,
-        y: f32,
-        key: u8,
-    }
-    #[derive(Debug)]
-    struct PanelRow {
-        selected: bool,
-        alpha: f32,
-        y: f32,
-        caption: Caption,
-        item: Item,
-        enabled: bool,
-    }
-    #[derive(Debug, Default)]
-    struct JoinLabels {
-        ready: Caption,
-        track: Caption,
-        level: Caption,
-        lefty: Caption,
-        quit: Caption,
-    }
-    #[derive(Debug, Default)]
-    struct PauseLabels {
-        resume: Caption,
-        report: Caption,
-        rejoin: Caption,
-        restart: Caption,
-        quit: Caption,
-    }
-    #[derive(Debug)]
-    struct Panel {
-        nav: State,
-        rows: Vec<PanelRow>,
-        marks: Vec<Mark>,
-        width: f32,
-        track: u16,
-        difficulty: u16,
-        lefty: bool,
-        rejoin: bool,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum PanelEffect {
-        Idle,
-        Changed,
-        Report,
-        Restart,
-        Quit,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum BatchEnd {
-        Drained,
-        Adjust,
-        Reopen,
-    }
-    #[derive(Debug, Default)]
-    struct Response {
-        effect: PanelEffect,
-        name: String,
-    }
-    struct EventBatch {
-        end: BatchEnd,
-        responses: [Response; 2],
-    }
-    #[derive(Default)]
-    struct Counter {
-        text: Vec<u8>,
-        x: f32,
-        bottom: f32,
-        height: f32,
-        color: Tint,
-    }
-    struct Hint<'a> {
-        label: &'a str,
-        x: f32,
-        alpha: f32,
-    }
-
-    struct NeckScene<'a> {
-        painter: &'a Painter,
-        output: &'a Output,
-        beats: &'a [f64],
-        time: f64,
-        joining: bool,
-        menu: bool,
-        lefty: bool,
-    }
-
     // SAFETY: the painter borrows window and theme resources on the
     // drawing thread. It never keeps a label or layout after the call.
     unsafe extern "C++" {
@@ -289,58 +49,235 @@ pub mod ffi {
         fn strip(self: &Primitives, vertices: &[Vertex], flat: bool) -> Result<()>;
         fn triangles(self: &Primitives, vertices: &[Vertex]) -> Result<()>;
         fn object(self: &Primitives, window: Pin<&mut Window>, vertices: &[Vertex]) -> Result<()>;
-        // SAFETY: the signal adapter only reads the audio pause flag,
-        // samples the platform RNG, translates text, queues a sound,
-        // or logs a drum hit. It never accesses the session or overlay.
-        type BandSignals;
-        fn paused(self: &BandSignals) -> bool;
-        fn random_index(self: &BandSignals) -> u32;
-        fn sample(self: &BandSignals, name: &str) -> Result<()>;
-        fn message(self: &BandSignals, key: &str) -> Result<String>;
-        fn drum_hit(self: &BandSignals, time: f64, layer: u32, fret: u32) -> Result<()>;
         // SAFETY: these commands only queue a screen change or post a
         // notification. They never access the stage or store borrowed data.
         type Commands;
         fn activate(self: &Commands, screen: &str) -> Result<()>;
-        fn saved(self: &Commands, path: &[u8]) -> Result<()>;
-        fn failed(self: &Commands, error: &str) -> Result<()>;
+        fn flash(self: &Commands, message: &[u8]) -> Result<()>;
+    }
+}
+
+/// Player state and drawing parameters shared across the instrument views.
+pub mod ffi {
+    pub use super::Artwork;
+    pub use super::native::{Commands, Primitives, Texture, Vertex, Window};
+    pub use crate::{
+        graph::ffi::Painter,
+        guitar::ffi::{Band, Tint},
+        input::ffi::{Claim, DevType, NavButton, SourceType},
+        menu::ffi::{Caption, State},
+        playback::Output,
+    };
+    pub struct Controls {
+        pub player: Participation,
+        pub art: Box<Artwork>,
+    }
+    pub struct BandInfo {
+        pub time: f64,
+        pub menu: bool,
+    }
+    #[derive(Debug)]
+    pub struct Participation {
+        pub join_time: f64,
+        pub passed: u32,
+        pub countdown: i32,
+        pub ready: bool,
     }
 
-    extern "Rust" {
-        #[derive(ExternType)]
-        type Artwork;
-        type BandSession;
-        fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession>;
-        fn select_part(self: &mut BandSession, part: &Part, level: u32) -> bool;
-        fn game(self: &BandSession) -> &Guitar;
-        fn effects(self: &mut BandSession) -> &mut Effects;
-        fn report(self: &BandSession) -> &Recorder;
-        fn start_frame(self: &mut BandSession, time: f64, settings: Settings) -> f64;
-        fn events(
-            self: &mut BandSession,
-            device: &mut Claim,
-            player: &mut Participation,
-            menu: &mut Panel,
-            tracks: &Tracks,
-            overlay: &mut Overlay,
-            signals: &BandSignals,
-        ) -> Result<EventBatch>;
-        fn finish(
-            self: &mut BandSession,
-            player: &mut Participation,
-            overlay: &mut Overlay,
-            signals: &BandSignals,
-        ) -> Result<()>;
-        fn rejoin(self: &mut BandSession);
-        fn displayed_score(self: &BandSession) -> u32;
-        fn panel() -> Panel;
-        #[derive(ExternType)]
-        type Tracks;
-        fn tracks(device: DevType) -> Box<Tracks>;
-        fn participate(time: f64) -> Participation;
-        #[derive(ExternType)]
-        type Overlay;
-        fn overlay() -> Box<Overlay>;
+    #[derive(Debug)]
+    pub struct Popup {
+        pub alpha: f32,
+        pub depth: f32,
+        pub y: f32,
+        pub reverse: bool,
+    }
+    #[derive(Debug)]
+    pub struct Menu {
+        pub scale: f32,
+        pub height: f32,
+        pub step: f32,
+        pub margin: f32,
+        pub text: f32,
+        pub left: f32,
+        pub right: f32,
+        pub vertical: f32,
+        pub hint_left: f32,
+        pub hint_right: f32,
+        pub left_key: u8,
+        pub right_key: u8,
+        pub up_down: bool,
+        pub drum_keys: bool,
+        pub y: f32,
+    }
+    #[derive(Debug, Clone, Copy)]
+    pub struct Control {
+        pub device: DevType,
+        pub keyboard: bool,
+        pub lefty: bool,
+        pub menu: bool,
+        pub source: SourceType,
+        pub nav: NavButton,
+        pub button: u32,
+        pub value: f64,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Action {
+        Idle,
+        Open,
+        Close,
+        Previous,
+        Next,
+        Decrease,
+        Increase,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Dispatch {
+        Play,
+        Skip,
+        Reopen,
+        Adjust,
+    }
+    #[derive(Debug)]
+    pub struct Route {
+        pub button: u32,
+        pub panel: u32,
+        pub hold: bool,
+        pub flash: bool,
+        pub action: Action,
+        pub fret_action: i32,
+        pub dispatch: Dispatch,
+    }
+    #[derive(Debug)]
+    pub struct Track {
+        pub name: String,
+        pub levels: Vec<i32>,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Search {
+        Initial,
+        Keep,
+        Step,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Choice {
+        Keep,
+        Track,
+        Level,
+        Rejoin,
+    }
+    #[derive(Debug)]
+    pub struct Change {
+        pub choice: Choice,
+        pub level: i32,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Item {
+        Close,
+        Track,
+        Difficulty,
+        Lefty,
+        Rejoin,
+        Report,
+        Restart,
+        Quit,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum MarkKind {
+        Up,
+        Down,
+        Left,
+        Right,
+        LeftKey,
+        RightKey,
+    }
+    #[derive(Debug)]
+    pub struct Mark {
+        pub kind: MarkKind,
+        pub x: f32,
+        pub y: f32,
+        pub key: u8,
+    }
+    #[derive(Debug)]
+    pub struct PanelRow {
+        pub selected: bool,
+        pub alpha: f32,
+        pub y: f32,
+        pub caption: Caption,
+        pub item: Item,
+        pub enabled: bool,
+    }
+    #[derive(Debug, Default)]
+    pub struct JoinLabels {
+        pub ready: Caption,
+        pub track: Caption,
+        pub level: Caption,
+        pub lefty: Caption,
+        pub quit: Caption,
+    }
+    #[derive(Debug, Default)]
+    pub struct PauseLabels {
+        pub resume: Caption,
+        pub report: Caption,
+        pub rejoin: Caption,
+        pub restart: Caption,
+        pub quit: Caption,
+    }
+    #[derive(Debug)]
+    pub struct Panel {
+        pub nav: State,
+        pub rows: Vec<PanelRow>,
+        pub marks: Vec<Mark>,
+        pub width: f32,
+        pub track: u16,
+        pub difficulty: u16,
+        pub lefty: bool,
+        pub rejoin: bool,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum PanelEffect {
+        Idle,
+        Changed,
+        Report,
+        Restart,
+        Quit,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum BatchEnd {
+        Drained,
+        Adjust,
+        Reopen,
+    }
+    #[derive(Debug, Default)]
+    pub struct Response {
+        pub effect: PanelEffect,
+        pub name: String,
+    }
+    pub struct EventBatch {
+        pub end: BatchEnd,
+        pub responses: [Response; 2],
+    }
+    #[derive(Default)]
+    pub struct Counter {
+        pub text: Vec<u8>,
+        pub x: f32,
+        pub bottom: f32,
+        pub height: f32,
+        pub color: Tint,
+    }
+    pub struct Hint<'a> {
+        pub label: &'a str,
+        pub x: f32,
+        pub alpha: f32,
+    }
+
+    pub struct NeckScene<'a> {
+        pub painter: &'a Painter,
+        pub output: &'a Output,
+        pub beats: &'a [f64],
+        pub time: f64,
+        pub joining: bool,
+        pub menu: bool,
+        pub lefty: bool,
     }
 }
 

@@ -3,11 +3,9 @@ include(GoogleTest)
 
 set(SOURCE_FILES
 	"cameratest.cc"
-	"danceenginetest.cc"
 	"decoderreadertest.cc"
 	"fixednotegraphscalertest.cc"
 	"gamerecordertest.cc"
-	"guitarenginetest.cc"
 	"hiscoretest.cc"
 	"launchtest.cc"
 	"shaderhosttest.cc"

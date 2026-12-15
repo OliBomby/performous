@@ -1,20 +1,19 @@
 #include "instruments.hh"
 
-#include "assets.hh"
+#include "song.hh"
 #include "config.hh"
 #include "game.hh"
 #include "graphic/glutil.hh"
 #include "graphic/text_renderer.hh"
 #include "i18n.hh"
-#include "log.hh"
 #include "opengl_text.hh"
 #include "performous-core/src/sing.rs.h"
 #include "texture.hh"
 
-#include <cstdlib>
 #include <optional>
 
 #if 0 // Translation keys selected by the Rust instrument menus.
+_("Saved for a bug report:") _("Could not save the game for a bug report")
 _("Ready!") _("Start performing!") _("Select track") _("Select difficulty")
 _("Lefty-mode") _("Toggle lefty-mode") _("ON") _("OFF")
 _("Quit") _("Exit to song browser") _("Resume") _("Back to performing!")
@@ -66,29 +65,11 @@ namespace {
 		}
 	};
 
-	struct BandSignals final: instrument::BandSignals {
-		explicit BandSignals(playback::Output const& output): audio(output) {}
-		bool paused() const noexcept override { return audio.paused(); }
-		void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const override {
-			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
-		}
-		std::uint32_t random_index() const noexcept override { return std::rand(); }
-		void sample(rust::Str name) const override { audio.trigger(rust::String(name.data(), name.size())); }
-		rust::String message(rust::Str key) const override { return _(std::string(key)); }
-		playback::Output const& audio;
-	};
-
 	struct Commands final: instrument::Commands {
 		explicit Commands(Game& owner): game(owner) {}
 		void activate(rust::Str name) const override { game.activateScreen(name); }
-		void saved(rust::Slice<std::uint8_t const> name) const override {
-			auto file = assets::path(name);
-			SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);
-			game.flashMessage(_("Saved for a bug report:") + std::string("\n") + file.filename().string());
-		}
-		void failed(rust::Str message) const override {
-			SpdLogger::error(LogSystem::INSTRUMENTS, "Cannot save the game report: {}", std::string(message));
-			game.flashMessage(_("Could not save the game for a bug report"));
+		void flash(rust::Slice<std::uint8_t const> message) const override {
+			game.flashMessage(std::string(message.begin(), message.end()));
 		}
 		Game& game;
 	};
@@ -96,5 +77,5 @@ namespace {
 
 void drawInstruments(Game& game, sing::Stage& stage, playback::Output const& output, library::Chart const& chart, double time) {
 	Batch batch;
-	stage.draw_band(game.getWindow(), batch, {TextRenderer{}, output, chart, BandSignals(output), Commands(game), VERSION}, time);
+	stage.draw_band(game.getWindow(), batch, {TextRenderer{}, output, chart, chartLocale(), Commands(game), VERSION}, time);
 }

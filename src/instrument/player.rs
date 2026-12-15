@@ -6,8 +6,13 @@ use super::{
 };
 use crate::{
     assets, dance,
+    guitar::ffi::Settings,
     input::ffi::{DevType, SourceType},
     library::ffi::Chart,
+    logging::{
+        ffi::{Level, System},
+        record,
+    },
     recording::ffi::{Instrument, Options},
     settings::ffi::Item as Setting,
     sing::ffi::BandFrame,
@@ -263,7 +268,18 @@ impl Player {
                     .save_band(root, notes, frame.version, options, &chart.band)?
             }
         };
-        frame.commands.saved(&file)?;
+        let mut line = b"Game report saved, path=".to_vec();
+        line.extend(assets::locations().label_bytes(&file)?);
+        record(System::INSTRUMENTS, Level::Notice, &line);
+        let mut message = frame
+            .painter
+            .translate("Saved for a bug report:")?
+            .into_bytes();
+        message.push(b'\n');
+        if let Some(name) = crate::library::native_path(&file)?.file_name() {
+            message.extend(assets::narrow(std::path::PathBuf::from(name).into())?);
+        }
+        frame.commands.flash(&message)?;
         Ok(())
     }
 
@@ -272,7 +288,15 @@ impl Player {
             match command {
                 Command::Report => {
                     if let Err(error) = self.write_report(frame) {
-                        frame.commands.failed(&error.to_string())?;
+                        record(
+                            System::INSTRUMENTS,
+                            Level::Error,
+                            format!("Cannot save the game report: {error}").as_bytes(),
+                        );
+                        let message = frame
+                            .painter
+                            .translate("Could not save the game for a bug report")?;
+                        frame.commands.flash(message.as_bytes())?;
                     }
                 }
                 Command::Activate(screen) => frame.commands.activate(screen)?,
@@ -332,7 +356,7 @@ impl Player {
                     &mut self.menu,
                     &self.tracks,
                     &mut self.overlay,
-                    frame.signals,
+                    frame,
                 )?;
                 match batch.end {
                     BatchEnd::Adjust => self.deliver(frame, batch)?,
@@ -343,7 +367,7 @@ impl Player {
                     _ => {}
                 }
                 if let Performance::Band { session, .. } = &mut self.performance {
-                    session.finish(&mut self.ui.player, &mut self.overlay, frame.signals)?;
+                    session.finish(&mut self.ui.player, &mut self.overlay, frame)?;
                 }
             }
         }

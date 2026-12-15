@@ -18,8 +18,7 @@ namespace instrument {
 	struct Commands {
 		virtual ~Commands() = default;
 		virtual void activate(rust::Str) const = 0;
-		virtual void saved(rust::Slice<std::uint8_t const>) const = 0;
-		virtual void failed(rust::Str) const = 0;
+		virtual void flash(rust::Slice<std::uint8_t const>) const = 0;
 	};
 
 	struct Primitives {
@@ -35,14 +34,6 @@ namespace instrument {
 		virtual void object(Window&, Vertices) const = 0;
 	};
 
-	struct BandSignals {
-		virtual ~BandSignals() = default;
-		virtual bool paused() const noexcept = 0;
-		virtual std::uint32_t random_index() const noexcept = 0;
-		virtual void sample(rust::Str name) const = 0;
-		virtual rust::String message(rust::Str key) const = 0;
-		virtual void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const = 0;
-	};
 }
 
 namespace dance {

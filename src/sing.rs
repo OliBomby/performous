@@ -425,8 +425,6 @@ pub mod ffi {
         #[namespace = "instrument"]
         type Primitives = crate::instrument::ffi::Primitives;
         #[namespace = "instrument"]
-        type BandSignals = crate::instrument::ffi::BandSignals;
-        #[namespace = "instrument"]
         type Commands = crate::instrument::ffi::Commands;
     }
 
@@ -434,7 +432,7 @@ pub mod ffi {
         painter: &'a Painter,
         output: &'a Output,
         chart: &'a Chart,
-        signals: &'a BandSignals,
+        locale: &'a ChartText,
         commands: &'a Commands,
         version: &'a str,
     }

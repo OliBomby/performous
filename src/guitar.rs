@@ -11,7 +11,7 @@ pub use neck::{Fret, TailRow, fill_strip, fret_alpha, fret_y, head, neck_beats, 
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
-pub mod ffi {
+mod native {
     #[derive(Clone, Copy, Default)]
     struct Span {
         begin: f64,
@@ -38,111 +38,86 @@ pub mod ffi {
         pitch: u32,
         notes: Vec<Span>,
     }
-    #[derive(Default)]
-    struct Chord {
-        begin: f64,
-        end: f64,
-        ends: [f64; 5],
-        releases: [f64; 5],
-        fret: [bool; 5],
-        cymbal: [bool; 5],
-        event: [usize; 5],
-        polyphony: u32,
-        status: u32,
-        tappable: bool,
-        passed: bool,
-        score: f32,
-    }
-    #[derive(Default)]
-    struct State {
-        score: f64,
-        factor: f64,
-        meter: f64,
-        streak: i32,
-        longest: i32,
-        solo: bool,
-        whammy: f64,
-        fill_hits: f32,
-        level: u32,
-    }
-    #[derive(Default)]
-    struct RenderedFret {
-        fret: u32,
-        begin: f64,
-        color: Tint,
-        head: Head,
-        glow: bool,
-        whammy: f32,
-        kick: bool,
-        cap: f32,
-        cap_scale: f32,
-    }
-
-    #[derive(Default)]
-    struct DrumFill {
-        visible: bool,
-        begin: f64,
-        end: f64,
-    }
-
-    struct NeckBeat {
-        time: f64,
-        y: f32,
-        texture: f32,
-        alpha: f32,
-    }
-
-    #[derive(Default)]
-    struct Head {
-        y: f32,
-        cap: f32,
-        end: f32,
-        alpha: f32,
-        scale: f32,
-        sustain: bool,
-    }
-
-    extern "C++" {
-        include!("performous-core/src/textures.rs.h");
-        #[namespace = "textures"]
-        type Vertex = crate::textures::ffi::Vertex;
-    }
-    #[derive(Debug, Default, Copy, Clone, PartialEq)]
-    struct Tint {
-        channels: [f32; 4],
-    }
 
     extern "Rust" {
-        #[derive(ExternType)]
-        type Effects;
-        fn jump(self: &mut Effects) -> f32;
-        fn neck_glow(self: &Effects) -> Tint;
-
-        #[derive(ExternType)]
-        type Guitar;
-        fn new_guitar(drums: bool, pro: bool, bre: bool) -> Box<Guitar>;
-        fn base_pitch(level: u32) -> u32;
         fn cached_band(keyboard: bool, drums: bool, guitars: bool) -> Band;
         fn add_header(self: &mut Band, name: &str);
         fn has(self: &Band, name: &str) -> bool;
-        fn part_index(self: &Band, name: &str) -> Result<usize>;
-        fn drop_notes(self: &mut Band);
         fn has_guitars(self: &Band) -> bool;
         fn lane_mut(self: &mut Part, pitch: u32) -> &mut Lane;
-        fn supports(self: &Part, level: u32) -> bool;
-        fn select(self: &mut Guitar, lanes: &[Lane], level: u32) -> bool;
-        fn reset_score(self: &mut Guitar);
-        fn state(self: &Guitar) -> &State;
-        fn chords(self: &Guitar) -> &[Chord];
-        fn solos(self: &Guitar) -> &[Span];
-        fn fills(self: &Guitar) -> &[Span];
-        fn fill_index(self: &Guitar) -> usize;
-        fn pro_mode(self: &Guitar) -> bool;
-        fn starpower(self: &Guitar) -> f64;
-        fn correctness(self: &Guitar) -> f64;
-        fn pressed(self: &Guitar, button: u32) -> bool;
-        fn set_pressed(self: &mut Guitar, button: u32, down: bool);
-        fn begin_frame(self: &mut Guitar, time: f64);
+    }
+}
+
+pub mod ffi {
+    pub use super::native::{Band, Lane, Part, Settings, Span};
+    pub use crate::textures::ffi::Vertex;
+    #[derive(Default)]
+    pub struct Chord {
+        pub begin: f64,
+        pub end: f64,
+        pub ends: [f64; 5],
+        pub releases: [f64; 5],
+        pub fret: [bool; 5],
+        pub cymbal: [bool; 5],
+        pub event: [usize; 5],
+        pub polyphony: u32,
+        pub status: u32,
+        pub tappable: bool,
+        pub passed: bool,
+        pub score: f32,
+    }
+    #[derive(Default)]
+    pub struct State {
+        pub score: f64,
+        pub factor: f64,
+        pub meter: f64,
+        pub streak: i32,
+        pub longest: i32,
+        pub solo: bool,
+        pub whammy: f64,
+        pub fill_hits: f32,
+        pub level: u32,
+    }
+    #[derive(Default)]
+    pub struct RenderedFret {
+        pub fret: u32,
+        pub begin: f64,
+        pub color: Tint,
+        pub head: Head,
+        pub glow: bool,
+        pub whammy: f32,
+        pub kick: bool,
+        pub cap: f32,
+        pub cap_scale: f32,
+    }
+
+    #[derive(Default)]
+    pub struct DrumFill {
+        pub visible: bool,
+        pub begin: f64,
+        pub end: f64,
+    }
+
+    pub struct NeckBeat {
+        pub time: f64,
+        pub y: f32,
+        pub texture: f32,
+        pub alpha: f32,
+    }
+
+    #[derive(Default)]
+    pub struct Head {
+        pub y: f32,
+        pub cap: f32,
+        pub end: f32,
+        pub alpha: f32,
+        pub scale: f32,
+        pub sustain: bool,
+    }
+
+    #[derive(Debug, Default, Copy, Clone, PartialEq)]
+    pub struct Tint {
+        pub channels: [f32; 4],
     }
 }
 

@@ -111,16 +111,16 @@ diff --git a/game/instrument_render.cc b/game/instrument_render.cc
  #include "instruments.hh"
 +#include "autoplay.hh"
  
- #include "assets.hh"
+ #include "song.hh"
  #include "config.hh"
-@@ -91,6 +92,7 @@
- 			auto file = assets::path(name);
- 			SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);
- 			game.flashMessage(_("Saved for a bug report:") + std::string("\n") + file.filename().string());
+@@ -70,6 +71,7 @@
+ 		void activate(rust::Str name) const override { game.activateScreen(name); }
+ 		void flash(rust::Slice<std::uint8_t const> message) const override {
+ 			game.flashMessage(std::string(message.begin(), message.end()));
 +			if (g_autoplayPending && --g_autoplayPending == 0) std::_Exit(0);
  		}
- 		void failed(rust::Str message) const override {
- 			SpdLogger::error(LogSystem::INSTRUMENTS, "Cannot save the game report: {}", std::string(message));
+ 		Game& game;
+ 	};
 diff --git a/src/animation.rs b/src/animation.rs
 --- a/src/animation.rs
 +++ b/src/animation.rs
@@ -197,8 +197,8 @@ diff --git a/src/instrument/player.rs b/src/instrument/player.rs
          match &mut self.performance {
              Performance::Dance { session, .. } => {
                  let penalty = settings.read("game/instrument_miss_penalty", Setting::flag)?;
-@@ -346,6 +380,10 @@
-                     session.finish(&mut self.ui.player, &mut self.overlay, frame.signals)?;
+@@ -370,6 +404,10 @@
+                     session.finish(&mut self.ui.player, &mut self.overlay, frame)?;
                  }
              }
 +        }
