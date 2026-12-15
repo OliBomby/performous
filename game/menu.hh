@@ -6,12 +6,13 @@
 
 #include <memory>
 
+namespace assets { struct Backgrounds; }
 class Database;
 class Game;
 class Songs;
 class Screen;
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, desktop::ScreenKind kind);
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind);
 void selectPlayerSong(Game& game, std::shared_ptr<Song> song);
 
 namespace devices { struct Session; }

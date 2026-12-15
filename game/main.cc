@@ -20,7 +20,6 @@
 #include "screen_songs.hh"
 #include "screen_sing.hh"
 #include "menu.hh"
-#include "screen_playlist.hh"
 
 #include "performous-core/src/cli.rs.h"
 #include "performous-core/src/cli/desktop.rs.h"
@@ -90,8 +89,8 @@ public:
 			case Kind::AudioDevices:
 			case Kind::Paths:
 			case Kind::Players:
-				return makePanel(gm, songs, database, kind);
-			case Kind::Playlist: return std::make_unique<ScreenPlaylist>(gm, audio, songs, *backgrounds);
+			case Kind::Playlist:
+				return makePanel(gm, songs, database, *backgrounds, kind);
 		}
 		std::terminate();
 	}

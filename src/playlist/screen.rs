@@ -16,8 +16,8 @@ impl ScreenHost {
             .map(u32::from)
     }
 
-    fn open_camera(self: Pin<&mut Self>) -> ScreenResult<bool> {
-        Ok(self.settings().read("graphic/webcam", Item::flag)? && self.camera()?)
+    fn open_camera(self: Pin<&mut Self>, art: &mut super::Art) -> ScreenResult<bool> {
+        Ok(self.settings().read("graphic/webcam", Item::flag)? && self.camera(art)?)
     }
 }
 
@@ -59,9 +59,9 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
 }
 
 impl List {
-    pub fn start(&mut self, mut host: Pin<&mut ScreenHost>) -> ScreenResult {
+    pub fn start(&mut self, mut host: Pin<&mut ScreenHost>, art: &mut super::Art) -> ScreenResult {
         host.as_mut().progress("Initializing webcam...", 0.1)?;
-        crate::textures::camera_available(host.as_mut().open_camera());
+        crate::textures::camera_available(host.as_mut().open_camera(art));
         host.as_mut().toggle_pause()?;
         if self.enter(
             host.timeout()?,
@@ -73,15 +73,15 @@ impl List {
         }
         host.as_mut().progress("Loading song timestamps...", 0.2)?;
         self.refresh(&host)?;
-        host.graphics()?;
+        host.graphics(art)?;
         Ok(())
     }
 
-    pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>) -> ScreenResult {
+    pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>, art: &mut super::Art) -> ScreenResult {
         self.clear();
-        host.as_mut().release_theme();
+        host.as_mut().release_theme(art);
         host.as_mut().toggle_pause()?;
-        host.release_sources();
+        host.release_sources(art);
         Ok(())
     }
 

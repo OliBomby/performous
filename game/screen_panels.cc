@@ -6,6 +6,10 @@
 #include "i18n.hh"
 #include "opengl_text.hh"
 #include "songs.hh"
+#include "screen_sing.hh"
+#include "webcam.hh"
+#include "performous-core/src/playlist.rs.h"
+#include <cstdlib>
 #include <SDL_timer.h>
 #include <optional>
 
@@ -28,10 +32,27 @@ _("Change player with arrow keys.") _("Name:")
 _("Type text to filter or create a new player.") _("Search Text:")
 #endif
 
-class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel, private profiles::EntryHost {
+#if 0 // Translation keys selected by the Rust playlist.
+_("Continue") _("Continue playing")
+_("Add songs") _("Open the song browser to add more songs")
+_("Shuffle") _("Randomize the order of the playlist")
+_("Clear and exit") _("Remove all the songs from the list")
+_("Start the song already!")
+_("Play first") _("Ignore the playlist's order and play this song first")
+_("Remove") _("Remove this song from the list")
+_("Move up") _("Move this song up the list")
+_("Move down") _("Move this song down the list")
+_("Back") _("Back to playlist viewer")
+_("View more options")
+_("Initializing webcam...") _("Loading song timestamps...")
+#endif
+
+class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel,
+                          private profiles::EntryHost, private playlist::ScreenHost {
 	Game& game;
 	Songs& songs;
 	Database& database;
+	assets::Backgrounds& backgrounds;
 	SongPtr song;
 	MenuSettings menu;
 	rust::Box<menus::PanelScreen> view;
@@ -55,6 +76,30 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 #endif
 		return bytes;
 	}
+
+	playlist::ScreenHost& playlist_host() noexcept override { return *this; }
+	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
+	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
+	bool camera(playlist::Art& art) override {
+		if (!Webcam::enabled()) return false;
+		art.media().open_camera(TextRenderer{});
+		return true;
+	}
+	settings::Registry const& settings() const noexcept override { return *config.live; }
+	void graphics(playlist::Art& art) override { art.reload(TextRenderer{}); }
+	void release_theme(playlist::Art& art) noexcept override { art.clear(); }
+	void release_sources(playlist::Art& art) noexcept override { art.media().clear(); }
+	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
+	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
+	void toggle_pause() override { game.getAudio().toggle_pause(); }
+	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
+	std::size_t reset_filter() override {
+		songs.setFilter("");
+		return songs.size();
+	}
+	std::uint32_t random_index() const noexcept override { return std::rand(); }
+	SongPtr pick(std::size_t index) const override { return songs[index]; }
+	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
 
 	profiles::EntryHost& entry_host() noexcept override { return *this; }
 	profiles::EntryFrame entry_frame() override {
@@ -89,8 +134,8 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	}
 
 public:
-	ScreenPanels(Game& owner, Songs& library, Database& scores, desktop::ScreenKind kind):
-	  Screen(owner), game(owner), songs(library), database(scores), menu(owner, owner.getAudio()),
+	ScreenPanels(Game& owner, Songs& library, Database& scores, assets::Backgrounds& images, desktop::ScreenKind kind):
+	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images), menu(owner, owner.getAudio()),
 	  view(menus::panel_screen(kind, TextRenderer{})) {}
 
 	void setSong(SongPtr next) { song = std::move(next); }
@@ -108,13 +153,13 @@ public:
 	void draw() override {
 		std::optional<glutil::GLErrorChecker> check;
 		if (view->is_intro()) check.emplace("ScreenIntro::draw()");
-		try { view->draw(*this, TextRenderer{}, game.getWindow()); }
+		try { view->draw(*this, TextRenderer{}, game.getWindow(), backgrounds); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 };
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, desktop::ScreenKind kind) {
-	return std::make_unique<ScreenPanels>(game, songs, database, kind);
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind) {
+	return std::make_unique<ScreenPanels>(game, songs, database, images, kind);
 }
 
 void selectPlayerSong(Game& game, SongPtr song) {

@@ -69,7 +69,13 @@ pub mod ffi {
         include!("introhost.hh");
         #[namespace = "profiles"]
         type EntryHost = crate::profiles::ffi::EntryHost;
+        #[namespace = "assets"]
+        type Backgrounds = crate::assets::Backgrounds;
+        #[namespace = "playlist"]
+        #[cxx_name = "ScreenHost"]
+        type PlaylistHost = crate::playlist::ffi::ScreenHost;
         type PanelHost;
+        fn playlist_host(self: Pin<&mut PanelHost>) -> Pin<&mut PlaylistHost>;
         fn entry_host(self: Pin<&mut PanelHost>) -> Pin<&mut EntryHost>;
         fn options(self: Pin<&mut PanelHost>) -> Pin<&mut Preferences>;
         fn devices_panel(self: Pin<&mut PanelHost>) -> Pin<&mut Panel>;
@@ -215,6 +221,7 @@ pub mod ffi {
             host: Pin<&mut PanelHost>,
             painter: &Painter,
             window: Pin<&mut Window>,
+            backgrounds: &mut Backgrounds,
         ) -> Result<()>;
         fn intro() -> Box<Intro>;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);

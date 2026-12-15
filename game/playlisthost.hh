@@ -19,15 +19,16 @@ namespace playlist {
 	}
 
 	struct Queue;
+	struct Art;
 	struct ScreenHost {
 		virtual ~ScreenHost() = default;
 		virtual void progress(rust::Str, float) = 0;
-		virtual bool camera() = 0;
+		virtual bool camera(Art&) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual Queue const& queue() const noexcept = 0;
-		virtual void graphics() = 0;
-		virtual void release_theme() noexcept = 0;
-		virtual void release_sources() noexcept = 0;
+		virtual void graphics(Art&) = 0;
+		virtual void release_theme(Art&) noexcept = 0;
+		virtual void release_sources(Art&) noexcept = 0;
 		virtual double duration(std::shared_ptr<Song> const&) const = 0;
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual void toggle_pause() = 0;

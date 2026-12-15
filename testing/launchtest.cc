@@ -581,6 +581,8 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 	struct Viewer final : playlist::ScreenHost {
 		std::vector<std::string> log;
+		playlist::Art* current = nullptr;
+		void check(playlist::Art& art) const { EXPECT_EQ(current, &art); }
 		rust::Box<playlist::Queue> songs = playlist::new_queue();
 		playlist::Queue const& queue() const noexcept override { return *songs; }
 		void add(char const* title) {
@@ -602,10 +604,10 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 			log.emplace_back(std::string(message));
 			EXPECT_FLOAT_EQ(value, log.back() == "Initializing webcam..." ? 0.1f : 0.2f);
 		}
-		bool camera() override { log.emplace_back("open"); throw std::runtime_error("camera unavailable"); }
-		void graphics() override { log.emplace_back("load"); }
-		void release_theme() noexcept override { log.emplace_back("theme"); }
-		void release_sources() noexcept override { log.emplace_back("sources"); }
+		bool camera(playlist::Art& art) override { check(art); log.emplace_back("open"); throw std::runtime_error("camera unavailable"); }
+		void graphics(playlist::Art& art) override { check(art); log.emplace_back("load"); }
+		void release_theme(playlist::Art& art) noexcept override { check(art); log.emplace_back("theme"); }
+		void release_sources(playlist::Art& art) noexcept override { check(art); log.emplace_back("sources"); }
 		double duration(std::shared_ptr<Song> const&) const override { return 3.75; }
 		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
 		void toggle_pause() override { log.emplace_back("pause"); }
@@ -617,32 +619,34 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 		void activate(rust::Str name) override { log.emplace_back(std::string(name)); }
 	} host;
 	auto viewer = playlist::list();
+	auto art = playlist::art();
+	host.current = &*art;
 	host.add("first");
 	host.add("second");
-	viewer->start(host);
+	viewer->start(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause",
 		"Loading song timestamps...", "load"));
 	host.log.clear();
-	viewer->leave(host);
+	viewer->leave(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("theme", "pause", "sources"));
 	host.log.clear();
 	host.songs->clear();
-	viewer->start(host);
+	viewer->start(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause", "Songs",
 		"Loading song timestamps...", "load"));
-	viewer->leave(host);
+	viewer->leave(host, *art);
 	host.log.clear();
 	host.config->setting("game/autoplay")->value.current.flag = true;
 	host.config->setting("game/playlist_screen_timeout")->value.current.count = 0;
 	host.config->setting("graphic/webcam")->value.current.flag = false;
-	viewer->start(host);
+	viewer->start(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "pause",
 		"Loading song timestamps...", "load"));
 	host.log.clear();
 	viewer->dispatch(host, input::NavButton::START, {});
 	viewer->dispatch(host, input::NavButton::START, {});
 	EXPECT_THAT(host.log, ElementsAre("clear", "Songs"));
-	viewer->leave(host);
+	viewer->leave(host, *art);
 }
 
 TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {

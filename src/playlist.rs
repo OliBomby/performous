@@ -29,9 +29,6 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        include!("performous-core/src/assets.rs.h");
-        #[namespace = "assets"]
-        type Backgrounds = crate::assets::Backgrounds;
         #[namespace = "notegraph"]
         type Media = crate::graph::Media;
         #[namespace = ""]
@@ -119,12 +116,12 @@ pub mod ffi {
         fn shuffle_entries(songs: &mut [Entry]) -> Result<()>;
         type ScreenHost;
         fn progress(self: Pin<&mut ScreenHost>, message: &str, value: f32) -> Result<()>;
-        fn camera(self: Pin<&mut ScreenHost>) -> Result<bool>;
+        fn camera(self: Pin<&mut ScreenHost>, art: &mut Art) -> Result<bool>;
         fn settings(self: &ScreenHost) -> &Registry;
         fn queue(self: &ScreenHost) -> &Queue;
-        fn graphics(self: Pin<&mut ScreenHost>) -> Result<()>;
-        fn release_theme(self: Pin<&mut ScreenHost>);
-        fn release_sources(self: Pin<&mut ScreenHost>);
+        fn graphics(self: Pin<&mut ScreenHost>, art: &mut Art) -> Result<()>;
+        fn release_theme(self: Pin<&mut ScreenHost>, art: &mut Art);
+        fn release_sources(self: Pin<&mut ScreenHost>, art: &mut Art);
         fn duration(self: &ScreenHost, song: &SharedPtr<Chart>) -> Result<f64>;
         fn translate(self: &ScreenHost, key: &str) -> Result<String>;
         fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
@@ -144,21 +141,13 @@ pub mod ffi {
         fn clear(self: &mut Art);
         type List;
         fn list() -> Box<List>;
-        fn start(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
-        fn leave(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
+        fn start(self: &mut List, host: Pin<&mut ScreenHost>, art: &mut Art) -> Result<()>;
+        fn leave(self: &mut List, host: Pin<&mut ScreenHost>, art: &mut Art) -> Result<()>;
         fn dispatch(
             self: &mut List,
             host: Pin<&mut ScreenHost>,
             button: NavButton,
             axis: NavMenu,
-        ) -> Result<()>;
-        fn draw(
-            self: &mut List,
-            host: Pin<&mut ScreenHost>,
-            art: &mut Art,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            choices: &mut Backgrounds,
         ) -> Result<()>;
         #[derive(ExternType)]
         type Queue;
