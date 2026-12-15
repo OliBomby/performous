@@ -204,12 +204,6 @@ pub mod ffi {
 
         fn mic_color(name: &str) -> StarColor;
     }
-    // SAFETY: noexcept, accepts and returns only a scalar. The legacy game
-    // shares its C random number sequence across audio and visual effects.
-    unsafe extern "C++" {
-        include!("chrono.hh");
-        fn dither(length: f64) -> f64;
-    }
     // SAFETY: The native containers copy keys on insertion, return owned
     // order vectors, and never retain a reference to the song or a decoder.
     unsafe extern "C++" {

@@ -15,7 +15,6 @@
 #include <array>
 #include <cstdint>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
 #include <string_view>
 
@@ -99,7 +98,6 @@ void TextRenderer::sprites(Window& window, Texture const& texture, rust::Slice<d
 	if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
 }
 
-float TextRenderer::random_phase() const noexcept { return static_cast<float>(std::rand() / double(RAND_MAX)); }
 
 display::Transforms& TextRenderer::layers(Window& window) const noexcept { return window.m_transforms; }
 void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {

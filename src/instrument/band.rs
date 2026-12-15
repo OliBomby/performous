@@ -102,7 +102,7 @@ impl BandSession {
 
             let drums = self.game.drums();
             let noise = if !drums && route.button == crate::input::GUITAR_WHAMMY {
-                signals.noise()
+                crate::platform::random::draw().unit()
             } else {
                 0.
             };

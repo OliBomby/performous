@@ -42,7 +42,6 @@ pub mod ffi {
         type Effects = crate::guitar::Effects;
         type Settings = crate::guitar::ffi::Settings;
         type Tint = crate::guitar::ffi::Tint;
-        type TailRow = crate::guitar::ffi::TailRow;
         include!("performous-core/src/recording.rs.h");
         #[namespace = "recording"]
         type Recorder = crate::recording::Recorder;
@@ -290,13 +289,11 @@ pub mod ffi {
         fn strip(self: &Primitives, vertices: &[Vertex], flat: bool) -> Result<()>;
         fn triangles(self: &Primitives, vertices: &[Vertex]) -> Result<()>;
         fn object(self: &Primitives, window: Pin<&mut Window>, vertices: &[Vertex]) -> Result<()>;
-        fn shake(self: &Primitives, rows: &mut [TailRow]);
         // SAFETY: the signal adapter only reads the audio pause flag,
         // samples the platform RNG, translates text, queues a sound,
         // or logs a drum hit. It never accesses the session or overlay.
         type BandSignals;
         fn paused(self: &BandSignals) -> bool;
-        fn noise(self: &BandSignals) -> f64;
         fn random_index(self: &BandSignals) -> u32;
         fn sample(self: &BandSignals, name: &str) -> Result<()>;
         fn message(self: &BandSignals, key: &str) -> Result<String>;

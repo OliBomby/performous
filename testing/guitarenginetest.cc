@@ -71,7 +71,6 @@ namespace {
 		rust::Box<instrument::BandSession> session;
 	  private:
 		bool paused() const noexcept override { return false; }
-		double noise() const noexcept override { return 0.; }
 		std::uint32_t random_index() const noexcept override { ++randomCalls; return 11; }
 		void sample(rust::Str name) const override { misses.emplace_back(std::string(name)); }
 		rust::String message(rust::Str key) const override { return rust::String(std::string(key)); }

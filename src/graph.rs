@@ -276,7 +276,6 @@ pub mod ffi {
             vertices: &[Vertex],
             strips: &[Strip],
         ) -> Result<()>;
-        fn random_phase(self: &Painter) -> f32;
         fn layers<'w>(self: &Painter, window: Pin<&'w mut Window>) -> &'w mut Transforms;
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;

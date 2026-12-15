@@ -219,7 +219,10 @@ impl StaffArt {
                 };
                 paint(&self.freestyle, strip.offset)?;
                 if item.power > 0. {
-                    paint(&self.freestyle_highlight, painter.random_phase())?;
+                    paint(
+                        &self.freestyle_highlight,
+                        crate::platform::random::draw().unit() as f32,
+                    )?;
                 }
                 continue;
             }

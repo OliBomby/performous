@@ -6,7 +6,8 @@ mod neck;
 use crate::animation::Animation;
 pub use band::cached_band;
 pub use effects::{Effects, bar, fret_color, fret_x, new_effects, tail_strip};
-pub use neck::{Fret, fill_strip, fret_alpha, fret_y, head, neck_beats, tail};
+pub(crate) use neck::shake;
+pub use neck::{Fret, TailRow, fill_strip, fret_alpha, fret_y, head, neck_beats, tail};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "instrument")]
@@ -99,14 +100,6 @@ pub mod ffi {
         alpha: f32,
         scale: f32,
         sustain: bool,
-    }
-
-    struct TailRow {
-        y: f32,
-        alpha: f32,
-        texture: f32,
-        shake: bool,
-        noise: [f32; 2],
     }
 
     extern "C++" {

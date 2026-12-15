@@ -56,7 +56,6 @@ namespace notegraph {
 		virtual void paint_quad(Window&, Texture const&, textures::Quad const&) const = 0;
 		virtual void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<Strip const>) const = 0;
 		virtual void sprites(Window&, Texture const&, rust::Slice<dance::Sprite const>, rust::Slice<textures::Vertex const>) const = 0;
-		virtual float random_phase() const noexcept = 0;
 		virtual display::Transforms& layers(Window&) const noexcept = 0;
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;

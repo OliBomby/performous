@@ -49,7 +49,9 @@ impl AudioClock {
     }
 
     pub fn sync(&self, audio: f64, length: f64) {
-        self.update(audio, length, Instant::now, super::ffi::dither);
+        self.update(audio, length, Instant::now, |length| {
+            crate::platform::random::draw().dither(length)
+        });
     }
 
     fn update(

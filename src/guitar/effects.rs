@@ -1,8 +1,8 @@
 //! Instrument renderer state. Reads advance animations in draw order, including
 //! the second read when a kick or a timing marker reaches its target.
 use super::{
-    Animation, Guitar, WINDOW,
-    ffi::{DrumFill, RenderedFret, TailRow, Tint, Vertex},
+    Animation, Guitar, TailRow, WINDOW,
+    ffi::{DrumFill, RenderedFret, Tint, Vertex},
     fret_alpha, fret_y, head,
 };
 

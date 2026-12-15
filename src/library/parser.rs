@@ -3,7 +3,7 @@
 use super::{
     Adjustment,
     diagnostics::Diagnostics,
-    ffi::{Chart, ChartText, Format, LoadPass, LoadStatus, ParseReport, Source, song_random_index},
+    ffi::{Chart, ChartText, Format, LoadPass, LoadStatus, ParseReport, Source},
     native_path,
 };
 use crate::{charts, encoding, midi};
@@ -94,8 +94,10 @@ impl Chart {
             LoadPass::Notes if self.status == LoadStatus::Full => Ok(()),
             LoadPass::Notes | LoadPass::Parse => self.load_chart(host, report),
             LoadPass::Reload => {
-                self.replace_header(song_random_index(), |next| next.header_pass(host, report))
-                    .inspect_err(|_| report.warn = false)?;
+                self.replace_header(crate::platform::random::index(), |next| {
+                    next.header_pass(host, report)
+                })
+                .inspect_err(|_| report.warn = false)?;
                 self.load_chart(host, report)?;
                 self.refresh_keys(host)
                     .inspect_err(|_| report.platform_error = true)

@@ -4,7 +4,6 @@
 #include "song_fwd.hh"
 #include <memory>
 #include <cstdint>
-#include <cstdlib>
 
 namespace catalog { struct SongIndex; }
 
@@ -12,9 +11,6 @@ namespace library {
 	struct ChartText;
 	struct ExportSong;
 	struct Chart;
-
-	// Use the same stream as a freshly parsed song, including stale entries.
-	inline std::int32_t song_random_index() noexcept { return std::rand(); }
 
 	// The loading thread owns the visitor for the full scan. The desktop
 	// captures metadata while holding the browser lock for a repeated song.

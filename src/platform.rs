@@ -1,7 +1,14 @@
-//! Host defaults used by the SDL and PortAudio adapters.
+//! Host defaults and platform services.
+pub(crate) mod random;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "platform")]
 pub mod ffi {
+    // SAFETY: noexcept, returns one CRT draw and its upper bound by value.
+    unsafe extern "C++" {
+        include!("random.hh");
+        fn random_sample() -> [i32; 2];
+    }
+
     #[derive(Debug, PartialEq, Eq)]
     struct Defaults {
         macos: bool,

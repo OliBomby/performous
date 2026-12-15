@@ -22,7 +22,6 @@ namespace instrument {
 		virtual void failed(rust::Str) const = 0;
 	};
 
-	struct TailRow;
 	struct Primitives {
 		using Vertices = rust::Slice<textures::Vertex const>;
 		virtual ~Primitives() = default;
@@ -34,13 +33,11 @@ namespace instrument {
 		virtual void strip(Vertices, bool) const = 0;
 		virtual void triangles(Vertices) const = 0;
 		virtual void object(Window&, Vertices) const = 0;
-		virtual void shake(rust::Slice<TailRow>) const noexcept = 0;
 	};
 
 	struct BandSignals {
 		virtual ~BandSignals() = default;
 		virtual bool paused() const noexcept = 0;
-		virtual double noise() const noexcept = 0;
 		virtual std::uint32_t random_index() const noexcept = 0;
 		virtual void sample(rust::Str name) const = 0;
 		virtual rust::String message(rust::Str key) const = 0;

@@ -62,7 +62,6 @@ pub mod ffi {
         type SongIndex = crate::catalog::SongIndex;
         type Visitor;
         fn make_visitor() -> Result<UniquePtr<Visitor>>;
-        fn song_random_index() -> i32;
         fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
         fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;

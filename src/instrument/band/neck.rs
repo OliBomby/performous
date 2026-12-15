@@ -3,9 +3,9 @@
 //! random sequence shared with whammy and miss sounds.
 use super::BandSession;
 use crate::guitar::{
-    bar,
-    ffi::{RenderedFret, TailRow, Tint},
-    fill_strip, fret_color, fret_x, fret_y, tail, tail_strip,
+    TailRow, bar,
+    ffi::{RenderedFret, Tint},
+    fill_strip, fret_color, fret_x, fret_y, shake, tail, tail_strip,
 };
 use crate::{
     display::{
@@ -322,7 +322,7 @@ impl BandSession {
                 pass.gpu.as_mut().bind(pass.window.as_mut(), image)?;
                 let now = frame.output.position();
                 tail(head, note.glow, now, note.whammy, strip);
-                pass.gpu.shake(strip);
+                shake(strip, || crate::platform::random::draw().centered());
                 tail_strip(x, strip, note.color, note.whammy, vertices);
                 pass.gpu.strip(vertices, true)?;
                 1.

@@ -22,12 +22,3 @@ namespace animclock {
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(now().time_since_epoch()).count();
 	}
 }
-
-#include <cstdlib>
-
-namespace playback {
-	// Keep the shared random sequence and platform RAND_MAX during the port.
-	inline double dither(double length) noexcept {
-		return length * 0.1 * std::rand() / RAND_MAX;
-	}
-}

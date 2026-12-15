@@ -1,7 +1,7 @@
 //! Fretboard geometry, in the same precision as the shader inputs.
 use super::{
     FUTURE, Guitar, PAST, WINDOW,
-    ffi::{Head, NeckBeat, Span, TailRow},
+    ffi::{Head, NeckBeat, Span},
 };
 
 const SCALE: f32 = 25.0;
@@ -150,6 +150,20 @@ pub fn head(begin: f64, end: f64, hit: bool, animation: f64, release: f64) -> He
     }
 }
 
+pub struct TailRow {
+    pub y: f32,
+    pub alpha: f32,
+    pub texture: f32,
+    pub shake: bool,
+    pub noise: [f32; 2],
+}
+
+pub(crate) fn shake(rows: &mut [TailRow], mut sample: impl FnMut() -> f32) {
+    for row in rows.iter_mut().filter(|row| row.shake) {
+        row.noise = [sample(), sample()];
+    }
+}
+
 fn row(y: f32, texture: f32, shake: bool) -> TailRow {
     TailRow {
         y,
@@ -200,4 +214,30 @@ pub fn fill_strip(begin: f64, end: f64, out: &mut Vec<TailRow>) {
         out.push(row(last + 2.0 * HALF, 0.25, false));
     }
     out.push(row(last, if cropped { 0.25 } else { 0.0 }, false));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whammy_samples_both_edges_of_each_inner_row_in_order() {
+        let held = head(-0.25, 1., true, 0., f64::NAN);
+        let mut rows = Vec::new();
+        tail(&held, false, 0., 0.1, &mut rows);
+        shake(&mut rows, || panic!("idle sustain"));
+        tail(&held, true, 12.5, 0.5, &mut rows);
+        let mut next = 0;
+        shake(&mut rows, || {
+            next += 1;
+            next as f32
+        });
+        assert!(rows.len() > 3);
+        assert_eq!(rows[0].noise, [0.; 2]);
+        for (i, row) in rows[1..rows.len() - 2].iter().enumerate() {
+            assert_eq!(row.noise, [(2 * i + 1) as f32, (2 * i + 2) as f32]);
+        }
+        assert_eq!(next, 2 * (rows.len() - 3));
+        assert!(rows[rows.len() - 2..].iter().all(|r| r.noise == [0.; 2]));
+    }
 }

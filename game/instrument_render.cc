@@ -64,17 +64,11 @@ namespace {
 			UseShader use(window.programs().object);
 			triangles(vertices);
 		}
-		void shake(rust::Slice<instrument::TailRow> rows) const noexcept override {
-			for (auto& row: rows) if (row.shake) {
-				for (auto& value: row.noise) value = float(std::rand()) / float(RAND_MAX) - 0.5f;
-			}
-		}
 	};
 
 	struct BandSignals final: instrument::BandSignals {
 		explicit BandSignals(playback::Output const& output): audio(output) {}
 		bool paused() const noexcept override { return audio.paused(); }
-		double noise() const noexcept override { return std::rand() / double(RAND_MAX); }
 		void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const override {
 			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
 		}

@@ -2,7 +2,7 @@
 //! from an earlier scan until it is ready to switch to the new snapshot.
 use super::{
     Entry, Event, Progress,
-    ffi::{Cached, Chart, Header, LoadPass, ParseReport, Visitor, song_random_index},
+    ffi::{Cached, Chart, Header, LoadPass, ParseReport, Visitor},
     native_path, read_cache,
 };
 use crate::{
@@ -127,7 +127,7 @@ impl Host for DesktopScan<'_> {
                 .restore_chart(row.random_index, locale)
                 .map_err(io::Error::other)?
         } else {
-            let mut chart = fresh_chart(path, song_random_index())?;
+            let mut chart = fresh_chart(path, crate::platform::random::index())?;
             let mut report = ParseReport::default();
             if let Err(error) = chart.update_chart(locale, LoadPass::Header, &mut report) {
                 if report.platform_error {
@@ -301,7 +301,12 @@ impl super::Reload {
             export,
             native,
         };
-        state.load(&cache, &folders, &mut visitor, song_random_index)
+        state.load(
+            &cache,
+            &folders,
+            &mut visitor,
+            crate::platform::random::index,
+        )
     }
 }
 
