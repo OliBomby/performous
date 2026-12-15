@@ -5,6 +5,7 @@
 #include "log.hh"
 
 #include "performous-core/src/catalog.rs.h"
+#include "performous-core/src/encoding.rs.h"
 #include <locale>
 #include <optional>
 #include <regex>
@@ -17,18 +18,10 @@
 std::unique_ptr<icu::RuleBasedCollator> UnicodeUtil::m_searchCollator;
 std::unique_ptr<icu::RuleBasedCollator> UnicodeUtil::m_sortCollator;
 
-std::map<std::string, Converter> UnicodeUtil::m_converters{};
-std::mutex UnicodeUtil::m_convertersMutex;
-
 Converter::Converter(std::string const& codepage): m_codepage(codepage), m_converter(nullptr, &ucnv_close) {
 	m_converter = std::unique_ptr<UConverter, decltype(&ucnv_close)>(ucnv_open(m_codepage.c_str(), m_error), &ucnv_close);
 	if (m_error.isFailure()) throw std::runtime_error("unicode/error: " + std::to_string(m_error.get()) + ": " + std::string(m_error.errorName()));
 }
-
-Converter::Converter(Converter&& c) noexcept:
-	m_codepage(std::move(c.m_codepage)),
-	m_converter(std::move(c.m_converter)),
-	m_error(std::move(c.m_error)) {}
 
 icu::UnicodeString Converter::convertToUTF16(std::string_view sv) {
 	std::scoped_lock l(m_lock);
@@ -37,150 +30,89 @@ icu::UnicodeString Converter::convertToUTF16(std::string_view sv) {
 	return ret;
 }
 
-Converter& UnicodeUtil::getConverter(std::string const& s) {
-	std::scoped_lock l{m_convertersMutex};
-	return m_converters.try_emplace(s, s).first->second;
-}
+namespace {
+	using encoding::Bytes;
+	using encoding::Mapping;
 
-std::string UnicodeUtil::getCharset (std::string_view& str) {
-	if (removeUTF8BOM(str)) 
-		return "UTF-8";
-
-	int bytes_consumed;
-	bool is_reliable;
-
-	Encoding encoding = CompactEncDet::DetectEncoding(
-		str.data(), static_cast<int>(str.size()),
-		nullptr, nullptr, nullptr,
-		UNKNOWN_ENCODING,
-		UNKNOWN_LANGUAGE,
-		CompactEncDet::WEB_CORPUS,
-		true,
-		&bytes_consumed,
-		&is_reliable);
-
-	if (!is_reliable) {
-		std::string_view textSample{str.data(), str.size() <= 256 ? str.length() : 255}; // Magic number, so sue me.
-		SpdLogger::info(LogSystem::I18N, "Detected encoding={}, for text sample='{}' not reliable.", MimeEncodingName(encoding), textSample); 
+	Bytes raw(std::string_view text) {
+		return {reinterpret_cast<std::uint8_t const*>(text.data()), text.size()};
 	}
-	return MimeEncodingName(encoding);
-}
 
-std::string UnicodeUtil::convertToUTF8 (std::string_view str, std::string _filename, CaseMapping toCase, bool assumeUTF8) {
-	icu::UnicodeString ustring;
-	std::string charset;
-	if (assumeUTF8) charset = "UTF-8";
-	else charset = UnicodeUtil::getCharset(str);
-		if (charset != "UTF-8") {
-			if (!_filename.empty()) {
-				SpdLogger::info(LogSystem::I18N, "Filename={} does not seem to be UTF-8. Detected encoding={}", _filename, charset);
-			}
-			ustring = UnicodeUtil::getConverter(charset).convertToUTF16(str);
+	std::string_view view(Bytes bytes) {
+		return {reinterpret_cast<char const*>(bytes.data()), bytes.size()};
+	}
+
+	Converter& converter(rust::Str name) {
+		static std::map<std::string, Converter> converters;
+		static std::mutex guard;
+		std::scoped_lock lock(guard);
+		auto key = std::string(name);
+		return converters.try_emplace(key, key).first->second;
+	}
+
+	icu::UnicodeString unicode(Bytes bytes, rust::Str name) {
+		if (std::string_view(name.data(), name.size()) == "UTF-8") return icu::UnicodeString::fromUTF8(view(bytes));
+		return converter(name).convertToUTF16(view(bytes));
+	}
+
+	struct Icu final: encoding::Codecs {
+		rust::String guess(Bytes bytes, bool& reliable) const override {
+			int consumed;
+			auto charset = CompactEncDet::DetectEncoding(view(bytes).data(), static_cast<int>(bytes.size()),
+				nullptr, nullptr, nullptr, UNKNOWN_ENCODING, UNKNOWN_LANGUAGE,
+				CompactEncDet::WEB_CORPUS, true, &consumed, &reliable);
+			return MimeEncodingName(charset);
 		}
-	else {
-		if (toCase == CaseMapping::NONE) return std::string{str.data(), str.length()}; // If it's already UTF-8, and we don't need to case-convert, we can just return right away.
-		ustring = icu::UnicodeString::fromUTF8(str); // StringPiece can be implicitly converted from a string_view.
-	}
-	switch(toCase) {
-		case CaseMapping::UPPER:
-			ustring.toUpper(*TranslationEngine::getIcuLocale());
-			break;
-		case CaseMapping::LOWER:
-			ustring.toLower(*TranslationEngine::getIcuLocale());
-			break;
-		case CaseMapping::TITLE:
-			ustring.toTitle(0, *TranslationEngine::getIcuLocale(), 0);
-			break;
-		case CaseMapping::NONE:
-			break;
-	}
-	std::string ret;
-	if (!ustring.isEmpty()) {
-		ustring.toUTF8String(ret);
-	}
-	else {
-		if (!ret.empty()) {
-			SpdLogger::error(LogSystem::I18N, "Unable to convert text in unknown encoding={}", charset);
-		}
-	}
-	removeUTF8BOM(ret);
-	return ret;
-}
 
-bool UnicodeUtil::removeUTF8BOM(std::string_view& str) {
-	// Test for UTF-8 BOM (a three-byte sequence at the beginning of a file)
-	if (str.substr(0, 3) == "\xEF\xBB\xBF") {
-		str = str.substr(3); // Remove BOM if there is one
-		return true;
-	}
-	return false;
-}
-
-bool UnicodeUtil::removeUTF8BOM(std::string& str) {
-	// Test for UTF-8 BOM (a three-byte sequence at the beginning of a file)
-	if (str.substr(0, 3) == "\xEF\xBB\xBF") {
-		str = str.substr(3); // Remove BOM if there is one
-		return true;
-	}
-	return false;
-}
-
-bool UnicodeUtil::caseEqual (std::string_view lhs, std::string_view rhs, bool assumeUTF8) {
-	if (lhs == rhs) return true; // Early return
-	std::string lhsCharset = UnicodeUtil::getCharset(lhs);
-	std::string rhsCharset = UnicodeUtil::getCharset(rhs);;
-	icu::UnicodeString lhsUniString;
-	icu::UnicodeString rhsUniString;
-	if (lhsCharset != "UTF-8" && !assumeUTF8) {
-		lhsUniString = UnicodeUtil::getConverter(lhsCharset).convertToUTF16(lhs); 
-	}
-	else lhsUniString = icu::UnicodeString::fromUTF8(lhs); // StringPiece can be implicitly converted from a string_view.
-	if (rhsCharset != "UTF-8" && !assumeUTF8) {
-		rhsUniString = UnicodeUtil::getConverter(rhsCharset).convertToUTF16(rhs);
-	}
-	else rhsUniString = icu::UnicodeString::fromUTF8(rhs); // StringPiece can be implicitly converted from a string_view.
-	int8_t result = lhsUniString.caseCompare(rhsUniString, U_FOLD_CASE_DEFAULT);
-	return (result == 0);
-}
-
-bool UnicodeUtil::isRTL(std::string_view str) {
-	bool _return = false;
-	icu::ErrorCode _unicodeError;
-	std::string charset(UnicodeUtil::getCharset(str));
-	icu::UnicodeString ustring = UnicodeUtil::getConverter(charset).convertToUTF16(str);
-	 std::unique_ptr<UBiDi,void(*)(UBiDi*)> _uBiDiObj(
-		ubidi_open(),
-		[](UBiDi* p) {
-			if (p != nullptr) {
-			ubidi_close(p);
+		void mapped(Bytes bytes, rust::Str name, Mapping mapping, std::string& out) const override {
+			auto text = unicode(bytes, name);
+			switch (mapping) {
+				case Mapping::Lower: text.toLower(*TranslationEngine::getIcuLocale()); break;
+				case Mapping::Upper: text.toUpper(*TranslationEngine::getIcuLocale()); break;
+				case Mapping::Title: text.toTitle(nullptr, *TranslationEngine::getIcuLocale(), 0); break;
+				case Mapping::Keep: break;
 			}
-		});
-	ubidi_setPara(
-		_uBiDiObj.get(),
-		ustring.getBuffer(),
-		ustring.length(),
-		UBIDI_DEFAULT_LTR,
-		nullptr,
-		_unicodeError
-	);
-	if (_unicodeError.isSuccess()) _return = (ubidi_getDirection(_uBiDiObj.get()) != UBIDI_LTR);
-	else {
-		SpdLogger::warning(LogSystem::I18N, "Error determining text direction. Will assume LTR. Text='{}', error={}: {}", str, static_cast<int>(_unicodeError.get()), _unicodeError.errorName());
+			text.toUTF8String(out);
+		}
+
+		bool equal(Bytes left, rust::Str a, Bytes right, rust::Str b) const override {
+			auto lhs = unicode(left, a);
+			return lhs.caseCompare(unicode(right, b), U_FOLD_CASE_DEFAULT) == 0;
+		}
+
+		bool rtl(Bytes bytes, rust::Str name) const override {
+			auto text = converter(name).convertToUTF16(view(bytes));
+			icu::ErrorCode error;
+			std::unique_ptr<UBiDi, decltype(&ubidi_close)> bidi(ubidi_open(), &ubidi_close);
+			ubidi_setPara(bidi.get(), text.getBuffer(), text.length(), UBIDI_DEFAULT_LTR, nullptr, error);
+			if (error.isSuccess()) return ubidi_getDirection(bidi.get()) != UBIDI_LTR;
+			SpdLogger::warning(LogSystem::I18N, "Error determining text direction. Will assume LTR. Text='{}', error={}: {}", view(bytes), static_cast<int>(error.get()), error.errorName());
+			return false;
+		}
+	};
+
+	std::string mappedText(std::string_view text, Mapping mapping, std::string_view filename = {}) {
+		std::string out;
+		encoding::convert(Icu{}, raw(text), raw(filename), mapping, out);
+		return out;
 	}
-	return _return;
 }
 
-std::string UnicodeUtil::toLower (std::string_view str) {
-	return convertToUTF8 (str, "", CaseMapping::LOWER);
+std::string UnicodeUtil::convertToUTF8(std::string_view text, std::string_view filename) {
+	return mappedText(text, Mapping::Keep, filename);
 }
 
-std::string UnicodeUtil::toUpper (std::string_view str) {
-	return convertToUTF8 (str, "", CaseMapping::UPPER);
+bool UnicodeUtil::caseEqual(std::string_view lhs, std::string_view rhs, bool assumeUTF8) {
+	return encoding::case_equal(Icu{}, raw(lhs), raw(rhs), assumeUTF8);
 }
 
-std::string UnicodeUtil::toTitle (std::string_view str) {
-	return convertToUTF8 (str, "", CaseMapping::TITLE);
+bool UnicodeUtil::isRTL(std::string_view text) {
+	return encoding::right_to_left(Icu{}, raw(text));
 }
+
+std::string UnicodeUtil::toLower(std::string_view text) { return mappedText(text, Mapping::Lower); }
+std::string UnicodeUtil::toUpper(std::string_view text) { return mappedText(text, Mapping::Upper); }
+std::string UnicodeUtil::toTitle(std::string_view text) { return mappedText(text, Mapping::Title); }
 
 namespace {
 	catalog::Alphabet alphabet(std::locale const& locale) {

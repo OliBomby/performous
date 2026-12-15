@@ -24,6 +24,7 @@ set(SOURCE_FILES
 	"smsongparsertest.cc"
 	"txtsongparsertest.cc"
 	"utiltest.cc"
+	"unicodetest.cc"
 	"xmlsongparsertest.cc"
 	"imagetypetest.cc"
 	"texturejobqueuetest.cc"

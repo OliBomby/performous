@@ -12,6 +12,7 @@ pub mod dance;
 pub mod database;
 pub mod devices;
 pub mod display;
+pub mod encoding;
 pub mod game;
 pub mod graph;
 pub mod guitar;
