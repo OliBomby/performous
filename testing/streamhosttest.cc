@@ -1,16 +1,17 @@
 #include "common.hh"
 #include "performous-core/src/playback.rs.h"
+#include "performous-core/src/platform.rs.h"
 #include <optional>
 #include <stdexcept>
 #include <vector>
 
 namespace {
-	class DeviceSetup final: public devices::StreamHost {
+	class DeviceSetup final: public devices::Discovery {
 		struct Stream final: devices::NativeStream {
-			DeviceSetup& setup;
+			DeviceSetup const& setup;
 			int id;
 			std::optional<rust::Box<devices::Callback>> callback;
-			explicit Stream(DeviceSetup& host): setup(host), id(++host.opened) {}
+			explicit Stream(DeviceSetup const& host): setup(host), id(++host.opened) {}
 			~Stream() override { setup.calls.emplace_back("close " + std::to_string(id)); }
 			void start_stream(rust::Box<devices::Callback> state) override {
 				callback.emplace(std::move(state));
@@ -25,26 +26,36 @@ namespace {
 			}
 		};
 	public:
-		std::vector<std::string> calls;
-		std::vector<float> latencies;
+		mutable std::vector<std::string> calls;
+		mutable std::vector<std::int32_t> requested;
+		mutable std::vector<float> latencies;
 		rust::Box<settings::Registry> config = settings::registry();
 		DeviceSetup() {
 			auto& latency = *config->setting("audio/latency");
 			latency = settings::blank_item("float");
 			latency.value.current.decimal = 0.025f;
 		}
-		int opened = 0;
-		int failOpen = 0;
-		int failStart = 0;
-		int failStop = 0;
+		mutable int opened = 0;
+		mutable int failOpen = 0;
+		mutable int failStart = 0;
+		mutable int failStop = 0;
 
-		rust::Vec<devices::Device> available(std::int32_t backend) override {
-			calls.emplace_back("enumerate " + std::to_string(backend));
-			rust::Vec<devices::Device> devices;
-			devices.push_back({1, 17, "USB", "USB", 3, 2});
-			return devices;
+		std::int32_t api_count() const noexcept override {
+			calls.emplace_back("list APIs");
+			return 1;
 		}
-		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const& request) override {
+		devices::Lookup lookup(std::int32_t backend) const noexcept override {
+			requested.push_back(backend);
+			return {0, false};
+		}
+		devices::Api describe(std::int32_t, bool with_name) const override {
+			return {8, rust::String(with_name ? "ALSA" : ""), 1};
+		}
+		devices::Device device(std::int32_t, std::int32_t local) const override {
+			calls.emplace_back("enumerate");
+			return {local, 17, "USB", "USB", 3, 2};
+		}
+		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const& request) const override {
 			latencies.push_back(request.latency);
 			calls.emplace_back("open " + std::to_string(request.index) + " " + std::to_string(request.rate));
 			if (failOpen > 0) { --failOpen; throw std::runtime_error("open failed"); }
@@ -62,12 +73,21 @@ namespace {
 	};
 }
 
+TEST(DeviceSetup, enumeratesTheReportBeforeEachSetOfDeviceRules) {
+	DeviceSetup host;
+	host.run({"dev=Missing out=2", "bad=rule", "out=2"});
+	auto preferred = platform::defaults().backend;
+	EXPECT_THAT(host.requested, ElementsAre(8, preferred, preferred));
+	EXPECT_THAT(host.calls, ElementsAre("list APIs", "enumerate", "enumerate", "enumerate",
+		"open 17 48000", "output", "start", "OUT 17", "stop 1", "close 1"));
+}
+
 TEST(DeviceSetup, openFailureLeavesChannelsForTheNextRule) {
 	DeviceSetup host;
 	host.failOpen = 1;
 	host.run({"dev=USB out=2 mics=red", "mics=,red,blue out=2 rate=44100"});
-	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "open 17 48000",
-		"enumerate 1337", "open 17 44100", "output", "start", "OUT 17", "red 17", "blue 17", "stop 1", "close 1"));
+	EXPECT_THAT(host.calls, ElementsAre("list APIs", "enumerate", "enumerate", "open 17 48000",
+		"enumerate", "open 17 44100", "output", "start", "OUT 17", "red 17", "blue 17", "stop 1", "close 1"));
 }
 
 TEST(DeviceSetup, startFailureKeepsAssignmentsAndContinues) {
@@ -75,20 +95,24 @@ TEST(DeviceSetup, startFailureKeepsAssignmentsAndContinues) {
 	host.failStart = 1;
 	host.failStop = 1;
 	host.run({"dev=USB out=2 mics=red", "mics=red,blue,green out=2"});
-	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "open 17 48000", "output", "start",
-		"enumerate 1337", "open 17 48000", "start", "OUT 17", "red 17", "blue 17",
+	EXPECT_THAT(host.calls, ElementsAre("list APIs", "enumerate", "enumerate", "open 17 48000", "output", "start",
+		"enumerate", "open 17 48000", "start", "OUT 17", "red 17", "blue 17",
 		"stop 1", "stop 2", "close 1", "close 2"));
 }
 
 TEST(DeviceSetup, skipsInvalidMissingAndUnderpoweredDevices) {
 	DeviceSetup host;
 	host.run({"unknown=value", "dev=Missing out=2", "dev=USB in=1 out=4", "out=2"});
-	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "enumerate 1337", "enumerate 1337",
+	EXPECT_THAT(host.calls, ElementsAre("list APIs", "enumerate", "enumerate", "enumerate", "enumerate",
 		"open 17 48000", "output", "start", "OUT 17", "stop 1", "close 1"));
 }
 
 TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 	struct Probe final: devices::Discovery {
+		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const&) const override {
+			ADD_FAILURE() << "Discovery must not open streams";
+			return {};
+		}
 		int count = 3;
 		mutable std::vector<std::int32_t> requested;
 		std::int32_t api_count() const noexcept override { return count; }
@@ -140,12 +164,6 @@ TEST(DeviceSetup, discoveryFallsBackOnlyForMissingApisAndPreservesNativeIds) {
 }
 
 TEST(DeviceSetup, configuresBackendLabelsAndRereadsRoutesBeforeRestart) {
-	struct Probe final: devices::Discovery {
-		std::int32_t api_count() const noexcept override { return 1; }
-		devices::Lookup lookup(std::int32_t) const noexcept override { return {0, false}; }
-		devices::Api describe(std::int32_t, bool) const override { return {8, "ALSA", 1}; }
-		devices::Device device(std::int32_t, std::int32_t) const override { return {}; }
-	} probe;
 	struct Labels final: settings::Labels {
 		mutable std::vector<std::int32_t> seen;
 		settings::BackendName backend(std::int32_t id) const override {
@@ -166,7 +184,7 @@ TEST(DeviceSetup, configuresBackendLabelsAndRereadsRoutesBeforeRestart) {
 	rules = settings::blank_item("string_list");
 	std::string line = "dev=USB out=2";
 	rules.value.append({reinterpret_cast<std::uint8_t const*>(line.data()), line.size()});
-	auto session = devices::open_audio(host, probe, backend, labels, *registry);
+	auto session = devices::open_audio(host, backend, labels, *registry);
 	EXPECT_THAT(labels.seen, ElementsAre(8, 8));
 	EXPECT_EQ(std::string(backend.previous), "ALSA");
 	EXPECT_EQ(backend.value.current.count, 1u);
@@ -196,6 +214,6 @@ TEST(DeviceSetup, restartReleasesOldDevicesBeforeEnumerationAndResetsPlayback) {
 	EXPECT_THAT(host.latencies, ElementsAre(0.025f, 0.125f));
 	EXPECT_FALSE(session->output().paused());
 	EXPECT_EQ(session->inputs().count(), 1u);
-	EXPECT_THAT(host.calls, ElementsAre("enumerate 1337", "open 17 48000", "output", "start",
-		"stop 1", "close 1", "enumerate 1337", "open 17 48000", "output", "start"));
+	EXPECT_THAT(host.calls, ElementsAre("list APIs", "enumerate", "enumerate", "open 17 48000", "output", "start",
+		"stop 1", "close 1", "list APIs", "enumerate", "enumerate", "open 17 48000", "output", "start"));
 }

@@ -28,13 +28,7 @@ pub mod ffi {
         fn lookup(self: &Discovery, api: i32) -> Lookup;
         fn describe(self: &Discovery, index: i32, with_name: bool) -> Result<Api>;
         fn device(self: &Discovery, api: i32, local: i32) -> Result<Device>;
-        type StreamHost;
-        fn description(self: &StreamHost) -> Result<String>;
-        fn available(self: Pin<&mut StreamHost>, backend: i32) -> Result<Vec<Device>>;
-        fn open_stream(
-            self: Pin<&mut StreamHost>,
-            spec: &StreamSpec,
-        ) -> Result<UniquePtr<NativeStream>>;
+        fn open_stream(self: &Discovery, spec: &StreamSpec) -> Result<UniquePtr<NativeStream>>;
         type NativeStream;
         fn start_stream(self: Pin<&mut NativeStream>, callback: Box<Callback>) -> Result<()>;
         fn stop_stream(self: Pin<&mut NativeStream>) -> Result<()>;
@@ -162,20 +156,19 @@ pub mod ffi {
         type Session;
         fn idle_session() -> Box<Session>;
         fn open_audio(
-            host: Pin<&mut StreamHost>,
-            discovery: &Discovery,
+            host: &Discovery,
             backend: &mut Item,
             labels: &Labels,
             settings: &Registry,
         ) -> Result<Box<Session>>;
         fn restart_audio(
             self: &mut Session,
-            host: Pin<&mut StreamHost>,
+            host: &Discovery,
             labels: &Labels,
             settings: &Registry,
         ) -> Result<()>;
         fn start_streams(
-            host: Pin<&mut StreamHost>,
+            host: &Discovery,
             selected: &str,
             rules: &[Field],
             limit: usize,
@@ -183,7 +176,7 @@ pub mod ffi {
         ) -> Result<Box<Session>>;
         fn restart_streams(
             self: &mut Session,
-            host: Pin<&mut StreamHost>,
+            host: &Discovery,
             selected: &str,
             rules: &[Field],
             limit: usize,

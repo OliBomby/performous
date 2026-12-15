@@ -1,6 +1,6 @@
 use super::{
     Streams, backend,
-    ffi::{Device, Discovery, Labels, NativeStream, Routing, StreamHost, StreamSpec},
+    ffi::{Device, Discovery, Labels, NativeStream, Routing, StreamSpec},
     parse,
 };
 use crate::playback::{Capture, Inputs, MAX_ANALYZERS, Output, capture};
@@ -14,7 +14,7 @@ use crate::{
         ffi::{Field, Item},
     },
 };
-use std::{pin::Pin, sync::Arc};
+use std::sync::Arc;
 
 pub struct Session {
     devices: Vec<(i32, cxx::UniquePtr<NativeStream>)>,
@@ -80,7 +80,7 @@ impl Session {
 
     pub fn restart_audio(
         &mut self,
-        host: Pin<&mut StreamHost>,
+        host: &Discovery,
         labels: &Labels,
         settings: &Registry,
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -101,12 +101,12 @@ impl Session {
 
     pub fn restart_streams(
         &mut self,
-        host: Pin<&mut StreamHost>,
+        host: &Discovery,
         selected: &str,
         rules: &[Field],
         limit: usize,
         settings: &Registry,
-    ) -> Result<(), cxx::Exception> {
+    ) -> Result<(), String> {
         // The same Session is borrowed by every screen. Drop the old
         // callbacks and mixer before the host lists devices again.
         *self = Self::default();
@@ -179,7 +179,7 @@ fn assignment_report(device: &Device, routing: &Routing, outputs: i32) -> String
 }
 
 fn start_one(
-    mut host: Pin<&mut StreamHost>,
+    host: &Discovery,
     streams: &mut Streams,
     session: &mut Session,
     selected: &str,
@@ -188,10 +188,7 @@ fn start_one(
     settings: &Registry,
 ) -> Result<(), String> {
     let request = parse(rule)?;
-    let devices = host
-        .as_mut()
-        .available(backend(selected)?)
-        .map_err(|e| e.to_string())?;
+    let devices = super::detect(host, backend(selected)?)?;
     if request.name.is_empty() {
         let (channels, direction) = if request.inputs != 0 {
             (request.inputs, "input")
@@ -238,10 +235,7 @@ fn start_one(
         // opening each stream. A restart can change it without a new rule.
         latency: settings.read("audio/latency", Item::decimal)?,
     };
-    let stream = host
-        .as_mut()
-        .open_stream(&spec)
-        .map_err(|e| e.to_string())?;
+    let stream = host.open_stream(&spec).map_err(|e| e.to_string())?;
     if stream.is_null() {
         return Err("Audio stream unavailable".into());
     }
@@ -269,13 +263,12 @@ fn start_one(
 }
 
 pub(super) fn open_audio(
-    host: Pin<&mut StreamHost>,
-    discovery: &Discovery,
+    host: &Discovery,
     backend: &mut Item,
     labels: &Labels,
     settings: &Registry,
 ) -> Result<Box<Session>, Box<dyn std::error::Error>> {
-    let names = super::discover_names(discovery)?;
+    let names = super::discover_names(host)?;
     backend.count()?;
     backend.add_backends(&names);
     // The configuration holds the numeric API ID until the menu selects
@@ -299,12 +292,12 @@ pub(super) fn idle_session() -> Box<Session> {
 }
 
 pub(super) fn start_streams(
-    host: Pin<&mut StreamHost>,
+    host: &Discovery,
     selected: &str,
     rules: &[Field],
     limit: usize,
     settings: &Registry,
-) -> Result<Box<Session>, cxx::Exception> {
+) -> Result<Box<Session>, String> {
     let mut session = idle_session();
     configure(&mut session, host, selected, rules, limit, settings)?;
     Ok(session)
@@ -312,13 +305,13 @@ pub(super) fn start_streams(
 
 fn configure(
     session: &mut Session,
-    mut host: Pin<&mut StreamHost>,
+    host: &Discovery,
     selected: &str,
     rules: &[Field],
     limit: usize,
     settings: &Registry,
-) -> Result<(), cxx::Exception> {
-    let description = host.description()?;
+) -> Result<(), String> {
+    let description = super::discover_report(host)?;
     if !description.is_empty() {
         report(Level::Info, description);
     }
@@ -327,15 +320,7 @@ fn configure(
         let result = std::str::from_utf8(&field.bytes)
             .map_err(|e| e.to_string())
             .and_then(|line| {
-                start_one(
-                    host.as_mut(),
-                    &mut streams,
-                    session,
-                    selected,
-                    line,
-                    limit,
-                    settings,
-                )
+                start_one(host, &mut streams, session, selected, line, limit, settings)
             });
         if let Err(error) = result {
             let rule = String::from_utf8_lossy(&field.bytes);

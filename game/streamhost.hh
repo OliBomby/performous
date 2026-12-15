@@ -11,6 +11,8 @@ namespace devices {
 	struct Device;
 	struct Api;
 	struct Lookup;
+	struct NativeStream;
+	struct StreamSpec;
 	// PortAudio owns the descriptors. Copy just the fields requested
 	// by the current lookup before returning to the Rust caller.
 	struct Discovery {
@@ -19,8 +21,8 @@ namespace devices {
 		virtual Lookup lookup(std::int32_t type) const noexcept = 0;
 		virtual Api describe(std::int32_t index, bool with_name) const = 0;
 		virtual Device device(std::int32_t api, std::int32_t local) const = 0;
+		virtual std::unique_ptr<NativeStream> open_stream(StreamSpec const& request) const = 0;
 	};
-	struct StreamSpec;
 	struct Callback;
 
 	// Each successful open transfers ownership to the session. The callback
@@ -31,12 +33,6 @@ namespace devices {
 		virtual void stop_stream() = 0;
 	};
 
-	struct StreamHost {
-		virtual ~StreamHost() = default;
-		virtual rust::String description() const { return {}; }
-		virtual rust::Vec<Device> available(std::int32_t backend) = 0;
-		virtual std::unique_ptr<NativeStream> open_stream(StreamSpec const& request) = 0;
-	};
 }
 
 namespace settings { struct Item; }

@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.15)
 file(GLOB SOURCE_FILES CONFIGURE_DEPENDS
 	"*.cc"
 	"graphic/*.cc"
-	"libda/*.cc"
 	"utils/*.cc"
 )
 # Cargo compiles these adapters for both the desktop and standalone Rust tests.

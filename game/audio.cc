@@ -58,25 +58,47 @@ namespace {
 		}
 	};
 
-	struct StreamFactory final: ::devices::StreamHost {
-		rust::String description() const override {
-			return devices::discover_report(portaudio::apis());
+	struct HostApis final : devices::Discovery {
+		std::int32_t api_count() const noexcept override { return Pa_GetHostApiCount(); }
+
+		devices::Lookup lookup(std::int32_t type) const noexcept override {
+			static_assert(paAudioScienceHPI == 14);
+			if (type < 0 || type > paAudioScienceHPI) return {paHostApiNotFound, true};
+			auto index = Pa_HostApiTypeIdToHostApiIndex(PaHostApiTypeId(type));
+			return {index, index == paHostApiNotFound};
 		}
-		rust::Vec<::devices::Device> available(std::int32_t backend) override {
-			return ::devices::detect(portaudio::apis(), backend);
+
+		devices::Api describe(std::int32_t index, bool with_name) const override {
+			auto info = Pa_GetHostApiInfo(index);
+			if (!info) return {};
+			devices::Api api{info->type, {}, info->deviceCount};
+			if (with_name && info->deviceCount > 0) api.name = UnicodeUtil::convertToUTF8(info->name);
+			return api;
 		}
-		std::unique_ptr<::devices::NativeStream> open_stream(::devices::StreamSpec const& request) override {
+
+		devices::Device device(std::int32_t api, std::int32_t local) const override {
+			auto index = Pa_HostApiDeviceIndexToDeviceIndex(api, local);
+			auto info = Pa_GetDeviceInfo(index);
+			if (!info || !info->name) return {};
+			return {local, index, rust::String(UnicodeUtil::convertToUTF8(info->name)), {},
+				info->maxInputChannels, info->maxOutputChannels};
+		}
+
+		std::unique_ptr<::devices::NativeStream> open_stream(::devices::StreamSpec const& request) const override {
 			return std::make_unique<Device>(request);
 		}
 	};
 }
 
+devices::Discovery const& portaudio::apis() noexcept {
+	static HostApis catalog;
+	return catalog;
+}
+
 rust::Box<devices::Session> openAudio() {
-	StreamFactory factory;
-	return devices::open_audio(factory, portaudio::apis(), config["audio/backend"], configLabels(), *config.live);
+	return devices::open_audio(portaudio::apis(), config["audio/backend"], configLabels(), *config.live);
 }
 
 void restartAudio(devices::Session& audio) {
-	StreamFactory factory;
-	audio.restart_audio(factory, configLabels(), *config.live);
+	audio.restart_audio(portaudio::apis(), configLabels(), *config.live);
 }

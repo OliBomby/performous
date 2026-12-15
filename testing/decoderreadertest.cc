@@ -297,11 +297,7 @@ TEST(DecoderReader, previewResumesAfterBeatAnalysis) {
 }
 
 TEST(DecoderReader, duplicateEffectsStillOpenButNeverReplaceTheActiveReader) {
-	struct NoDevices final: devices::StreamHost {
-		rust::Vec<devices::Device> available(std::int32_t) override { return {}; }
-		std::unique_ptr<devices::NativeStream> open_stream(devices::StreamSpec const&) override { return {}; }
-	} host;
-	auto session = devices::start_streams(host, "", {}, 0, *settings::registry());
+	auto session = devices::idle_session();
 	auto original = prepare(Scenario::OtherStream);
 	session->load_effect("kick", {});
 	ASSERT_EQ(original->ready.get_future().wait_for(5s), std::future_status::ready);
