@@ -546,7 +546,7 @@ fn sort_keys_keep_delimiters_and_native_filename_bytes() {
     assert_eq!(row.title_key, saved.by_title);
     assert_eq!(row.cover, b"\xff.jpg");
     chart.collate(b"A", b"B", b"\xff.txt");
-    assert_eq!(chart.keys.by_title, b"B__A__\xff.txt");
+    assert_eq!(chart.index.by_title(), b"B__A__\xff.txt");
     assert!(chart.cache_header().is_err());
     assert!(chart.export_row().is_err());
 }

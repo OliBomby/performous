@@ -7,7 +7,7 @@ mod worker;
 use store::BrowserGuard;
 pub(crate) use worker::{Loader, loader};
 mod parser;
-pub use chart::{BrokenFlag, empty_chart};
+pub use chart::{ChartIndex, empty_chart};
 mod diagnostics;
 pub use diagnostics::Adjustment;
 mod directory;
@@ -104,23 +104,15 @@ pub mod ffi {
         Header = 1,
         Full = 2,
     }
-    #[derive(Default)]
-    struct Collation {
-        by_artist: Vec<u8>,
-        by_title: Vec<u8>,
-        artist_len: usize,
-        title_len: usize,
-    }
     struct Chart {
         folder: Vec<u8>,
         filename: Vec<u8>,
-        keys: Collation,
+        index: Box<ChartIndex>,
         status: LoadStatus,
         format: Format,
         random_index: i32,
         mtime: i64,
         has_bre: bool,
-        broken: Box<BrokenFlag>,
         warnings: String,
         info: SongInfo,
         music: Music,
@@ -217,7 +209,7 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        type BrokenFlag;
+        type ChartIndex;
         fn is_broken(self: &Chart) -> bool;
         fn set_source(self: &mut Chart, folder: &[u8], filename: &[u8]);
         fn read_source(

@@ -243,13 +243,13 @@ impl Catalog {
         chart: &Chart,
         unicode_equal: impl Fn(&[u8], &str) -> Result<bool, cxx::Exception>,
     ) -> Result<Option<u32>, String> {
-        let keys = &chart.keys;
+        let keys = &chart.index;
         let artist = keys
-            .by_artist
+            .by_artist()
             .get(..keys.artist_len)
             .ok_or("Invalid artist key")?;
         let title = keys
-            .by_title
+            .by_title()
             .get(..keys.title_len)
             .ok_or("Invalid title key")?;
         let equal = |key: &[u8], value: &str| {
@@ -453,7 +453,7 @@ mod tests {
             .matching_id(&chart, |_, _| panic!("unneeded ICU comparison"))
             .unwrap();
         assert_eq!(found, Some(3));
-        chart.keys.artist_len = usize::MAX;
+        chart.index.artist_len = usize::MAX;
         assert!(songs.matching_id(&chart, |_, _| unreachable!()).is_err());
     }
 }

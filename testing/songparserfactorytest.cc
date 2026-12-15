@@ -250,5 +250,5 @@ TEST_F(SongReload, successful_reload_replaces_header_and_notes) {
     EXPECT_TRUE(song.warnings.empty());
     ASSERT_FALSE(song.vocals.tracks.empty());
     EXPECT_FALSE(song.vocals.tracks[0].line.notes.empty());
-    EXPECT_FALSE(song.keys.by_title.empty());
+    EXPECT_FALSE(song.cache_header().by_title.empty());
 }

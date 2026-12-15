@@ -9,8 +9,8 @@ use std::pin::Pin;
 impl Order {
     fn tag(self, chart: &Chart) -> &[u8] {
         match self {
-            Self::Title => &chart.keys.by_title,
-            Self::Artist => &chart.keys.by_artist,
+            Self::Title => chart.index.by_title(),
+            Self::Artist => chart.index.by_artist(),
             Self::Edition => chart.info.edition.as_bytes(),
             Self::Genre => chart.info.genre.as_bytes(),
             Self::Language => chart.info.language.as_bytes(),
@@ -275,15 +275,14 @@ mod tests {
     fn chart_keys_use_collated_names_and_original_tags() {
         let mut chart = empty_chart(-17);
         chart.info.title = "The Song".into();
-        chart.keys.by_title = b"Song,The\0Artist".to_vec();
-        chart.keys.by_artist = b"Artist\0Song,The".to_vec();
+        chart.collate(b"Artist", b"Song,The", b"dir\0song");
         chart.info.edition = "Vol. 2".into();
         chart.info.genre = "Pop".into();
         chart.info.language = "Español".into();
         chart.info.creator = "Júlia".into();
         for (order, text) in [
-            (Order::Title, "Song,The\0Artist"),
-            (Order::Artist, "Artist\0Song,The"),
+            (Order::Title, "Song,The__Artist__dir\0song"),
+            (Order::Artist, "Artist__Song,The__dir\0song"),
             (Order::Edition, "Vol. 2"),
             (Order::Genre, "Pop"),
             (Order::Language, "Español"),

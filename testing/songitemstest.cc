@@ -101,7 +101,7 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	auto song = header.restore_chart(35, chartLocale());
 	EXPECT_EQ(song.random_index, 35);
 	EXPECT_EQ(song.status, library::LoadStatus::Header);
-	EXPECT_EQ(song.keys.artist_len, 8u);
+	EXPECT_EQ(song.cache_header().artist_only.size(), 8u);
 	EXPECT_EQ(assets::path(song.music.backing_audio()), fs::path("song.ogg"));
 	auto const& stems = song.music.stems;
 	auto cymbals = std::find_if(stems.begin(), stems.end(), [](auto const& stem) {
