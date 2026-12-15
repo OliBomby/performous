@@ -46,7 +46,7 @@ impl VocalViews {
         parts: &mut VocalParts,
         voices: &Voices,
         mode: u32,
-    ) -> Result<(), cxx::Exception> {
+    ) -> crate::graph::AssetResult<()> {
         self.clear();
         for &index in &voices.visible {
             let index = usize::from(index);
@@ -140,7 +140,7 @@ pub fn player_score(
     painter: &Painter,
     parts: &mut VocalParts,
     mode: u32,
-) -> Result<Box<PlayerScore>, cxx::Exception> {
+) -> crate::graph::AssetResult<Box<PlayerScore>> {
     Ok(Box::new(PlayerScore {
         _theme: graph::sing_theme(painter)?,
         art: VocalArt::load(painter, parts.at_index(0), mode)?,

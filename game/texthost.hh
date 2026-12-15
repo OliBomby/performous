@@ -6,6 +6,7 @@
 
 class Window;
 class Texture;
+namespace xml { struct Decoder; }
 namespace dance { struct Sprite; }
 namespace settings { struct Registry; }
 namespace textures { struct Raster; struct Layout; struct Quad; struct Vertex; }
@@ -23,8 +24,8 @@ namespace notegraph {
 
 	struct Painter {
 		virtual ~Painter() = default;
-		virtual rust::Vec<std::uint8_t> theme_path(rust::Str name) const = 0;
-		virtual std::shared_ptr<Texture> image(rust::Str name) const = 0;
+		virtual xml::Decoder const& decoder() const noexcept = 0;
+		virtual std::shared_ptr<Texture> blank_texture() const = 0;
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;
 		virtual void upload_image(std::shared_ptr<Texture> const&, textures::Raster const&, std::uint8_t) const = 0;
@@ -47,8 +48,6 @@ namespace notegraph {
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;
 		virtual rust::String title_case(rust::Str) const = 0;
-		virtual TextTheme style(rust::Str name) const = 0;
-		virtual float text_lod() const = 0;
 		virtual float screen_height() const noexcept = 0;
 		virtual std::unique_ptr<TextImage> render(rust::Slice<std::uint8_t const>, TextTheme const&, float, TextSize&, textures::Layout&) const = 0;
 		virtual TextSize measure(rust::Slice<std::uint8_t const>, TextTheme const&, float) const = 0;

@@ -9,6 +9,7 @@ pub(crate) use skins::{
     audio_devices_theme, counters, instrument_menu_theme, load_label, playlist_screen_theme,
     popup_text, result_text, sing_theme, songs_theme,
 };
+pub(crate) type AssetResult<T> = Result<T, Box<dyn std::error::Error>>;
 mod skins;
 use skins::*;
 mod glyphs;
@@ -176,6 +177,9 @@ pub mod ffi {
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Backgrounds = crate::assets::Backgrounds;
+        include!("performous-core/src/xml.rs.h");
+        #[namespace = "xml"]
+        type Decoder = crate::xml::ffi::Decoder;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
@@ -203,8 +207,8 @@ pub mod ffi {
         type Painter;
         #[namespace = ""]
         type Texture;
-        fn theme_path(self: &Painter, name: &str) -> Result<Vec<u8>>;
-        fn image(self: &Painter, name: &str) -> Result<SharedPtr<Texture>>;
+        fn decoder(self: &Painter) -> &Decoder;
+        fn blank_texture(self: &Painter) -> Result<SharedPtr<Texture>>;
         fn area(self: &Painter, image: &Texture) -> Layout;
         fn open_image(self: &Painter, file: &[u8]) -> Result<SharedPtr<Texture>>;
         fn upload_image(
@@ -261,8 +265,6 @@ pub mod ffi {
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;
         fn title_case(self: &Painter, key: &str) -> Result<String>;
-        fn style(self: &Painter, name: &str) -> Result<TextTheme>;
-        fn text_lod(self: &Painter) -> Result<f32>;
         fn screen_height(self: &Painter) -> f32;
         fn render(
             self: &Painter,
@@ -494,7 +496,6 @@ pub mod ffi {
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
         fn draw_simple(self: &mut Text, window: Pin<&mut Window>) -> Result<()>;
-        fn load_label(painter: &Painter, file: &str, factor: f32) -> Result<Label>;
         fn draw(
             self: &mut Label,
             painter: &Painter,
@@ -502,7 +503,6 @@ pub mod ffi {
             text: &CxxString,
         ) -> Result<()>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
-        fn text_theme(xml: &str) -> Result<TextTheme>;
         fn color(name: &str) -> Color;
         type Graph;
         fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;

@@ -50,31 +50,12 @@ void loadFonts() {
 	}
 }
 
-namespace {
-	notegraph::TextTheme parseTheme(fs::path const& themeFile) {
-		try {
-			auto style = notegraph::text_theme(readXmlText(themeFile));
-			for (auto const& name: style.unknown_colors)
-				SpdLogger::warn(LogSystem::IMAGE, "Unknown color: {}; using magenta to highlight.", std::string(name));
-			return style;
-		} catch (rust::Error const& e) {
-			throw std::runtime_error(std::string(e.what()) + " in " + themeFile.string());
-		}
-	}
+xml::Decoder const& TextRenderer::decoder() const noexcept {
+	static IcuXmlDecoder decoder;
+	return decoder;
 }
 
-rust::Vec<std::uint8_t> TextRenderer::theme_path(rust::Str name) const {
-	auto file = findFile(std::string(name)).u8string();
-	rust::Vec<std::uint8_t> path;
-	path.reserve(file.size());
-	for (auto c: file) path.push_back(static_cast<std::uint8_t>(c));
-	return path;
-}
-
-std::shared_ptr<Texture> TextRenderer::image(rust::Str name) const {
-	if (name.empty()) return std::make_shared<Texture>();
-	return std::make_shared<Texture>(findFile(std::string(name)));
-}
+std::shared_ptr<Texture> TextRenderer::blank_texture() const { return std::make_shared<Texture>(); }
 
 textures::Layout TextRenderer::area(Texture const& image) const noexcept { return image.dimensions; }
 std::shared_ptr<Texture> TextRenderer::open_image(rust::Slice<std::uint8_t const> file) const {
@@ -155,9 +136,4 @@ void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {
 rust::String TextRenderer::title_case(rust::Str key) const { return UnicodeUtil::toTitle(std::string(key)); }
 rust::String TextRenderer::translate(rust::Str key) const { return _(std::string(key)); }
 
-notegraph::TextTheme TextRenderer::style(rust::Str name) const {
-	return parseTheme(findFile(std::string(name)));
-}
-
-float TextRenderer::text_lod() const { return config["graphic/text_lod"].f(); }
 float TextRenderer::screen_height() const noexcept { return virtH(); }

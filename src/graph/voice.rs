@@ -54,7 +54,7 @@ impl VocalArt {
         painter: &Painter,
         part: &mut VocalPart,
         mode: u32,
-    ) -> Result<Self, cxx::Exception> {
+    ) -> crate::graph::AssetResult<Self> {
         let art = StaffArt {
             lines: painter.image("notelines.svg")?,
             wave: painter.image("wave.svg")?,

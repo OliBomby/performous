@@ -87,7 +87,7 @@ pub(super) struct Overlay {
     dialog: Animation,
 }
 
-pub fn banners(painter: &Painter) -> Result<Box<Banners>, cxx::Exception> {
+pub fn banners(painter: &Painter) -> crate::graph::AssetResult<Box<Banners>> {
     let mut message = painter.themed("message_text.svg")?;
     let brand = painter.image("logo.svg")?;
     message.dimensions.centered(0., -0.05);
@@ -237,7 +237,7 @@ impl Banners {
         self.overlay.show_logo(show);
     }
 
-    pub fn open_dialog(&mut self, painter: &Painter, text: &[u8]) -> Result<(), cxx::Exception> {
+    pub fn open_dialog(&mut self, painter: &Painter, text: &[u8]) -> crate::graph::AssetResult<()> {
         self.overlay.dialog();
         self.panel = Some(Dialog {
             text: text.to_vec(),

@@ -33,10 +33,11 @@ impl FolderPicker {
         host: Pin<&mut FolderHost>,
         home: Location,
         labels: FolderLabels,
-    ) -> Result<(), cxx::Exception> {
+    ) -> graph::AssetResult<()> {
         self.theme = Some(graph::audio_devices_theme(painter)?);
         self.labels = labels;
-        self.populate(host, home)
+        self.populate(host, home)?;
+        Ok(())
     }
 
     fn populate(

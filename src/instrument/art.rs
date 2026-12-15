@@ -23,7 +23,7 @@ pub struct Artwork {
     pub(super) arrows: [SharedPtr<Texture>; 4],
 }
 
-pub fn controls(painter: &Painter, output: &Output) -> Result<Controls, cxx::Exception> {
+pub fn controls(painter: &Painter, output: &Output) -> crate::graph::AssetResult<Controls> {
     let button = painter.image("button.svg")?;
     let arrows = [
         painter.image("arrow_button_up.svg")?,

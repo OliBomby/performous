@@ -23,7 +23,7 @@ pub struct ScorePanel {
     caption: String,
 }
 
-pub fn score_panel(painter: &Painter) -> Result<Box<ScorePanel>, cxx::Exception> {
+pub fn score_panel(painter: &Painter) -> crate::graph::AssetResult<Box<ScorePanel>> {
     let background = painter.image("score_window.svg")?;
     let bar = graph::score_progress(painter)?;
     let text = graph::result_text(painter)?;

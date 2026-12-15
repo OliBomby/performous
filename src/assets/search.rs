@@ -106,6 +106,17 @@ impl Installation {
         Ok(())
     }
 
+    pub(crate) fn theme_path(&self, theme: &str, name: &str) -> io::Result<Vec<u8>> {
+        let file = self.resource(theme, name.as_bytes())?;
+        if file.bytes.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Cannot find file \"{name}\" in Performous theme or data folders"),
+            ));
+        }
+        Ok(file.bytes)
+    }
+
     pub fn resource(&self, theme: &str, file: &[u8]) -> io::Result<Name> {
         let result = self.lookup(theme, file)?;
         if result.found.bytes.is_empty() {
@@ -200,6 +211,24 @@ mod tests {
                 "data:          <blank>",
                 "cache:         <blank>",
             ]
+        );
+    }
+
+    #[test]
+    fn theme_paths_select_the_live_theme_and_preserve_missing_file_errors() {
+        let search = Installation::new(SystemPaths::default()).unwrap();
+        search.publish([name("data")]).unwrap();
+        assert_eq!(
+            super::super::path(&search.theme_path("default", "sing_score_text.svg").unwrap())
+                .unwrap(),
+            PathBuf::from("data").join("themes/default/sing_score_text.svg"),
+        );
+        let missing = search
+            .theme_path("default", "no-such-performous-art.svg")
+            .unwrap_err();
+        assert_eq!(
+            missing.to_string(),
+            "Cannot find file \"no-such-performous-art.svg\" in Performous theme or data folders"
         );
     }
 

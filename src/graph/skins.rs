@@ -1,13 +1,9 @@
 //! Construct each display theme in native resource order. The empty image
 //! allocates a texture ID without queuing a file, as on the singing screen.
-use super::{Text, ffi::*};
+use super::{AssetResult, Text, ffi::*};
 use std::pin::Pin;
 
-pub(crate) fn load_label(
-    painter: &Painter,
-    file: &str,
-    factor: f32,
-) -> Result<Label, cxx::Exception> {
+pub(crate) fn load_label(painter: &Painter, file: &str, factor: f32) -> AssetResult<Label> {
     let mut text = super::text(painter.style(file)?, factor);
     Ok(Label {
         dimensions: *text.area(),
@@ -17,6 +13,42 @@ pub(crate) fn load_label(
 }
 
 impl Painter {
+    pub(crate) fn theme_path(&self, name: &str) -> AssetResult<Vec<u8>> {
+        let theme = self.settings().setting("game/theme");
+        Ok(crate::assets::installation()?.theme_path(theme.enum_name(), name)?)
+    }
+
+    pub(crate) fn image(&self, name: &str) -> AssetResult<cxx::SharedPtr<Texture>> {
+        if name.is_empty() {
+            return Ok(self.blank_texture()?);
+        }
+        Ok(self.open_image(&self.theme_path(name)?)?)
+    }
+
+    pub(crate) fn text_lod(&self) -> Result<f32, String> {
+        self.settings()
+            .read("graphic/text_lod", crate::settings::ffi::Item::decimal)
+    }
+
+    pub(crate) fn style(&self, name: &str) -> AssetResult<TextTheme> {
+        use crate::logging::{
+            ffi::{Level, System},
+            record,
+        };
+        let path = self.theme_path(name)?;
+        let style = crate::xml::read_document(&path, self.decoder())
+            .and_then(|xml| super::text_theme(&xml))
+            .map_err(|error| format!("{error} in {}", String::from_utf8_lossy(&path)))?;
+        for color in &style.unknown_colors {
+            record(
+                System::IMAGE,
+                Level::Warning,
+                format!("Unknown color: {color}; using magenta to highlight.").as_bytes(),
+            );
+        }
+        Ok(style)
+    }
+
     pub(crate) fn caption(
         &self,
         name: &str,
@@ -28,7 +60,7 @@ impl Painter {
         })
     }
 
-    pub(crate) fn themed(&self, file: &str) -> Result<Label, cxx::Exception> {
+    pub(crate) fn themed(&self, file: &str) -> AssetResult<Label> {
         load_label(self, file, self.text_lod()?)
     }
 }
@@ -43,7 +75,7 @@ impl Text {
     }
 }
 
-fn score_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+fn score_text(painter: &Painter) -> AssetResult<Box<Text>> {
     let factor = painter.text_lod()?;
     Ok(super::text(painter.style("sing_score_text.svg")?, factor))
 }
@@ -53,10 +85,10 @@ pub(super) struct SingerLabels {
     pub ranks: [Box<Text>; 4],
 }
 
-pub(super) fn singer_labels(painter: &Painter) -> Result<SingerLabels, cxx::Exception> {
+pub(super) fn singer_labels(painter: &Painter) -> AssetResult<SingerLabels> {
     // All four score textures precede all four rank textures. Players
     // reuse slots in microphone order when more than four are active.
-    let group = || -> Result<_, cxx::Exception> {
+    let group = || -> AssetResult<_> {
         Ok([
             score_text(painter)?,
             score_text(painter)?,
@@ -70,19 +102,19 @@ pub(super) fn singer_labels(painter: &Painter) -> Result<SingerLabels, cxx::Exce
     })
 }
 
-pub(crate) fn counters(painter: &Painter) -> Result<Counters, cxx::Exception> {
+pub(crate) fn counters(painter: &Painter) -> AssetResult<Counters> {
     Ok(Counters {
         score: score_text(painter)?,
         streak: score_text(painter)?,
     })
 }
 
-pub(crate) fn popup_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+pub(crate) fn popup_text(painter: &Painter) -> AssetResult<Box<Text>> {
     let factor = painter.text_lod()?;
     Ok(super::text(painter.style("sing_popup_text.svg")?, factor))
 }
 
-pub(crate) fn result_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
+pub(crate) fn result_text(painter: &Painter) -> AssetResult<Box<Text>> {
     Ok(super::text(painter.style("score_txt.svg")?, 1.))
 }
 
@@ -131,7 +163,7 @@ impl Label {
     }
 }
 
-pub(crate) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exception> {
+pub(crate) fn songs_theme(painter: &Painter) -> AssetResult<SongsTheme> {
     let mut theme = SongsTheme {
         bg: painter.image("songs_bg.svg")?,
         song: painter.themed("songs_song.svg")?,
@@ -143,7 +175,7 @@ pub(crate) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exceptio
     Ok(theme)
 }
 
-pub(crate) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception> {
+pub(crate) fn sing_theme(painter: &Painter) -> AssetResult<SingTheme> {
     let mut theme = SingTheme {
         bg: painter.image("")?,
         bg_top: painter.image("sing_bg_top.svg")?,
@@ -160,7 +192,7 @@ pub(crate) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception>
     Ok(theme)
 }
 
-pub(crate) fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme, cxx::Exception> {
+pub(crate) fn audio_devices_theme(painter: &Painter) -> AssetResult<AudioDevicesTheme> {
     Ok(AudioDevicesTheme {
         bg: painter.image("audiodevices_bg.svg")?,
         device: painter.themed("mainmenu_comment.svg")?,
@@ -171,7 +203,7 @@ pub(crate) fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme
     })
 }
 
-pub(super) fn intro_theme(painter: &Painter) -> Result<IntroTheme, cxx::Exception> {
+pub(super) fn intro_theme(painter: &Painter) -> AssetResult<IntroTheme> {
     Ok(IntroTheme {
         bg: painter.image("intro_bg.svg")?,
         back_h: painter.image("mainmenu_back_highlight.svg")?,
@@ -185,9 +217,7 @@ pub(super) fn intro_theme(painter: &Painter) -> Result<IntroTheme, cxx::Exceptio
     })
 }
 
-pub(crate) fn instrument_menu_theme(
-    painter: &Painter,
-) -> Result<InstrumentMenuTheme, cxx::Exception> {
+pub(crate) fn instrument_menu_theme(painter: &Painter) -> AssetResult<InstrumentMenuTheme> {
     let mut theme = InstrumentMenuTheme {
         bg: painter.image("instrumentmenu_bg.svg")?,
         back_h: painter.image("instrumentmenu_back_highlight.svg")?,
@@ -199,9 +229,7 @@ pub(crate) fn instrument_menu_theme(
     Ok(theme)
 }
 
-pub(crate) fn playlist_screen_theme(
-    painter: &Painter,
-) -> Result<PlaylistScreenTheme, cxx::Exception> {
+pub(crate) fn playlist_screen_theme(painter: &Painter) -> AssetResult<PlaylistScreenTheme> {
     Ok(PlaylistScreenTheme {
         bg: painter.image("songs_bg.svg")?,
         options: super::menu_labels(false),

@@ -33,7 +33,7 @@ impl PracticePanel {
         inputs: &Inputs,
         painter: &Painter,
         router: &mut Router,
-    ) -> Result<(), cxx::Exception> {
+    ) -> crate::graph::AssetResult<()> {
         for _ in 0..inputs.count() {
             self.meters.push(ProgressBar::microphone(painter)?);
         }
@@ -42,7 +42,7 @@ impl PracticePanel {
         Ok(())
     }
 
-    pub fn reload(&mut self, painter: &Painter) -> Result<(), cxx::Exception> {
+    pub fn reload(&mut self, painter: &Painter) -> crate::graph::AssetResult<()> {
         self.theme = Some(Theme {
             bg: painter.image("practice_bg.svg")?,
             note: painter.image("practice_note.svg")?,

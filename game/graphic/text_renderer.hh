@@ -3,8 +3,8 @@
 #include "performous-core/src/graph.rs.h"
 
 struct TextRenderer final: notegraph::Painter {
-	rust::Vec<std::uint8_t> theme_path(rust::Str name) const override;
-	std::shared_ptr<Texture> image(rust::Str name) const override;
+	xml::Decoder const& decoder() const noexcept override;
+	std::shared_ptr<Texture> blank_texture() const override;
 	textures::Layout area(Texture const&) const noexcept override;
 	std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const override;
 	void upload_image(std::shared_ptr<Texture> const&, textures::Raster const&, std::uint8_t) const override;
@@ -27,8 +27,6 @@ struct TextRenderer final: notegraph::Painter {
 	void sync_layers(Window&, bool colorOnly) const noexcept override;
 	rust::String translate(rust::Str) const override;
 	rust::String title_case(rust::Str) const override;
-	notegraph::TextTheme style(rust::Str name) const override;
-	float text_lod() const override;
 	float screen_height() const noexcept override;
 	std::unique_ptr<notegraph::TextImage> render(rust::Slice<std::uint8_t const> bytes, notegraph::TextTheme const& style,
 		float factor, notegraph::TextSize& size, textures::Layout& area) const override;

@@ -37,16 +37,16 @@ fn foreground(
     Ok(Some(area.quad(height, fill.uv, true, &[])))
 }
 
-pub(crate) fn song_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
+pub(crate) fn song_progress(painter: &Painter) -> crate::graph::AssetResult<ProgressBar> {
     ProgressBar::load(painter, "sing_progressbg.svg", "sing_progressfg.svg", TIMER)
 }
 
-pub(crate) fn score_progress(painter: &Painter) -> Result<ProgressBar, cxx::Exception> {
+pub(crate) fn score_progress(painter: &Painter) -> crate::graph::AssetResult<ProgressBar> {
     ProgressBar::load(painter, "score_bar_bg.svg", "score_bar_fg.svg", SCORE)
 }
 
 impl ProgressBar {
-    pub(crate) fn microphone(painter: &Painter) -> Result<Self, cxx::Exception> {
+    pub(crate) fn microphone(painter: &Painter) -> crate::graph::AssetResult<Self> {
         Self::load(painter, "vumeter_bg.svg", "vumeter_fg.svg", MICROPHONE)
     }
 
@@ -55,7 +55,7 @@ impl ProgressBar {
         background: &str,
         fill: &str,
         gauge: Gauge,
-    ) -> Result<Self, cxx::Exception> {
+    ) -> crate::graph::AssetResult<Self> {
         let bg = painter.image(background)?;
         let bar = painter.image(fill)?;
         Ok(Self {

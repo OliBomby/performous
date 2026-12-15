@@ -94,7 +94,7 @@ impl Tint {
 }
 
 impl Neck {
-    pub fn choose(&mut self, painter: &Painter, tracks: &Tracks) -> Result<(), cxx::Exception> {
+    pub fn choose(&mut self, painter: &Painter, tracks: &Tracks) -> crate::graph::AssetResult<()> {
         self.board = painter.image(tracks.neck())?;
         self.alternate =
             crate::textures::prefetch_skin(painter.settings(), tracks.alternate_neck());
