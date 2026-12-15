@@ -400,7 +400,7 @@ pub fn stream(capacity: usize, rate: u32) -> Box<Stream> {
 }
 
 fn sample(value: i16) -> f32 {
-    f32::from(value) / 32767.0
+    crate::audio::sample::Pcm::S16.decode(i32::from(value))
 }
 
 impl Stream {

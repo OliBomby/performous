@@ -1,6 +1,7 @@
 //! Microphone buffering, pitch detection and stereo monitoring.
+pub mod sample;
 mod worker;
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 pub use worker::{Microphone, Worker, microphone, worker};
 
@@ -200,11 +201,6 @@ pub fn new_monitor(rate: f64) -> Box<Monitor> {
     })
 }
 
-fn sinc(x: f64) -> f64 {
-    let v = PI * x;
-    if v.abs() < 1e-10 { 1.0 } else { v.sin() / v }
-}
-
 impl Monitor {
     pub fn mix(&mut self, input: &Samples, output: &mut [f32], rate: f64) {
         let size = input.available();
@@ -232,8 +228,8 @@ impl Monitor {
             let mut s = 0.0;
             for j in 0..=4 {
                 let v = x - j as f64 + 2.0;
-                if v.abs() < 2.0 {
-                    s += f64::from(self.pcm[k + j]) * (sinc(v) * sinc(v / 2.0));
+                if let Some(weight) = sample::lanczos::<2>(v) {
+                    s += f64::from(self.pcm[k + j]) * weight;
                 }
             }
             for sample in frame {
