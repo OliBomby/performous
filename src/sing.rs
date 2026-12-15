@@ -23,7 +23,7 @@ use crate::input::{
 use presentation::Timers;
 pub use presentation::{backdrop, setup_delay, singer_position, voice_menu, voices};
 use std::collections::HashMap;
-pub use views::VocalViews;
+pub use views::{PlayerScore, VocalViews, player_score};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "sing")]
@@ -56,11 +56,11 @@ pub mod ffi {
         type Inputs = crate::playback::Inputs;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
-        type SingerPosition = crate::graph::ffi::SingerPosition;
+        type Painter = crate::graph::ffi::Painter;
         #[namespace = "notegraph"]
-        type Line = crate::graph::ffi::Line;
-        #[namespace = "charts"]
-        type VocalLine = crate::charts::ffi::VocalLine;
+        type SingTheme = crate::graph::ffi::SingTheme;
+        #[namespace = "vocals"]
+        type Singers = crate::playback::Singers;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
         include!("performous-core/src/input.rs.h");
@@ -373,27 +373,16 @@ pub mod ffi {
         progressive: bool,
     }
 
-    // SAFETY: Each collection owns its views on the main thread. The
-    // selected parts outlive those views. Part borrows end before drawing.
-    // The window and line are borrowed for a single call only. The view
-    // callbacks never store a reference to the band or the stage.
+    struct VocalFrame {
+        scene: VocalScene,
+        difficulty: u32,
+        pitch: bool,
+    }
+
+    // SAFETY: The band owns its instruments on the display thread.
+    // Instrument callbacks never store a reference to the band or stage.
     unsafe extern "C++" {
         include!("instruments.hh");
-        type SingerView;
-        fn part(self: &SingerView) -> &VocalLine;
-        fn staff(
-            self: Pin<&mut SingerView>,
-            window: Pin<&mut Window>,
-            time: f64,
-            position: SingerPosition,
-        ) -> Result<()>;
-        fn lyric(self: Pin<&mut SingerView>, window: Pin<&mut Window>, line: &Line) -> Result<()>;
-        #[cxx_name = "drawScore"]
-        fn score(
-            self: Pin<&mut SingerView>,
-            window: Pin<&mut Window>,
-            position: SingerPosition,
-        ) -> Result<()>;
         type InstrumentView;
         fn dead(self: &InstrumentView) -> bool;
         fn joining(self: &InstrumentView, time: f64) -> bool;
@@ -423,11 +412,36 @@ pub mod ffi {
         fn ready(self: &Stage) -> bool;
         type VocalViews;
         fn singers(self: &mut Stage) -> &mut VocalViews;
-        fn add(self: &mut VocalViews, view: UniquePtr<SingerView>);
-        fn empty(self: &VocalViews) -> bool;
-        fn clear(self: &mut VocalViews);
+        fn load(
+            self: &mut VocalViews,
+            painter: &Painter,
+            parts: &mut VocalParts,
+            voices: &Voices,
+            mode: u32,
+        ) -> Result<()>;
         fn reset(self: &mut VocalViews);
-        fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
+        fn draw(
+            self: &mut VocalViews,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            parts: &VocalParts,
+            singers: &mut Singers,
+            theme: &mut SingTheme,
+            frame: VocalFrame,
+        ) -> Result<()>;
+        type PlayerScore;
+        fn player_score(
+            painter: &Painter,
+            parts: &mut VocalParts,
+            mode: u32,
+        ) -> Result<Box<PlayerScore>>;
+        fn draw(
+            self: &mut PlayerScore,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            singers: &mut Singers,
+            parts: &VocalParts,
+        ) -> Result<()>;
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn set_prompts(self: &mut Stage, prompts: Prompts);
         fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout);
@@ -511,7 +525,7 @@ impl Stage {
     }
 
     // Drop views before the screen releases textures and the song drops
-    // its notes. The native views borrow both for the life of a song.
+    // its notes. Instruments can still borrow both for the life of a song.
     pub fn clear_views(&mut self) {
         self.instruments.clear();
         self.singers.clear();

@@ -1,10 +1,9 @@
 //! The render thread drains completed scoring ticks in microphone order.
 //! Players refer to the chosen part by index. Several can sing the same part.
-use super::ffi::{ScoreRow, Wave};
 use crate::animation::Animation;
 use crate::charts::ffi::VocalParts;
 use crate::graph::{
-    ffi::{Pitch, SingerPosition},
+    ffi::{Pitch, ScoreLayout, SingerPosition},
     score_layout,
 };
 use crate::scores::{active, ffi::Category};
@@ -64,6 +63,19 @@ impl Drop for Live {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+pub(crate) struct ScoreRow {
+    pub slot: usize,
+    pub color: StarColor,
+    pub text: String,
+    pub layout: ScoreLayout,
+}
+
+pub(crate) struct Wave {
+    pub name: String,
+    pub color: StarColor,
+    pub pitch: Vec<Pitch>,
 }
 
 struct Player {
@@ -239,11 +251,11 @@ impl Singers {
         &self.order
     }
 
-    pub fn wave(&self, player: usize) -> &Wave {
+    pub(crate) fn wave(&self, player: usize) -> &Wave {
         &self.players[player].wave
     }
 
-    pub fn prepare_scores(&mut self, name: &str, position: SingerPosition) {
+    pub(crate) fn prepare_scores(&mut self, name: &str, position: SingerPosition) {
         use std::fmt::Write;
         let mut active = 0;
         for (index, player) in self.players.iter().enumerate() {
@@ -279,7 +291,7 @@ impl Singers {
         self.rows.truncate(active);
     }
 
-    pub fn score_rows(&self) -> &[ScoreRow] {
+    pub(crate) fn score_rows(&self) -> &[ScoreRow] {
         &self.rows
     }
 

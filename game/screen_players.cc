@@ -8,8 +8,8 @@
 #include "database.hh"
 #include "fs.hh"
 #include "util.hh"
-#include "layout_singer.hh"
 #include "opengl_text.hh"
+#include "graphic/color_trans.hh"
 #include "i18n.hh"
 #include "controllers.hh"
 
@@ -17,7 +17,7 @@ ScreenPlayers::ScreenPlayers(Game& game, devices::Session& audio, Database& data
   Screen(game), m_audio(audio), m_database(database) {}
 
 void ScreenPlayers::enter() {
-	m_layout_singer = std::make_unique<LayoutSinger>(m_song->vocals.at_index(0u), m_database);
+	m_score = sing::player_score(TextRenderer{}, m_song->vocals, config["game/notegraphscalingmode"].ui());
 	theme = std::make_unique<notegraph::SongsTheme>(notegraph::songs_theme(TextRenderer{}));
 	m_emptyCover = std::make_unique<Texture>(findFile("no_player_image.svg"));
 	fadeMusic(m_audio);
@@ -34,7 +34,7 @@ void ScreenPlayers::enter() {
 }
 
 void ScreenPlayers::exit() {
-	m_layout_singer.reset();
+	m_score.reset();
 
 	m_covers.clear();
 	m_emptyCover.reset();
@@ -71,7 +71,7 @@ struct ScreenPlayers::Host final: profiles::EntryHost {
 		screen.theme->song.draw_bytes(TextRenderer{}, window, song);
 		screen.theme->order.draw_bytes(TextRenderer{}, window, order);
 	}
-	void score() override { screen.m_layout_singer->drawScore(window, LayoutSinger::PositionMode::TOP); }
+	void score() override { (*screen.m_score)->draw(TextRenderer{}, window, *screen.m_database.cur, screen.m_song->vocals); }
 };
 
 void ScreenPlayers::manageEvent(input::Action const& event) {

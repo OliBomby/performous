@@ -8,7 +8,6 @@
 #include "graphic/glutil.hh"
 #include "guitargraph.hh"
 #include "i18n.hh"
-#include "layout_singer.hh"
 #include "menu.hh"
 #include "screen_players.hh"
 #include "util.hh"
@@ -24,6 +23,7 @@
 #include <utility>
 
 #if 0 // Translation keys selected by the Rust results panel.
+_("Perfect") _("Excellent") _("Great") _("Good") _("OK")
 _("No player!") _("Hit singer") _("Lead singer") _("Maniac") _("Hoofer")
 _("Virtuoso") _("Rocker") _("Rising star") _("Amateur") _("Loser") _("Tone deaf")
 #endif
@@ -75,7 +75,9 @@ struct ScreenSing::Host final: sing::StageHost {
 	bool progressive() const override { return config["game/Textstyle"].ui() != 0; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
 	void draw_singers(sing::VocalScene scene) override {
-		runtime().singers().draw(game.getWindow(), scene);
+		if (!screen.m_vocalTheme) return;
+		runtime().singers().draw(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur,
+			*screen.m_vocalTheme, {scene, config["game/difficulty"].ui(), config["game/pitch"].b()});
 	}
 	void draw_timer(sing::Hud const& hud) override {
 		auto& theme = *screen.theme;
@@ -184,9 +186,8 @@ void ScreenSing::setupVocals() {
 	auto& vocals = m_song->vocals;
 	auto voices = m_database.cur->select_parts(*m_stage, vocals);
 	if (!voices.visible.empty()) {
-		m_stage->singers().clear();
-		for (auto index: voices.visible)
-			m_stage->singers().add(std::make_unique<LayoutSinger>(m_song->vocals.at_index(index), m_database, theme));
+		m_vocalTheme = theme;
+		m_stage->singers().load(TextRenderer{}, vocals, voices, config["game/notegraphscalingmode"].ui());
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
 	}
 	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
@@ -229,6 +230,7 @@ void ScreenSing::exit() {
 	m_database.cur->clear();
 	m_score_window.reset();
 	m_stage->clear_views();
+	m_vocalTheme.reset();
 	m_help.reset();
 	m_pause_icon.reset();
 	m_player_icon.reset();

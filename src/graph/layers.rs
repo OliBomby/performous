@@ -37,3 +37,30 @@ impl Painter {
         draw(scope.window.as_mut())
     }
 }
+
+impl Painter {
+    pub(crate) fn alpha<R>(
+        &self,
+        window: Pin<&mut Window>,
+        alpha: f32,
+        draw: impl FnOnce(Pin<&mut Window>) -> R,
+    ) -> R {
+        self.transformed(
+            window,
+            Layer::Color,
+            &crate::display::diagonal(alpha, alpha, alpha, alpha),
+            draw,
+        )
+    }
+
+    pub(crate) fn tinted<R>(
+        &self,
+        window: Pin<&mut Window>,
+        color: crate::vocals::ffi::StarColor,
+        draw: impl FnOnce(Pin<&mut Window>) -> R,
+    ) -> R {
+        let a = color.a;
+        let tint = crate::display::diagonal(a * color.r, a * color.g, a * color.b, a);
+        self.transformed(window, Layer::Color, &tint, draw)
+    }
+}

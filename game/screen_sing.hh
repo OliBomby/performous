@@ -60,6 +60,8 @@ class ScreenSing: public Screen {
 	std::unique_ptr<notegraph::InstrumentMenuTheme> m_menuTheme;
 	float m_menuWidth = 0.f;
 	std::shared_ptr<notegraph::SingTheme> theme;
+	// Existing singers keep their lyric labels through a graphics reload.
+	std::shared_ptr<notegraph::SingTheme> m_vocalTheme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

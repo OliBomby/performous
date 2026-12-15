@@ -1,13 +1,21 @@
 //! Vocal views keep their own lyric cursors in track selection order.
 use super::{
-    ffi::{Line, SingerPosition, SingerView, VocalScene, Window},
+    ffi::{VocalFrame, VocalScene, Voices, Window},
     singer_position, skip_to,
 };
-use crate::{charts::ffi::SungNote, graph::Lyrics};
+use crate::{
+    charts::ffi::{SungNote, VocalPart, VocalParts},
+    graph::{
+        self, Lyrics, VocalArt,
+        ffi::{Line, Painter, SingTheme, SingerPosition},
+    },
+    playback::Singers,
+};
 use std::pin::Pin;
 
 struct Singer {
-    view: cxx::UniquePtr<SingerView>,
+    index: usize,
+    art: VocalArt,
     lyrics: Lyrics,
 }
 
@@ -32,13 +40,24 @@ impl VocalScene {
 }
 
 impl VocalViews {
-    pub fn add(&mut self, view: cxx::UniquePtr<SingerView>) {
-        if !view.is_null() {
+    pub fn load(
+        &mut self,
+        painter: &Painter,
+        parts: &mut VocalParts,
+        voices: &Voices,
+        mode: u32,
+    ) -> Result<(), cxx::Exception> {
+        self.clear();
+        for &index in &voices.visible {
+            let index = usize::from(index);
+            let art = VocalArt::load(painter, parts.at_index(index), mode)?;
             self.0.push(Singer {
-                view,
+                index,
+                art,
                 lyrics: Lyrics::default(),
             });
         }
+        Ok(())
     }
 
     pub fn empty(&self) -> bool {
@@ -55,35 +74,94 @@ impl VocalViews {
         }
     }
 
-    pub fn skip(&self, time: f64) -> f64 {
+    pub fn skip(&self, parts: &VocalParts, time: f64) -> f64 {
         skip_to(
             time,
-            self.0
-                .iter()
-                .map(|singer| singer.lyrics.next_begin(&singer.view.part().notes)),
+            self.0.iter().map(|singer| {
+                singer
+                    .lyrics
+                    .next_begin(&part(parts, singer.index).line.notes)
+            }),
         )
     }
 
     pub fn draw(
         &mut self,
+        painter: &Painter,
         mut window: Pin<&mut Window>,
-        scene: VocalScene,
-    ) -> Result<(), cxx::Exception> {
+        parts: &VocalParts,
+        singers: &mut Singers,
+        theme: &mut SingTheme,
+        frame: VocalFrame,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let count = self.0.len();
-        for (index, Singer { view, lyrics }) in self.0.iter_mut().enumerate() {
+        let scene = &frame.scene;
+        for (index, singer) in self.0.iter_mut().enumerate() {
             let position = singer_position(index, count, scene.instruments);
+            let track = part(parts, singer.index);
             if scene.karaoke == 0 {
-                view.pin_mut()
-                    .staff(window.as_mut(), scene.time, position)?;
+                singer
+                    .art
+                    .staff(painter, window.as_mut(), track, singers, &frame, position)?;
             }
-            for line in scene.lines(lyrics, &view.part().notes, position) {
-                view.pin_mut().lyric(window.as_mut(), line)?;
+            for line in scene.lines(&mut singer.lyrics, &track.line.notes, position) {
+                let text = if line.current {
+                    &mut theme.lyrics_now
+                } else {
+                    &mut theme.lyrics_next
+                };
+                painter.alpha(window.as_mut(), line.alpha, |window| {
+                    text.dimensions = line.position();
+                    text.draw_lyrics(painter, window, &track.line, line)
+                })?;
             }
             if scene.karaoke == 0 {
-                view.pin_mut().score(window.as_mut(), position)?;
+                singer
+                    .art
+                    .score(painter, window.as_mut(), singers, &track.name, position)?;
             }
         }
         Ok(())
+    }
+}
+
+fn part(parts: &VocalParts, index: usize) -> &VocalPart {
+    parts.tracks.get(index).unwrap_or(&parts.fallback)
+}
+
+/// Player selection creates the same theme and staff as the singing screen,
+/// even though it draws only the scores at the top of the screen.
+pub struct PlayerScore {
+    _theme: SingTheme,
+    art: VocalArt,
+}
+
+pub fn player_score(
+    painter: &Painter,
+    parts: &mut VocalParts,
+    mode: u32,
+) -> Result<Box<PlayerScore>, cxx::Exception> {
+    Ok(Box::new(PlayerScore {
+        _theme: graph::sing_theme(painter)?,
+        art: VocalArt::load(painter, parts.at_index(0), mode)?,
+    }))
+}
+
+impl PlayerScore {
+    pub fn draw(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        singers: &mut Singers,
+        parts: &VocalParts,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.art.score(
+            painter,
+            window,
+            singers,
+            &part(parts, 0).name,
+            SingerPosition::Top,
+        )
     }
 }
 

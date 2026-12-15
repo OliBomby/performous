@@ -191,26 +191,6 @@ pub mod ffi {
         type StarColor = crate::vocals::ffi::StarColor;
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
-        include!("performous-core/src/graph.rs.h");
-        #[namespace = "notegraph"]
-        type Pitch = crate::graph::ffi::Pitch;
-        #[namespace = "notegraph"]
-        type SingerPosition = crate::graph::ffi::SingerPosition;
-        #[namespace = "notegraph"]
-        type ScoreLayout = crate::graph::ffi::ScoreLayout;
-    }
-    #[namespace = "vocals"]
-    struct ScoreRow {
-        slot: usize,
-        color: StarColor,
-        text: String,
-        layout: ScoreLayout,
-    }
-    #[namespace = "vocals"]
-    struct Wave {
-        name: String,
-        color: StarColor,
-        pitch: Vec<Pitch>,
     }
     #[namespace = "vocals"]
     extern "Rust" {
@@ -220,10 +200,6 @@ pub mod ffi {
         fn clear(self: &mut Singers);
         fn select_parts(self: &mut Singers, stage: &mut Stage, vocals: &VocalParts) -> Voices;
         fn update_scoring(self: &mut Singers, vocals: &mut VocalParts, finish: bool);
-        fn wave_order(self: &Singers) -> &[usize];
-        fn wave(self: &Singers, player: usize) -> &Wave;
-        fn prepare_scores(self: &mut Singers, name: &str, position: SingerPosition);
-        fn score_rows(self: &Singers) -> &[ScoreRow];
     }
     #[namespace = "microphone"]
     extern "Rust" {

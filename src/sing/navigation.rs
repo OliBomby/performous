@@ -38,7 +38,7 @@ pub fn stage_action(
         }
         Command::Grade => host.grade()?,
         Command::Skip => {
-            let delta = host.as_mut().runtime().singers.skip(state.time);
+            let delta = host.state().singers.skip(&host.chart().vocals, state.time);
             if delta.is_finite() {
                 host.output().seek_all(delta, true);
             }

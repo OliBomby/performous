@@ -12,7 +12,10 @@ mod lyrics;
 pub use glyphs::{MenuLabels, Text, menu_labels, text};
 mod run;
 mod staff;
+mod voice;
+pub(crate) use skins::sing_theme;
 pub use staff::{Graph, graph};
+pub(crate) use voice::VocalArt;
 mod text;
 pub use text::{cells, font, tab_stops};
 mod theme;
@@ -198,6 +201,14 @@ pub mod ffi {
             image: &Texture,
             quad: &Quad,
         ) -> Result<()>;
+        fn strips(
+            self: &Painter,
+            window: Pin<&mut Window>,
+            image: &Texture,
+            vertices: &[Vertex],
+            strips: &[Strip],
+        ) -> Result<()>;
+        fn random_phase(self: &Painter) -> f32;
         fn layers<'w>(self: &Painter, window: Pin<&'w mut Window>) -> &'w mut Transforms;
         fn sync_layers(self: &Painter, window: Pin<&mut Window>, color_only: bool);
         fn translate(self: &Painter, key: &str) -> Result<String>;
@@ -224,11 +235,6 @@ pub mod ffi {
             area: &Layout,
             colors: &[LyricColors],
         ) -> Result<()>;
-    }
-
-    struct SingerLabels {
-        scores: [Box<Text>; 4],
-        ranks: [Box<Text>; 4],
     }
 
     struct Counters {
@@ -422,9 +428,6 @@ pub mod ffi {
         type StarColor = crate::vocals::ffi::StarColor;
     }
     extern "Rust" {
-        fn position(self: &Line) -> Layout;
-        fn place_score(self: &ScoreLayout, icon: &mut Layout, score: &mut Layout);
-        fn place_rank(self: &ScoreLayout, rank: &mut Layout);
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;
@@ -440,7 +443,6 @@ pub mod ffi {
         ) -> Result<f32>;
 
         type Text;
-        fn singer_labels(painter: &Painter) -> Result<SingerLabels>;
         fn counters(painter: &Painter) -> Result<Counters>;
         fn popup_text(painter: &Painter) -> Result<Box<Text>>;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
@@ -459,13 +461,6 @@ pub mod ffi {
             painter: &Painter,
             window: Pin<&mut Window>,
             bytes: &[u8],
-        ) -> Result<()>;
-        fn draw_lyrics(
-            self: &mut Label,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            track: &VocalLine,
-            line: &Line,
         ) -> Result<()>;
         fn songs_theme(painter: &Painter) -> Result<SongsTheme>;
         fn song_progress(painter: &Painter) -> Result<ProgressBar>;
@@ -487,24 +482,6 @@ pub mod ffi {
         fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;
         fn is_fixed(self: &Graph) -> bool;
         fn range(self: &Graph, vocal: &VocalPart, time: f64) -> Range;
-        fn prepare(
-            self: &mut Graph,
-            vocal: &VocalPart,
-            time: f64,
-            position: SingerPosition,
-            difficulty: u32,
-            aspect: f32,
-        ) -> Result<()>;
-        fn frame(self: &Graph) -> &StaffFrame;
-        fn wave(
-            self: &View,
-            notes: &[SungNote],
-            pitch: &[Pitch],
-            tuning: f64,
-            width: f32,
-            color: StarColor,
-            mesh: &mut WaveMesh,
-        );
     }
 }
 
@@ -679,7 +656,19 @@ impl View {
     ) {
         mesh.vertices.clear();
         mesh.strips.clear();
-        let mut strip = 0;
+        self.append_wave(notes, pitch, tuning, width, color, mesh);
+    }
+
+    fn append_wave(
+        &self,
+        notes: &[SungNote],
+        pitch: &[Pitch],
+        tuning: f64,
+        width: f32,
+        color: crate::vocals::ffi::StarColor,
+        mesh: &mut WaveMesh,
+    ) {
+        let mut strip = mesh.vertices.len();
         let vertex = |x, y, u, v| Vertex {
             color: [color.r, color.g, color.b, 1.],
             ..Vertex::flat(x, y, u, v)

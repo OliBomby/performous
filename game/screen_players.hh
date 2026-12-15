@@ -2,14 +2,14 @@
 #include "performous-core/src/profiles.rs.h"
 #include "screen.hh"
 #include "opengl_text.hh"
-#include "layout_singer.hh"
+#include "performous-core/src/sing.rs.h"
+#include <optional>
 #include <unordered_map>
 
 #include "song_fwd.hh"
 namespace devices { struct Session; }
 class Texture;
 class Database;
-class LayoutSinger;
 
 /// Enter the name for each qualifying score.
 class ScreenPlayers : public Screen {
@@ -37,5 +37,5 @@ class ScreenPlayers : public Screen {
 	rust::Box<profiles::ScoreEntry> m_entry = profiles::score_entry();
 	std::unique_ptr<Texture> m_emptyCover;
 	std::unordered_map<fs::path, std::unique_ptr<Texture>, FsPathHash> m_covers;
-	std::unique_ptr<LayoutSinger> m_layout_singer;
+	std::optional<rust::Box<sing::PlayerScore>> m_score;
 };

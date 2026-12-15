@@ -37,6 +37,11 @@ fn score_text(painter: &Painter) -> Result<Box<Text>, cxx::Exception> {
     Ok(super::text(painter.style("sing_score_text.svg")?, factor))
 }
 
+pub(super) struct SingerLabels {
+    pub scores: [Box<Text>; 4],
+    pub ranks: [Box<Text>; 4],
+}
+
 pub(super) fn singer_labels(painter: &Painter) -> Result<SingerLabels, cxx::Exception> {
     // All four score textures precede all four rank textures. Players
     // reuse slots in microphone order when more than four are active.
@@ -127,7 +132,7 @@ pub(super) fn songs_theme(painter: &Painter) -> Result<SongsTheme, cxx::Exceptio
     Ok(theme)
 }
 
-pub(super) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception> {
+pub(crate) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception> {
     let mut theme = SingTheme {
         bg: painter.image("")?,
         bg_top: painter.image("sing_bg_top.svg")?,

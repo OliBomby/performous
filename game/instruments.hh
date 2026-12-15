@@ -6,21 +6,7 @@
 namespace input { enum class DevType: std::uint32_t; }
 
 class Window;
-namespace charts { struct VocalLine; }
-namespace notegraph {
-	enum class SingerPosition: std::uint8_t;
-	struct Line;
-}
-
 namespace sing {
-	struct SingerView {
-		virtual ~SingerView() = default;
-		virtual charts::VocalLine const& part() const = 0;
-		virtual void staff(Window&, double time, notegraph::SingerPosition) = 0;
-		virtual void lyric(Window&, notegraph::Line const&) = 0;
-		virtual void drawScore(Window&, notegraph::SingerPosition) = 0;
-	};
-
 	// Owned by the band's Rust vector. All callbacks stay on the drawing thread.
 	struct InstrumentView {
 		virtual ~InstrumentView() = default;

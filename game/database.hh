@@ -22,8 +22,6 @@ public:
 	friend class ScreenHiscore;
 	friend class ScreenPlayers;
 	friend class ScreenSing;
-	friend class LayoutSinger;
-	friend class NoteGraph;
 private: // will be bypassed by above friend declaration
 	// The singing and player selection screens share the final results.
 	rust::Box<vocals::Singers> cur = vocals::singers();

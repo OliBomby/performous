@@ -7,6 +7,7 @@ namespace settings { struct Edit; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
 namespace microphone { struct Inputs; }
+namespace vocals { struct Singers; }
 
 namespace textures { struct Quad; }
 namespace sing {

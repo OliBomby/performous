@@ -16,6 +16,8 @@
 #include <array>
 #include <cstdint>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <string_view>
 
 void loadFonts() {
@@ -71,6 +73,18 @@ void TextRenderer::image_at(Window& window, Texture const& image, textures::Layo
 void TextRenderer::paint_quad(Window& window, Texture const& image, textures::Quad const& quad) const {
 	image.drawQuad(window, quad);
 }
+
+void TextRenderer::strips(Window& window, Texture const& image, rust::Slice<textures::Vertex const> vertices,
+		rust::Slice<notegraph::Strip const> strips) const {
+	UseTexture bind(window, image);
+	for (auto const& strip: strips) {
+		if (strip.first > vertices.size() || strip.count > vertices.size() - strip.first ||
+				strip.count > std::numeric_limits<GLsizei>::max())
+			throw std::out_of_range("Triangle strip outside vertex buffer");
+		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + strip.first, static_cast<GLsizei>(strip.count));
+	}
+}
+float TextRenderer::random_phase() const noexcept { return static_cast<float>(std::rand() / double(RAND_MAX)); }
 
 display::Transforms& TextRenderer::layers(Window& window) const noexcept { return window.m_transforms; }
 void TextRenderer::sync_layers(Window& window, bool colorOnly) const noexcept {

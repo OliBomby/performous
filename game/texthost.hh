@@ -6,10 +6,11 @@
 
 class Window;
 class Texture;
-namespace textures { struct Layout; struct Quad; }
+namespace textures { struct Layout; struct Quad; struct Vertex; }
 namespace display { struct LyricColors; struct Transforms; }
 
 namespace notegraph {
+	struct Strip;
 	struct TextSize;
 	struct TextTheme;
 
@@ -24,6 +25,8 @@ namespace notegraph {
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual void image_at(Window&, Texture const&, textures::Layout const&) const = 0;
 		virtual void paint_quad(Window&, Texture const&, textures::Quad const&) const = 0;
+		virtual void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<Strip const>) const = 0;
+		virtual float random_phase() const noexcept = 0;
 		virtual display::Transforms& layers(Window&) const noexcept = 0;
 		virtual void sync_layers(Window&, bool colorOnly) const noexcept = 0;
 		virtual rust::String translate(rust::Str) const = 0;
