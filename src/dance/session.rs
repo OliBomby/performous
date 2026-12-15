@@ -1,18 +1,21 @@
 //! One live dancer. Reports use unadjusted song time, while input, stepping
 //! and the countdown share the chart time resolved at the start of the frame.
-use super::ffi::{DanceTracks, Frame, Layout, Scene, Step};
+use super::ffi::{ArrowSkin, DanceTracks, Frame, Layout, Scene, Step, TrackPainter, Viewport};
 use super::{Dance, View, new_view, player};
 use crate::input::ffi::Claim;
 use crate::instrument::{
     Tracks, displayed_score,
-    ffi::{BatchEnd, Dispatch, EventBatch, Panel, Participation},
+    ffi::{BatchEnd, Counter, Dispatch, EventBatch, Panel, Participation},
 };
 use crate::recording::{Recorder, recorder};
 
 pub struct Session {
     game: Box<Dance>,
     view: Box<View>,
+    scene: Scene,
+    cursor: f32,
     recorder: Box<Recorder>,
+    counters: [Counter; 2],
     level: u32,
     time: f64,
     penalty: bool,
@@ -22,7 +25,10 @@ pub fn session(tracks: &DanceTracks) -> Box<Session> {
     Box::new(Session {
         game: player(tracks),
         view: new_view(),
+        scene: Scene::default(),
+        cursor: 0.,
         recorder: recorder(),
+        counters: Default::default(),
         level: 0,
         time: 0.,
         penalty: false,
@@ -109,14 +115,93 @@ impl Session {
         self.recorder.rejoin();
     }
 
+    pub fn counters(&mut self, width: f32) -> &[Counter] {
+        let state = self.game.score();
+        let value = self.displayed_score();
+        let [score, streak] = &mut self.counters;
+        let x = 0.32 * width;
+        score.set(format_args!("{value}"), x, -0.35, 0., [1.; 4]);
+        streak.set(
+            format_args!("{}/{}", state.streak as u32, state.longest as u32),
+            x,
+            -0.32,
+            0.,
+            [1.; 4],
+        );
+        &self.counters
+    }
+
     pub fn displayed_score(&self) -> u32 {
         displayed_score(self.game.score().points, self.game.factor())
     }
 
-    pub fn draw(&mut self, song_time: f64, layout: &Layout, beats: &[f64], scene: &mut Scene) {
+    pub fn prepare_track(
+        &mut self,
+        song_time: f64,
+        layout: &Layout,
+        beats: &[f64],
+        overlay: &crate::instrument::Overlay,
+        height: f32,
+    ) -> Viewport {
         self.view
-            .prepare(&self.game, song_time, layout, beats, scene);
+            .prepare(&self.game, song_time, layout, beats, &mut self.scene);
+        self.cursor = layout.cursor;
+        viewport(overlay.center(), overlay.width() as f32, height)
     }
+
+    pub fn paint_track(
+        &self,
+        mut painter: std::pin::Pin<&mut TrackPainter>,
+    ) -> Result<(), cxx::Exception> {
+        let scene = &self.scene;
+        painter.as_mut().beats(&scene.beats)?;
+        painter.as_mut().cursors(&scene.cursors)?;
+        for note in &scene.notes {
+            let block = &note.sprite.block;
+            let skin = match block.kind {
+                2 => ArrowSkin::Hold,
+                3 => ArrowSkin::Mine,
+                _ => ArrowSkin::Normal,
+            };
+            let tail = if note.has_tail {
+                scene.tails[note.tail_index].vertices.as_slice()
+            } else {
+                &[]
+            };
+            painter.as_mut().arrow(&note.sprite, skin, tail)?;
+            if !note.feedback.label.is_empty() {
+                painter.as_mut().rank(
+                    &note.feedback,
+                    block.position[0],
+                    self.cursor,
+                    note.translate_rank,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn viewport(center: f32, width: f32, height: f32) -> Viewport {
+    // Keep the original edge rounding and space for eight pads.
+    let mut area = crate::textures::layout(1.);
+    area.screen_top(0.).middle(center).stretch(width, 1.);
+    Viewport {
+        center: 0.5 * (area.left() + area.right_edge()),
+        width: area.width,
+        transform: crate::display::positioned(0., area.top(height), 0., area.width / 8.),
+    }
+}
+
+#[test]
+fn the_pad_viewport_preserves_the_original_edge_rounding() {
+    let area = viewport(0.1, 0.65, 0.5625);
+    assert_eq!(area.center, 0.1_f32.next_down());
+    assert_eq!(area.width, 0.65);
+    assert_eq!(
+        area.transform.values,
+        crate::display::positioned(0., -0.28125, 0., 0.65 / 8.).values
+    );
 }
 
 #[test]

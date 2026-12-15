@@ -1,10 +1,17 @@
 //! Keep each animation on the desktop clock. Read the next clock only
 //! after the host has drawn the preceding popup, including its text upload.
 use super::{
-    ffi::{Notice, Participation},
+    ffi::{Participation, Popup, PopupPainter, Tint},
     popup,
 };
 use crate::animation::Animation;
+
+struct Notice {
+    message: String,
+    info: String,
+    color: [f32; 3],
+    frame: Popup,
+}
 
 struct Entry {
     clock: Animation,
@@ -80,9 +87,30 @@ impl Overlay {
         self.push(message, [0.3, 0., 1.], 0.666, info);
     }
 
-    /// The host starts at index zero and consumes one borrowed row at a
-    /// time. A fully faded row gets one final draw before it is retired.
-    pub fn next_popup(&mut self, index: usize) -> &[Notice] {
+    /// Advance each clock only after finishing the previous text upload.
+    pub fn paint_popups(
+        &mut self,
+        mut painter: std::pin::Pin<&mut PopupPainter>,
+    ) -> Result<(), cxx::Exception> {
+        let mut index = 0;
+        while let Some(row) = self.next_popup(index).first() {
+            let [r, g, b] = row.color;
+            let color = Tint {
+                channels: [r, g, b, row.frame.alpha],
+            };
+            painter.as_mut().show_popup(
+                &row.frame,
+                color,
+                row.message.as_bytes(),
+                row.info.as_bytes(),
+            )?;
+            index += 1;
+        }
+        Ok(())
+    }
+
+    /// A fully faded row gets one final draw before it is retired.
+    fn next_popup(&mut self, index: usize) -> &[Notice] {
         if let Some(previous) = index.checked_sub(1).and_then(|i| self.messages.get_mut(i))
             && previous.notice.frame.reverse
         {
@@ -100,6 +128,25 @@ impl Overlay {
         &[]
     }
 }
+impl super::ffi::Counter {
+    pub(crate) fn set(
+        &mut self,
+        text: std::fmt::Arguments<'_>,
+        x: f32,
+        bottom: f32,
+        height: f32,
+        color: [f32; 4],
+    ) {
+        use std::io::Write;
+        self.text.clear();
+        self.text.write_fmt(text).expect("format counter into Vec");
+        self.x = x;
+        self.bottom = bottom;
+        self.height = height;
+        self.color.channels = color;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,4 +218,21 @@ fn lane_center_and_width_move_independently_on_read() {
     assert_eq!(lane.width(), 0.7 - 0.4);
     WALL.set(1_750_000_000);
     assert_eq!(lane.neck_width(), 0.25);
+}
+
+#[test]
+fn the_band_pads_scores_and_dance_keeps_the_short_decimal_label() {
+    let mut band = super::band_session(false, false, false);
+    let counters = band.counters(0.5);
+    assert_eq!(counters[0].text, b"0000");
+    assert_eq!(counters[1].text, b"0/0");
+    assert_eq!(counters[0].x, -0.265);
+    assert_eq!(counters[1].height, 0.075 * 0.75);
+    assert_eq!(band.hint(-0.25).alpha, 1.5);
+    let mut dance = crate::dance::session(&crate::charts::cached_dance());
+    let counters = dance.counters(0.5);
+    assert_eq!(counters[0].text, b"0");
+    assert_eq!(counters[1].text, b"0/0");
+    assert_eq!(counters[0].x, 0.16);
+    assert_eq!(counters[1].bottom, -0.32);
 }

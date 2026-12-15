@@ -11,12 +11,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
-#include <fmt/format.h>
 
 namespace {
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
 	_("Kids") _("Easy") _("Medium") _("Hard") _("Expert")
 	_("God Mode\nActivated!") _("Mistakes ignored!")
+	_("God Mode Ready!") _("Drum Fill!") _("Solo!")
 	#endif
 	const float g_angle = 1.4f; // How many radians to rotate the fretboards
 
@@ -230,39 +230,24 @@ void GuitarGraph::draw(double time) {
 /// Draw popups and other info texts
 void GuitarGraph::drawInfo(double time) {
 	auto& window = m_game.getWindow();
-	// Draw score/streak counters
 	if (!menuOpen()) {
-		Transform trans(window, display::translation(0.0f, 0.0f, -0.5f));  // Add some depth
-		double w = m_overlay->neck_width();
-		float xcor = static_cast<float>(0.53f * w);
-		float h = static_cast<float>(0.15f * w);
-		// Draw scores
-		{
-			ColorTrans c(window, Color(0.1f, 0.3f, 1.0f, 0.9f));
-			m_scoreText->render(fmt::format("{:04d}", getScore()));
-			m_scoreText->dimensions().middle(-xcor).fixed_height(h).screen_bottom(-0.22f);
-			m_scoreText->draw(window);
-		}
-		// Draw streak counter
-		{
-			ColorTrans c(window, Color(0.6f, 0.6f, 0.7f, 0.95f));
-			m_streakText->render(std::to_string(unsigned(m_session->game().state().streak)) + "/"
-			  + std::to_string(unsigned(m_session->game().state().longest)));
-			m_streakText->dimensions().middle(-xcor).fixed_height(h*0.75f).screen_bottom(-0.18f);
-			m_streakText->draw(window);
-		}
+		Transform trans(window, display::translation(0.0f, 0.0f, -0.5f));
+		auto counters = m_session->counters(m_overlay->neck_width());
+		auto draw = [&](SvgTxtThemeSimple& target, instrument::Counter const& row) {
+			ColorTrans c(window, toColor(row.color));
+			target.renderBytes({row.text.data(), row.text.size()});
+			target.dimensions().middle(row.x).fixed_height(row.height).screen_bottom(row.bottom);
+			target.draw(window);
+		};
+		draw(*m_scoreText, counters.at(0));
+		draw(*m_streakText, counters.at(1));
 	}
-	// Status text at the bottom
 	{
-		ColorTrans c(window, Color::alpha(static_cast<float>(std::abs(std::fmod(time, 1.0) - 0.5) * 2.0)));
-		using instrument::BandHint;
 		auto hint = m_session->hint(time);
-		if (hint == BandHint::Power || hint == BandHint::Fill) {
-			m_text.dimensions.screen_bottom(-0.02f).middle(-0.12f);
-			m_text.draw(window, hint == BandHint::Power ? _("God Mode Ready!") : _("Drum Fill!"));
-		} else if (hint == BandHint::Solo) {
-			m_text.dimensions.screen_bottom(-0.02f).middle(-0.03f);
-			m_text.draw(window, _("Solo!"));
+		ColorTrans c(window, Color::alpha(hint.alpha));
+		if (!hint.label.empty()) {
+			m_text.dimensions.screen_bottom(-0.02f).middle(hint.x);
+			m_text.draw(window, _(std::string(hint.label)));
 		}
 	}
 	drawPopups();

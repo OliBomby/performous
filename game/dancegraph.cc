@@ -92,64 +92,57 @@ void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
 	glutil::drawVertices(GL_TRIANGLE_STRIP, sprite.icon.vertices.data(), 4);
 }
 
-void DanceGraph::draw(double time) {
-	auto const& beats = m_song.chart.timeline.beats;
-	m_session->draw(time, m_layout, {beats.data(), beats.size()}, m_scene);
-	auto& window = m_game.getWindow();
-	auto dimensions = textures::layout(1.0f); // FIXME: bogus aspect ratio (is this fixable?)
-	dimensions.screen_top(0.0f).middle(m_overlay->center()).stretch(static_cast<float>(m_overlay->width()), 1.0f);
-	ViewTrans view(window, 0.5f * (dimensions.left() + dimensions.right_edge()), 0.0f, 0.75f);  // Apply a per-player local perspective
-	{
-		// Some matrix magic to get the viewport right
-		float temp_s = dimensions.width / 8.0f; // Allow for 8 pads to fit on a track
-		Transform trans(window, display::positioned(0.0f, dimensions.top(virtH()), 0.0f, temp_s));
-
-		{
-			UseTexture tex(window, m_beat);
-			glutil::drawVertices(GL_TRIANGLE_STRIP, m_scene.beats.data(), static_cast<GLsizei>(m_scene.beats.size()));
-		}
-		{
-			UseShader us(window.programs().dance);
-			for (auto const& cursor: m_scene.cursors) drawArrow(cursor, m_arrows_cursor);
-		}
-		for (auto const& note: m_scene.notes) drawNote(note);
+struct DanceGraph::Painter final: dance::TrackPainter {
+	DanceGraph& graph;
+	Window& window;
+	Painter(DanceGraph& g, Window& w): graph(g), window(w) {}
+	void beats(Vertices vertices) override {
+		UseTexture tex(window, graph.m_beat);
+		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
 	}
-	drawInfo(dimensions);
-}
-
-void DanceGraph::drawNote(dance::RenderedArrow const& note) {
-	auto& window = m_game.getWindow();
-	auto const& block = note.sprite.block;
-	{
+	void cursors(rust::Slice<dance::Sprite const> sprites) override {
 		UseShader us(window.programs().dance);
-		drawArrow(note.sprite, block.kind == 2 ? m_arrows_hold : block.kind == 3 ? m_mine : m_arrows);
-		if (note.has_tail) {
-			auto const& tail = m_scene.tails.at(note.tail_index);
-			glutil::drawVertices(GL_TRIANGLE_STRIP, tail.vertices.data(), 6);
-		}
+		for (auto const& sprite: sprites) graph.drawArrow(sprite, graph.m_arrows_cursor);
 	}
-	auto const& feedback = note.feedback;
-	if (!feedback.label.empty()) {
+	void arrow(dance::Sprite const& sprite, dance::ArrowSkin skin, Vertices tail) override {
+		UseShader us(window.programs().dance);
+		using dance::ArrowSkin;
+		auto& texture = skin == ArrowSkin::Hold ? graph.m_arrows_hold : skin == ArrowSkin::Mine ? graph.m_mine : graph.m_arrows;
+		graph.drawArrow(sprite, texture);
+		if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
+	}
+	void rank(dance::Feedback const& feedback, float x, float y, bool translate) override {
 		Transform trans(window, display::translation(0.0f, 0.0f, feedback.depth));
 		ColorTrans color(window, Color::alpha(feedback.alpha));
 		auto text = std::string(feedback.label);
-		if (note.translate_rank) text = _(text);
-		m_popupText->render(_(text));
-		m_popupText->dimensions().centered(block.position[0], m_layout.cursor).stretch(feedback.width, feedback.height);
-		m_popupText->draw(window);
+		if (translate) text = _(text);
+		graph.m_popupText->render(_(text));
+		graph.m_popupText->dimensions().centered(x, y).stretch(feedback.width, feedback.height);
+		graph.m_popupText->draw(window);
 	}
+};
+
+void DanceGraph::draw(double time) {
+	auto const& beats = m_song.chart.timeline.beats;
+	auto area = m_session->prepare_track(time, m_layout, {beats.data(), beats.size()}, *m_overlay, virtH());
+	auto& window = m_game.getWindow();
+	ViewTrans view(window, area.center, 0.0f, 0.75f);
+	{
+		Transform trans(window, area.transform);
+		Painter painter(*this, window);
+		m_session->paint_track(painter);
+	}
+	drawInfo(area.width);
 }
 
 /// Draw popups and other info texts
-void DanceGraph::drawInfo(textures::Layout dimensions) {
+void DanceGraph::drawInfo(float width) {
 	if (!menuOpen()) {
 		auto& window = m_game.getWindow();
-		// Draw scores
-		m_text.dimensions.screen_bottom(-0.35f).middle(0.32f * dimensions.width);
-		m_text.draw(window, std::to_string(unsigned(getScore())));
-		m_text.dimensions.screen_bottom(-0.32f).middle(0.32f * dimensions.width);
-		auto const& score = m_session->game().score();
-		m_text.draw(window, std::to_string(unsigned(score.streak)) + "/" + std::to_string(unsigned(score.longest)));
+		for (auto const& row: m_session->counters(width)) {
+			m_text.dimensions.screen_bottom(row.bottom).middle(row.x);
+			m_text.drawBytes(window, {row.text.data(), row.text.size()});
+		}
 	}
 	drawPopups();
 }

@@ -71,7 +71,11 @@ SvgTxtThemeSimple::SvgTxtThemeSimple(fs::path const& themeFile, float factor):
   m_text(notegraph::text(parseTheme(themeFile), factor)) {}
 
 void SvgTxtThemeSimple::render(std::string const& text) {
-	m_text->prepare(TextRenderer{}, assets::bytes(text));
+	renderBytes(assets::bytes(text));
+}
+
+void SvgTxtThemeSimple::renderBytes(rust::Slice<std::uint8_t const> bytes) {
+	m_text->prepare(TextRenderer{}, bytes);
 }
 
 void SvgTxtThemeSimple::draw(Window& window) {

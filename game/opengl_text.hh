@@ -17,6 +17,7 @@ public:
 	SvgTxtThemeSimple(fs::path const& themeFile, float factor = 1.0f);
 	/// renders text
 	void render(std::string const& text);
+	void renderBytes(rust::Slice<std::uint8_t const> bytes);
 	/// draws texture
 	void draw(Window&);
 	/// gets dimensions

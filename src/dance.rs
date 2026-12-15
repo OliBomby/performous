@@ -85,6 +85,12 @@ pub mod ffi {
         #[namespace = "instrument"]
         type Panel = crate::instrument::ffi::Panel;
         #[namespace = "instrument"]
+        type Counter = crate::instrument::ffi::Counter;
+        #[namespace = "instrument"]
+        type Overlay = crate::instrument::Overlay;
+        #[namespace = "display"]
+        type Matrix = crate::display::ffi::Matrix;
+        #[namespace = "instrument"]
         type Tracks = crate::instrument::Tracks;
         #[namespace = "input"]
         type Claim = crate::input::ffi::Claim;
@@ -127,6 +133,40 @@ pub mod ffi {
         tails: Vec<Tail>,
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    enum ArrowSkin {
+        Normal,
+        Hold,
+        Mine,
+    }
+    struct Viewport {
+        center: f32,
+        width: f32,
+        transform: Matrix,
+    }
+
+    // SAFETY: the painter reads each vertex, icon and label during
+    // this call only. It never refers back to the dance session.
+    unsafe extern "C++" {
+        include!("instruments.hh");
+        type TrackPainter;
+        fn beats(self: Pin<&mut TrackPainter>, vertices: &[Vertex]) -> Result<()>;
+        fn cursors(self: Pin<&mut TrackPainter>, sprites: &[Sprite]) -> Result<()>;
+        fn arrow(
+            self: Pin<&mut TrackPainter>,
+            sprite: &Sprite,
+            skin: ArrowSkin,
+            tail: &[Vertex],
+        ) -> Result<()>;
+        fn rank(
+            self: Pin<&mut TrackPainter>,
+            feedback: &Feedback,
+            x: f32,
+            y: f32,
+            translate: bool,
+        ) -> Result<()>;
+    }
+
     extern "Rust" {
         type Session;
         fn session(tracks: &DanceTracks) -> Box<Session>;
@@ -151,13 +191,16 @@ pub mod ffi {
         fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
         fn rejoin(self: &mut Session);
         fn displayed_score(self: &Session) -> u32;
-        fn draw(
+        fn counters(self: &mut Session, width: f32) -> &[Counter];
+        fn prepare_track(
             self: &mut Session,
             song_time: f64,
             layout: &Layout,
             beats: &[f64],
-            scene: &mut Scene,
-        );
+            overlay: &Overlay,
+            height: f32,
+        ) -> Viewport;
+        fn paint_track(self: &Session, painter: Pin<&mut TrackPainter>) -> Result<()>;
 
         fn layout(mode: &str) -> Layout;
         fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);

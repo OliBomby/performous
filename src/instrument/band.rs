@@ -5,7 +5,8 @@ mod neck;
 use super::{
     Overlay, Tracks, displayed_score,
     ffi::{
-        BandHint, BandSignals, BatchEnd, Claim, Dispatch, EventBatch, Panel, Participation, Route,
+        BandSignals, BatchEnd, Claim, Counter, Dispatch, EventBatch, Hint, Panel, Participation,
+        Route,
     },
 };
 use crate::guitar::{
@@ -19,6 +20,7 @@ pub struct BandSession {
     game: Box<Guitar>,
     effects: Box<Effects>,
     recorder: Box<Recorder>,
+    counters: [Counter; 2],
     buffers: neck::Buffers,
     time: f64,
     settings: Settings,
@@ -29,6 +31,7 @@ pub fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession> {
         game: new_guitar(drums, pro, bre),
         effects: new_effects(),
         recorder: recorder(),
+        counters: Default::default(),
         buffers: neck::Buffers::default(),
         time: 0.,
         settings: Settings::default(),
@@ -198,22 +201,50 @@ impl BandSession {
         self.recorder.draw(time);
     }
 
-    pub fn hint(&self, time: f64) -> BandHint {
+    pub fn counters(&mut self, width: f32) -> &[Counter] {
+        let state = self.game.state();
+        let value = self.displayed_score();
+        let [score, streak] = &mut self.counters;
+        let x = -0.53 * width;
+        let height = 0.15 * width;
+        score.set(
+            format_args!("{value:04}"),
+            x,
+            -0.22,
+            height,
+            [0.1, 0.3, 1., 0.9],
+        );
+        streak.set(
+            format_args!("{}/{}", state.streak as u32, state.longest as u32),
+            x,
+            -0.18,
+            height * 0.75,
+            [0.6, 0.6, 0.7, 0.95],
+        );
+        &self.counters
+    }
+
+    pub fn hint(&self, time: f64) -> Hint<'static> {
+        let hint = |label, x| Hint {
+            label,
+            x,
+            alpha: (((time % 1.) - 0.5).abs() * 2.) as f32,
+        };
         if self.game.can_activate() {
             if !self.game.drums() {
-                return BandHint::Power;
+                return hint("God Mode Ready!", -0.12);
             }
             if self
                 .game
                 .fill_span()
                 .is_some_and(|s| time >= s.begin && time <= s.end)
             {
-                return BandHint::Fill;
+                return hint("Drum Fill!", -0.12);
             }
         } else if self.game.state().solo {
-            return BandHint::Solo;
+            return hint("Solo!", -0.03);
         }
-        BandHint::Idle
+        hint("", 0.)
     }
 }
 

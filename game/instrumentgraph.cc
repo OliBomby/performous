@@ -162,24 +162,27 @@ void InstrumentGraph::drawMenu() {
 }
 
 void InstrumentGraph::drawPopups() {
-	for (std::size_t i = 0; ; ++i) {
-		auto next = m_overlay->next_popup(i);
-		if (next.empty()) break;
-		auto const& row = next[0];
-		auto const& frame = row.frame;
-		auto& window = m_game.getWindow();
-		ColorTrans color(window, Color(row.color[0], row.color[1], row.color[2], frame.alpha));
-		m_popupText->render(std::string(row.message));
-		{
-			Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
-			m_popupText->dimensions().centered(0.0f, frame.y).stretch(0.2f, 0.2f);
-			m_popupText->draw(window);
+	struct Painter final: instrument::PopupPainter {
+		Window& window;
+		SvgTxtThemeSimple& popup;
+		SvgTxtTheme& detail;
+		Painter(Window& w, SvgTxtThemeSimple& p, SvgTxtTheme& d): window(w), popup(p), detail(d) {}
+		void show_popup(instrument::Popup const& frame, instrument::Tint tint, Text message, Text info) override {
+			auto const& c = tint.channels;
+			ColorTrans color(window, Color(c[0], c[1], c[2], c[3]));
+			popup.renderBytes(message);
+			{
+				Transform trans(window, display::translation(0.0f, 0.0f, frame.depth));
+				popup.dimensions().centered(0.0f, frame.y).stretch(0.2f, 0.2f);
+				popup.draw(window);
+			}
+			if (!info.empty()) {
+				detail.dimensions.screen_bottom(-0.02f).middle(-0.12f);
+				detail.drawBytes(window, info);
+			}
 		}
-		if (!row.info.empty()) {
-			m_text.dimensions.screen_bottom(-0.02f).middle(-0.12f);
-			m_text.draw(window, std::string(row.info));
-		}
-	}
+	} painter(m_game.getWindow(), *m_popupText, m_text);
+	m_overlay->paint_popups(painter);
 }
 
 void InstrumentGraph::onBigStreak(int streak) {

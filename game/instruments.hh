@@ -101,6 +101,13 @@ namespace instrument {
 		virtual void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const = 0;
 	};
 
+	struct Popup;
+	struct PopupPainter {
+		using Text = rust::Slice<std::uint8_t const>;
+		virtual ~PopupPainter() = default;
+		virtual void show_popup(Popup const&, Tint, Text message, Text info) = 0;
+	};
+
 	struct MenuPainter {
 		using Text = rust::Slice<std::uint8_t const>;
 		virtual ~MenuPainter() = default;
@@ -108,5 +115,19 @@ namespace instrument {
 		virtual void arrow(std::size_t, textures::Layout const&) = 0;
 		virtual float label(Text, textures::Layout const&, float alpha, bool selected) = 0;
 		virtual void comment(Text) = 0;
+	};
+}
+
+namespace dance {
+	enum class ArrowSkin: std::uint8_t;
+	struct Sprite;
+	struct Feedback;
+	struct TrackPainter {
+		using Vertices = rust::Slice<textures::Vertex const>;
+		virtual ~TrackPainter() = default;
+		virtual void beats(Vertices) = 0;
+		virtual void cursors(rust::Slice<Sprite const>) = 0;
+		virtual void arrow(Sprite const&, ArrowSkin, Vertices tail) = 0;
+		virtual void rank(Feedback const&, float x, float y, bool translate) = 0;
 	};
 }

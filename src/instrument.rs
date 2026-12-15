@@ -60,12 +60,6 @@ pub mod ffi {
         y: f32,
         reverse: bool,
     }
-    struct Notice {
-        message: String,
-        info: String,
-        color: [f32; 3],
-        frame: Popup,
-    }
     #[derive(Debug)]
     struct Menu {
         scale: f32,
@@ -231,13 +225,20 @@ pub mod ffi {
         end: BatchEnd,
         responses: [Response; 2],
     }
-    #[derive(Debug, PartialEq, Eq)]
-    enum BandHint {
-        Idle,
-        Power,
-        Fill,
-        Solo,
+    #[derive(Default)]
+    struct Counter {
+        text: Vec<u8>,
+        x: f32,
+        bottom: f32,
+        height: f32,
+        color: Tint,
     }
+    struct Hint<'a> {
+        label: &'a str,
+        x: f32,
+        alpha: f32,
+    }
+
     struct NeckScene {
         time: f64,
         joining: bool,
@@ -308,6 +309,14 @@ pub mod ffi {
         fn rejoin(self: Pin<&mut MenuActions>) -> Result<()>;
         #[cxx_name = "updateJoinMenu"]
         fn update_join_menu(self: Pin<&mut MenuActions>) -> Result<()>;
+        type PopupPainter;
+        fn show_popup(
+            self: Pin<&mut PopupPainter>,
+            frame: &Popup,
+            color: Tint,
+            message: &[u8],
+            info: &[u8],
+        ) -> Result<()>;
         type MenuPainter;
         fn key_hint(self: Pin<&mut MenuPainter>, text: &[u8], area: &Layout) -> Result<()>;
         fn arrow(self: Pin<&mut MenuPainter>, index: usize, area: &Layout) -> Result<()>;
@@ -355,7 +364,8 @@ pub mod ffi {
             painter: Pin<&mut NeckPainter>,
         ) -> Result<()>;
         fn record_draw(self: &mut BandSession, time: f64);
-        fn hint(self: &BandSession, time: f64) -> BandHint;
+        fn hint(self: &BandSession, time: f64) -> Hint<'static>;
+        fn counters(self: &mut BandSession, width: f32) -> &[Counter];
         fn panel() -> Panel;
         fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
         fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
@@ -386,6 +396,7 @@ pub mod ffi {
         fn active(self: &mut Participation);
         fn show_pause_menu(self: &mut Participation, open: bool) -> bool;
         fn displayed_score(raw: f64, factor: f64) -> u32;
+        #[derive(ExternType)]
         type Overlay;
         fn overlay() -> Box<Overlay>;
         fn position(self: &mut Overlay, center: f32, width: f32);
@@ -395,7 +406,7 @@ pub mod ffi {
         fn countdown(self: &mut Overlay, player: &mut Participation, time: f64, first_note: f64);
         fn stopped(self: &mut Overlay, message: String);
         fn streak(self: &mut Overlay, count: u32, label: &str);
-        fn next_popup(self: &mut Overlay, index: usize) -> &[Notice];
+        fn paint_popups(self: &mut Overlay, painter: Pin<&mut PopupPainter>) -> Result<()>;
         fn arrange(
             self: &mut Panel,
             device: DevType,

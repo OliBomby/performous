@@ -27,12 +27,11 @@ class DanceGraph: public InstrumentGraph {
 	void resetPerformance() override { m_session->rejoin(); }
 
 	// Drawing
-	void drawNote(dance::RenderedArrow const& note);
-	void drawInfo(textures::Layout dimensions);
+	struct Painter;
+	void drawInfo(float width);
 	void drawArrow(dance::Sprite const& sprite, Texture& texture);
 
 	dance::Layout m_layout{};
-	dance::Scene m_scene;
 
 	rust::Box<dance::Session> m_session;
 	void onStop();
