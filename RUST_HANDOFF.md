@@ -447,6 +447,14 @@ The most recent completed changes are as follows.
   vocal frame to the renderer from Rust.
 * `5e9b31e7` and `530ab4e5` move screenshot saving, viewport dimensions,
   profile pictures and the score threshold into Rust.
+* `00d69aa4` and `d3378e77` move folder locations and stereo rendering
+  scopes to Rust. The display test now exercises failed second-eye draws.
+* `c1a3999a` and `49e921e1` move audio device screen state, backend
+  selection and restart validation to Rust. Keep the two backend lookups
+  at startup. The first uses an API type and the second a menu index.
+* `ecb207ff` draws playlist layers in Rust. `03fd7846` initializes the
+  browser and loader together. The scanner still joins before releasing
+  the browser. `ffe009a1` makes Rust own the intro theme.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important

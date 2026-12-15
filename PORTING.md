@@ -3230,3 +3230,35 @@ in that run. Native Windows hardware still needs a playback check.
   in Rust. The selected theme, fallback and missing-file test and five
   desktop checks passed. The Windows core built and the affected
   player, folder and window adapters passed MinGW compilation checks.
+
+### Folder selection, display scopes and desktop ownership
+
+* `00d69aa4` moves folder menu locations, parent selection and path edits
+  into Rust. Unix paths retain their original bytes. Windows parent paths
+  still use the platform filesystem rules. Six focused tests passed and
+  the 12 Linux folder frames matched C++.
+* `d3378e77` restores projection and stereo colors from Rust when leaving
+  a drawing scope. A simulated second-eye failure verifies texture release,
+  restoration and a successful next draw. All 59 stereo frames matched.
+* `c1a3999a` gives the Rust audio device screen ownership of assignments,
+  backend selection and resets. The microphone columns use native hash
+  iteration order. Ctrl+R and Ctrl+Alt+R restored distinct saved values.
+  All 12 device frames matched.
+* `ecb207ff` draws the playlist directly from Rust. A queue edit changes
+  the covers on the current frame and titles on the following frame.
+  Three Rust checks and the desktop camera and empty-library test passed.
+  All 59 playlist frames matched with a fixed background.
+* `03fd7846` initializes the browser and scanner together in Rust.
+  Two focused tests passed. Cold, cached and duplicate-root scans loaded
+  32, 32 and 64 songs respectively. All three song caches and three
+  song list exports matched the reference byte for byte.
+* `49e921e1` selects the backend using the initial PortAudio type and
+  subsequent menu index. Restart reads and validates the device list
+  before closing current streams. Six stream tests passed. All 52 duet
+  frames, microphone counts and menu states matched.
+* `ffe009a1` keeps the intro theme, menu keys and display reloads in
+  Rust. Two focused tests passed and all 59 menu frames and four saved
+  settings files matched C++.
+* `3196cab4` formats menu changes through the bound settings and resets
+  both song and resource paths. The shader rollback and shortcut test
+  passed and the 59 frames and four settings files still matched.
