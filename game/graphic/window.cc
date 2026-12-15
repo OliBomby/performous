@@ -78,7 +78,7 @@ struct Window::Backend final: display::Surface {
 	void set_canvas(display::Extent canvas) const override {
 		s_width = canvas.width;
 		s_height = canvas.height;
-		if (owner.m_fbo) owner.m_fbo->resize(s_width, 2 * s_height);
+		if (owner.m_fbo) owner.m_fbo->resize(owner, canvas.stereo_buffer());
 	}
 };
 
@@ -209,29 +209,35 @@ struct Window::Painter final: display::RenderTarget {
 		game.drawScreen(layer);
 	}
 
-	void render_buffer() override {
+	display::Extent bind_buffer() override {
 		glerror.check("FBO");
-		auto& fbo = window.getFBO();
-		{
-			UseFBO bind(fbo);
-			window.blank();
-			window.view(0);
-			float height = fbo.height() / 2;
-			glViewportIndexedf(1, 0, height, fbo.width(), height);
-			glViewportIndexedf(2, 0, 0, fbo.width(), height);
-			game.drawScreen(layer);
+		if (!window.m_fbo) {
+			auto size = display::Extent{s_width, s_height}.stereo_buffer();
+			window.m_fbo = std::make_unique<FBO>(window, size);
 		}
-		glerror.check("Render to FBO");
+		window.m_fbo->bind();
+		return window.m_fbo->extent();
 	}
 
+	void render_buffer(display::Extent eye) override {
+		window.blank();
+		window.view(0);
+		glViewportIndexedf(1, 0, eye.height, eye.width, eye.height);
+		glViewportIndexedf(2, 0, 0, eye.width, eye.height);
+		game.drawScreen(layer);
+	}
+
+	void unbind_buffer() noexcept override { FBO::unbind(); }
+
 	display::Extent composite() override {
-		auto& fbo = window.getFBO();
+		glerror.check("Render to FBO");
+		auto& fbo = *window.m_fbo;
 		texture.emplace(game.getWindow(), fbo.getTexture());
 		window.view(0);
 		glDisable(GL_BLEND);
 		window.updateStereo(0.0f);
 		glerror.check("FBO->FB setup");
-		return {fbo.width(), fbo.height()};
+		return fbo.extent();
 	}
 
 	void draw_eye(display::Eye const& eye) override {
@@ -239,7 +245,7 @@ struct Window::Painter final: display::RenderTarget {
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
 		}
-		window.getFBO().getTexture().drawQuad(game.getWindow(), eye.quad);
+		window.m_fbo->getTexture().drawQuad(game.getWindow(), eye.quad);
 	}
 };
 
@@ -284,13 +290,6 @@ void Window::swap() {
 desktop::PlatformInput Window::pollInput(input::ControllerState& controllers, std::int64_t time, bool keysOnly) {
 	Backend backend(*this);
 	return m_system->poll_input(backend, controllers, time, keysOnly);
-}
-
-FBO& Window::getFBO() {
-	if (!m_fbo) {
-		m_fbo = std::make_unique<FBO>(*this, s_width, (2 * s_height));
-	}
-	return *m_fbo;
 }
 
 void Window::resize() {

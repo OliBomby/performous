@@ -21,7 +21,9 @@ namespace display {
 		virtual void notice(rust::Str message) = 0;
 		virtual void setup(bool stereo) = 0;
 		virtual void direct(bool split) = 0;
-		virtual void render_buffer() = 0;
+		virtual Extent bind_buffer() = 0;
+		virtual void render_buffer(Extent eye) = 0;
+		virtual void unbind_buffer() noexcept = 0;
 		virtual Extent composite() = 0;
 		virtual void draw_eye(Eye const&) = 0;
 	};

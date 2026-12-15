@@ -2,15 +2,30 @@
 //! a shared buffer before combining them on the drawable surface.
 use super::{
     composite_eye,
-    ffi::{Item, Layer, Matrix, Registry, RenderTarget, Surface},
+    ffi::{Extent, Item, Layer, Matrix, Registry, RenderTarget, Surface},
     stereo,
 };
 use std::{cell::Cell, pin::Pin};
 
+impl Extent {
+    pub fn stereo_buffer(&self) -> Self {
+        Self {
+            width: self.width,
+            height: 2. * self.height,
+        }
+    }
+}
+
+enum Binding {
+    None,
+    Framebuffer,
+    Texture,
+}
+
 struct Scope<'a> {
     target: Pin<&'a mut RenderTarget>,
     layer: Layer,
-    composite: bool,
+    binding: Binding,
 }
 
 impl<'a> Scope<'a> {
@@ -21,7 +36,7 @@ impl<'a> Scope<'a> {
         Self {
             target,
             layer,
-            composite: false,
+            binding: Binding::None,
         }
     }
 }
@@ -30,8 +45,10 @@ impl Drop for Scope<'_> {
     fn drop(&mut self) {
         // Release the framebuffer texture after the last eye's color has
         // been restored and before restoring the outer projection.
-        if self.composite {
-            self.target.as_mut().release_texture();
+        match self.binding {
+            Binding::Framebuffer => self.target.as_mut().unbind_buffer(),
+            Binding::Texture => self.target.as_mut().release_texture(),
+            Binding::None => (),
         }
         if self.target.as_mut().layers().pop(self.layer) {
             self.target.as_mut().sync_layers(self.layer == Layer::Color);
@@ -71,8 +88,14 @@ pub fn render(
     if !pass.composite {
         return target.direct(pass.enabled);
     }
-    target.as_mut().render_buffer()?;
-    frame.composite = true;
+    let mut eye = target.as_mut().bind_buffer()?;
+    frame.binding = Binding::Framebuffer;
+    eye.height *= 0.5;
+    target.as_mut().render_buffer(eye)?;
+    target.as_mut().unbind_buffer();
+    frame.binding = Binding::Texture;
+    // A nested loading draw may have resized the canvas. Read its current
+    // extent from the framebuffer again before positioning the two eyes.
     let size = target.as_mut().composite()?;
     for right in [false, true] {
         let eye = composite_eye(mode, right, size);

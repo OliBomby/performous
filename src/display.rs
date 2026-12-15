@@ -49,7 +49,9 @@ pub mod ffi {
         fn notice(self: Pin<&mut RenderTarget>, message: &str) -> Result<()>;
         fn setup(self: Pin<&mut RenderTarget>, stereo: bool) -> Result<()>;
         fn direct(self: Pin<&mut RenderTarget>, split: bool) -> Result<()>;
-        fn render_buffer(self: Pin<&mut RenderTarget>) -> Result<()>;
+        fn bind_buffer(self: Pin<&mut RenderTarget>) -> Result<Extent>;
+        fn render_buffer(self: Pin<&mut RenderTarget>, eye: Extent) -> Result<()>;
+        fn unbind_buffer(self: Pin<&mut RenderTarget>);
         fn composite(self: Pin<&mut RenderTarget>) -> Result<Extent>;
         fn draw_eye(self: Pin<&mut RenderTarget>, eye: &Eye) -> Result<()>;
         type Surface;
@@ -208,6 +210,7 @@ pub mod ffi {
         fn transforms() -> Transforms;
         fn uniforms(alignment: u32) -> Uniforms;
         fn stereo_params(separation: f32) -> StereoParams;
+        fn stereo_buffer(self: &Extent) -> Extent;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
         fn render(

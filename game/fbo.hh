@@ -9,11 +9,10 @@ class FBO {
 	FBO(const FBO&) = delete;
 	const FBO& operator=(const FBO&) = delete;
 	/// Generate the FBO and attach a fresh texture to it
-	FBO(Window& window, float w, float h)
-	: m_window(window), m_w(w), m_h(h) {
+	FBO(Window& window, display::Extent size) {
 		// Create FBO
 		if (glIsFramebuffer(m_fbo) != GL_TRUE) glGenFramebuffers(1, &m_fbo);
-		update();
+		resize(window, size);
 	}
 	/// Handle clean-up
 	~FBO() {
@@ -32,22 +31,19 @@ class FBO {
 	static void unbind() {
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	}
-	void resize(float w, float h) {
-		m_w = w;
-		m_h = h;
-		update();
-	}
-	float width() const { return m_w; }
-	float height() const { return m_h; }
-	void update() {
+	display::Extent extent() const noexcept { return m_size; }
+	void resize(Window& window, display::Extent size) {
+		m_size = size;
+		auto width = static_cast<GLsizei>(size.width);
+		auto height = static_cast<GLsizei>(size.height);
 		{
-			UseTexture tex(m_window, m_texture);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(m_w), static_cast<GLsizei>(m_h), 0, GL_RGBA, GL_FLOAT, nullptr);
+			UseTexture tex(window, m_texture);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		}
 		{
-			UseTexture tex(m_window, m_depth);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, static_cast<GLsizei>(m_w), static_cast<GLsizei>(m_h), 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+			UseTexture tex(window, m_depth);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		}
 		// Bind texture as COLOR_ATTACHMENT0
@@ -57,16 +53,8 @@ class FBO {
 		unbind();
 	}
   private:
-	Window& m_window;
-	float m_w;
-	float m_h;
+	display::Extent m_size{};
 	GLuint m_fbo {0};
 	OpenGLTexture<GL_TEXTURE_2D> m_texture;
 	OpenGLTexture<GL_TEXTURE_2D> m_depth;
-};
-
-/// RAII FBO binder
-struct UseFBO {
-	UseFBO(FBO& fbo) { fbo.bind(); }
-	~UseFBO() { FBO::unbind(); }
 };

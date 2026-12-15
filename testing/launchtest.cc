@@ -507,6 +507,8 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		display::Transforms stack = display::transforms();
 		bool fail = false;
 		unsigned released = 0;
+		bool bound = false;
+		bool failBuffer = false;
 		float screen_height() const noexcept override { return 0.75f; }
 		display::Transforms& layers() noexcept override { return stack; }
 		void sync_layers(bool) noexcept override {}
@@ -518,8 +520,25 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		void notice(rust::Str) override { steps.emplace_back("warn"); }
 		void setup(bool stereo) override { steps.emplace_back(stereo ? "stereo" : "mono"); }
 		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
-		void render_buffer() override { steps.emplace_back("buffer"); }
+		display::Extent bind_buffer() override {
+			EXPECT_FALSE(bound);
+			bound = true;
+			return display::Extent{800, 600}.stereo_buffer();
+		}
+		void unbind_buffer() noexcept override {
+			EXPECT_TRUE(bound);
+			EXPECT_EQ(stack.projections.size(), 1u);
+			bound = false;
+		}
+		void render_buffer(display::Extent eye) override {
+			EXPECT_TRUE(bound);
+			EXPECT_FLOAT_EQ(eye.width, 800.f);
+			EXPECT_FLOAT_EQ(eye.height, 600.f);
+			steps.emplace_back("buffer");
+			if (failBuffer) throw std::runtime_error("Scene failed");
+		}
 		display::Extent composite() override {
+			EXPECT_FALSE(bound);
 			steps.emplace_back("composite");
 			return {800, 1200};
 		}
@@ -537,8 +556,14 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	display::render(target, true, true, 1, false);
 	EXPECT_THAT(target.steps, ElementsAre("mono", "direct", "warn", "mono", "direct", "mono", "direct",
 		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
-	target.fail = true;
 	auto released = target.released;
+	target.failBuffer = true;
+	EXPECT_THROW(display::render(target, true, true, 1, false), rust::Error);
+	EXPECT_FALSE(target.bound);
+	EXPECT_EQ(target.released, released);
+	EXPECT_TRUE(target.stack.projections.empty());
+	target.failBuffer = false;
+	target.fail = true;
 	EXPECT_THROW(display::render(target, true, true, 1, false), rust::Error);
 	EXPECT_EQ(target.released, released + 1);
 	EXPECT_TRUE(target.stack.colors.empty());

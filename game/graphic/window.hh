@@ -45,7 +45,6 @@ class Window {
 	GLuint const& VAO() const { return Window::m_vao; }
 	/// Return reference to Vertex Buffer Object.
 	GLuint const& VBO() const { return Window::m_vbo; }
-	FBO& getFBO();
 
 	shaders::Handles const& programs() const { return m_handles; }
 	void createShaders();
