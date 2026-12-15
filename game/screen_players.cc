@@ -40,28 +40,20 @@ void ScreenPlayers::exit() {
 
 void ScreenPlayers::manageEvent(input::Action const& event) {
 	using Action = profiles::Action;
-	auto action = m_entry->navigate(event.button, m_database.m_book->players(), !m_database.scores->rows().empty());
+	auto action = m_entry->control(event.button, m_database.m_book->players(), profiles::resources(), !m_database.scores->rows().empty());
 	switch (action) {
 		case Action::Idle: break;
 		case Action::Songs: getGame().activateScreen("Songs"); break;
 		case Action::Pause: m_audio.togglePause(); break;
 		case Action::Create:
-			profiles::filter(m_database.m_book->players(), m_entry->search());
-			[[fallthrough]];
-		case Action::Save: {
-			m_database.addHiscore(m_song);
-			m_database.scores->advance();
-			bool qualifies = m_database.reachedHiscore(m_song);
-			if (!m_entry->next_score(qualifies, m_database.m_book->players()))
-				getGame().activateScreen("Playlist");
+		case Action::Save:
+			if (!m_database.submit(m_song, *m_entry)) getGame().activateScreen("Playlist");
 			break;
-		}
 	}
 }
 
 void ScreenPlayers::screenInput(desktop::ScreenInput const& event) {
-	if (m_entry->edit(event.text, event.backspace))
-		profiles::filter(m_database.m_book->players(), m_entry->search());
+	m_entry->type_name(m_database.m_book->players(), profiles::resources(), event.text, event.backspace);
 }
 
 Texture& ScreenPlayers::cover(fs::path const& path) {

@@ -2,9 +2,13 @@
 //! separately, so a save needs only a snapshot of the song ID table.
 use super::{
     Board, History,
-    ffi::{Catalog, Decoder, Profiles, Resources, SavedSong, Text},
+    ffi::{Catalog, Decoder, Profiles, Resources, SavedSong, ScoreEntry, Text},
 };
 use crate::database::{decode, ffi::Records};
+use crate::logging::{
+    ffi::{Level, System},
+    record,
+};
 use std::io;
 
 pub struct Book {
@@ -125,6 +129,46 @@ impl Book {
         }
         row.record(&mut self.history, player.id, song, level, minimum)?;
         Ok(true)
+    }
+
+    /// Credit the highlighted player before ranking the next row. In a tie,
+    /// the first award can fill the last remaining place on that track.
+    pub fn submit(
+        &mut self,
+        board: &mut Board,
+        entry: &mut ScoreEntry,
+        song: u32,
+        level: u16,
+        minimum: u32,
+    ) -> Result<bool, String> {
+        let Some(row) = board.rows().first() else {
+            return Ok(false);
+        };
+        if self.credit(board, song, level, minimum)? {
+            record(
+                System::DATABASE,
+                Level::Info,
+                format!(
+                    "Added new hiscore. Score={} on track={} for song id={song}, on level={level}",
+                    row.score, row.track
+                )
+                .as_bytes(),
+            );
+        } else {
+            record(
+                System::DATABASE,
+                Level::Error,
+                format!(
+                    "Cannot find player id for player={}",
+                    self.players.current_name()
+                )
+                .as_bytes(),
+            );
+        }
+
+        board.advance();
+        let qualifies = self.reached(board, song, level, minimum)?;
+        Ok(entry.next_score(qualifies, &mut self.players))
     }
 
     pub fn panel(

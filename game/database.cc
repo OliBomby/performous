@@ -44,27 +44,29 @@ void Database::addSong(std::shared_ptr<Song> s) {
 	m_songs.addSong(std::move(s));
 }
 
-void Database::addHiscore(SongPtr const& s) {
-	auto rows = scores->rows();
-	if (!s || rows.empty()) return;
-	auto const& result = rows.front();
-	auto missingPlayer = [&] {
-		SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(m_book->players().current_name()));
-	};
+bool Database::submit(SongPtr const& s, profiles::ScoreEntry& entry) {
+	if (scores->rows().empty()) return false;
+	if (!s) {
+		scores->advance();
+		return false;
+	}
 	const auto songid = m_songs.lookup(s);
 	if (!songid) {
-		if (!m_book->players().selected_id().found) return missingPlayer();
-		SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
-		return;
+		auto& players = m_book->players();
+		if (!players.selected_id().found)
+			SpdLogger::error(LogSystem::DATABASE, "Cannot find player id for player={}", std::string(players.current_name()));
+		else
+			SpdLogger::error(LogSystem::DATABASE, "Invalid song ID for song: artist={}, title={}", s->chart.info.artist, s->chart.info.title);
+		scores->advance();
+		return reachedHiscore(s);
 	}
-	auto difficulty = level();
+	const bool missingTrack = scores->rows().front().track.empty();
 	try {
-		if (!m_book->credit(*scores, *songid, difficulty, minimum())) return missingPlayer();
+		return m_book->submit(*scores, entry, *songid, level(), minimum());
 	} catch (rust::Error const& e) {
-		if (result.track.empty()) throw std::runtime_error(e.what());
+		if (missingTrack) throw std::runtime_error(e.what());
 		throw std::logic_error(e.what());
 	}
-	SpdLogger::info(LogSystem::DATABASE, "Added new hiscore. Score={} on track={} for song id={}, on level={}", result.score, std::string(result.track), *songid, difficulty);
 }
 
 bool Database::reachedHiscore(SongPtr const& s) const {

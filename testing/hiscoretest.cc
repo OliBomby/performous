@@ -50,7 +50,7 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 		EXPECT_EQ(database.getHiscore(song), 5000u);
 		EXPECT_EQ(database.scoreCount(song), 3u);
 		EXPECT_FALSE(database.reachedHiscore(song));
-		database.addHiscore(song);
+		EXPECT_FALSE(database.submit(song, *profiles::score_entry()));
 		EXPECT_EQ(database.scoreCount(song), 3u);
 		auto other = std::make_shared<Song>();
 		EXPECT_TRUE(database.scorePanel(other, "").empty());

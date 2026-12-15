@@ -30,6 +30,8 @@ pub mod ffi {
         #[namespace = "profiles"]
         type Profiles = crate::profiles::Profiles;
         #[namespace = "profiles"]
+        type ScoreEntry = crate::profiles::ScoreEntry;
+        #[namespace = "profiles"]
         type Resources = crate::profiles::ffi::Resources;
         include!("performous-core/src/playback.rs.h");
         #[namespace = "vocals"]
@@ -118,9 +120,10 @@ pub mod ffi {
         fn top(self: &Book, song: u32, level: u16) -> u32;
         fn reached(self: &Book, board: &Board, song: u32, level: u16, minimum: u32)
         -> Result<bool>;
-        fn credit(
+        fn submit(
             self: &mut Book,
-            board: &Board,
+            board: &mut Board,
+            entry: &mut ScoreEntry,
             song: u32,
             level: u16,
             minimum: u32,

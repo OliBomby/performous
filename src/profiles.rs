@@ -7,11 +7,14 @@ use std::collections::BTreeMap;
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "profiles")]
 pub mod ffi {
-    // SAFETY: the desktop resolves the picture synchronously and returns an
-    // owned path. No profile references are retained across these calls.
+    // SAFETY: desktop calls borrow the strings synchronously. Each search
+    // owns its term and is used exclusively on the calling thread.
     unsafe extern "C++" {
         include!("scorehost.hh");
         type Resources;
+        type NameSearch;
+        fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
+        fn matches(self: Pin<&mut NameSearch>, name: &str) -> Result<bool>;
         fn image(self: &Resources, name: &str, id: u32, picture: &str) -> Result<Vec<u8>>;
         fn minimum_score(self: &Resources) -> Result<u32>;
         fn number(self: &Resources, score: u32) -> Result<String>;
@@ -72,35 +75,38 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        #[derive(ExternType)]
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
         fn start(self: &mut ScoreEntry, timeout: u32, players: &mut Profiles);
         fn expired(self: &ScoreEntry) -> bool;
-        fn edit(self: &mut ScoreEntry, text: &[u8], backspace: bool) -> bool;
+        fn type_name(
+            self: &mut ScoreEntry,
+            players: &mut Profiles,
+            resources: &Resources,
+            text: &[u8],
+            backspace: bool,
+        );
         fn search(self: &ScoreEntry) -> &str;
         fn prompt(self: &ScoreEntry, empty: bool, score: bool) -> Prompt;
-        fn navigate(
+        fn control(
             self: &mut ScoreEntry,
             button: NavButton,
             players: &mut Profiles,
+            resources: &Resources,
             score: bool,
         ) -> Action;
-        fn next_score(self: &mut ScoreEntry, qualifies: bool, players: &mut Profiles) -> bool;
         fn place(self: &Avatar, image: &mut Layout);
         fn reflect(self: &Avatar, image: &mut Layout) -> Uv;
         fn avatars(self: &Profiles) -> Avatars;
         fn selected_id(self: &Profiles) -> Lookup;
         fn current_name(self: &Profiles) -> &str;
-        fn show_all(self: &mut Profiles);
         fn picture(self: &Profiles, position: isize) -> &[u8];
 
         #[derive(ExternType)]
         type Profiles;
         fn new_profiles() -> Box<Profiles>;
         fn load(self: &mut Profiles, players: Vec<Player>, resources: &Resources) -> Result<()>;
-        fn entries(self: &Profiles) -> &[Profile];
-        fn ordered(self: &Profiles) -> Vec<usize>;
-        fn apply_filter(self: &mut Profiles, indices: &[usize]) -> usize;
         fn count(self: &Profiles) -> usize;
     }
 }
@@ -211,6 +217,30 @@ impl Profiles {
         avatars(self.selection as f64, self.count())
     }
 
+    fn filter_by<E>(&mut self, mut matches: impl FnMut(&str) -> Result<bool, E>) {
+        let mut visible = Vec::with_capacity(self.by_id.len());
+        for &i in self.by_id.values() {
+            match matches(&self.entries[i].name) {
+                Ok(true) => visible.push(i),
+                Ok(false) => (),
+                Err(_) => return self.show_all(),
+            }
+        }
+        self.apply_filter(&visible);
+    }
+
+    fn filter(&mut self, text: &str, resources: &ffi::Resources) {
+        if text.is_empty() {
+            return self.show_all();
+        }
+        match resources.search(text) {
+            Ok(mut search) if !search.is_null() => {
+                self.filter_by(|name| search.pin_mut().matches(name));
+            }
+            _ => self.show_all(),
+        }
+    }
+
     pub fn show_all(&mut self) {
         self.apply_filter(&self.ordered());
     }
@@ -245,8 +275,7 @@ impl Profiles {
             .map_or(&[], |&i| std::slice::from_ref(&self.entries[i]))
     }
 
-    // ICU returns matching indices in ID order. Preserve the old selection
-    // by display name, taking the first match if several names are equal.
+    // Restore the selection by display name, taking the first match on ties.
     pub fn apply_filter(&mut self, indices: &[usize]) -> usize {
         let old = self
             .visible
@@ -328,6 +357,32 @@ impl ScoreEntry {
 
     pub fn search(&self) -> &str {
         &self.search
+    }
+
+    pub fn type_name(
+        &mut self,
+        players: &mut Profiles,
+        resources: &ffi::Resources,
+        text: &[u8],
+        backspace: bool,
+    ) {
+        if self.edit(text, backspace) {
+            players.filter(&self.search, resources);
+        }
+    }
+
+    pub fn control(
+        &mut self,
+        button: NavButton,
+        players: &mut Profiles,
+        resources: &ffi::Resources,
+        score: bool,
+    ) -> Action {
+        let action = self.navigate(button, players, score);
+        if action == Action::Create {
+            players.filter(&self.search, resources);
+        }
+        action
     }
 
     pub fn edit(&mut self, text: &[u8], backspace: bool) -> bool {
@@ -524,5 +579,46 @@ mod tests {
         let pair = avatars(1.0, 2);
         assert_eq!(pair.items[1].x, single.items[0].x);
         assert_eq!(avatars(0.0, 0).count, 0);
+    }
+}
+
+#[cfg(test)]
+mod matching {
+    use super::*;
+
+    #[test]
+    fn search_visits_names_in_id_order_and_preserves_a_matching_selection() {
+        let mut players = Profiles::default();
+        for (id, name) in [(12, "Ada"), (5, "Ava"), (4, "Kai")] {
+            players.add(name.into(), String::new(), true, id);
+        }
+        players.show_all();
+        players.advance(-1);
+        let mut visited = Vec::new();
+        players.filter_by(|name| {
+            visited.push(name.to_owned());
+            Ok::<_, ()>(name.starts_with('A'))
+        });
+        assert_eq!(visited, ["Kai", "Ava", "Ada"]);
+        assert_eq!(players.count(), 2);
+        assert_eq!(players.current_name(), "Ada");
+        assert_eq!(players.selection(), 1);
+    }
+
+    #[test]
+    fn locale_failure_restores_the_full_list_instead_of_retaining_a_partial_result() {
+        let mut players = Profiles::default();
+        for id in 1..=4 {
+            players.add(id.to_string(), String::new(), true, id);
+        }
+        players.apply_filter(&[1]);
+        players.filter_by(|name| match name {
+            "1" => Ok(true),
+            "2" => Ok(false),
+            "3" => Err(()),
+            _ => panic!("stop on conversion error"),
+        });
+        assert_eq!(players.count(), 4);
+        assert_eq!(players.current_name(), "2");
     }
 }

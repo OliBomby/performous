@@ -23,12 +23,15 @@ TEST(Profiles, FilterMatchesAccentsAndRestoresSelection) {
 	people.push_back({6, true, "Andrea", ""});
 	players->load(std::move(people), profiles::resources());
 	auto entry = profiles::score_entry();
-	entry->navigate(input::NavButton::RIGHT, *players, true);
-	profiles::filter(*players, "ANDRE");
+	entry->control(input::NavButton::RIGHT, *players, profiles::resources(), true);
+	const std::uint8_t name[] = {'A', 'N', 'D', 'R', 'E'};
+	entry->type_name(*players, profiles::resources(), {name, sizeof(name)}, false);
 	EXPECT_EQ(players->count(), 2u);
 	EXPECT_EQ(players->selected_id().id, 5u);
-	entry->navigate(input::NavButton::LEFT, *players, true);
-	profiles::filter(*players, "");
+	entry->control(input::NavButton::LEFT, *players, profiles::resources(), true);
+	for (std::size_t i = 0; i < sizeof(name); ++i)
+		entry->type_name(*players, profiles::resources(), {}, true);
+	EXPECT_EQ(players->count(), 3u);
 	EXPECT_EQ(players->selected_id().id, 6u);
 	collator.swap(UnicodeUtil::m_searchCollator);
 }

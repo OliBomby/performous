@@ -474,3 +474,48 @@ fn score_rows_keep_the_bar_and_both_labels_on_the_same_axis() {
     row.place_label(&mut label);
     assert_eq!((label.x, label.y, label.height), (bar.x, 0.20, 0.042));
 }
+
+#[test]
+fn submitting_rechecks_the_next_score_after_the_last_slot_is_taken() {
+    let mut book = scores::book(&[]);
+    let mut board = scores::board();
+    let mut entry = performous_core::profiles::score_entry();
+    book.players().add("Mika".into(), String::new(), true, 7);
+    book.players().show_all();
+    board.singer(5000, BLUE);
+    for _ in 0..15 {
+        assert!(book.credit(&board, 12, 1, 2000).unwrap());
+    }
+    board.singer(5000, BLUE);
+    board.singer(5000, BLUE);
+    board.rank();
+    entry.edit(b"Mi", false);
+    assert!(!book.submit(&mut board, &mut entry, 12, 1, 2000).unwrap());
+    assert_eq!(book.score_count(12, 1), 16);
+    assert_eq!(board.rows().len(), 2);
+    assert_eq!(entry.search(), "Mi");
+}
+
+#[test]
+fn submitting_clears_the_filter_only_for_another_qualifying_result() {
+    let mut book = scores::book(&[]);
+    let mut board = scores::board();
+    let mut entry = performous_core::profiles::score_entry();
+    assert!(!book.submit(&mut board, &mut entry, 12, 1, 2000).unwrap());
+    for (id, name) in [(7, "Mika"), (9, "Ben")] {
+        book.players().add(name.into(), String::new(), true, id);
+    }
+    book.players().apply_filter(&[1]);
+    entry.edit(b"Ben", false);
+    board.singer(9000, BLUE);
+    board.instrument(4000, DevType::GUITAR, "Bass Hard".into(), "Bass");
+    board.rank();
+    assert!(book.submit(&mut board, &mut entry, 12, 1, 2000).unwrap());
+    assert_eq!(entry.search(), "");
+    assert_eq!(book.players().current_name(), "Ben");
+    assert_eq!(book.players().count(), 2);
+    assert_eq!(board.rows()[0].score, 4000);
+    assert!(!book.submit(&mut board, &mut entry, 12, 1, 2000).unwrap());
+    assert!(board.rows().is_empty());
+    assert_eq!(book.score_count(12, 1), 2);
+}
