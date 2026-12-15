@@ -492,6 +492,15 @@ The most recent completed changes are as follows.
   build collation keys and reuse UTF-8 input. `3a23a1be` owns text bitmap
   allocation and paint parameters. Pango and Cairo still measure and draw.
 
+* `77029ea7` keeps the audio clock, lyrics and guitar on the same
+  platform RNG. `8d94471b` drains the native log pipe in Rust.
+  `44d5d8fd` selects panel messages and playlist updates. `f355070f`
+  paces frames and recovers after runtime errors in Rust.
+* `4bb34d02` uses one PortAudio adapter from detection to open.
+  `0a2f61c0` applies backend changes during settings saves. Keep the
+  repeated restart on exit after a manual save, as observed in C++.
+  `ca12c51a` shares the ICU adapter between XML and chart decoding.
+
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing,

@@ -3384,3 +3384,32 @@ in that run. Native Windows hardware still needs a playback check.
   tests passed and all 52 microphone duet frames matched C++. This Windows
   11 x64 package matched all 725 staged files. Under Wine, 18 focused tests
   passed and the packaged game entered singing and exited normally.
+* `77029ea7` shares a platform CRT draw between the Rust audio clock,
+  freestyle and instrument effects and chart indices. Whammy draws twice
+  per moving row in left-to-right order. Six Rust and six desktop checks
+  passed, including jitter, repeated seeks, sustain and miss handling.
+* `8d94471b` owns the desktop log capture, message draining and shutdown
+  in Rust. Four Rust checks and the desktop launch check passed. A Linux
+  probe kept C++ diagnostics on the console, logged native stderr and
+  flushed the last message on both normal shutdown and a library exit.
+  The Windows adapter compiled separately. Removed Boost.Iostreams.
+* `44d5d8fd` chooses device and song warnings in Rust and removes the
+  media object from the playlist bridge. Three desktop checks covered
+  device routing, browser errors and camera failure during playlist entry.
+* `f355070f` schedules frame waits and handles recoverable rendering errors
+  in Rust. Five Rust and two desktop checks passed. In one Linux comparison
+  of 100 intro frame intervals after 40 warmups at 640×360, the C++ median
+  was 10.087 ms and Rust 10.088 ms. The 95th percentiles were 10.098 and
+  10.093 ms respectively. This exercise measures the normal 100 FPS cap.
+* `4bb34d02` uses the PortAudio discovery adapter directly from Rust to
+  describe devices and open streams. Eight desktop checks passed. With
+  virtual audio, all 721 bytes following the backend heading in the audio
+  help report and all 15 audio diagnostics matched the previous build.
+* `0a2f61c0` applies backend changes, restarts menu music and chooses save
+  confirmations from Rust. Five desktop checks passed. Switching Auto to
+  ALSA, saving explicitly, then exiting caused two restarts in both builds.
+  Both restored input and stereo output on each restart and wrote API ID 8.
+* `ca12c51a` shares the Rust converter cache between XML and chart input.
+  Three Rust and seven desktop tests passed. A Windows-1252 player name
+  survived database reload. A live Linux launch read controller and theme
+  files and saved a Windows-1252 song directory containing Rémi € as UTF-8.
