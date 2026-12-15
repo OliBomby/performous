@@ -29,7 +29,6 @@ std::string formatPath(const fs::path& target) {
 	return assets::path(label).string();
 }
 
-fs::path PathCache::getHomeDir() { return assets::path(assets::locations().home); }
 fs::path PathCache::getLocaleDir() { return assets::path(assets::locations().locale); }
 
 fs::path findFile(fs::path const& filename) {

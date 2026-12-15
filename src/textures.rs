@@ -144,6 +144,13 @@ pub mod ffi {
         timestamp: f64,
         format: Format,
     }
+    struct Recording {
+        file: Vec<u8>,
+        codec: [u8; 4],
+        fps: f32,
+        width: i32,
+        height: i32,
+    }
     struct Captured<'a> {
         width: u32,
         height: u32,
@@ -159,7 +166,8 @@ pub mod ffi {
         fn width(self: &FrameSource) -> Result<f64>;
         fn height(self: &FrameSource) -> Result<f64>;
         fn set_size(self: Pin<&mut FrameSource>, width: i32, height: i32) -> Result<()>;
-        fn start_recording(self: Pin<&mut FrameSource>) -> Result<bool>;
+        fn recording_rate(self: &FrameSource, fps: &mut f64) -> Result<bool>;
+        fn start_recording(self: Pin<&mut FrameSource>, recording: &Recording) -> Result<bool>;
         fn read_image(self: Pin<&mut FrameSource>) -> Result<Captured<'_>>;
     }
 

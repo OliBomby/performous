@@ -14,6 +14,10 @@ namespace {
 		int width = 639;
 		int height = 720;
 		bool recording = false;
+		double fps = 0.;
+		float recordedRate = 0.;
+		int recordedWidth = 0, recordedHeight = 0;
+		std::string file;
 		unsigned images = 0;
 	};
 
@@ -31,7 +35,15 @@ namespace {
 			trace->width = width;
 			trace->height = height;
 		}
-		bool start_recording() override {
+		bool recording_rate(double& fps) const override {
+			fps = trace->fps;
+			return true;
+		}
+		bool start_recording(textures::Recording const& options) override {
+			trace->file.assign(options.file.begin(), options.file.end());
+			trace->recordedWidth = options.width;
+			trace->recordedHeight = options.height;
+			trace->recordedRate = options.fps;
 			trace->recording = true;
 			return false;
 		}
@@ -73,6 +85,10 @@ TEST(CameraCapture, retriesDefaultDeviceAndRecoversAfterAnInvalidImage) {
 	}
 	EXPECT_EQ(trace->attempts, (std::vector<int>{5, 0}));
 	EXPECT_TRUE(trace->recording);
+	EXPECT_FLOAT_EQ(trace->recordedRate, 30.f);
+	EXPECT_EQ(trace->recordedWidth, 640);
+	EXPECT_EQ(trace->recordedHeight, 480);
+	EXPECT_THAT(trace->file, ::testing::EndsWith("performous-webcam_out.mpg"));
 	EXPECT_GE(trace->images, 2u);
 	EXPECT_EQ(trace->width, 640);
 	EXPECT_EQ(trace->height, 480);
@@ -85,10 +101,14 @@ TEST(CameraCapture, retriesDefaultDeviceAndRecoversAfterAnInvalidImage) {
 TEST(CameraCapture, leavesLargerFramesAtTheirNativeResolution) {
 	trace = std::make_shared<CaptureTrace>();
 	trace->width = 1280;
+	trace->fps = 30000. / 1001.;
 	{ auto capture = textures::open_camera(0, true); }
 	EXPECT_EQ(trace->attempts, (std::vector<int>{0}));
 	EXPECT_EQ(trace->width, 1280);
 	EXPECT_EQ(trace->height, 720);
+	EXPECT_FLOAT_EQ(trace->recordedRate, static_cast<float>(trace->fps));
+	EXPECT_EQ(trace->recordedWidth, 1280);
+	EXPECT_EQ(trace->recordedHeight, 720);
 	EXPECT_EQ(trace->opened, trace->closed);
 	trace.reset();
 }

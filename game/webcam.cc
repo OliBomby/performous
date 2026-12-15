@@ -1,6 +1,6 @@
 #include "webcam.hh"
 
-#include "fs.hh"
+#include "assets.hh"
 #include "performous-core/src/textures.rs.h"
 
 #include <cstdint>
@@ -25,16 +25,18 @@ namespace {
 			capture.set(cv::CAP_PROP_FRAME_WIDTH, w);
 			capture.set(cv::CAP_PROP_FRAME_HEIGHT, h);
 		}
-		bool start_recording() override {
 #ifdef SAVE_WEBCAM_VIDEO
-			auto fps = static_cast<float>(capture.get(cv::CAP_PROP_FPS));
-			auto size = cv::Size(static_cast<int>(width()), static_cast<int>(height()));
-			auto file = (PathCache::getHomeDir() / "performous-webcam_out.mpg").string();
-			return writer.open(file, cv::VideoWriter::fourcc('P','I','M','1'), fps > 0 ? fps : 30.0f, size);
-#else
+		bool recording_rate(double& fps) const override {
+			fps = capture.get(cv::CAP_PROP_FPS);
 			return true;
-#endif
 		}
+		bool start_recording(textures::Recording const& options) override {
+			auto const& code = options.codec;
+			auto codec = cv::VideoWriter::fourcc(code[0], code[1], code[2], code[3]);
+			auto file = assets::path({options.file.data(), options.file.size()});
+			return writer.open(file.string(), codec, options.fps, cv::Size(options.width, options.height));
+		}
+#endif
 		textures::Captured read_image() override {
 			capture >> image;
 			if (image.empty() || image.type() != CV_8UC3)

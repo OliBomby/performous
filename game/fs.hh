@@ -22,7 +22,6 @@ struct PathCache {
 	/// Determine where the important system paths and most importantly the config schema are. Must be run before any of the functions below.
 	static void pathBootstrap();
 
-	static fs::path getHomeDir();  ///< Get user's home folder.
 	static fs::path getLocaleDir();  ///< Get the system local folder.
 };
 

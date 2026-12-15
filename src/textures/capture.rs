@@ -116,14 +116,53 @@ fn connect(id: i32) -> Result<cxx::UniquePtr<ffi::FrameSource>, String> {
     Ok(device)
 }
 
-fn configure(device: &mut cxx::UniquePtr<ffi::FrameSource>) -> Result<(), cxx::Exception> {
+fn configure(
+    device: &mut cxx::UniquePtr<ffi::FrameSource>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if device.width()? < 640. || device.height()? < 480. {
         device.pin_mut().set_size(640, 480)?;
     }
     let size = format!("Frame dimensions={}x{}", device.width()?, device.height()?);
     logging::record(System::WEBCAM, Level::Info, size.as_bytes());
-    if !device.pin_mut().start_recording()? {
-        warn("Could not initialize saving of webcam video.");
+    let mut fps = 0.;
+    if device.recording_rate(&mut fps)? {
+        // Query the actual dimensions again after the driver negotiated the mode.
+        let recording = recording(
+            &crate::assets::locations().home.bytes,
+            fps,
+            device.width()?,
+            device.height()?,
+        )?;
+        if !device.pin_mut().start_recording(&recording)? {
+            warn("Could not initialize saving of webcam video.");
+        }
     }
     Ok(())
+}
+
+fn recording(home: &[u8], rate: f64, width: f64, height: f64) -> std::io::Result<ffi::Recording> {
+    let path = crate::library::native_path(home)?.join("performous-webcam_out.mpg");
+    // OpenCV reports a double. The original writer narrowed before testing it.
+    let fps = rate as f32;
+    Ok(ffi::Recording {
+        file: path.into_os_string().into_encoded_bytes(),
+        codec: *b"PIM1",
+        fps: if fps > 0. { fps } else { 30. },
+        width: width as i32,
+        height: height as i32,
+    })
+}
+
+#[test]
+fn webcam_recording_preserves_the_home_path_and_narrows_before_the_fallback() {
+    let home = "Música".as_bytes();
+    for rate in [f64::NAN, -1., 0., f64::MIN_POSITIVE] {
+        let options = recording(home, rate, 640.5, 479.9).unwrap();
+        assert_eq!(options.fps, 30.);
+        assert_eq!(options.codec, *b"PIM1");
+        assert_eq!((options.width, options.height), (640, 479));
+        let path = crate::library::native_path(&options.file).unwrap();
+        assert_eq!(path.parent(), Some(std::path::Path::new("Música")));
+        assert_eq!(path.file_name().unwrap(), "performous-webcam_out.mpg");
+    }
 }
