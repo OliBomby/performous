@@ -86,5 +86,20 @@ fn shutdown_drains_both_files_and_preserves_binary_messages_across_profiler_togg
             .contains("Cannot start logging to")
     );
     assert_eq!(fs::read(root.join("infolog.1.txt")).unwrap(), original);
+    start(a, b, "P", "V", "T", Level::Off).unwrap();
+    logging::finish();
+    let notice = format!("More details might be available in {}", main.display());
+    assert!(fs::read_to_string(&main).unwrap().contains(&notice));
+    start(a, b, "P", "V", "T", Level::Off).unwrap();
+    assert!(logging::fatal(b"failure \xff"));
+    assert!(!logging::active());
+    let messages = fs::read(&main).unwrap();
+    let error = b"Fatal error, exception=failure \xff";
+    let offset = messages
+        .windows(error.len())
+        .position(|msg| msg == error)
+        .unwrap();
+    assert!(String::from_utf8_lossy(&messages[offset..]).contains(&notice));
+    assert!(!logging::fatal(b"no logger"));
     fs::remove_dir_all(&root).unwrap();
 }

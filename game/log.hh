@@ -54,14 +54,10 @@ class SpdLogger {
 	template <typename... Args>
 	static void trace(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Trace, std::forward<Args>(args)...); }
 
-	static bool initialized() { return logging::active(); }
-
 	inline static const std::string newLineDec = "             └---"; // new line decorator.
   private:
 	static void vlog(LogSystem subsystem, LogLevel level, fmt::string_view format, fmt::format_args args);
 	static std::unique_ptr<StderrGrabber> grabber;
-	/// Point to the log file and flush the logs
-	static void finish();
 	/// At exit(), when ~SpdLogger has not run: a library ended the program (Xlib does on an X error)
 	static void onExit();
 

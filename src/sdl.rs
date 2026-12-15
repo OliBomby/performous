@@ -32,6 +32,7 @@ mod ffi {
     }
     extern "Rust" {
         type System;
+        fn report_fatal(exception: &[u8]);
         fn initialize() -> Result<Box<System>>;
         fn open(self: &mut System, surface: &Surface, title: &str, high_dpi: bool) -> Result<()>;
         fn apply_mode(self: &mut System, surface: &Surface, fullscreen: bool) -> Result<()>;
@@ -152,4 +153,23 @@ pub(crate) fn open_joysticks() -> Result<Vec<Joystick>, String> {
         id += 1;
     }
     Ok(handles)
+}
+
+/// SDL also supports a windowless error box during early initialization.
+/// Keep raw library diagnostics in the file, converting only for display.
+fn report_fatal(exception: &[u8]) {
+    use sdl2::messagebox::{MessageBoxFlag, show_simple_message_box};
+    use std::io::Write;
+    if !crate::logging::fatal(exception) {
+        let mut err = std::io::stderr().lock();
+        let _ = err.write_all(b"FATAL ERROR: ");
+        let _ = err.write_all(exception);
+        let _ = err.write_all(b"\n");
+        let _ = err.flush();
+    }
+    let text = format!(
+        "{}\nIf you think this is a bug in Performous, please report it at \n  https://github.com/performous/performous/issues",
+        String::from_utf8_lossy(exception)
+    );
+    let _ = show_simple_message_box(MessageBoxFlag::ERROR, "FATAL ERROR", &text, None);
 }

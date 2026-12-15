@@ -119,7 +119,7 @@ void SpdLogger::toggleProfilerLogger() {
 
 SpdLogger::~SpdLogger() {
 	grabber.reset();
-	finish();
+	logging::finish();
 }
 
 void SpdLogger::onExit() {
@@ -128,13 +128,8 @@ void SpdLogger::onExit() {
 	// library printed (the reason) and say what happened, then end without destroying the statics under them.
 	grabber.reset();  // Logs the rest of stderr
 	error(LogSystem::STDERR, "A library ended Performous, see the messages above.");
-	finish();
+	logging::finish();
 	std::_Exit(EXIT_FAILURE);
-}
-
-void SpdLogger::finish() {
-	if (logging::writing_file()) notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
-	logging::stop();
 }
 
 void SpdLogger::vlog(LogSystem subsystem, LogLevel level, fmt::string_view format, fmt::format_args args) {

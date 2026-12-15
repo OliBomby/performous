@@ -6,7 +6,7 @@ mod worker;
 pub use file::{LogFile, open_log};
 use redirect::{Capture, capture};
 pub use redirect::{Redirect, redirect};
-pub use worker::{active, level, profile, record, start, stop, writing_file};
+pub use worker::{active, fatal, finish, level, profile, record, start, stop, writing_file};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "logging")]
@@ -77,11 +77,9 @@ pub mod ffi {
             date: &str,
             level: Level,
         ) -> Result<()>;
-        fn active() -> bool;
-        fn writing_file() -> bool;
         fn record(system: System, level: Level, message: &[u8]);
         fn profile(enabled: bool) -> ProfileAction;
-        fn stop();
+        fn finish();
 
         type Capture;
         fn capture() -> Result<Box<Capture>>;

@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "assets.hh"
 #include "backgrounds.hh"
 #include "game.hh"
 #include "chrono.hh"
@@ -30,7 +31,7 @@
 #include "performous-core/src/cli/desktop.rs.h"
 #include <boost/predef/os/windows.h>
 #include <fmt/format.h>
-#include <SDL.h>
+#include <SDL_main.h>
 
 #include <cstdlib>
 #include <cstdint>
@@ -227,32 +228,8 @@ public:
 	}
 };
 
-// Fatal error handling: an error popup for users AND a full stack trace for developers.
-//
-// main() deliberately has no top-level try/catch. Catching an exception in main() means the
-// stack has already been unwound by the time we get to handle it: every frame between the
-// throw and main() is destroyed, so a debugger or core dump only shows main() and the
-// original location of the error is lost; all that survives is the e.what() string.
-//
-// Instead, this function is installed with std::set_terminate(). When an exception is thrown
-// and nothing catches it, the C++ runtime calls std::terminate() *at the throw site, without
-// unwinding the stack* (exceptions are two-phase: the runtime first searches for a matching
-// catch, and only unwinds once it has found one). So while this function runs, the frames
-// of the code that threw are still on the stack, underneath this handler. That lets us:
-//   1. get the exception message via std::current_exception() and log it,
-//   2. show the user the usual "FATAL ERROR, please report this" popup, and then
-//   3. call std::abort(). That raises SIGABRT with the original stack still in place, so
-//      gdb stops right there (`bt` shows the throwing function), a core dump has the full
-//      backtrace, and on Windows the crash dump / JIT debugger sees the real crash site.
-//
-// This also covers fatal errors that a try/catch in main() never could: exceptions escaping
-// from other threads (songs loader, backgrounds, webcam, webserver...), exceptions thrown
-// through noexcept functions, and std::terminate() called directly.
-//
-// Exceptions that the game can recover from must still be caught where they happen (see the
-// per-frame catch in DesktopHost). Note that a try/catch in between, even one that rethrows
-// with `throw;`, unwinds the stack up to that point, so this only preserves the stack for
-// exceptions that nothing catches.
+// Keep std::terminate at the original throw site. A catch in main would
+// unwind the frames needed by a debugger and miss other threads entirely.
 [[noreturn]] static void fatalErrorHandler() {
 	// Guard against recursion (if anything below throws, std::terminate() is called again on
 	// this thread) and against several threads failing at once (the others wait here until
@@ -276,25 +253,7 @@ public:
 		}
 	}
 
-	// Log first, and flush, before showing the popup: the popup blocks until the user closes
-	// it, and std::abort() skips destructors (including ~SpdLogger, which would normally flush
-	// the asynchronous logger), so without this the log could miss the very error it is about.
-	if (SpdLogger::initialized()) {
-		SpdLogger::error(LogSystem::LOGGER, "Fatal error, exception={}", msg);
-		SpdLogger::notice(LogSystem::LOGGER, "More details might be available in {}", PathCache::getLogFilename().u8string());
-		// Join the worker before abort skips the buffered file destructors.
-		logging::stop();
-	} else {
-		std::cerr << "FATAL ERROR: " << msg << std::endl;
-	}
-
-	auto errorMsg = fmt::format(
-	"{}"
-	"\nIf you think this is a bug in Performous, please report it at \n"
-	"  https://github.com/performous/performous/issues"
-	, msg);
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FATAL ERROR", errorMsg.c_str(), nullptr);
-
+	desktop_sdl::report_fatal(assets::bytes(msg));
 	std::abort(); // Not exit(): abort keeps the stack intact for the debugger / core dump.
 }
 

@@ -85,6 +85,7 @@ struct Worker {
     sender: SyncSender<Message>,
     thread: JoinHandle<()>,
     main: bool,
+    info_path: Vec<u8>,
     profiler: bool,
     attached: bool,
     trace: bool,
@@ -133,12 +134,58 @@ pub fn profile(enabled: bool) -> ProfileAction {
     }
 }
 
+enum Shutdown<'a> {
+    Silent,
+    Normal,
+    Fatal(&'a [u8]),
+}
+
 pub fn stop() {
-    let session = WORKER.write().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(worker) = session {
-        drop(worker.sender);
-        let _ = worker.thread.join();
+    shutdown(Shutdown::Silent);
+}
+
+pub fn finish() {
+    shutdown(Shutdown::Normal);
+}
+
+/// Returns false before startup or after shutdown, so the caller can still
+/// report the exception on stderr. The popup must wait for the writer.
+pub fn fatal(exception: &[u8]) -> bool {
+    shutdown(Shutdown::Fatal(exception))
+}
+
+fn shutdown(reason: Shutdown<'_>) -> bool {
+    let Some(worker) = WORKER.write().unwrap_or_else(|e| e.into_inner()).take() else {
+        return false;
+    };
+    // Detach first. All earlier sends have finished and the final diagnostic
+    // and path will stay adjacent even if another thread is still logging.
+    let send = |level, prefix: &[u8], suffix: &[u8]| {
+        let _ = worker.sender.send(Message::Record {
+            at: SystemTime::now(),
+            system: System::LOGGER,
+            level,
+            bytes: [prefix, suffix].concat(),
+        });
+    };
+    let report = match reason {
+        Shutdown::Silent => false,
+        Shutdown::Normal => worker.main,
+        Shutdown::Fatal(message) => {
+            send(Level::Error, b"Fatal error, exception=", message);
+            true
+        }
+    };
+    if report {
+        send(
+            Level::Notice,
+            b"More details might be available in ",
+            &worker.info_path,
+        );
     }
+    drop(worker.sender);
+    let _ = worker.thread.join();
+    true
 }
 
 pub fn start(
@@ -190,6 +237,7 @@ pub fn start(
         sender,
         thread,
         main,
+        info_path: info.to_vec(),
         profiler,
         attached: false,
         trace: level == Level::Trace,
