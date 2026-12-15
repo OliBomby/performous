@@ -275,7 +275,7 @@ pub(super) fn audio_reader(
 
 /// Keep the chart's native filename bytes and video gap together from
 /// the first browser preview through gameplay and reloads.
-pub(super) fn chart_video(chart: &crate::library::ffi::Chart) -> io::Result<Box<VideoReader>> {
+pub(crate) fn chart_video(chart: &crate::library::ffi::Chart) -> io::Result<Box<VideoReader>> {
     video_reader(&chart.video.bytes, chart.info.video_gap)
 }
 

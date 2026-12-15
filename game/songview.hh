@@ -70,10 +70,7 @@ namespace browser {
 		virtual library::Chart const& chart() const = 0;
 		virtual playback::Output const& output() const noexcept = 0;
 		virtual double video_delay() const = 0;
-		virtual void prepare_video(double time) = 0;
 		virtual float separation() const = 0;
-		virtual Texture const& backdrop_image() const = 0;
-		virtual void video(Window&, double time) = 0;
 		virtual library::Chart const& at(std::size_t index) const = 0;
 		virtual playlist::Queue const& queue() const noexcept = 0;
 		virtual rust::String scores() const = 0;

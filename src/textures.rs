@@ -168,7 +168,6 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn video_levels(width: u32, screen_width: f32, stereo: bool) -> u8;
         fn upload(
             self: &mut Storage,
             width: u32,

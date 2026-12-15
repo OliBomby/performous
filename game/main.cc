@@ -1,6 +1,5 @@
 #define SDL_MAIN_HANDLED
 #include "assets.hh"
-#include "backgrounds.hh"
 #include "game.hh"
 #include "chrono.hh"
 #include "config.hh"
@@ -50,7 +49,7 @@ class DesktopHost final: public desktop::FrameHost {
 	Window window;
 	TranslationEngine localization;
 	TextureLoader loader;
-	Backgrounds backgrounds;
+	rust::Box<assets::Backgrounds> backgrounds = assets::installation().backgrounds();
 	Database database{PathCache::getConfigDir() / "database.xml"};
 	Songs songs;
 	Game gm;
@@ -91,12 +90,12 @@ public:
 		switch (kind) {
 			case Kind::Intro: return std::make_unique<ScreenIntro>(gm, audio);
 			case Kind::Songs: return std::make_unique<ScreenSongs>(gm, audio, songs, database);
-			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, backgrounds);
+			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, *backgrounds);
 			case Kind::Practice: return std::make_unique<ScreenPractice>(gm, audio);
 			case Kind::AudioDevices: return std::make_unique<ScreenAudioDevices>(gm, audio);
 			case Kind::Paths: return std::make_unique<ScreenPaths>(gm, audio, songs);
 			case Kind::Players: return std::make_unique<ScreenPlayers>(gm, audio, database);
-			case Kind::Playlist: return std::make_unique<ScreenPlaylist>(gm, audio, songs, backgrounds);
+			case Kind::Playlist: return std::make_unique<ScreenPlaylist>(gm, audio, songs, *backgrounds);
 		}
 		std::terminate();
 	}

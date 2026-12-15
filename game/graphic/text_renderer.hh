@@ -7,6 +7,10 @@ struct TextRenderer final: notegraph::Painter {
 	std::shared_ptr<Texture> image(rust::Str name) const override;
 	textures::Layout area(Texture const&) const noexcept override;
 	std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const override;
+	void upload_image(std::shared_ptr<Texture> const&, textures::Raster const&, std::uint8_t) const override;
+	void ensure_levels(std::shared_ptr<Texture> const&, std::uint8_t) const override;
+	float screen_width() const noexcept override;
+	settings::Registry const& settings() const noexcept override;
 	float pixel_width(Texture const&) const noexcept override;
 	bool empty_image(Texture const&) const noexcept override;
 	void set_area(std::shared_ptr<Texture> const&, textures::Layout const&) const override;

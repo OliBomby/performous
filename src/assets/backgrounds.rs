@@ -87,6 +87,14 @@ fn scan(dir: &Path, cancelled: &AtomicBool, tx: &mpsc::Sender<Name>) {
 }
 
 impl Backgrounds {
+    pub(crate) fn random(&mut self) -> Result<&[u8], cxx::Exception> {
+        let files = self.collect_ready();
+        if files.len() > 1 {
+            super::ffi::shuffle_backgrounds(files)?;
+        }
+        Ok(self.advance())
+    }
+
     /// Only the display thread touches the list. Return it for a single
     /// host shuffle at completion using the same random engine as playlists.
     pub fn collect_ready(&mut self) -> &mut [Name] {

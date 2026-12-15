@@ -41,9 +41,6 @@ void ScreenSongs::reloadGL() {
 
 void ScreenSongs::exit() {
 	m_art->clear();
-	m_video.reset();
-	m_songbg.reset();
-	m_art->clear_backgrounds();
 	m_picker->stop_preview();
 	m_previewSong.reset();
 }
@@ -74,17 +71,16 @@ struct ScreenSongs::Controls final: browser::Controls {
 		loadSong(*song, library::LoadPass::Notes);
 	}
 	void replace_media(SongPtr song) override {
-		screen.m_songbg.reset();
-		screen.m_video.reset();
+		screen.m_art->preview_media().clear();
 		screen.m_previewSong = std::move(song);
 	}
 	bool suppress_center() const override { return config["audio/suppress_center_channel"].b(); }
 	bool videos_enabled() const override { return config["graphic/video"].b(); }
 	void background(rust::Slice<std::uint8_t const> path) override {
-		try { screen.m_songbg = std::make_unique<Texture>(assets::path(path)); }
+		try { screen.m_art->preview_media().load_picture(TextRenderer{}, path); }
 		catch (std::exception const&) {}
 	}
-	void start_video() override { screen.m_video = std::make_unique<Video>(preview_chart()); }
+	void start_video() override { screen.m_art->preview_media().open_movie(TextRenderer{}, preview_chart()); }
 };
 
 void ScreenSongs::manageEvent(input::Action const& event) {
@@ -110,17 +106,12 @@ struct ScreenSongs::Host final: browser::Host {
 	browser::Frame frame() const noexcept override {
 		auto& songs = screen.m_songs;
 		return {static_cast<std::size_t>(songs.currentId()), songs.size(), virtH(),
-			bool(screen.m_songbg), bool(screen.m_video), songs.typeNum(), songs.sortNum()};
+			songs.typeNum(), songs.sortNum()};
 	}
 	library::Chart const& chart() const override { return screen.m_songs.current(); }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
 	double video_delay() const override { return config["audio/video_delay"].f(); }
-	void prepare_video(double time) override {
-		if (screen.m_video) screen.m_video->prepare(time);
-	}
 	float separation() const override { return display::configured_separation(*config.live); }
-	Texture const& backdrop_image() const override { return *screen.m_songbg; }
-	void video(Window& window, double time) override { screen.m_video->render(window, time); }
 	library::Chart const& at(std::size_t index) const override { return *screen.m_songs[index]; }
 	playlist::Queue const& queue() const noexcept override { return screen.getGame().getCurrentPlayList(); }
 	rust::String scores() const override {
@@ -130,7 +121,7 @@ struct ScreenSongs::Host final: browser::Host {
 
 void ScreenSongs::prepare() {
 	Host host(*this);
-	try { m_picker->prepare_media(host); }
+	try { m_picker->prepare_media(host, TextRenderer{}, *m_art); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 

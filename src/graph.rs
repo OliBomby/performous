@@ -1,6 +1,8 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
 mod layers;
+mod media;
+pub use media::{Media, media};
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
 pub(crate) use skins::{
@@ -169,10 +171,23 @@ pub mod ffi {
         type Gauge = crate::textures::ffi::Gauge;
         #[namespace = "textures"]
         type Quad = crate::textures::ffi::Quad;
+        #[namespace = "textures"]
+        type Raster = crate::textures::ffi::Raster;
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Backgrounds = crate::assets::Backgrounds;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+        include!("performous-core/src/library.rs.h");
+        #[namespace = "library"]
+        type Chart = crate::library::ffi::Chart;
     }
     // SAFETY: the painter reads the text and style during the call only.
     // The returned image owns its texture on the display thread. Painting
     // borrows the window and slice synchronously and retains neither.
+    // Uploads and mip changes operate on a screen-owned texture with no
+    // outstanding borrows of its contents. Settings outlive the painter.
     // The transform stack belongs to the window. Its mutable borrow ends
     // before uploading uniforms or letting another layer draw.
     unsafe extern "C++" {
@@ -192,6 +207,15 @@ pub mod ffi {
         fn image(self: &Painter, name: &str) -> Result<SharedPtr<Texture>>;
         fn area(self: &Painter, image: &Texture) -> Layout;
         fn open_image(self: &Painter, file: &[u8]) -> Result<SharedPtr<Texture>>;
+        fn upload_image(
+            self: &Painter,
+            image: &SharedPtr<Texture>,
+            frame: &Raster,
+            levels: u8,
+        ) -> Result<()>;
+        fn ensure_levels(self: &Painter, image: &SharedPtr<Texture>, levels: u8) -> Result<()>;
+        fn screen_width(self: &Painter) -> f32;
+        fn settings(self: &Painter) -> &Registry;
         fn pixel_width(self: &Painter, image: &Texture) -> f32;
         fn empty_image(self: &Painter, image: &Texture) -> bool;
         fn set_area(self: &Painter, image: &SharedPtr<Texture>, area: &Layout) -> Result<()>;
@@ -451,6 +475,29 @@ pub mod ffi {
         type StarColor = crate::vocals::ffi::StarColor;
     }
     extern "Rust" {
+        #[derive(ExternType)]
+        type Media;
+        fn media() -> Box<Media>;
+        fn clear(self: &mut Media);
+        fn open_movie(self: &mut Media, painter: &Painter, chart: &Chart) -> Result<()>;
+        fn has_movie(self: &Media) -> bool;
+        fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
+        fn draw_movie(
+            self: &mut Media,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            time: f64,
+        ) -> Result<f32>;
+        fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
+        fn has_camera(self: &Media) -> bool;
+        fn pause_camera(self: &Media, paused: bool);
+        fn draw_camera(self: &mut Media, painter: &Painter, window: Pin<&mut Window>)
+        -> Result<()>;
+        fn load_picture(self: &mut Media, painter: &Painter, file: &[u8]) -> Result<()>;
+        fn has_picture(self: &Media) -> bool;
+        fn picture_aspect(self: &Media, painter: &Painter) -> f32;
+        fn fallback(self: &mut Media, painter: &Painter, choices: &mut Backgrounds) -> Result<()>;
+        fn draw_picture(self: &Media, painter: &Painter, window: Pin<&mut Window>) -> Result<()>;
         fn raster_font(self: &TextTheme, factor: f32) -> Result<Font>;
         fn cells(text: &[u8]) -> Vec<Cell>;
         fn tab_stops(cells: &[Cell], scale: f32, spacer: f32) -> TabStops;

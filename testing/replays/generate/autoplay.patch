@@ -231,8 +231,8 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
  #include "screen_sing.hh"
 +#include "autoplay.hh"
  
- #include "backgrounds.hh"
  #include "dancegraph.hh"
+ #include "assets.hh"
 @@ -246,5 +247,27 @@
  
  void ScreenSing::prepare() {

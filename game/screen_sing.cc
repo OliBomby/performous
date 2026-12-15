@@ -1,6 +1,5 @@
 #include "screen_sing.hh"
 
-#include "backgrounds.hh"
 #include "dancegraph.hh"
 #include "assets.hh"
 #include "database.hh"
@@ -11,7 +10,6 @@
 #include "menu.hh"
 #include "screen_players.hh"
 #include "util.hh"
-#include "video.hh"
 #include "webcam.hh"
 #include "screen_songs.hh"
 #include "performous-core/src/display.rs.h"
@@ -28,7 +26,7 @@ _("No player!") _("Hit singer") _("Lead singer") _("Maniac") _("Hoofer")
 _("Virtuoso") _("Rocker") _("Rising star") _("Amateur") _("Loser") _("Tone deaf")
 #endif
 
-ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, Backgrounds& bgs):
+ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, assets::Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_database(database), m_backgrounds(bgs)
 {}
 
@@ -39,28 +37,23 @@ struct ScreenSing::Host final: sing::StageHost {
 	std::optional<Transform> backdropTransform;
 	sing::Stage const& state() const noexcept override { return *screen.m_stage; }
 	void prepare_video(double time) override {
-		if (screen.m_video) screen.m_video->prepare(time);
+		screen.m_media->prepare(TextRenderer{}, time);
 	}
 	double video_delay() const override { return config["audio/video_delay"].f(); }
 	sing::Layers begin_background() override {
 		backdropTransform.emplace(game.getWindow(), display::configured_background(*config.live));
-		auto& image = screen.m_background;
-		if (!image || image->empty()) {
-			auto path = screen.m_backgrounds.getRandom();
-			if (!path.empty()) image = std::make_unique<Texture>(path);
-		}
-		return {bool(image), image ? image->dimensions.aspect : 0.0f,
-			bool(screen.m_video), bool(screen.m_cam), virtH()};
+		auto& media = *screen.m_media;
+		media.fallback(TextRenderer{}, screen.m_backgrounds);
+		return {media.has_picture(), media.picture_aspect(TextRenderer{}), media.has_movie(), media.has_camera(), virtH()};
 	}
 	void fill_background(textures::Quad const& quad) override {
 		bindShader(game.getWindow().programs().texture);
 		glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 	}
-	void draw_background() override { screen.m_background->draw(game.getWindow()); }
-	void draw_camera() override { screen.m_cam->render(); }
+	void draw_background() override { screen.m_media->draw_picture(TextRenderer{}, game.getWindow()); }
+	void draw_camera() override { screen.m_media->draw_camera(TextRenderer{}, game.getWindow()); }
 	float draw_video(double time) override {
-		screen.m_video->render(game.getWindow(), time);
-		return screen.m_video->dimensions().aspect;
+		return screen.m_media->draw_movie(TextRenderer{}, game.getWindow(), time);
 	}
 	void finish_background(float offset) override {
 		state().borders(TextRenderer{}, game.getWindow(), offset);
@@ -85,10 +78,10 @@ struct ScreenSing::Host final: sing::StageHost {
 	bool option(rust::Str key) const override { return config[std::string(key)].b(); }
 	bool camera() override {
 		if (!Webcam::enabled()) return false;
-		if (!screen.m_cam) screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
+		screen.m_media->open_camera(TextRenderer{});
 		return true;
 	}
-	void video() override { screen.m_video = std::make_unique<Video>(chart()); }
+	void video() override { screen.m_media->open_movie(TextRenderer{}, chart()); }
 	void graphics() override { screen.reloadGL(); }
 	void notes() override { loadSong(*screen.m_song, library::LoadPass::Notes, false); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
@@ -136,7 +129,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	}
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
 	void flash(rust::Str key) override { game.flashSetting(key); }
-	void pause_camera(bool paused) override { screen.m_cam->pause(paused); }
+	void pause_camera(bool paused) override { screen.m_media->pause_camera(paused); }
 	void leave() override { screen.exit(); }
 	void reload_chart() override {
 		loadSong(*screen.m_song, library::LoadPass::Reload);
@@ -191,7 +184,8 @@ void ScreenSing::reloadGL() {
 		{_("Press SPACE to join drums!"), _("KICK to join!")}
 	});
 	// Load background
-	if (!m_song->background.bytes.empty()) m_background = std::make_unique<Texture>(assets::path(m_song->background));
+	auto const& path = m_song->background.bytes;
+	m_media->load_picture(TextRenderer{}, {path.data(), path.size()});
 }
 
 void ScreenSing::exit() {
@@ -199,9 +193,7 @@ void ScreenSing::exit() {
 	m_database.cur->clear();
 	m_score_window.reset();
 	m_stage->clear_views();
-	m_cam.reset();
-	m_video.reset();
-	m_background.reset();
+	m_media->clear();
 	m_song->drop_notes();
 	m_stage->reset();
 	fadeMusic(m_audio, 0);

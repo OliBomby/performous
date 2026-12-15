@@ -44,6 +44,14 @@ pub mod ffi {
         cache: Name,
         migrated: bool,
     }
+    // SAFETY: the desktop owns this slice exclusively during the shuffle.
+    // The host permutes the entries in place without retaining any names.
+    unsafe extern "C++" {
+        include!("playlisthost.hh");
+        #[namespace = "playlist"]
+        fn shuffle_backgrounds(names: &mut [Name]) -> Result<()>;
+    }
+
     extern "Rust" {
         fn bootstrap(shared: &str, installed_locale: &str, roaming: &[u8]) -> Result<bool>;
         fn display_path(input: &[u8], base: &[u8]) -> Result<Name>;
@@ -54,10 +62,9 @@ pub mod ffi {
         fn lookup(self: &Installation, theme: &str, file: &[u8]) -> Result<Lookup>;
         fn files(self: &Installation, theme: &str, directory: &[u8]) -> Result<Vec<Name>>;
 
+        #[derive(ExternType)]
         type Backgrounds;
         fn backgrounds(self: &Installation) -> Result<Box<Backgrounds>>;
-        fn collect_ready(self: &mut Backgrounds) -> &mut [Name];
-        fn advance(self: &mut Backgrounds) -> &[u8];
     }
 }
 

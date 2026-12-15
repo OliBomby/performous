@@ -1,6 +1,5 @@
 #pragma once
 
-#include "backgrounds.hh"
 #include "screen.hh"
 #include "menu.hh"
 #include "song.hh"
@@ -16,13 +15,12 @@
 namespace devices { struct Session; }
 class Database;
 #include "song_fwd.hh"
-class Texture;
-class Backgrounds;
+namespace assets { struct Backgrounds; }
 
 class ScreenPlaylist : public Screen
 {
 public:
-	ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, Backgrounds& bgs);
+	ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, assets::Backgrounds& bgs);
 	void manageEvent(input::Action const& event);
 	void draw();
 	void enter();
@@ -32,11 +30,10 @@ private:
 	struct Host;
 	devices::Session& m_audio;
 	Songs& m_songs;
-	Backgrounds& m_backgrounds;
+	assets::Backgrounds& m_backgrounds;
 	rust::Box<playlist::Art> m_art = playlist::art();
-	std::unique_ptr<Texture> m_background;
+	rust::Box<notegraph::Media> m_media = notegraph::media();
 	rust::Box<playlist::List> m_viewer = playlist::list();
-	std::unique_ptr<Webcam> m_cam;
 };
 
 

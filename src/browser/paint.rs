@@ -33,16 +33,19 @@ fn delayed(host: &Host) -> Result<f64> {
 }
 
 impl Screen {
-    pub fn prepare_media(&self, host: Pin<&mut Host>) -> Result<()> {
-        let time = delayed(&host)?;
-        host.prepare_video(time)?;
-        Ok(())
+    pub fn prepare_media(
+        &self,
+        host: &Host,
+        painter: &Painter,
+        art: &mut BrowserArt,
+    ) -> Result<()> {
+        art.media.prepare(painter, delayed(host)?)
     }
 
     fn media(
         &self,
         frame: &Frame,
-        mut host: Pin<&mut Host>,
+        host: &Host,
         painter: &Painter,
         mut window: Pin<&mut Window>,
         art: &mut BrowserArt,
@@ -55,10 +58,10 @@ impl Screen {
                 &far,
                 |mut window| -> Result<()> {
                     let length = host.output().duration();
-                    let time = preview_time(delayed(&host)?, length);
+                    let time = preview_time(delayed(host)?, length);
                     painter.image_at(window.as_mut(), &art.default, &painter.area(&art.default))?;
-                    if frame.image && !frame.video {
-                        let image = host.backdrop_image()?;
+                    if art.media.has_picture() && !art.media.has_movie() {
+                        let image = &art.media.picture;
                         let area = painter.area(image);
                         let bg = self.backdrop(painter.pixel_width(image), area.aspect);
                         if bg.zoom {
@@ -84,8 +87,8 @@ impl Screen {
                             )?;
                         }
                     }
-                    if frame.video {
-                        host.as_mut().video(window, time)?;
+                    if art.media.has_movie() {
+                        art.media.draw_movie(painter, window, time)?;
                     }
                     Ok(())
                 },
@@ -105,7 +108,7 @@ impl Screen {
             ..Carousel::default()
         };
         let beats = if frame.total != 0 && self.follow_beats(host.chart()?, &mut layout) {
-            layout.seconds = delayed(&host)?;
+            layout.seconds = delayed(host)?;
             host.chart()?.timeline.beats.as_slice()
         } else {
             &[]
@@ -136,14 +139,14 @@ impl Screen {
 
     pub fn paint(
         &mut self,
-        mut host: Pin<&mut Host>,
+        host: &Host,
         painter: &Painter,
         mut window: Pin<&mut Window>,
         art: &mut BrowserArt,
     ) -> Result<()> {
         let frame = host.frame();
         let empty = frame.total == 0;
-        self.media(&frame, host.as_mut(), painter, window.as_mut(), art)?;
+        self.media(&frame, host, painter, window.as_mut(), art)?;
         if empty {
             self.present_empty(frame.kind);
         } else {
@@ -156,7 +159,7 @@ impl Screen {
                 && jukebox_title(
                     position,
                     host.output().duration(),
-                    frame.image || frame.video,
+                    art.media.has_picture() || art.media.has_movie(),
                 )
             {
                 let cover = &host.chart()?.cover.bytes;

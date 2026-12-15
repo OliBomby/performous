@@ -5,7 +5,6 @@
 #include "opengl_text.hh"
 #include "song.hh"
 #include "songs.hh"
-#include "video.hh"
 #include "performous-core/src/playlist.rs.h"
 #include "menu.hh"
 #include "performous-core/src/browser.rs.h"
@@ -13,9 +12,6 @@
 namespace devices { struct Session; }
 class Database;
 #include "song_fwd.hh"
-class Texture;
-
-class Backgrounds;
 
 /// song chooser screen
 class ScreenSongs : public Screen {
@@ -38,8 +34,6 @@ private:
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Database& m_database;
-	std::unique_ptr<Texture> m_songbg;
-	std::unique_ptr<Video> m_video;
 	SongPtr m_previewSong;
 	rust::Box<browser::BrowserArt> m_art = browser::browser_art();
 	rust::Box<browser::Screen> m_picker = browser::screen();

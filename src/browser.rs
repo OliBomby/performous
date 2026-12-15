@@ -110,6 +110,8 @@ pub mod ffi {
         type Window = crate::graph::ffi::Window;
         #[namespace = ""]
         type Texture = crate::graph::ffi::Texture;
+        #[namespace = "notegraph"]
+        type Media = crate::graph::Media;
         include!("performous-core/src/playlist.rs.h");
         #[namespace = "playlist"]
         type Queue = crate::playlist::Queue;
@@ -236,8 +238,6 @@ pub mod ffi {
         current: usize,
         total: usize,
         height: f32,
-        image: bool,
-        video: bool,
         kind: u16,
         order: u16,
     }
@@ -271,10 +271,7 @@ pub mod ffi {
         fn chart(self: &Host) -> Result<&Chart>;
         fn output(self: &Host) -> &Output;
         fn video_delay(self: &Host) -> Result<f64>;
-        fn prepare_video(self: Pin<&mut Host>, time: f64) -> Result<()>;
         fn separation(self: &Host) -> Result<f32>;
-        fn backdrop_image(self: &Host) -> Result<&Texture>;
-        fn video(self: Pin<&mut Host>, window: Pin<&mut Window>, time: f64) -> Result<()>;
         fn at(self: &Host, index: usize) -> Result<&Chart>;
         fn queue(self: &Host) -> &Queue;
         fn scores(self: &Host) -> Result<String>;
@@ -285,15 +282,20 @@ pub mod ffi {
         fn browser_art() -> Box<BrowserArt>;
         fn reload(self: &mut BrowserArt, painter: &Painter) -> Result<()>;
         fn clear(self: &mut BrowserArt);
-        fn clear_backgrounds(self: &mut BrowserArt);
+        fn preview_media(self: &mut BrowserArt) -> &mut Media;
         type Screen;
         fn screen() -> Box<Screen>;
         fn enter(self: &mut Screen, labels: Labels);
         fn search(self: &Screen) -> &str;
-        fn prepare_media(self: &Screen, host: Pin<&mut Host>) -> Result<()>;
+        fn prepare_media(
+            self: &Screen,
+            host: &Host,
+            painter: &Painter,
+            art: &mut BrowserArt,
+        ) -> Result<()>;
         fn paint(
             self: &mut Screen,
-            host: Pin<&mut Host>,
+            host: &Host,
             painter: &Painter,
             window: Pin<&mut Window>,
             art: &mut BrowserArt,

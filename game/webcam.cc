@@ -1,7 +1,7 @@
 #include "webcam.hh"
 
 #include "fs.hh"
-#include "graphic/transform.hh"
+#include "performous-core/src/textures.rs.h"
 
 #include <cstdint>
 #include <stdexcept>
@@ -59,23 +59,4 @@ std::unique_ptr<textures::FrameSource> textures::open_device(std::int32_t id) {
 	(void)id;
 #endif
 	return {};
-}
-
-Webcam::Webcam(Window& window, int cam_id):
-	m_window(window), m_capture(textures::open_camera(cam_id, enabled())) {}
-
-void Webcam::pause(bool do_pause) {
-	m_capture->frames().pause(do_pause);
-}
-
-void Webcam::render() {
-	auto const& frames = m_capture->frames();
-	if (!frames.running()) return;
-	auto frame = frames.take();
-	if (frame.width) {
-		m_texture.load(frame);
-		frames.recycle(std::move(frame.pixels));
-	}
-	Transform trans(m_window, display::scale(-1.0f, 1.0f, 1.0f));
-	m_texture.draw(m_window);
 }

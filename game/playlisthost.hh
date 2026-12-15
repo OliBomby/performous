@@ -13,6 +13,10 @@ namespace playlist {
 		std::shuffle(entries.data(), entries.data() + entries.size(), std::mt19937(std::random_device()()));
 	}
 
+	template<class Name> void shuffle_backgrounds(rust::Slice<Name> names) {
+		shuffle_entries(names);
+	}
+
 	struct Queue;
 	struct Snapshot;
 	struct MenuFrame;

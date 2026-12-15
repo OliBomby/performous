@@ -79,6 +79,14 @@ textures::Layout TextRenderer::area(Texture const& image) const noexcept { retur
 std::shared_ptr<Texture> TextRenderer::open_image(rust::Slice<std::uint8_t const> file) const {
 	return std::make_shared<Texture>(assets::path(file));
 }
+void TextRenderer::upload_image(std::shared_ptr<Texture> const& image, textures::Raster const& frame, std::uint8_t levels) const {
+	image->load(frame, false, levels);
+}
+void TextRenderer::ensure_levels(std::shared_ptr<Texture> const& image, std::uint8_t levels) const {
+	image->ensureLevels(levels);
+}
+float TextRenderer::screen_width() const noexcept { return screenW(); }
+settings::Registry const& TextRenderer::settings() const noexcept { return *config.live; }
 float TextRenderer::pixel_width(Texture const& image) const noexcept { return image.width(); }
 bool TextRenderer::empty_image(Texture const& image) const noexcept { return image.empty(); }
 void TextRenderer::set_area(std::shared_ptr<Texture> const& image, textures::Layout const& area) const {

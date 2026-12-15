@@ -13,17 +13,15 @@
 #include "performous-core/src/sing.rs.h"
 
 namespace devices { struct Session; }
-class Backgrounds;
+namespace assets { struct Backgrounds; }
 class Database;
 #include "song_fwd.hh"
-class Video;
-class Webcam;
 
 /// class for actual singing screen
 class ScreenSing: public Screen {
   public:
 	/// constructor
-	ScreenSing(Game& game, devices::Session& audio, Database& database, Backgrounds& bgs);
+	ScreenSing(Game& game, devices::Session& audio, Database& database, assets::Backgrounds& bgs);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -47,12 +45,10 @@ class ScreenSing: public Screen {
 
 	devices::Session& m_audio;
 	Database& m_database;
-	Backgrounds& m_backgrounds;
+	assets::Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> m_song; /// Pointer to the current song
 	std::optional<rust::Box<highscores::ScorePanel>> m_score_window;
-	std::unique_ptr<Texture> m_background;
-	std::unique_ptr<Video> m_video;
-	std::unique_ptr<Webcam> m_cam;
+	rust::Box<notegraph::Media> m_media = notegraph::media();
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };
 

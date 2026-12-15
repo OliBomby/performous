@@ -15,6 +15,7 @@ use std::pin::Pin;
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub struct BrowserArt {
+    pub(super) media: graph::Media,
     pub(super) theme: Option<SongsTheme>,
     pub(super) popup: Popup,
     pub(super) default: SharedPtr<Texture>,
@@ -25,6 +26,7 @@ pub struct BrowserArt {
 
 pub fn browser_art() -> Box<BrowserArt> {
     Box::new(BrowserArt {
+        media: graph::Media::default(),
         theme: None,
         popup: Popup::default(),
         default: SharedPtr::null(),
@@ -45,15 +47,16 @@ impl BrowserArt {
         Ok(())
     }
 
+    pub fn preview_media(&mut self) -> &mut graph::Media {
+        &mut self.media
+    }
+
     pub fn clear(&mut self) {
         self.covers = CoverCache::default();
         self.popup.clear();
         self.instruments = SharedPtr::null();
         self.theme = None;
-    }
-
-    // These are dropped after the selected song's video and still image.
-    pub fn clear_backgrounds(&mut self) {
+        self.media.clear();
         self.default = SharedPtr::null();
         self.ground = SharedPtr::null();
     }

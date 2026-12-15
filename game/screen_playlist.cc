@@ -33,13 +33,13 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
 	bool camera() override {
 		if (!config["graphic/webcam"].b() || !Webcam::enabled()) return false;
-		screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
+		screen.m_media->open_camera(TextRenderer{});
 		return true;
 	}
 	bool autoplay() const override { return config["game/autoplay"].b(); }
 	void graphics() override { screen.reloadGL(); }
 	void release_theme() noexcept override { screen.m_art->clear(); }
-	void release_sources() noexcept override { screen.m_background.reset(); screen.m_cam.reset(); }
+	void release_sources() noexcept override { screen.m_media->clear(); }
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	std::uint32_t timeout() const override { return config["game/playlist_screen_timeout"].ui(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
@@ -54,15 +54,13 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	void set_song(SongPtr song) override { dynamic_cast<ScreenSing&>(*game.getScreen("Sing")).setSong(std::move(song)); }
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void background() override {
-		auto& image = screen.m_background;
-		if (!image || image->empty()) {
-			auto path = screen.m_backgrounds.getRandom();
-			if (!path.empty()) image = std::make_unique<Texture>(path);
-		}
-		if (image) image->draw(game.getWindow());
+		screen.m_media->fallback(TextRenderer{}, screen.m_backgrounds);
+		screen.m_media->draw_picture(TextRenderer{}, game.getWindow());
 	}
 	void webcam() override {
-		if (screen.m_cam && config["graphic/webcam"].b()) screen.m_cam->render();
+		if (screen.m_media->has_camera() && config["graphic/webcam"].b()) {
+			screen.m_media->draw_camera(TextRenderer{}, game.getWindow());
+		}
 	}
 	void menu(playlist::MenuFrame const& frame) override {
 		screen.m_art->menu(TextRenderer{}, game.getWindow(), frame);
@@ -72,7 +70,7 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	}
 };
 
-ScreenPlaylist::ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, Backgrounds& bgs):
+ScreenPlaylist::ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs, assets::Backgrounds& bgs):
 	Screen(game), m_audio(audio), m_songs(songs), m_backgrounds(bgs)
 {}
 

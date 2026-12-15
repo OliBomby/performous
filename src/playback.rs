@@ -4,7 +4,8 @@ pub use callback::{Capture, Inputs, capture, inputs};
 mod clock;
 mod decoder;
 mod reader;
-use reader::{AudioReader, VideoReader, audio_reader, chart_video, video_reader};
+use reader::{AudioReader, audio_reader, video_reader};
+pub(crate) use reader::{VideoReader, chart_video};
 mod mixer;
 mod output;
 mod preview;
@@ -283,8 +284,6 @@ pub mod ffi {
 
         type Video;
         fn take(self: &Video, time: f64) -> Raster;
-        fn uploaded(self: &mut VideoReader, frame: Raster);
-        fn opacity(self: &mut VideoReader, time: f64) -> f32;
 
         type Stream;
         fn preview(self: &Stream, output: &mut [f32], volume: f32);

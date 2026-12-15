@@ -7,7 +7,8 @@
 class Window;
 class Texture;
 namespace dance { struct Sprite; }
-namespace textures { struct Layout; struct Quad; struct Vertex; }
+namespace settings { struct Registry; }
+namespace textures { struct Raster; struct Layout; struct Quad; struct Vertex; }
 namespace display { struct LyricColors; struct Transforms; }
 
 namespace notegraph {
@@ -26,6 +27,10 @@ namespace notegraph {
 		virtual std::shared_ptr<Texture> image(rust::Str name) const = 0;
 		virtual textures::Layout area(Texture const&) const noexcept = 0;
 		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;
+		virtual void upload_image(std::shared_ptr<Texture> const&, textures::Raster const&, std::uint8_t) const = 0;
+		virtual void ensure_levels(std::shared_ptr<Texture> const&, std::uint8_t) const = 0;
+		virtual float screen_width() const noexcept = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual float pixel_width(Texture const&) const noexcept = 0;
 		virtual bool empty_image(Texture const&) const noexcept = 0;
 		virtual void set_area(std::shared_ptr<Texture> const&, textures::Layout const&) const = 0;
