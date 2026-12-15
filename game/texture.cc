@@ -1,14 +1,11 @@
 #include "texture.hh"
 
-#include "configuration.hh"
+#include "assets.hh"
 #include "performous-core/src/display.rs.h"
-#include "log.hh"
 #include "svg.hh"
-#include "texturejobqueue.hh"
 #include "texturedecode.hh"
 
 #include <stdexcept>
-#include <type_traits>
 
 void textures::render_svg(Bytes path, float factor, Raster& frame) {
 	loadSVG(frame, assets::path(path), factor);
@@ -20,39 +17,15 @@ void textures::unsupported_image(Bytes path, Raster&) {
 	throw std::runtime_error("Unknown image file format: " + name.string());
 }
 
-namespace {
-/// The one loader, created and destroyed by TextureLoader. Only used in this file.
-std::unique_ptr<TextureJobQueue> gTextureLoader = nullptr;
-}  // namespace
-
-static_assert(std::is_same_v<TextureLoader::Ticket, TextureJobQueue::Ticket>, "texture.hh declares Ticket separately to avoid including texturejobqueue.hh");
-
-TextureLoader::TextureLoader() {
-	if (gTextureLoader) throw std::logic_error("Texture Loader initialized twice. There can be only one.");
-	gTextureLoader = std::make_unique<TextureJobQueue>();
+void updateTextures() {
+	if (auto failure = textures::apply_uploads()) failure->rethrow();
 }
-
-TextureLoader::~TextureLoader() { gTextureLoader.reset(); }
-
-std::optional<rust::Box<textures::Prefetch>> TextureLoader::prefetch(rust::Str file) {
-	if (file.empty()) return {};
-	// Only fail for missing artwork when a player actually selects it.
-	try {
-		auto result = assets::installation().lookup(config["game/theme"].enum_name(), assets::bytes(std::string(file)));
-		if (!result.found.bytes.empty()) return gTextureLoader->prefetch({result.found.bytes.data(), result.found.bytes.size()});
-	} catch (rust::Error const& e) {
-		SpdLogger::debug(LogSystem::IMAGE, "Texture prefetch skipped: {}", e.what());
-	}
-	return {};
-}
-
-void updateTextures() { gTextureLoader->apply(); }
 
 Texture::Texture(fs::path const& filename) {
 	load(textures::placeholder());
-	m_loadTicket = gTextureLoader->push(filename, [this](textures::Raster& bitmap) { load(bitmap); });
+	m_load = textures::request(assets::bytes(filename.u8string()),
+		std::make_unique<textures::Upload>([this](textures::Raster& frame) { load(frame); }));
 }
-Texture::~Texture() { if (m_loadTicket) gTextureLoader->remove(m_loadTicket); }
 
 namespace {
 	GLint internalFormat(bool linear) {

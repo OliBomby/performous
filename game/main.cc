@@ -48,7 +48,7 @@ class DesktopHost final: public desktop::FrameHost {
 	// order keeps all resources used by screen destructors alive.
 	Window window;
 	TranslationEngine localization;
-	TextureLoader loader;
+	rust::Box<textures::DisplayLoader> loader = textures::display_loader();
 	rust::Box<assets::Backgrounds> backgrounds = assets::installation().backgrounds();
 	Database database{PathCache::getConfigDir() / "database.xml"};
 	Songs songs;

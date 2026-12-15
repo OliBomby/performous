@@ -3,8 +3,11 @@
 mod artwork;
 mod camera;
 mod capture;
+mod display;
 pub(crate) use capture::camera_available;
 pub use capture::{Capture, open_camera};
+pub(crate) use display::prefetch_skin;
+pub use display::{DisplayLoader, Ticket, apply_uploads, display_loader, request};
 mod geometry;
 pub(crate) use geometry::append_quad;
 pub use geometry::{layout, rectangle, solid, song_icon};
@@ -214,9 +217,12 @@ pub mod ffi {
         fn recycle(self: &Camera, pixels: Vec<u8>);
 
         type Loader;
-        type Prefetch;
+        type DisplayLoader;
+        type Ticket;
+        fn display_loader() -> Result<Box<DisplayLoader>>;
+        fn request(path: &[u8], upload: UniquePtr<Upload>) -> Result<Box<Ticket>>;
+        fn apply_uploads() -> UniquePtr<Upload>;
         fn loader() -> Result<Box<Loader>>;
-        fn prefetch(self: &Loader, path: &[u8]) -> Result<Box<Prefetch>>;
         fn push(self: &Loader, path: &[u8], upload: UniquePtr<Upload>) -> Result<u64>;
         fn remove(self: &Loader, ticket: u64);
         fn apply(self: &Loader) -> UniquePtr<Upload>;

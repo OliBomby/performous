@@ -377,7 +377,6 @@ pub mod ffi {
         fn entries(self: &Tracks) -> &[Track];
         fn current(self: &Tracks) -> &str;
         fn levels(self: &Tracks) -> &[i32];
-        fn alternate_neck(self: &Tracks) -> &'static str;
         fn candidates(self: &Tracks, search: Search, current: i32, delta: i32) -> Vec<i32>;
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
         fn level_name(device: DevType, level: i32) -> &'static str;

@@ -85,16 +85,6 @@ template <GLenum Type> void OpenGLTexture<Type>::drawCropped(Window& window, tex
 
 void updateTextures();
 
-/// A RAII wrapper for texture loading worker thread. There must be exactly one (global) instance whenever any Textures exist.
-/// It must outlive every Texture created from a file: a Texture destroyed after it would dereference a null loader.
-class TextureLoader {
-public:
-	using Ticket = std::uint64_t;  ///< Identifies one load request; never reused, 0 means none
-	TextureLoader();
-	~TextureLoader();
-	static std::optional<rust::Box<textures::Prefetch>> prefetch(rust::Str file);
-};
-
 /**
 * @short High level texture/image wrapper on top of OpenGLTexture
 **/
@@ -108,7 +98,6 @@ public:
 	Texture() = default;
 	/// creates texture from file
 	Texture(fs::path const& filename);
-	~Texture();
 	bool empty() const { return m_storage.width == 0 || m_storage.height == 0; } ///< Test if the loading has failed
 	/// draws texture
 	void draw(Window& window) const { drawAt(window, dimensions); }
@@ -122,6 +111,6 @@ public:
 	float height() const { return static_cast<float>(m_storage.height); }
 private:
 	textures::Storage m_storage{};
-	TextureLoader::Ticket m_loadTicket = 0;  ///< The TextureLoader job loading this texture's file (0 if none)
+	std::optional<rust::Box<textures::Ticket>> m_load;
 };
 

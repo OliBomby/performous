@@ -26,7 +26,6 @@ class GuitarGraph: public InstrumentGraph {
   private:
 	bool m_drums;
 	rust::Box<instrument::Neck> m_neck;
-	std::optional<rust::Box<textures::Prefetch>> m_alternateNeck;
 
 	// Track stuff
 	int currentLevel() const override { return static_cast<int>(m_session->game().state().level); }

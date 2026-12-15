@@ -23,6 +23,7 @@ use cxx::SharedPtr;
 use std::pin::Pin;
 
 pub struct Neck {
+    alternate: Option<Box<crate::textures::Prefetch>>,
     counters: Counters,
     board: SharedPtr<Texture>,
     fret: Vec<Vertex>,
@@ -65,6 +66,7 @@ pub fn neck(
         Ok(vertices)
     };
     Ok(Box::new(Neck {
+        alternate: None,
         tail,
         bright_tail,
         fill,
@@ -94,6 +96,8 @@ impl Tint {
 impl Neck {
     pub fn choose(&mut self, painter: &Painter, tracks: &Tracks) -> Result<(), cxx::Exception> {
         self.board = painter.image(tracks.neck())?;
+        self.alternate =
+            crate::textures::prefetch_skin(painter.settings(), tracks.alternate_neck());
         Ok(())
     }
 

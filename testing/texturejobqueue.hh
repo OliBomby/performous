@@ -1,7 +1,7 @@
 #pragma once
 
-#include "assets.hh"
-#include "image.hh"
+#include "game/assets.hh"
+#include "game/image.hh"
 
 #include <cstdint>
 #include <memory>
@@ -11,10 +11,6 @@ class TextureJobQueue {
 public:
 	using Ticket = std::uint64_t;
 	using ApplyFunc = textures::Upload::Apply;
-
-	rust::Box<textures::Prefetch> prefetch(rust::Slice<std::uint8_t const> path) const {
-		return m_loader->prefetch(path);
-	}
 
 	Ticket push(fs::path const& name, ApplyFunc apply) {
 		return m_loader->push(assets::bytes(name.u8string()), std::make_unique<textures::Upload>(std::move(apply)));

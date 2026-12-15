@@ -1,6 +1,6 @@
 #include "common.hh"
 
-#include "game/texturejobqueue.hh"
+#include "texturejobqueue.hh"
 #include "game/texturedecode.hh"
 
 #include <chrono>
@@ -149,6 +149,26 @@ private:
 };
 
 // Loading and applying
+
+TEST_F(TextureJobQueueTest, displayTicketsCancelOnlyTheirOriginalTexture) {
+	auto request = [&](std::string const& file, std::string const& label) {
+		return textures::request(assets::bytes(file), std::make_unique<textures::Upload>(record(label)));
+	};
+	auto display = textures::display_loader();
+	EXPECT_THROW(textures::display_loader(), rust::Error);
+	{
+		auto stale = request("slow.png", "old");
+		EXPECT_TRUE(gate.waitForArrivals(1));
+	}
+	auto live = request("cover.png", "new");
+	gate.open();
+	auto deadline = std::chrono::steady_clock::now() + timeout;
+	while (applied.empty() && std::chrono::steady_clock::now() < deadline) {
+		if (auto failure = textures::apply_uploads()) failure->rethrow();
+		std::this_thread::sleep_for(1ms);
+	}
+	EXPECT_THAT(applied, ElementsAre("new: cover.png"));
+}
 
 TEST_F(TextureJobQueueTest, aJobIsLoadedAndAppliedWithItsOwnFile) {
 	queue->push("cover.png", record("cover"));
