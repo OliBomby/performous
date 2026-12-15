@@ -252,6 +252,11 @@ The most recent completed changes are as follows.
   signal and stereo block to Rust. Scoring lives in Rust Singers.
   `b048a68b` shares the preview decoder's original duration with the chart.
 
+* `cddebc11` and `091b9a0e` put chart source paths and header replacement
+  in Rust. `fec44fc6` delivers classified input and borrowed text to
+  the screens. `0aa8384d` moves the live song snapshot, search fallback
+  and selection across reloads into the Rust browser.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -264,8 +269,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `b048a68b`. All 725 files matched the staging copy. Linux release
-passed 210 CTest cases. Windows under Wine passed 209 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
+from `fec44fc6`. All 725 files matched the staging copy. Linux release
+passed 213 CTest cases. Windows under Wine passed 212 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the

@@ -2324,3 +2324,44 @@ The 76 browser and 59 playlist frames and states matched. Linux passed
 passed 209. Rust passed 414 tests on stable, 1.88 and release and 410
 under Wine. Clippy passed with warnings denied and the macOS universal
 Rust archive matched both thin builds at all three revisions.
+
+## Song loading, browser snapshots and screen input
+
+The chart owns its original folder and filename bytes as of `cddebc11`.
+The Windows adapter retains a native path for filesystem comparison.
+`091b9a0e` selects the header, note and reload passes in Rust. Reloading
+keeps the existing chart if the new header fails. After header replacement
+a note error belongs to the new chart. Tests exercise both failure points
+and the warning left by an ignored note error.
+
+In `fec44fc6` Rust classifies global shortcuts and the remaining screen
+events. The native poller lends text bytes only until the next SDL poll.
+Controllers still see every event first. Screens still receive releases,
+motion and quit events so ordinary activity can cancel automatic selection.
+The original and port matched on 76 song browser frames, 236 menu and
+settings frames, four saved configuration files and 55 player entry frames.
+The two controller configurations matched on device events and logs.
+
+The Windows 11 x64 portable build at `fec44fc6` passed 212 desktop tests
+under Wine. The ZIP matched all 725 installed files. Both log files were
+held open in a launch test that reached gameplay and exited normally.
+The portable game displayed both user AVIs in preview and gameplay. A
+Windows reader test decoded 6,309 and 3,903 frames. A separate instrumented
+build uploaded 75 consecutive frames per clip in preview seconds 31–34
+and 150 in gameplay seconds 1–7. Both resumed after forward and reverse
+seeks. This covers Wine with software rendering. Native Windows hardware
+and driver measurements are still outstanding.
+
+In `0aa8384d` the Rust browser owns the live rows and their ordering.
+A failed search takes a fresh snapshot without clearing the loader's
+change flag. Sorting commits the replacement only when it succeeds.
+The 512-song comparison matched 13,365 order and selection records and
+10,240 time records. All 11 sort medians were lower than the reference
+in this run. The picker and typed search still matched all 76 frames.
+
+At this revision Linux passed 214 desktop tests and Linux with C++
+ASan/UBSan passed 213. The changing-resolution playback, reload and
+seek run exited cleanly. The local Rust suites passed 418 tests on stable,
+1.88 and release and 413 under Wine. Clippy passed with warnings denied.
+The universal macOS Rust archive matched the arm64 and x86_64 builds.
+The macOS game still needs native runtime testing.
