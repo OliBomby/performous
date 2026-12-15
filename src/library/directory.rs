@@ -1,9 +1,17 @@
 //! Song folder picker. Keep actions usable even when the filesystem
 //! changes after an entry has appeared in the menu.
-use super::{
-    ffi::{Directory, FolderAction as Action, FolderRow},
-    folders, path,
-};
+use super::{ffi::FolderAction as Action, folders, path};
+
+pub struct FolderRow {
+    pub action: Action,
+    pub path: Vec<u8>,
+}
+
+#[derive(Default)]
+pub struct Directory {
+    pub rows: Vec<FolderRow>,
+    pub warning: String,
+}
 
 pub fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory {
     let mut menu = Directory::default();
@@ -80,4 +88,25 @@ impl Directory {
             action => action,
         }
     }
+}
+
+#[test]
+fn folder_selection_uses_native_spelling_and_rechecks_after_reset() {
+    let mut folders = crate::settings::ffi::Control::default();
+    let mut hidden = false;
+    let native = b"music-\xff";
+    let mut menu = Directory::default();
+    menu.rows.push(FolderRow {
+        action: Action::Add,
+        path: "music-ÿ".as_bytes().to_vec(),
+    });
+    menu.choose(0, native, &mut folders, &mut hidden);
+    assert_eq!(folders.text[0].bytes, native);
+    menu.choose(0, native, &mut folders, &mut hidden);
+    assert_eq!(folders.text.len(), 1);
+    menu.rows[0].action = Action::Remove;
+    folders.text.clear();
+    menu.choose(0, native, &mut folders, &mut hidden);
+    assert!(folders.text.is_empty());
+    assert!(!hidden);
 }

@@ -10,7 +10,7 @@ mod diagnostics;
 pub use diagnostics::Adjustment;
 mod directory;
 mod export;
-pub use directory::directory;
+pub use directory::{Directory, FolderRow, directory};
 pub use export::{export_ordered, export_songs};
 mod media;
 mod scan;
@@ -25,9 +25,6 @@ pub use store::{Progress, Refresh, Reload, Store, progress, refresh, store};
 #[cxx::bridge(namespace = "library")]
 pub mod ffi {
     extern "C++" {
-        include!("performous-core/src/settings.rs.h");
-        #[namespace = "settings"]
-        type Control = crate::settings::ffi::Control;
         include!("performous-core/src/assets.rs.h");
         #[namespace = "assets"]
         type Name = crate::assets::ffi::Name;
@@ -201,16 +198,6 @@ pub mod ffi {
         Refresh,
     }
 
-    struct FolderRow {
-        action: FolderAction,
-        path: Vec<u8>,
-    }
-    #[derive(Default)]
-    struct Directory {
-        rows: Vec<FolderRow>,
-        warning: String,
-    }
-
     struct Folder {
         name: Vec<u8>,
     }
@@ -274,14 +261,6 @@ pub mod ffi {
         fn preview_background(self: &Chart) -> &[u8];
         fn backing_audio(self: &Music) -> &[u8];
         fn set_track(self: &mut Music, name: &str, file: &[u8]);
-        fn directory(root: &[u8], parent: &[u8], hidden: bool, configured: bool) -> Directory;
-        fn choose(
-            self: &Directory,
-            index: usize,
-            path: &[u8],
-            folders: &mut Control,
-            hidden: &mut bool,
-        );
         fn export_ordered(
             folder: &[u8],
             songs: &[ExportSong],

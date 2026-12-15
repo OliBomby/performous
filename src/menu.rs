@@ -1,6 +1,8 @@
 //! Menu navigation and the scrolling lists in the intro, path picker and playlist.
 //! A submenu is addressed by its path from the root, never by a pointer into
 //! the host's resizable vector of translated options.
+mod folders;
+use folders::{FolderPicker, folder_picker};
 mod intro;
 mod paint;
 
@@ -17,6 +19,8 @@ pub mod ffi {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Menu = crate::settings::ffi::Menu;
+        #[namespace = "settings"]
+        type Control = crate::settings::ffi::Control;
         include!("performous-core/src/display.rs.h");
         #[namespace = "display"]
         type Matrix = crate::display::ffi::Matrix;
@@ -44,6 +48,46 @@ pub mod ffi {
         ) -> Result<f32>;
         fn value(self: Pin<&mut IntroPainter>, binding: usize, x: f32, y: f32) -> Result<()>;
         fn end_row(self: Pin<&mut IntroPainter>);
+    }
+
+    struct Location {
+        root: Vec<u8>,
+        parent: Vec<u8>,
+        native: Vec<u8>,
+    }
+    #[derive(Default)]
+    struct FolderLabels {
+        hide: Caption,
+        show: Caption,
+        add: Caption,
+        remove: Caption,
+        parent: Caption,
+        child: String,
+    }
+
+    // SAFETY: FolderHost borrows the active screen for one call. The
+    // configuration list is never held across a label or rendering callback.
+    unsafe extern "C++" {
+        type FolderHost;
+        fn location(self: &FolderHost, path: &[u8]) -> Result<Location>;
+        fn display_name(self: &FolderHost, path: &[u8]) -> Result<String>;
+        fn warning(self: &FolderHost, path: &[u8], message: &str, display: bool) -> Result<()>;
+        fn folders(self: Pin<&mut FolderHost>) -> Result<&mut Control>;
+        fn hidden(self: &FolderHost) -> Result<bool>;
+        fn show_hidden(self: Pin<&mut FolderHost>, enabled: bool) -> Result<()>;
+        fn pause(self: Pin<&mut FolderHost>) -> Result<()>;
+        fn intro(self: Pin<&mut FolderHost>) -> Result<()>;
+        fn selected(self: &FolderHost, name: &str) -> Result<()>;
+        fn background(self: Pin<&mut FolderHost>, height: f32) -> Result<()>;
+        fn highlight(self: Pin<&mut FolderHost>, x: f32, y: f32) -> Result<()>;
+        fn title(
+            self: Pin<&mut FolderHost>,
+            row: &Row,
+            name: &str,
+            x: f32,
+            alpha: f32,
+        ) -> Result<()>;
+        fn comment(self: Pin<&mut FolderHost>, text: &str) -> Result<()>;
     }
 
     #[derive(Clone, Debug, Default)]
@@ -145,6 +189,20 @@ pub mod ffi {
         fn overlay(width: f32, text_height: f32, count: usize) -> Overlay;
         fn measure(self: &mut Overlay, width: f32);
         type Intro;
+        type FolderPicker;
+        fn folder_picker() -> Box<FolderPicker>;
+        fn open(
+            self: &mut FolderPicker,
+            host: Pin<&mut FolderHost>,
+            home: Location,
+            labels: FolderLabels,
+        ) -> Result<()>;
+        fn control(
+            self: &mut FolderPicker,
+            host: Pin<&mut FolderHost>,
+            button: NavButton,
+        ) -> Result<()>;
+        fn paint(self: &FolderPicker, host: Pin<&mut FolderHost>) -> Result<()>;
         fn intro() -> Box<Intro>;
         fn start(self: &mut Intro, playback: bool) -> bool;
         fn configure(self: &mut Intro, captions: [Caption; 4], sections: &[Menu]) -> Vec<String>;

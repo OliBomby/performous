@@ -1,6 +1,9 @@
 #pragma once
 
+#include "rust/cxx.h"
 #include <cstddef>
+#include <cstdint>
+
 namespace display { struct Matrix; }
 namespace menus {
 	struct IntroItem;
@@ -19,5 +22,27 @@ namespace menus {
 		virtual float option(IntroItem const&, Row const&, float x, float opacity) = 0;
 		virtual void value(std::size_t binding, float x, float y) = 0;
 		virtual void end_row() noexcept = 0;
+	};
+}
+
+namespace settings { struct Control; }
+namespace menus {
+	struct Location;
+	struct FolderHost {
+		using Bytes = rust::Slice<std::uint8_t const>;
+		virtual ~FolderHost() = default;
+		virtual Location location(Bytes path) const = 0;
+		virtual rust::String display_name(Bytes path) const = 0;
+		virtual void warning(Bytes path, rust::Str message, bool display) const = 0;
+		virtual settings::Control& folders() = 0;
+		virtual bool hidden() const = 0;
+		virtual void show_hidden(bool enabled) = 0;
+		virtual void pause() = 0;
+		virtual void intro() = 0;
+		virtual void selected(rust::Str name) const = 0;
+		virtual void background(float height) = 0;
+		virtual void highlight(float x, float y) = 0;
+		virtual void title(Row const&, rust::Str name, float x, float alpha) = 0;
+		virtual void comment(rust::Str text) = 0;
 	};
 }
