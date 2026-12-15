@@ -19,6 +19,12 @@ pub(crate) fn load_stage(host: Pin<&mut StageHost>) -> Result<()> {
     enter(host, &labels)
 }
 
+pub(crate) fn leave_stage(mut host: Pin<&mut StageHost>) -> Result<()> {
+    host.as_mut().router().enable_devices(false);
+    host.update(&super::StageUpdate::Leave)?;
+    Ok(())
+}
+
 impl Stage {
     pub fn reload_screen(&mut self, painter: &Painter, chart: &Chart) -> Result<()> {
         self.reload(
@@ -128,13 +134,11 @@ impl Stage {
     pub fn leave_song(
         &mut self,
         painter: &Painter,
-        router: &mut Router,
         singers: &mut Singers,
         chart: &mut Chart,
         audio: &Session,
         banners: &mut Banners,
     ) -> Result<()> {
-        router.enable_devices(false);
         singers.clear();
         self.clear_views();
         self.media.clear();

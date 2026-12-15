@@ -341,6 +341,7 @@ namespace {
 			auto name = std::string(request.operation());
 			events.emplace_back(name);
 			if (name == "camera") throw std::runtime_error("camera unavailable");
+			if (name == "leave") stage->reset();
 			if (name == "voices") {
 				EXPECT_TRUE(sound->paused());
 				EXPECT_FALSE(stage->ready());
@@ -388,7 +389,7 @@ namespace {
 				song.status = library::LoadStatus::Full;
 				song.warnings = "";
 				song.dance = charts::cached_dance();
-				song.music.stems.push_back({"Guitar", {}});
+				if (song.music.stems.empty()) song.music.stems.push_back({"Guitar", {}});
 			}
 			return {song, chartLocale()};
 		}
@@ -398,7 +399,6 @@ namespace {
 			events.emplace_back(name);
 			return rust::String(std::string(name));
 		}
-		void hide_logo() override { events.emplace_back("hide"); }
 		bool highscore = false;
 		bool resumeDuringMix = false;
 		sing::MixInputs mix_inputs() noexcept override {
@@ -423,8 +423,6 @@ namespace {
 			return *config->setting(name);
 		}
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
-		void leave() override { events.emplace_back("leave"); stage->reset(); }
-		void reenter() override { events.emplace_back("reenter"); }
 	};
 }
 
@@ -441,7 +439,7 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 	host.config->setting("graphic/video")->value.current.flag = false;
 	sing::enter(host, labels);
 	EXPECT_TRUE(host.stage->ready());
-	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "hide", "F100"}));
+	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "F100"}));
 }
 
 TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
@@ -467,9 +465,12 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	sing::stage_input(host, event);
 	event.code = 21;
 	sing::stage_input(host, event);
-	sing::stage_input(host, event);  // The fake reentry leaves the stage unready.
+	ASSERT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
-		"camera", "lyrics", "leave", "notes", "restored", "reenter"}));
+		"camera", "lyrics", "join", "leave", "notes", "restored",
+		"Initializing webcam...", "Loading video...", "Loading song...", "Loading menu...", "Loading complete",
+		"Song contains broken tracks!", "Instrumental", "Initializing webcam...10", "camera", "Loading video...20",
+		"graphics", "Loading song...40", "notes", "Guitar", "Loading menu...70", "voices", "Loading complete100"}));
 }
 
 TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {

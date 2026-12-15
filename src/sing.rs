@@ -33,7 +33,7 @@ mod load;
 mod screen;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
-pub(crate) use screen::load_stage;
+pub(crate) use screen::{leave_stage, load_stage};
 mod menu;
 mod navigation;
 pub use navigation::{advance, select_menu, stage_action};
@@ -190,7 +190,6 @@ pub mod ffi {
         fn activate(self: Pin<&mut StageHost>, name: &str) -> Result<()>;
         fn warning(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
         fn label(self: &StageHost, name: &str) -> Result<String>;
-        fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
         fn mix_inputs(self: Pin<&mut StageHost>) -> MixInputs<'_>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
@@ -202,8 +201,6 @@ pub mod ffi {
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
         fn setting(self: Pin<&mut StageHost>, name: &str) -> Result<&mut Item>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
-        fn leave(self: Pin<&mut StageHost>) -> Result<()>;
-        fn reenter(self: Pin<&mut StageHost>) -> Result<()>;
     }
 
     #[derive(Debug, Copy, Clone)]
@@ -450,18 +447,7 @@ pub mod ffi {
     extern "Rust" {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
-        fn load_stage(host: Pin<&mut StageHost>) -> Result<()>;
         fn empty_results(self: &Stage, board: &Board) -> bool;
-        fn reload_screen(self: &mut Stage, painter: &Painter, chart: &Chart) -> Result<()>;
-        fn leave_song(
-            self: &mut Stage,
-            painter: &Painter,
-            router: &mut Router,
-            singers: &mut Singers,
-            chart: &mut Chart,
-            audio: &Session,
-            banners: &mut Banners,
-        ) -> Result<()>;
         type StageUpdate;
         fn apply(self: &StageUpdate, resources: StageResources) -> Result<()>;
         fn operation(self: &StageUpdate) -> &'static str;

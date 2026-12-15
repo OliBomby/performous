@@ -71,7 +71,6 @@ struct ScreenSing final: sing::StageHost {
 	void activate(rust::Str name) override { game.activateScreen(name); }
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
-	void hide_logo() override { game.banners().show_logo(false); }
 	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *song(), output()}; }
 	input::Router& router() noexcept override { return game.controllers->router(); }
 	void join_hint(rust::Str message) override { game.banners().join_hint(message); }
@@ -90,11 +89,6 @@ struct ScreenSing final: sing::StageHost {
 	void player_song() override { game.playing().begin_entry(); }
 	settings::Item& setting(rust::Str name) override { return config[name]; }
 	void flash(rust::Str key) override { game.flashSetting(key); }
-	void leave() override {
-		m_stage->leave_song(TextRenderer{}, game.controllers->router(), m_database.singers(),
-			*song(), m_audio, game.banners());
-	}
-	void reenter() override { sing::load_stage(*this); }
 };
 
 std::unique_ptr<sing::StageHost> makeStage(Game& game, highscores::Store& database, assets::Backgrounds& images) {

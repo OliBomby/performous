@@ -146,7 +146,6 @@ pub fn enter(
             Loading::Menu => {
                 host.as_mut().progress(&text.menu, load.progress)?;
                 host.as_mut().update(&StageUpdate::ChooseVoices)?;
-                host.as_mut().hide_logo()?;
             }
             Loading::Complete => {
                 host.as_mut().progress(&text.complete, load.progress)?;

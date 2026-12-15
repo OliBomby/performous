@@ -56,7 +56,7 @@ impl View {
 
     fn leave(&mut self) -> AssetResult<()> {
         match self {
-            Self::Stage(host) => Ok(host.pin_mut().leave()?),
+            Self::Stage(host) => sing::leave_stage(host.pin_mut()),
             Self::Panel { screen, host } => screen.leave(host.pin_mut()),
         }
     }

@@ -101,7 +101,7 @@ pub fn stage_input(
         }
     } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {
         let position = host.output().position();
-        host.as_mut().leave()?;
+        super::leave_stage(host.as_mut())?;
         let load = host.as_mut().chart_load();
         load.chart
             .load_song(load.locale, crate::library::ffi::LoadPass::Reload, true)?;
@@ -109,7 +109,7 @@ pub fn stage_input(
         // chart in the catalog before re-entering the stage.
         let broken = load.chart.is_broken();
         host.as_mut().mark_broken(broken)?;
-        host.as_mut().reenter()?;
+        super::load_stage(host.as_mut())?;
         if host.as_mut().runtime().ready() && shortcut == Shortcut::Reload {
             host.output().pause(true);
             std::thread::sleep(std::time::Duration::from_millis(500));

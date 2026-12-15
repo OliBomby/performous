@@ -38,7 +38,6 @@ namespace sing {
 		virtual void activate(rust::Str) = 0;
 		virtual void warning(rust::Str) = 0;
 		virtual rust::String label(rust::Str) const = 0;
-		virtual void hide_logo() = 0;
 		virtual MixInputs mix_inputs() noexcept = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
@@ -50,7 +49,5 @@ namespace sing {
 		virtual void player_song() = 0;
 		virtual settings::Item& setting(rust::Str name) = 0;
 		virtual void flash(rust::Str) = 0;
-		virtual void leave() = 0;
-		virtual void reenter() = 0;
 	};
 }
