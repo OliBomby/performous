@@ -30,7 +30,8 @@ struct Songs::SongAccess final : browser::SongAccess {
 	icu::UnicodeString term;
 	icu::ErrorCode error;
 
-	void store_order(std::uint16_t order) override { config["songs/sort-order"].set_count(order); }
+	settings::Item& setting(rust::Str key) override { return config[key]; }
+	settings::Registry const& settings() const noexcept override { return *config.live; }
 	void reload() override { songs.reload(); }
 
 	library::Store const& library_store() const noexcept override { return songs.progress().songs(); }
@@ -46,12 +47,11 @@ struct Songs::SongAccess final : browser::SongAccess {
 		return search.first(error) != USEARCH_DONE;
 	}
 
-	void set_strength() const override {
-		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
+	void set_strength(bool caseSensitive) const override {
+		UnicodeUtil::m_sortCollator->setStrength(caseSensitive ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
 
 	highscores::Book const& score_book() const noexcept override { return songs.m_database.history(); }
-	std::uint16_t difficulty() const override { return config["game/difficulty"].ui(); }
 	std::int64_t file_time(Song const& song) const override {
 		std::error_code ec;
 		auto path = songFolder(song);

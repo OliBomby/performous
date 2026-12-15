@@ -166,8 +166,9 @@ impl Browser {
         // Expose the new setting before sorting, even if a sort key fails.
         access
             .as_mut()
-            .store_order(self.order.get())
-            .map_err(|e| e.to_string())?;
+            .setting("songs/sort-order")
+            .map_err(|e| e.to_string())?
+            .set_count(self.order.get())?;
         self.sort_view(&access, descending)
     }
 

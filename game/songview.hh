@@ -13,6 +13,7 @@ namespace library {
 	struct Store;
 }
 
+namespace settings { struct Registry; struct Item; }
 namespace highscores { struct Book; }
 namespace browser {
 	struct Key;
@@ -26,14 +27,14 @@ namespace browser {
 	// References into a song are valid for the lifetime of that live row.
 	struct SongAccess {
 		virtual ~SongAccess() = default;
-		virtual void store_order(std::uint16_t order) = 0;
+		virtual settings::Item& setting(rust::Str key) = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual void reload() = 0;
 		virtual library::Store const& library_store() const noexcept = 0;
 		virtual void prepare_filter(rust::Str query) = 0;
 		virtual bool matches(rust::Slice<std::uint8_t const>) = 0;
-		virtual void set_strength() const = 0;
+		virtual void set_strength(bool caseSensitive) const = 0;
 		virtual highscores::Book const& score_book() const noexcept = 0;
-		virtual std::uint16_t difficulty() const = 0;
 		virtual std::int64_t file_time(Song const&) const = 0;
 #if defined(_WIN32) && !defined(__MINGW32__)
 		virtual void sort_paths(rust::Slice<library::Live const>, rust::Slice<Key>) const = 0;
@@ -41,7 +42,6 @@ namespace browser {
 	};
 }
 
-namespace settings { struct Registry; }
 namespace notegraph { struct Painter; }
 namespace playlist { struct Queue; struct NowPlaying; }
 namespace browser {

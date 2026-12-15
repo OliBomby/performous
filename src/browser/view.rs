@@ -2,7 +2,7 @@
 //! snapshot must use the previous on-screen order to break ties.
 use super::{
     Browser, Chart, Key, Order,
-    ffi::{Live, SongAccess},
+    ffi::{Item, Live, SongAccess},
 };
 use std::pin::Pin;
 
@@ -153,7 +153,8 @@ impl Browser {
                 | Order::Language
                 | Order::Creator
         ) {
-            access.set_strength().map_err(|e| e.to_string())?;
+            let sensitive = access.settings().read("game/case-sorting", Item::flag)?;
+            access.set_strength(sensitive).map_err(|e| e.to_string())?;
         }
         let selected = selected.as_ref();
         let mut keys = self.keys(rows.len(), refresh, |index| {
@@ -181,7 +182,7 @@ impl Browser {
         match mode {
             Order::Score | Order::MostSung if !keys.is_empty() => {
                 let book = access.score_book();
-                let level = access.difficulty().ok();
+                let level = access.settings().read("game/difficulty", Item::count).ok();
                 for key in &mut keys {
                     let song = &rows[key.index].song;
                     if let Some(level) = level {

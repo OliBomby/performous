@@ -124,6 +124,8 @@ pub mod ffi {
         type Texture = crate::graph::ffi::Texture;
         #[namespace = "settings"]
         type Registry = crate::settings::Registry;
+        #[namespace = "settings"]
+        type Item = crate::settings::ffi::Item;
         include!("performous-core/src/playlist.rs.h");
         #[namespace = "playlist"]
         type Queue = crate::playlist::Queue;
@@ -175,14 +177,14 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songview.hh");
         type SongAccess;
-        fn store_order(self: Pin<&mut SongAccess>, order: u16) -> Result<()>;
+        fn setting(self: Pin<&mut SongAccess>, key: &str) -> Result<&mut Item>;
+        fn settings(self: &SongAccess) -> &Registry;
         fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
         fn library_store(self: &SongAccess) -> &Store;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
         fn matches(self: Pin<&mut SongAccess>, text: &[u8]) -> Result<bool>;
-        fn set_strength(self: &SongAccess) -> Result<()>;
+        fn set_strength(self: &SongAccess, case_sensitive: bool) -> Result<()>;
         fn score_book(self: &SongAccess) -> &Book;
-        fn difficulty(self: &SongAccess) -> Result<u16>;
         fn file_time(self: &SongAccess, song: &Chart) -> Result<i64>;
         #[cfg(all(windows, not(target_env = "gnu")))]
         fn sort_paths(self: &SongAccess, rows: &[Live], keys: &mut [Key<'_>]) -> Result<()>;

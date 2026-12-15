@@ -219,11 +219,16 @@ TEST_F(SongCatalog, OldSelectionCannotMarkReplacementBroken) {
 
 namespace {
 	struct BrowserAccess final : browser::SongAccess {
+		BrowserAccess() {
+			config["songs/sort-order"] = settings::blank_item("uint");
+			config["game/case-sorting"] = settings::blank_item("bool");
+			config["game/difficulty"] = settings::blank_item("uint");
+		}
 		rust::Box<library::Store> store = library::store();
 		bool failSort = false;
-		std::uint16_t order = 0;
 		unsigned reloads = 0;
-		void store_order(std::uint16_t value) override { order = value; }
+		settings::Item& setting(rust::Str key) override { return config[key]; }
+		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }
 		void reload() override { ++reloads; }
 		library::Store const& library_store() const noexcept override { return *store; }
 		void prepare_filter(rust::Str) override {}
@@ -233,13 +238,14 @@ namespace {
 			queries.emplace_back(text.begin(), text.end());
 			throw std::runtime_error("search failed");
 		}
-		void set_strength() const override {
+		mutable bool sensitive = false;
+		void set_strength(bool caseSensitive) const override {
+			sensitive = caseSensitive;
 			if (failSort) throw std::runtime_error("sort failed");
 		}
 		rust::Box<highscores::Book> book = highscores::book({});
 		highscores::Book const& score_book() const noexcept override { return *book; }
-		mutable unsigned levelReads = 0;
-		std::uint16_t difficulty() const override { ++levelReads; return 0; }
+		mutable unsigned settingsReads = 0;
 		std::int64_t file_time(Song const& song) const override { return song.mtime; }
 #if defined(_WIN32) && !defined(__MINGW32__)
 		void sort_paths(rust::Slice<library::Live const>, rust::Slice<browser::Key>) const override {}
@@ -367,7 +373,7 @@ TEST_F(SongCatalog, RankingKeepsTimestampTiesAndUnknownSongsInSourceOrder) {
 	EXPECT_EQ(view->target(), 2u);
 	EXPECT_EQ(view->visible()[0], 0u);
 	EXPECT_EQ(view->visible()[1], 2u);
-	EXPECT_EQ(source.levelReads, 0u);
+	EXPECT_EQ(source.settingsReads, 0u);
 	for (auto order: {browser::Order::MostSung, browser::Order::Score}) {
 		auto ranks = browser::new_browser(static_cast<std::uint16_t>(order));
 		ranks->refresh(source);
@@ -375,7 +381,26 @@ TEST_F(SongCatalog, RankingKeepsTimestampTiesAndUnknownSongsInSourceOrder) {
 		EXPECT_EQ(ranks->selected(), first);
 		EXPECT_EQ(ranks->visible()[1], 1u);
 	}
-	EXPECT_EQ(source.levelReads, 2u);
+	EXPECT_EQ(source.settingsReads, 2u);
+}
+
+TEST_F(SongCatalog, SortWritesTheOrderBeforeLookingUpCaseSensitivity) {
+	BrowserAccess source;
+	auto view = browser::new_browser(0);
+	source.store->publish(example());
+	view->refresh(source);
+	config["game/case-sorting"] = settings::blank_item("uint");
+	EXPECT_THROW(view->sort_specific(source, 1, false), rust::Error);
+	EXPECT_EQ(config["songs/sort-order"].ui(), 1u);
+	EXPECT_NO_THROW(view->sort_specific(source, 0, false));
+	EXPECT_EQ(config["songs/sort-order"].ui(), 0u);
+	config["game/case-sorting"] = settings::blank_item("bool");
+	config["game/case-sorting"].set_flag(true);
+	view->sort_specific(source, 1, false);
+	EXPECT_TRUE(source.sensitive);
+	config["game/case-sorting"].set_flag(false);
+	view->sort_view(source, false);
+	EXPECT_FALSE(source.sensitive);
 }
 
 TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChanges) {
@@ -397,7 +422,7 @@ TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChange
 	key.pressed = true;
 	key.code = 43;
 	EXPECT_TRUE(view->key_input(*picker, source, key));
-	EXPECT_EQ(source.order, 2u);
+	EXPECT_EQ(config["songs/sort-order"].ui(), 2u);
 	EXPECT_EQ(view->selected(), second);
 	key.code = 21;
 	EXPECT_FALSE(view->key_input(*picker, source, key));
@@ -413,7 +438,7 @@ TEST_F(SongCatalog, NavigationUsesLiveSelectionAndPersistsOnlyExplicitSortChange
 	EXPECT_EQ(view->kind(), 0u);
 	EXPECT_EQ(view->visible().size(), 2u);
 	EXPECT_EQ(press(Button::START).action, browser::Action::Play);
-	EXPECT_EQ(source.order, 2u);
+	EXPECT_EQ(config["songs/sort-order"].ui(), 2u);
 }
 
 TEST_F(SongCatalog, RestoredUnicodeKeysUseWholeFieldsAndLowestMatchingId) {
