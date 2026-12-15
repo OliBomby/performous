@@ -39,6 +39,9 @@ pub mod ffi {
         type Voices = crate::sing::ffi::Voices;
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
@@ -127,6 +130,9 @@ pub mod ffi {
             resources: &Resources,
         ) -> Result<String>;
         fn active(score: u32, category: Category) -> bool;
+        fn place_bar(self: &Bar, target: &mut Layout);
+        fn place_score(self: &Bar, target: &mut Layout);
+        fn place_label(self: &Bar, target: &mut Layout);
         type Board;
         fn board() -> Box<Board>;
         fn start_vocals(

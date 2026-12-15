@@ -101,10 +101,9 @@ void ScreenPlayers::draw() {
 			for (std::size_t i = 0; i < list.count; ++i) {
 				auto const& avatar = list.items[i];
 				auto& image = cover(assets::path(players.picture(avatar.index)));
-				image.dimensions.middle(avatar.x).bottom_at(avatar.bottom).fit_inside(avatar.size, avatar.size);
+				avatar.place(image.dimensions);
 				image.draw(window);
-				image.dimensions.top_at(avatar.top);
-				image.tex = textures::Uv{0, 1, 1, 0};
+				image.tex = avatar.reflect(image.dimensions);
 				ColorTrans reflection(window, Color::alpha(0.4f));
 				image.draw(window);
 				image.tex = fullTexture;

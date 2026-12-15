@@ -150,6 +150,8 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Vertex = crate::textures::ffi::Vertex;
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
     }
     struct Strip {
         first: usize,
@@ -274,6 +276,9 @@ pub mod ffi {
         type StarColor = crate::vocals::ffi::StarColor;
     }
     extern "Rust" {
+        fn position(self: &Line) -> Layout;
+        fn place_score(self: &ScoreLayout, icon: &mut Layout, score: &mut Layout);
+        fn place_rank(self: &ScoreLayout, rank: &mut Layout);
         type Lyrics;
         fn lyrics() -> Box<Lyrics>;
         fn reset(self: &mut Lyrics);

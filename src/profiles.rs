@@ -30,6 +30,11 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
+        #[namespace = "textures"]
+        type Uv = crate::textures::ffi::Uv;
         include!("performous-core/src/database.rs.h");
         #[namespace = "saved"]
         type Player = crate::database::ffi::Player;
@@ -82,6 +87,8 @@ pub mod ffi {
             score: bool,
         ) -> Action;
         fn next_score(self: &mut ScoreEntry, qualifies: bool, players: &mut Profiles) -> bool;
+        fn place(self: &Avatar, image: &mut Layout);
+        fn reflect(self: &Avatar, image: &mut Layout) -> Uv;
         fn avatars(self: &Profiles) -> Avatars;
         fn selected_id(self: &Profiles) -> Lookup;
         fn current_name(self: &Profiles) -> &str;
@@ -379,6 +386,25 @@ impl ScoreEntry {
             self.clear_filter(players);
         }
         qualifies
+    }
+}
+
+impl Avatar {
+    pub fn place(&self, image: &mut ffi::Layout) {
+        image
+            .middle(self.x)
+            .bottom_at(self.bottom)
+            .fit_inside(self.size, self.size);
+    }
+
+    pub fn reflect(&self, image: &mut ffi::Layout) -> ffi::Uv {
+        image.top_at(self.top);
+        ffi::Uv {
+            left: 0.,
+            top: 1.,
+            right: 1.,
+            bottom: 0.,
+        }
     }
 }
 

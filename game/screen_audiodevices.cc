@@ -49,9 +49,7 @@ void ScreenAudioDevices::enter() {
 				_("It seems you have some manual configurations\nincompatible with this user interface.\nSaving these settings will override\nall existing audio device configuration.\nYour other options changes will be saved too."));
 	}
 	load();
-	float s = m_assignment->grid().width;
-	m_mic_icon->dimensions.fixed_width(s);
-	m_pdev_icon->dimensions.fixed_width(s);
+	m_assignment->grid().size_icons(m_mic_icon->dimensions, m_pdev_icon->dimensions);
 }
 
 void ScreenAudioDevices::exit() {
@@ -83,9 +81,7 @@ void ScreenAudioDevices::draw() {
 
 	m_theme->bg.draw(window);
 	auto const& grid = m_assignment->grid();
-	if (grid.rows.empty()) return;
-	m_theme->device_bg.dimensions.stretch(0.45f * 2.15f, m_mic_icon->dimensions.height * 0.9f).middle(0.0f);
-	m_selector->dimensions.stretch(m_mic_icon->dimensions.width * 1.75f, m_mic_icon->dimensions.height * 1.75f);
+	if (!grid.size_rows(m_mic_icon->dimensions, m_theme->device_bg.dimensions, m_selector->dimensions)) return;
 	for (auto const& row: grid.rows) {
 		m_theme->device_bg.dimensions.center(row.y);
 		m_theme->device_bg.draw(window);
@@ -97,10 +93,8 @@ void ScreenAudioDevices::draw() {
 		auto& icon = channel.output ? *m_pdev_icon : *m_mic_icon;
 		auto tint = microphone::mic_color(channel.name);
 		ColorTrans c(window, Color(tint.r, tint.g, tint.b, tint.a));
-		icon.dimensions.centered(channel.x, channel.y);
+		channel.place(icon.dimensions, m_selector->dimensions, virtH());
 		icon.draw(window);
-		if (channel.selected)
-			m_selector->dimensions.centered(icon.dimensions.center_x(), icon.dimensions.center_y(virtH()));
 	}
 	m_selector->draw(window);
 	// Key help

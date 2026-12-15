@@ -1,6 +1,6 @@
 //! Karaoke row selection, scrolling and syllable animation. Text stays in
 //! the packed track until a visible row changes.
-use super::ffi::{Line, LyricLayout, Rank, ScoreLayout, SingerPosition};
+use super::ffi::{Layout, Line, LyricLayout, Rank, ScoreLayout, SingerPosition};
 use crate::animation::Animation;
 use crate::charts::ffi::SungNote as Note;
 use std::collections::VecDeque;
@@ -150,6 +150,52 @@ pub fn layout(position: SingerPosition, karaoke: u32) -> LyricLayout {
         _ => (-0.07, true, 0.04),
     };
     LyricLayout { y, bottom, spacing }
+}
+
+impl Line {
+    pub fn position(&self) -> Layout {
+        let mut pos = crate::textures::layout(0.);
+        if self.bottom {
+            pos.screen_bottom(self.y);
+        } else {
+            pos.center(self.y);
+        }
+        pos
+    }
+}
+
+impl ScoreLayout {
+    pub fn place_score(&self, icon: &mut Layout, score: &mut Layout) {
+        if self.align_right {
+            icon.right_at(self.icon_x).fixed_height(self.icon_size);
+        } else {
+            icon.left_at(self.icon_x).fixed_width(self.icon_size);
+        }
+        self.vertical(icon, self.icon_y);
+        self.text(score, self.score_x, self.y, self.score_size);
+    }
+
+    pub fn place_rank(&self, rank: &mut Layout) {
+        self.text(rank, self.rank_x, self.rank_y, self.rank_size);
+    }
+
+    fn text(&self, target: &mut Layout, x: f32, y: f32, height: f32) {
+        if self.align_right {
+            target.right_at(x);
+        } else {
+            target.middle(x);
+        }
+        target.fixed_height(height);
+        self.vertical(target, y);
+    }
+
+    fn vertical(&self, target: &mut Layout, y: f32) {
+        if self.center_y {
+            target.center(y);
+        } else {
+            target.screen_top(y);
+        }
+    }
 }
 
 pub fn score_layout(

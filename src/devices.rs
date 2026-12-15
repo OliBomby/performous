@@ -22,6 +22,9 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Field = crate::settings::ffi::Field;
@@ -111,7 +114,47 @@ pub mod ffi {
         fn load(self: &mut Assignment, open: &[Route]) -> bool;
         fn config(self: &Assignment) -> Vec<String>;
         fn navigate(self: &mut Assignment, button: NavButton) -> Action;
+        fn size_icons(self: &Grid, mic: &mut Layout, output: &mut Layout);
+        fn size_rows(
+            self: &Grid,
+            mic: &Layout,
+            background: &mut Layout,
+            selector: &mut Layout,
+        ) -> bool;
+        fn place(self: &Channel, icon: &mut Layout, selector: &mut Layout, screen_height: f32);
         fn grid(self: &Assignment) -> &Grid;
+    }
+}
+
+impl Grid {
+    pub fn size_icons(&self, mic: &mut ffi::Layout, output: &mut ffi::Layout) {
+        mic.fixed_width(self.width);
+        output.fixed_width(self.width);
+    }
+
+    pub fn size_rows(
+        &self,
+        mic: &ffi::Layout,
+        background: &mut ffi::Layout,
+        selector: &mut ffi::Layout,
+    ) -> bool {
+        if self.rows.is_empty() {
+            return false;
+        }
+        background.stretch(0.45 * 2.15, mic.height * 0.9).middle(0.);
+        selector.stretch(mic.width * 1.75, mic.height * 1.75);
+        true
+    }
+}
+
+impl Channel {
+    pub fn place(&self, icon: &mut ffi::Layout, selector: &mut ffi::Layout, screen_height: f32) {
+        icon.centered(self.x, self.y);
+        if self.selected {
+            // Derive the center from the actual edges after sizing, preserving
+            // the renderer's rounding even for non-square output icons.
+            selector.centered(icon.center_x(), icon.center_y(screen_height));
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Final results are shared by the score window and the player entry screen.
 //! Keep the difficulty in the stored track and show its short label on the bar.
-use super::ffi::{Award, Category, Entry, Inputs, Output, Placement, VocalParts, Voices};
+use super::ffi::{Award, Category, Entry, Inputs, Layout, Output, Placement, VocalParts, Voices};
 use super::{History, active, award, bar};
 use crate::animation::Animation;
 use crate::input::ffi::DevType;
@@ -17,6 +17,20 @@ pub struct Board {
 
 pub fn board() -> Box<Board> {
     Box::default()
+}
+
+impl super::ffi::Bar {
+    pub fn place_bar(&self, target: &mut Layout) {
+        target.fixed_width(0.09).middle(self.x).bottom_at(0.20);
+    }
+
+    pub fn place_score(&self, target: &mut Layout) {
+        target.middle(self.x).top_at(0.24).fixed_height(0.042);
+    }
+
+    pub fn place_label(&self, target: &mut Layout) {
+        target.middle(self.x).top_at(0.20).fixed_height(0.042);
+    }
 }
 
 impl Board {

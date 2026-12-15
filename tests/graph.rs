@@ -337,3 +337,52 @@ fn singer_ids_define_order_and_names_only_affect_presentation() {
     assert_eq!(cached.at_index(2).name, "DummyTrack10");
     assert_eq!(cached.at_index(4).name, "DummyTrack2");
 }
+
+#[test]
+fn lyric_and_score_placement_keep_track_specific_anchors() {
+    use performous_core::{
+        graph::{
+            ffi::{Line, SingerPosition as P},
+            score_layout,
+        },
+        textures::{ffi::Anchor, layout},
+    };
+    let mut icon = layout(2.0);
+    let mut score = layout(3.0);
+    let mut rank = layout(4.0);
+    for position in [P::Full, P::Left, P::Right, P::Top, P::Bottom] {
+        let row = score_layout(position, 9, 3, 0.96, 0.25);
+        row.place_score(&mut icon, &mut score);
+        row.place_rank(&mut rank);
+        if matches!(position, P::Top | P::Bottom) {
+            assert_eq!(icon.horizontal, Anchor::End);
+            assert_eq!(icon.height, row.icon_size);
+            assert_eq!(score.horizontal, Anchor::End);
+        } else {
+            assert_eq!(icon.horizontal, Anchor::Start);
+            assert_eq!(icon.width, row.icon_size);
+            assert_eq!(score.horizontal, Anchor::Center);
+        }
+        assert_eq!(score.height, row.score_size);
+        assert_eq!(rank.height, row.rank_size);
+        assert_eq!(rank.horizontal, score.horizontal);
+        assert_eq!(rank.screen, Anchor::Start);
+        assert_eq!(
+            rank.vertical,
+            if position == P::Bottom {
+                Anchor::Center
+            } else {
+                Anchor::Start
+            }
+        );
+    }
+    let mut line = Line {
+        bottom: true,
+        y: -0.07,
+        ..Line::default()
+    };
+    assert_eq!(line.position().screen, Anchor::End);
+    line.bottom = false;
+    assert_eq!(line.position().screen, Anchor::Center);
+    assert_eq!(line.position().top(0.75), -0.07);
+}

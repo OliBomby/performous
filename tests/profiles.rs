@@ -81,3 +81,25 @@ fn zero_id_allocator_and_picture_names_survive_saves() {
     assert_eq!(loaded.find(2)[0].picture, "profile.png");
     assert!(loaded.picture(0).is_empty());
 }
+
+#[test]
+fn player_portrait_and_reflection_keep_the_image_aspect_ratio() {
+    use performous_core::{
+        profiles::avatars,
+        textures::{ffi::Anchor, layout},
+    };
+    let mut image = layout(2.);
+    let list = avatars(0., 4);
+    for avatar in &list.items[..list.count] {
+        avatar.place(&mut image);
+        assert_eq!(image.x, avatar.x);
+        assert_eq!(image.y, avatar.bottom);
+        assert_eq!(image.vertical, Anchor::End);
+        assert_eq!(image.width, avatar.size);
+        assert_eq!(image.height, 0.5 * avatar.size);
+        let uv = avatar.reflect(&mut image);
+        assert_eq!(image.vertical, Anchor::Start);
+        assert_eq!(image.y, avatar.top);
+        assert_eq!((uv.left, uv.top, uv.right, uv.bottom), (0., 1., 1., 0.));
+    }
+}

@@ -208,3 +208,24 @@ fn only_successful_opens_reserve_microphones_and_stereo_playback() {
     assert!(!c.playback);
     assert!(c.mics.is_empty());
 }
+
+#[test]
+fn device_selector_follows_the_center_of_the_selected_icon() {
+    use performous_core::textures::layout;
+    let ui = assignment(devices(), vec!["blue".into()]);
+    let grid = ui.grid();
+    let mut mic = layout(2.);
+    let mut output = layout(0.5);
+    let mut selector = layout(1.);
+    let mut background = layout(1.);
+    grid.size_icons(&mut mic, &mut output);
+    assert_eq!((mic.width, output.width), (grid.width, grid.width));
+    assert!(grid.size_rows(&mic, &mut background, &mut selector));
+    assert_eq!(background.height, mic.height * 0.9);
+    assert_eq!(selector.width, mic.width * 1.75);
+    grid.channels[0].place(&mut output, &mut selector, 0.75);
+    let selected = (output.center_x(), output.center_y(0.75));
+    assert_eq!((selector.x, selector.y), selected);
+    grid.channels[1].place(&mut mic, &mut selector, 0.75);
+    assert_eq!((selector.x, selector.y), selected);
+}

@@ -44,17 +44,7 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 		auto& score = *m_score_text[slot];
 		score.render(std::string(row.text));
 		auto const& layout = row.layout;
-		auto place = [&](textures::Layout& dim, float x, float y, float size, bool icon = false) {
-			if (layout.align_right) dim.right_at(x);
-			else if (icon) dim.left_at(x);
-			else dim.middle(x);
-			if (icon && !layout.align_right) dim.fixed_width(size);
-			else dim.fixed_height(size);
-			if (layout.center_y) dim.center(y);
-			else dim.screen_top(y);
-		};
-		place(m_player_icon->dimensions, layout.icon_x, layout.icon_y, layout.icon_size, true);
-		place(score.dimensions(), layout.score_x, layout.y, layout.score_size);
+		layout.place_score(m_player_icon->dimensions, score.dimensions());
 		{
 			ColorTrans c(window, color);
 			m_player_icon->draw(window);
@@ -63,7 +53,7 @@ void LayoutSinger::drawScore(Window& window, PositionMode position) {
 		if (layout.rank != notegraph::Rank::Hidden) {
 			auto& rank = *m_line_rank_text[slot];
 			rank.render(rankText(layout.rank));
-			place(rank.dimensions(), layout.rank_x, layout.rank_y, layout.rank_size);
+			layout.place_rank(rank.dimensions());
 			color.a = layout.rank_alpha;
 			ColorTrans c(window, color);
 			rank.draw(window);
@@ -82,10 +72,7 @@ void LayoutSinger::draw(Window& window, double time, PositionMode position) {
 			for (auto const& line: m_lyrics->visible()) {
 				auto& text = line.current ? m_theme->lyrics_now : m_theme->lyrics_next;
 				ColorTrans c(window, Color::alpha(line.alpha));
-				textures::Layout pos{};
-				if (line.bottom) pos.screen_bottom(line.y);
-				else pos.center(line.y);
-				text.dimensions = pos;
+				text.dimensions = line.position();
 				text.draw(window, m_vocal.line, line);
 			}
 		} else {

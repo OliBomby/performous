@@ -456,3 +456,21 @@ fn starting_vocals_preserves_results_until_a_microphone_has_a_track() {
     singers.select_parts(&mut scene, &parts);
     assert!(singers.wave_order().is_empty());
 }
+
+#[test]
+fn score_rows_keep_the_bar_and_both_labels_on_the_same_axis() {
+    use performous_core::textures::{ffi::Anchor, layout};
+    let row = scores::bar(7000, 1, 3);
+    let mut bar = layout(0.5);
+    let mut label = layout(2.5);
+    row.place_bar(&mut bar);
+    row.place_score(&mut label);
+    assert_eq!(bar.x, row.x);
+    assert_eq!(bar.vertical, Anchor::End);
+    assert_eq!(bar.y, 0.2);
+    assert_eq!((bar.width, bar.height), (0.09, 0.18));
+    assert_eq!(label.vertical, Anchor::Start);
+    assert_eq!((label.x, label.y, label.height), (bar.x, 0.24, 0.042));
+    row.place_label(&mut label);
+    assert_eq!((label.x, label.y, label.height), (bar.x, 0.20, 0.042));
+}

@@ -61,13 +61,13 @@ void ScoreWindow::draw() {
 		auto const& color = row.color;
 		ColorTrans c(window, Color(color.r, color.g, color.b));
 		auto const& bar = row.bar;
-		m_scoreBar.dimensions.fixed_width(0.09f).middle(bar.x).bottom_at(0.20f);
+		bar.place_bar(m_scoreBar.dimensions);
 		m_scoreBar.draw(window, bar.fraction);
 		m_score_text.render(std::string(row.text));
-		m_score_text.dimensions().middle(bar.x).top_at(0.24f).fixed_height(0.042f);
+		bar.place_score(m_score_text.dimensions());
 		m_score_text.draw(window);
 		m_score_text.render(std::string(row.label));
-		m_score_text.dimensions().middle(bar.x).top_at(0.20f).fixed_height(0.042f);
+		bar.place_label(m_score_text.dimensions());
 		m_score_text.draw(window);
 	}
 	m_score_rank.draw(window, m_rank);
