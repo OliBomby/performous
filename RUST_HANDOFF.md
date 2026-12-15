@@ -241,8 +241,14 @@ The most recent completed changes are as follows.
   `1edf41b2` keeps stable resource path snapshots for loaders. The native
   configuration map and the device and translation callbacks remain.
 
+* `543ad47d` and `6334015c` handle stage shortcuts, post-join decisions
+  and instrument menu layout. `dc3200d3` moves GL context selection and
+  anaglyph geometry to Rust. `14cd8e62` owns the joystick utility loop.
+  `4a3a148c` owns the desktop session in Rust. `a142eb1a` batches loading
+  squares, song icons and instrument effects in reusable Rust buffers.
+
 Continue moving screen logic, media and host ownership to Rust. Important
-areas include game startup and desktop callbacks, screen drawing, song objects
+areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server thread and UI callbacks also remain. Preserve the web frontend. Finish the Rust
@@ -253,7 +259,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `16b7590b`. All 725 files matched the staging copy. Linux release
+from `a142eb1a`. All 725 files matched the staging copy. Linux release
 passed 241 CTest cases. Windows under Wine passed 240 GoogleTests. Desktop test counts decrease as tests move to Rust. Both AVI readers returned all 10,212
 frames on Windows under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current

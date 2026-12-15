@@ -2229,3 +2229,51 @@ Linux passed 241 desktop tests, with 240 and a changing-resolution replay
 passing in the C++ sanitizer build. The selected Rust suites passed 398
 tests on stable, 1.88 and release and 394 under Wine. Clippy passed with
 warnings denied. The universal macOS Rust archive matched both thin builds.
+
+### Desktop startup, controller shortcuts and drawing
+
+`543ad47d` resolves stage commands in Rust after device registration so
+a player joining with Start cannot also trigger another Start action.
+The Rust stage applies the shortcut modifiers and pause and help rules.
+The singing, instrument and results captures matched all 756 reference
+frames and their recorded states.
+
+`dc3200d3` defines the OpenGL context requests, high-DPI flags and window
+placement in Rust. Each zero coordinate keeps SDL's undefined position
+for that axis. Rust builds the anaglyph quads. All 59 stereo frames and
+states matched. The test driver reported the same context release
+attribute warning on both builds.
+
+`6334015c` gives the Rust instrument panel reusable storage for the
+keyboard hints and calculates row positions, opacity and arrow placement.
+All 114 instrument menu and 200 gameplay images and states matched.
+`14cd8e62` moves the joystick test loop and the shared SDL joystick
+translation to Rust. The 14 keyboard records and the 111 simulated input
+records matched with the default and custom controller files.
+
+`4a3a148c` gives Rust ownership of the desktop session from sample
+loading and screen creation through frame updates, the last settings
+save and destruction. The native host still constructs SDL and graphics
+objects and supplies the draw and event operations. All 236 menu, path,
+playlist and settings frames and states matched, as did four saved XML
+snapshots and the 59 stereo frames.
+
+`a142eb1a` batches loading markers, instrument icons, flame sprites and
+meter segments. Rust expands each strip in the order 0, 1, 2, 2, 1, 3 to
+preserve winding and sprite order. A full loading bar takes one draw
+call instead of 21. The four isolated loading frames, 76 search and
+picker frames and 300 guitar, drum and dance frames matched byte for
+byte. The instrument comparison forced the flame, meter and kick effects.
+
+Linux passed 241 desktop tests. The C++ sanitizer build passed 240 and
+completed a changing-resolution replay with keyboard seeks and reload.
+The selected Rust suites passed 405 tests on stable, 1.88 and release
+and 401 on Windows under Wine. Clippy passed with warnings denied.
+The universal macOS Rust archive matched both thin architectures.
+The Windows x64 build passed 240 desktop tests under Wine and a separate
+startup check with both log files locked. Both AVIs appeared in the
+packaged game during song selection and singing. All 725 files in the
+portable directory matched the ZIP. Both desktop decoders returned all
+6,309 and 3,903 pictures from the two local AVIs. The Windows reader
+under Wine took 21.50 and 5.83 seconds and Linux took 20.29 and 5.81
+seconds. Those are decode times for the complete videos.
