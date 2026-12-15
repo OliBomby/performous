@@ -289,6 +289,31 @@ TEST(DecoderReader, previewResumesAfterBeatAnalysis) {
 	EXPECT_EQ(queue->poll(*output, true), playback::Poll::Idle);
 }
 
+TEST(DecoderReader, duplicateEffectsStillOpenButNeverReplaceTheActiveReader) {
+	struct NoDevices final: devices::StreamHost {
+		rust::Vec<devices::Device> available(std::int32_t) override { return {}; }
+		std::unique_ptr<devices::NativeStream> open_stream(devices::Request const&, std::int32_t) override { return {}; }
+	} host;
+	auto session = devices::start_streams(host, "", {}, 0);
+	auto original = prepare(Scenario::OtherStream);
+	session->load_effect("kick", {});
+	ASSERT_EQ(original->ready.get_future().wait_for(5s), std::future_status::ready);
+	auto failed = prepare(Scenario::OpenError);
+	EXPECT_THROW(session->load_effect("kick", {}), rust::Error);
+	EXPECT_EQ(failed->created, failed->destroyed);
+	auto duplicate = prepare(Scenario::OtherStream);
+	session->load_effect("kick", {});
+	EXPECT_NE(duplicate->destroyed, std::thread::id{});
+	EXPECT_GT(original.use_count(), 1L);
+	session->unload_effect("kick");
+	EXPECT_NE(original->destroyed, std::thread::id{});
+	auto replacement = prepare(Scenario::OtherStream);
+	session->load_effect("kick", {});
+	EXPECT_GT(replacement.use_count(), 1L);
+	session->unload_effect("kick");
+	EXPECT_NE(replacement->destroyed, std::thread::id{});
+}
+
 TEST(DecoderReader, unloadingOneEffectJoinsOnlyItsReader) {
 	auto output = playback::output();
 	auto load = [&](char const* name) {
@@ -390,13 +415,12 @@ TEST(DecoderReader, stemLoaderKeepsEmptyMusicAndOpensRealTracks) {
 	auto output = playback::output();
 	library::Music files{};
 	files.set_track("preview", {});
-	output->play_music(playback::read_music(files, {}, 48000, false, false, 0., 0.));
+	output->play_music(playback::read_music(files, 48000, false, false, 0., 0.));
 	float pcm[1024]{};
 	output->render_block({pcm, 1024}, 48000);
 	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
 	files.set_track("background", assets::bytes(path));
-	std::size_t order[]{0};
-	auto song = playback::read_music(files, {order, 1}, 48000, false, false, 0., 0.);
+	auto song = playback::read_music(files, 48000, false, false, 0., 0.);
 	output->play_music(std::move(song));
 	auto deadline = std::chrono::steady_clock::now() + 5s;
 	do {
@@ -414,11 +438,10 @@ TEST(DecoderReader, browserRestartsAndStopsRealPreviewAudio) {
 	auto path = (fs::path(REPLAY_DIR) / "channel-change.aac").u8string();
 	chart.music.set_track("background", assets::bytes(path));
 	chart.timeline.preview = 0.001;
-	std::size_t order[]{0};
 	float block[512]{};
 	for (auto action: {browser::Preview::Keep, browser::Preview::Restart}) {
 		ASSERT_TRUE(picker->select_preview(action, chart.music));
-		picker->play_preview(chart, *output, {order, 1}, 48000, false);
+		picker->play_preview(chart, *output, false);
 		auto deadline = std::chrono::steady_clock::now() + 5s;
 		do {
 			output->render_block({block, 512}, 48000);
@@ -443,9 +466,8 @@ TEST(DecoderReader, previewUsesTheOriginalContainerLengthWithoutOpeningTwice) {
 	auto picker = browser::screen();
 	ASSERT_TRUE(picker->select_preview(browser::Preview::Keep, chart.music));
 	auto before = fileOpens.load();
-	std::size_t order[]{0};
 	auto output = playback::output();
-	picker->play_preview(chart, *output, {order, 1}, 48000, false);
+	picker->play_preview(chart, *output, false);
 	EXPECT_EQ(fileOpens.load(), before + 1);
 	EXPECT_EQ(chart.timeline.duration, probed);
 	EXPECT_EQ(chart.timeline.preview, probed < 50. ? 5. : 30.);
@@ -458,9 +480,8 @@ TEST(DecoderReader, explicitPreviewLeavesDurationUnset) {
 	chart.music.set_track("background", assets::bytes(path));
 	auto picker = browser::screen();
 	ASSERT_TRUE(picker->select_preview(browser::Preview::Keep, chart.music));
-	std::size_t order[]{0};
 	auto output = playback::output();
-	picker->play_preview(chart, *output, {order, 1}, 48000, false);
+	picker->play_preview(chart, *output, false);
 	EXPECT_EQ(chart.timeline.duration, 0.);
 	EXPECT_EQ(chart.timeline.preview, 0.);
 }

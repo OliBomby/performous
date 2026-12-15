@@ -229,8 +229,6 @@ pub mod ffi {
             self: &mut Screen,
             chart: &mut Chart,
             output: &Output,
-            order: &[usize],
-            rate: u32,
             suppress: bool,
         ) -> Result<()>;
         fn follow_beats(self: &Screen, chart: &Chart, layout: &mut Carousel) -> bool;

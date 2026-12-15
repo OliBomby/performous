@@ -8,7 +8,7 @@
 #include "performous-core/src/library.rs.h"
 #include <cstddef>
 #include <cstdint>
-#include <memory>
+#include <optional>
 #include <string>
 
 const unsigned AUDIO_MAX_ANALYZERS = 11;
@@ -22,8 +22,7 @@ class ConfigItem;
 /** @short High level audio playback API **/
 class Audio {
 	friend int getBackend();
-	struct Impl;
-	std::unique_ptr<Impl> self;
+	std::optional<rust::Box<devices::Session>> m_session;
 	friend class ScreenSongs;
   public:
 	using Files = library::Music;

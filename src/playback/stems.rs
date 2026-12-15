@@ -66,19 +66,87 @@ fn description(files: &Files, song: &Music) -> Vec<u8> {
 
 pub(crate) fn read_music(
     files: &Files,
-    order: &[usize],
     rate: u32,
     preview: bool,
     suppress: bool,
     fade: f64,
     start: f64,
 ) -> io::Result<Box<Music>> {
+    let order = super::ffi::native_order(files).map_err(io::Error::other)?;
     let mut song = music(rate, preview, suppress, fade, start);
-    for (name, reader) in open_stems(files, order, |file| open_audio(file, rate))? {
+    for (name, reader) in open_stems(files, &order, |file| open_audio(file, rate))? {
         song.attach(name.to_owned(), reader);
     }
     logging::record(System::AUDIO, Level::Debug, &description(files, &song));
     Ok(song)
+}
+
+impl super::Output {
+    pub fn play_files(
+        &self,
+        files: &Files,
+        preview: bool,
+        suppress: bool,
+        fade: f64,
+        start: f64,
+    ) -> io::Result<()> {
+        self.play_music(read_music(
+            files,
+            super::MIX_RATE,
+            preview,
+            suppress,
+            fade,
+            start,
+        )?);
+        Ok(())
+    }
+
+    pub fn play_file(
+        &self,
+        file: &[u8],
+        preview: bool,
+        suppress: bool,
+        fade: f64,
+        start: f64,
+    ) -> io::Result<()> {
+        let mut files = Files::default();
+        files.set_track("MAIN", file);
+        self.play_files(&files, preview, suppress, fade, start)
+    }
+
+    pub fn fade_to_silence(&self, fade: f64, suppress: bool) -> io::Result<()> {
+        self.play_files(&Files::default(), false, suppress, fade, 0.)?;
+        self.stop_synth();
+        Ok(())
+    }
+}
+
+impl crate::devices::Session {
+    pub fn load_effect(&mut self, name: &str, path: &[u8]) -> io::Result<()> {
+        // Open first even for duplicates. In particular a bad replacement
+        // still reports the decoder error without changing the existing bank.
+        let reader = open_audio(path, super::MIX_RATE)?;
+        if self.sample_order.is_null() {
+            self.sample_order = super::ffi::sample_order().map_err(io::Error::other)?;
+        }
+        let order = self
+            .sample_order
+            .pin_mut()
+            .insert(name)
+            .map_err(io::Error::other)?;
+        if !order.is_empty() {
+            self.output.load_sample(name.into(), reader, order);
+        }
+        Ok(())
+    }
+
+    pub fn unload_effect(&mut self, name: &str) -> Result<(), cxx::Exception> {
+        self.output.remove_sample(name);
+        if let Some(order) = self.sample_order.as_mut() {
+            order.erase(name)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -126,5 +194,41 @@ mod tests {
         assert_eq!(result.to_string(), "unreadable song");
         assert_eq!(opens, 2);
         assert_eq!(Rc::strong_count(&reader), 1);
+    }
+
+    #[test]
+    fn empty_files_do_not_change_the_order_of_mixed_stems() {
+        let mut files = Files::default();
+        for name in ["drums", "guitar", "vocals", "bass", "keyboard"] {
+            files.set_track(name, name.as_bytes());
+        }
+        let before = crate::playback::ffi::native_order(&files).unwrap();
+        let names = |files: &Files, indices: &[usize]| {
+            indices
+                .iter()
+                .map(|&i| files.stems[i].name.clone())
+                .collect::<Vec<_>>()
+        };
+        let original = names(&files, &before);
+        assert_eq!(original.len(), 5);
+        files.stems.insert(
+            1,
+            crate::library::ffi::Stem {
+                name: "blank".into(),
+                file: Vec::new(),
+            },
+        );
+        let after = crate::playback::ffi::native_order(&files).unwrap();
+        assert_eq!(names(&files, &after), original);
+    }
+
+    #[test]
+    fn sample_order_ignores_duplicate_loads_and_allows_reload_after_unload() {
+        let mut bank = crate::playback::ffi::sample_order().unwrap();
+        assert_eq!(bank.pin_mut().insert("kick").unwrap(), ["kick"]);
+        assert!(bank.pin_mut().insert("kick").unwrap().is_empty());
+        assert_eq!(bank.pin_mut().insert("hat").unwrap().len(), 2);
+        bank.pin_mut().erase("kick").unwrap();
+        assert_eq!(bank.pin_mut().insert("kick").unwrap().len(), 2);
     }
 }

@@ -122,6 +122,8 @@ pub mod ffi {
             limit: usize,
         ) -> Box<Session>;
         fn is_open(self: &Session) -> bool;
+        fn load_effect(self: &mut Session, name: &str, path: &[u8]) -> Result<()>;
+        fn unload_effect(self: &mut Session, name: &str) -> Result<()>;
         type Callback;
         fn receive(self: &Callback, input: &[f32]);
         fn render(self: &Callback, output: &mut [f32]) -> bool;
@@ -461,7 +463,7 @@ pub fn parse(line: &str) -> Result<ffi::Request, String> {
         name: String::new(),
         inputs: 0,
         outputs: 0,
-        rate: 48000,
+        rate: crate::playback::MIX_RATE,
         mics: Vec::new(),
     };
     // The ordered map applies "in" before "mics" regardless of line order.

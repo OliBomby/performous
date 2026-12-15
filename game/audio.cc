@@ -13,43 +13,10 @@
 
 #include <algorithm>
 #include <optional>
-#include <unordered_map>
-#include <unordered_set>
 
 int PaHostApiNameToHostApiTypeId (const std::string& name) {
 	try { return devices::backend(name); }
 	catch (rust::Error const& e) { throw std::runtime_error(e.what()); }
-}
-
-namespace {
-	auto openAudio(rust::Slice<std::uint8_t const> path, unsigned rate) {
-		try {
-			return playback::open_audio(path, rate);
-		} catch (rust::Error const& error) {
-			throw std::runtime_error(error.what());
-		}
-	}
-
-	auto stemOrder(Audio::Files const& files) {
-		// Native hash iteration order affects rounding when several stems play.
-		std::unordered_map<std::string, std::size_t> tracks;
-		for (std::size_t i = 0; i < files.stems.size(); ++i)
-			if (!files.stems[i].file.empty()) tracks.emplace(std::string(files.stems[i].name), i);
-		std::vector<std::size_t> order;
-		order.reserve(tracks.size());
-		for (auto const& track: tracks) order.push_back(track.second);
-		return order;
-	}
-
-	auto loadMusic(Audio::Files const& files, unsigned rate, bool preview, double fade, double start) {
-		auto order = stemOrder(files);
-		try {
-			return playback::read_music(files, {order.data(), order.size()}, rate, preview,
-				config["audio/suppress_center_channel"].b(), fade, start);
-		} catch (rust::Error const& error) {
-			throw std::runtime_error(error.what());
-		}
-	}
 }
 
 namespace {
@@ -117,20 +84,12 @@ namespace {
 	}
 }
 
-struct Audio::Impl {
-	// Preserve native hash iteration order for sample mixing.
-	std::unordered_set<std::string> sampleOrder;
-	rust::Box<::devices::Session> session = openDevices();
-};
-
 Audio::Audio() {
 	populateBackends(portaudio::backendNames());
-	self = std::make_unique<Impl>();
+	m_session.emplace(openDevices());
 }
 
-Audio::~Audio() {
-	close();
-}
+Audio::~Audio() = default;
 
 ConfigItem& Audio::backendConfig() {
 	static ConfigItem& backend = config["audio/backend"];
@@ -139,15 +98,15 @@ ConfigItem& Audio::backendConfig() {
 
 void Audio::restart() {
 	close();
-	self = std::make_unique<Impl>();
+	m_session.emplace(openDevices());
 }
 
 void Audio::close() {
-	self.reset();
+	m_session.reset();
 }
 
 bool Audio::isOpen() const {
-	return self->session->is_open();
+	return m_session && (*m_session)->is_open();
 }
 
 bool Audio::hasPlayback() const {
@@ -155,13 +114,8 @@ bool Audio::hasPlayback() const {
 }
 
 void Audio::loadSample(std::string const& streamId, fs::path const& filename) {
-	auto& orderSet = self->sampleOrder;
-	auto reader = openAudio(assets::bytes(filename.u8string()), static_cast<unsigned>(getSR()));
-	if (!orderSet.insert(streamId).second) return;
-	rust::Vec<rust::String> order;
-	order.reserve(orderSet.size());
-	for (auto const& name: orderSet) order.push_back(rust::String(name));
-	output().load_sample(rust::String(streamId), std::move(reader), std::move(order));
+	try { (*m_session)->load_effect(streamId, assets::bytes(filename.u8string())); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void Audio::playSample(std::string const& streamId) {
@@ -169,44 +123,39 @@ void Audio::playSample(std::string const& streamId) {
 }
 
 void Audio::unloadSample(std::string const& streamId) {
-	output().remove_sample(streamId);
-	self->sampleOrder.erase(streamId);
+	try { (*m_session)->unload_effect(streamId); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void Audio::playMusic(Game&, Audio::Files const& filenames, bool preview, double fadeTime, double startPos) {
-	output().play_music(loadMusic(filenames, static_cast<unsigned>(getSR()), preview, fadeTime, startPos));
+	try { output().play_files(filenames, preview, config["audio/suppress_center_channel"].b(), fadeTime, startPos); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void Audio::playPreview(browser::Screen& picker, library::Chart& chart) {
-	auto order = stemOrder(picker.playing());
-	try {
-		picker.play_preview(chart, output(), {order.data(), order.size()}, static_cast<unsigned>(getSR()),
-			config["audio/suppress_center_channel"].b());
-	} catch (rust::Error const& error) {
-		throw std::runtime_error(error.what());
-	}
+	try { picker.play_preview(chart, output(), config["audio/suppress_center_channel"].b()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-void Audio::playMusic(Game& game, fs::path const& filename, bool preview, double fadeTime, double startPos) {
-	Audio::Files m;
-	m.set_track("MAIN", assets::bytes(filename.u8string()));
-	playMusic(game, m, preview, fadeTime, startPos);
+void Audio::playMusic(Game&, fs::path const& filename, bool preview, double fadeTime, double startPos) {
+	try { output().play_file(assets::bytes(filename.u8string()), preview, config["audio/suppress_center_channel"].b(), fadeTime, startPos); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void Audio::stopMusic(Game& game) {
 	fadeout(game, 0.0);
 }
 
-void Audio::fadeout(Game& game, double fadeTime) {
-	playMusic(game, Audio::Files(), false, fadeTime);
-	output().stop_synth();
+void Audio::fadeout(Game&, double fadeTime) {
+	try { output().fade_to_silence(fadeTime, config["audio/suppress_center_channel"].b()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void Audio::fadeoutCurrent(double fadeTime) {
 	output().fade_out(getSR(), fadeTime);
 }
 
-playback::Output const& Audio::output() const { return playback::stream_output(*self->session); }
+playback::Output const& Audio::output() const { return playback::stream_output(**m_session); }
 double Audio::getPosition() const { return output().position(); }
 double Audio::getLength() const { return output().duration(); }
 bool Audio::isPlaying() const { return output().playing(); }
@@ -215,4 +164,4 @@ void Audio::seekPos(double pos) { output().seek_all(pos, false); }
 void Audio::pause(bool state) { output().pause(state); }
 bool Audio::isPaused() const { return output().paused(); }
 
-microphone::Inputs const& Audio::inputs() const { return microphone::stream_inputs(*self->session); }
+microphone::Inputs const& Audio::inputs() const { return microphone::stream_inputs(**m_session); }

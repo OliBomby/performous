@@ -13,11 +13,22 @@ use crate::{
 };
 use std::{pin::Pin, sync::Arc};
 
-#[derive(Default)]
 pub struct Session {
     devices: Vec<(i32, cxx::UniquePtr<NativeStream>)>,
     pub(crate) inputs: Inputs,
     pub(crate) output: Arc<Output>,
+    pub(crate) sample_order: cxx::UniquePtr<crate::playback::ffi::SampleOrder>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            devices: Vec::new(),
+            inputs: Inputs::default(),
+            output: Arc::default(),
+            sample_order: cxx::UniquePtr::null(),
+        }
+    }
 }
 
 impl Session {

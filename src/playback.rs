@@ -17,6 +17,7 @@ pub use singers::{Singers, singers};
 use singers::{mic_color, mic_names};
 use stems::open_audio;
 pub(crate) use stems::read_music;
+pub(crate) const MIX_RATE: u32 = 48_000;
 mod video;
 use crate::audio::Microphone;
 use crate::vocals::note_to_frequency;
@@ -242,6 +243,16 @@ pub mod ffi {
         include!("chrono.hh");
         fn dither(length: f64) -> f64;
     }
+    // SAFETY: The native containers copy keys on insertion, return owned
+    // order vectors, and never retain a reference to the song or a decoder.
+    unsafe extern "C++" {
+        include!("mixorder.hh");
+        type SampleOrder;
+        fn native_order(files: &SongFiles) -> Result<Vec<usize>>;
+        fn sample_order() -> Result<UniquePtr<SampleOrder>>;
+        fn insert(self: Pin<&mut SampleOrder>, name: &str) -> Result<Vec<String>>;
+        fn erase(self: Pin<&mut SampleOrder>, name: &str) -> Result<()>;
+    }
     extern "Rust" {
         type AudioReader;
         type VideoReader;
@@ -249,7 +260,6 @@ pub mod ffi {
         fn open_audio(filename: &[u8], rate: u32) -> Result<Box<AudioReader>>;
         fn read_music(
             files: &SongFiles,
-            order: &[usize],
             rate: u32,
             preview: bool,
             suppress: bool,
@@ -271,6 +281,23 @@ pub mod ffi {
         fn attach(self: &mut Music, name: String, reader: Box<AudioReader>);
         fn analyze_preview(self: &mut Music, preview: &Preview, rate: u32);
         fn play_music(self: &Output, song: Box<Music>);
+        fn play_files(
+            self: &Output,
+            files: &SongFiles,
+            preview: bool,
+            suppress: bool,
+            fade: f64,
+            start: f64,
+        ) -> Result<()>;
+        fn play_file(
+            self: &Output,
+            file: &[u8],
+            preview: bool,
+            suppress: bool,
+            fade: f64,
+            start: f64,
+        ) -> Result<()>;
+        fn fade_to_silence(self: &Output, fade: f64, suppress: bool) -> Result<()>;
         fn render_block(self: &Output, output: &mut [f32], rate: f64);
         type Queue;
         fn queue() -> Box<Queue>;
