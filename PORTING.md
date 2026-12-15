@@ -2942,3 +2942,30 @@ in that run. Native Windows hardware still needs a playback check.
   moved to tests/settings.rs. All 19 settings tests and 50 related native
   tests passed. The preferences replay matched all 59 reference frames
   and four XML saves byte for byte.
+
+### Song cache, audio, browser and SDL
+
+* `da1e7084` captures the cache before publishing songs and refreshes it
+  under the browser lock for repeated roots. Cold, warm and repeated-root
+  loads produced 32, 32 and 64 songs with identical caches and XML exports.
+* `8238b11b` enumerates PortAudio backends including newer IDs. The five
+  native setup tests and 12 Rust checks passed. The audio help listing
+  matched, including PulseAudio. `8418634a` shares inclusive cycling between
+  browser sorts and filters. All 31 focused browser checks passed.
+* `b4c3ac44` moves PCM conversion and Lanczos monitoring to Rust. All
+  65,536 signed samples round-tripped. A 620-block live mixer capture
+  matched all 317,440 reference samples exactly.
+* `0b2a58d8`, `2529d7d2` and `5cd2a665` use the safe SDL2 API for
+  video and joystick ownership, the window and GL context, input and
+  joystick diagnostics. Linux matched 59 stereo frames and 76 input frames
+  and their screen states. A virtual joystick exercised close and reopen,
+  axes, buttons and hats. The event check also covered Unicode text,
+  keypad keys, modifiers, mouse filtering and window position.
+* `35311a38` links the SDL2 import library after the Rust archive. The
+  Windows package identifies itself as `5cd2a665`. Under Wine, 45 focused
+  tests passed and three launches reached gameplay, including Unicode
+  paths and locked logs. All 725 files matched staging. Both architectures
+  of the macOS universal Rust archive matched their individual builds.
+* `b251a3a3` drains the worker before displaying the SDL fatal dialog.
+  The logging test checks normal shutdown, rotation, raw exception bytes,
+  ordered notices and the fallback when the logger is unavailable.

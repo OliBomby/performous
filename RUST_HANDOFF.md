@@ -368,10 +368,19 @@ The most recent completed changes are as follows.
   folder picker, player portraits and score submission into Rust.
 * `72edcaea` and `1e715e12` start the desktop game in game/main.rs.
   src/cli/desktop.rs owns the native application through shutdown. The host
-  initializes SDL. Keep SDL2main out of the Windows link.
+  calls SDL_SetMainReady. Keep SDL2main out of the Windows link.
 * `da5c444d`, `193c10b4` and `f684ae6b` move menu changes, theme, locale
   and audio backend choices, and checked settings access into Rust. Native
   screens now use settings::Item directly. The ConfigItem class is gone.
+
+* Rust now snapshots the song cache, enumerates audio backends, cycles
+  browser settings and converts signed PCM. The live mix runs in Rust.
+* `0b2a58d8`, `2529d7d2` and `5cd2a665` put SDL startup, window and
+  GL context lifetime, joysticks and event polling in Rust. Enable
+  `desktop-sdl` for direct Cargo tests of this code. CMake does this
+  for the game. Keep SDL2 after the core archive on MinGW (`35311a38`).
+* `b251a3a3` moves the final log drain and SDL error dialog into Rust.
+  The C++ terminate hook preserves the original throw stack.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
@@ -386,9 +395,10 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `1e715e12`. All 725 files matched the staging copy. Linux release
-passed 238 CTest cases. Windows under Wine passed 237 GoogleTests. Desktop
-test counts decrease as tests move to Rust. The Windows reader returned all 10,212
+from `5cd2a665` with the `35311a38` link fix. All 725 files matched staging.
+Under Wine, 45 focused tests passed. Normal, locked-log and Unicode path
+launches all reached gameplay. Earlier release `1e715e12` passed 238 Linux
+and 237 Windows desktop tests. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
 cross SDK and build tree are `/tmp/w11sdk` and `/tmp/w11build`. Use the
