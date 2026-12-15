@@ -64,8 +64,8 @@ pub mod ffi {
 
         #[derive(ExternType)]
         type Backgrounds;
-        fn backgrounds(self: &Installation) -> Result<Box<Backgrounds>>;
     }
+    impl Box<Backgrounds> {}
 }
 
 pub(crate) fn from_narrow(bytes: &[u8]) -> io::Result<PathBuf> {

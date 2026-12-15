@@ -40,11 +40,20 @@ pub mod ffi {
         FileTime,
         Creator,
     }
-    // Keep progress accessible while a display operation borrows the view.
-    // The desktop drops fields in reverse order, joining the scanner first.
     struct Collection {
         view: Box<Browser>,
         loader: Box<Loader>,
+    }
+
+    // Always own this as a Rust Box. Field drop order joins the scanner
+    // before saving the index and keeps the artwork worker alive until
+    // every view and image ticket has been released.
+    struct Library {
+        loader: Box<Loader>,
+        view: Box<Browser>,
+        history: Box<History>,
+        backgrounds: Box<Backgrounds>,
+        artwork: Box<DisplayLoader>,
     }
 
     struct WebOrder {
@@ -158,6 +167,16 @@ pub mod ffi {
         include!("performous-core/src/scores.rs.h");
         #[namespace = "highscores"]
         type Book = crate::scores::Book;
+        #[namespace = "highscores"]
+        #[cxx_name = "Store"]
+        type History = crate::scores::Store;
+        #[namespace = "encoding"]
+        type Codecs = crate::encoding::ffi::Codecs;
+        include!("performous-core/src/assets.rs.h");
+        #[namespace = "assets"]
+        type Backgrounds = crate::assets::Backgrounds;
+        #[namespace = "textures"]
+        type DisplayLoader = crate::textures::DisplayLoader;
         #[namespace = "catalog"]
         type Text = crate::catalog::ffi::Text;
         #[namespace = "profiles"]
@@ -324,6 +343,14 @@ pub mod ffi {
             suppress: bool,
         ) -> Result<()>;
 
+        fn open_library(
+            settings: &Registry,
+            text: &Text,
+            profiles: &Resources,
+            codecs: &Codecs,
+            directory: &[u8],
+        ) -> Result<Box<Library>>;
+
         type Loader;
         fn reload_configured(self: &Loader, settings: &Registry) -> Result<()>;
         fn progress(self: &Loader) -> &Progress;
@@ -420,6 +447,26 @@ pub struct Browser {
     rows: Vec<ffi::Live>,
     visible: Vec<usize>,
     target: usize,
+}
+
+fn open_library(
+    settings: &ffi::Registry,
+    text: &ffi::Text,
+    profiles: &ffi::Resources,
+    codecs: &ffi::Codecs,
+    directory: &[u8],
+) -> Result<Box<ffi::Library>, Box<dyn std::error::Error>> {
+    let artwork = crate::textures::display_loader()?;
+    let backgrounds = crate::assets::installation()?.backgrounds()?;
+    let history = crate::scores::open_history(text, profiles, codecs)?;
+    let ffi::Collection { loader, view } = collection(settings, history.index(), directory)?;
+    Ok(Box::new(ffi::Library {
+        loader,
+        view,
+        history,
+        backgrounds,
+        artwork,
+    }))
 }
 
 fn collection(

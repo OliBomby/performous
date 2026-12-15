@@ -91,7 +91,6 @@ pub mod ffi {
     extern "Rust" {
         #[derive(ExternType)]
         type Store;
-        fn open_history(text: &Text, resources: &Resources, codecs: &Codecs) -> Result<Box<Store>>;
         fn open_store(
             filename: &[u8],
             text: &Text,

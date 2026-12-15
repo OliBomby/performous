@@ -1,5 +1,5 @@
 #include "songs.hh"
-#include "assets.hh"
+#include "players.hh"
 #include "configuration.hh"
 #include "performous-core/src/scores.rs.h"
 #include "unicode.hh"
@@ -14,12 +14,11 @@
 #include <cstddef>
 #include <stdexcept>
 
-Songs::Songs(highscores::Store& database, std::string const& songlist)
- : m_collection(browser::collection(*config.live, database.index(), assets::bytes(songlist))),
-   m_database(database) {}
+Songs::Songs(rust::Slice<std::uint8_t const> songlist)
+ : m_library(browser::open_library(*config.live, chartLocale(), profiles::resources(), UnicodeUtil::codecs(), songlist)) {}
 
 void Songs::reload() {
-	m_collection.loader->reload_configured(*config.live);
+	m_library->loader->reload_configured(*config.live);
 }
 
 struct Songs::SongAccess final : browser::SongAccess {
@@ -39,7 +38,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 		UnicodeUtil::m_sortCollator->setStrength(caseSensitive ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
 
-	highscores::Book const& score_book() const noexcept override { return songs.m_database.history(); }
+	highscores::Book const& score_book() const noexcept override { return songs.database().history(); }
 	std::int64_t file_time(Song const& song) const override {
 		std::error_code ec;
 		auto path = songFolder(song);
@@ -68,7 +67,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 
 void Songs::update() {
 	SongAccess access(*this);
-	m_collection.view->update(access);
+	m_library->view->update(access);
 }
 
 std::unique_ptr<browser::SongAccess> Songs::makeAccess() {
@@ -77,15 +76,15 @@ std::unique_ptr<browser::SongAccess> Songs::makeAccess() {
 
 void Songs::setFilter(rust::Str query) {
 	SongAccess access(*this);
-	m_collection.view->search(access, query);
+	m_library->view->search(access, query);
 }
 
 void Songs::typeChange(SortChange diff) {
 	SongAccess access(*this);
-	m_collection.view->filter_kind(access, to_underlying(diff));
+	m_library->view->filter_kind(access, to_underlying(diff));
 }
 
 void Songs::sortSpecificChange(unsigned short sortOrder, bool descending) {
 	SongAccess access(*this);
-	m_collection.view->sort_specific(access, sortOrder, descending);
+	m_library->view->sort_specific(access, sortOrder, descending);
 }

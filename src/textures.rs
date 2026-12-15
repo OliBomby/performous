@@ -245,6 +245,7 @@ pub mod ffi {
         fn recycle(self: &Camera, pixels: Vec<u8>);
 
         type Loader;
+        #[derive(ExternType)]
         type DisplayLoader;
         type Ticket;
         fn display_loader() -> Result<Box<DisplayLoader>>;

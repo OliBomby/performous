@@ -71,15 +71,13 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
                           private browser::PickerHost, private browser::Controls {
 	Game& game;
 	Songs& songs;
-	highscores::Store& database;
-	assets::Backgrounds& backgrounds;
 	inline static TextRenderer const renderer{};
 	std::unique_ptr<browser::SongAccess> access;
 	menus::PanelSetup panel_setup() noexcept override {
 		return {*this, renderer, portaudio::apis(), configLabels()};
 	}
 	menus::PanelFrame panel_frame() noexcept override {
-		return {*this, renderer, game.getWindow(), backgrounds};
+		return {*this, renderer, game.getWindow(), songs.backgrounds()};
 	}
 
 	menus::Preferences& options() noexcept override { return *this; }
@@ -141,10 +139,10 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	profiles::EntryFrame entry_frame() override {
 		auto const& song = game.playing().score_song();
 		if (!song) throw std::logic_error("Missing song for player selection");
-		return {database, profiles::resources(), song->vocals, game.getAudio()};
+		return {songs.database(), profiles::resources(), song->vocals, game.getAudio()};
 	}
 	profiles::SongScores song_scores() noexcept override {
-		return {database, game.playing(), chartLocale(), *config.live};
+		return {songs.database(), game.playing(), chartLocale(), *config.live};
 	}
 	void activate(rust::Str name) override { game.activateScreen(name); }
 
@@ -155,10 +153,9 @@ class ScreenPanels final: public menus::PanelHost, private menus::Preferences,
 	rust::Slice<devices::Route const> routes() const override { return game.getAudio().inputs().routes(); }
 
 public:
-	ScreenPanels(Game& owner, Songs& library, highscores::Store& scores, assets::Backgrounds& images):
-	  game(owner), songs(library), database(scores), backgrounds(images) {}
+	ScreenPanels(Game& owner, Songs& library): game(owner), songs(library) {}
 };
 
-std::unique_ptr<menus::PanelHost> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images) {
-	return std::make_unique<ScreenPanels>(game, songs, database, images);
+std::unique_ptr<menus::PanelHost> makePanel(Game& game, Songs& songs) {
+	return std::make_unique<ScreenPanels>(game, songs);
 }

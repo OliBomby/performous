@@ -19,10 +19,12 @@ class Songs {
 	Songs(const Songs&) = delete;
 	const Songs& operator=(const Songs&) = delete;
 	/// constructor
-	Songs(highscores::Store& database, std::string const& songlist = std::string());
+	explicit Songs(rust::Slice<std::uint8_t const> songlist);
+	highscores::Store& database() noexcept { return *m_library->history; }
+	assets::Backgrounds& backgrounds() noexcept { return *m_library->backgrounds; }
 	/// updates filtered songlist
 	void update();
-	browser::Browser& editable() noexcept { return *m_collection.view; }
+	browser::Browser& editable() noexcept { return *m_library->view; }
 	std::unique_ptr<browser::SongAccess> makeAccess();
 	/// reloads songlist
 	void reload();
@@ -32,20 +34,19 @@ class Songs {
 	size_t size() const { return view().visible().size(); }
 	/// true if empty
 	bool empty() const { return view().visible().empty(); }
-	browser::Browser const& view() const { return *m_collection.view; }
+	browser::Browser const& view() const { return *m_library->view; }
 	/// Match the query with the active ICU collator.
 	void setFilter(rust::Str query);
 	enum class SortChange : int { BACK = -1, RESET = 0, FORWARD = 1 };
 	void typeChange(SortChange diff);
 	bool doneLoading() const { return progress().done(); }
 	void sortSpecificChange(unsigned short sortOrder, bool descending = false);
-	library::Progress const& progress() const { return m_collection.loader->progress(); }
+	library::Progress const& progress() const { return m_library->loader->progress(); }
 	/// Keep a UI operation or a web query on a single view of the list.
 	auto lockBrowser() const { return progress().browser_guard(); }
 
   private:
 	struct SongAccess;
 
-	browser::Collection m_collection;
-	highscores::Store& m_database;
+	rust::Box<browser::Library> m_library;
 };

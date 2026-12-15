@@ -46,9 +46,6 @@ class DesktopHost final: public desktop::FrameHost {
 	// The Rust launcher owns one of these for the session. Declaration
 	// order keeps all resources used by screen destructors alive.
 	Window window;
-	rust::Box<textures::DisplayLoader> loader = textures::display_loader();
-	rust::Box<assets::Backgrounds> backgrounds = assets::installation().backgrounds();
-	rust::Box<highscores::Store> database = highscores::open_history(chartLocale(), profiles::resources(), UnicodeUtil::codecs());
 	Songs songs;
 	Game gm;
 	std::optional<WebServer> server;
@@ -60,8 +57,8 @@ class DesktopHost final: public desktop::FrameHost {
 	}
 
 public:
-	explicit DesktopHost(std::string const& songlist):
-	  songs(*database, songlist), gm(startWindow()) {}
+	explicit DesktopHost(rust::Slice<std::uint8_t const> songlist):
+	  songs(songlist), gm(startWindow()) {}
 
 	void loading(rust::Str key, float progress) noexcept override {
 		gm.loading(_(std::string(key)), progress);
@@ -72,11 +69,11 @@ public:
 	}
 
 	std::unique_ptr<sing::StageHost> make_stage() noexcept override {
-		return makeStage(gm, *database, *backgrounds);
+		return makeStage(gm, songs.database(), songs.backgrounds());
 	}
 
 	std::unique_ptr<menus::PanelHost> make_panel(desktop::ScreenKind) noexcept override {
-		return makePanel(gm, songs, *database, *backgrounds);
+		return makePanel(gm, songs);
 	}
 
 	void leave_screen(std::size_t index) noexcept override { gm.runtime().leave_screen(index); }
@@ -246,7 +243,7 @@ public:
 		return std::make_unique<JoystickWindow>();
 	}
 	std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept override {
-		return std::make_unique<DesktopHost>(text(songlist));
+		return std::make_unique<DesktopHost>(songlist);
 	}
 };
 

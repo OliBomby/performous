@@ -1,5 +1,6 @@
 #include "game/assets.hh"
 #include "game/configuration.hh"
+#include "game/players.hh"
 #include "game/song.hh"
 #include "performous-core/src/catalog.rs.h"
 #include "performous-core/src/animation.rs.h"
@@ -268,6 +269,25 @@ namespace {
 		}
 		~PreviewClock() { animation::resume_time(); }
 	};
+}
+
+TEST_F(SongCatalog, LibraryReleasesImageWorkerOnFailedStartup) {
+	auto open = [&] {
+		browser::open_library(*config.live, chartLocale(), profiles::resources(), UnicodeUtil::codecs(), {});
+	};
+	{
+		auto display = textures::display_loader();
+		try {
+			open();
+			FAIL() << "Second display loader started";
+		} catch (rust::Error const& error) {
+			EXPECT_STREQ(error.what(), "Texture Loader initialized twice. There can be only one.");
+		}
+	}
+	// The fixture has no installed data paths. A failure after the worker
+	// starts must still join it and let the next session take ownership.
+	EXPECT_THROW(open(), rust::Error);
+	EXPECT_NO_THROW(textures::display_loader());
 }
 
 TEST_F(SongCatalog, CollectionValidatesSongPathsBeforeLaunchingAScan) {
