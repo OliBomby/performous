@@ -216,12 +216,10 @@ namespace {
 		}
 		void hide_logo() override { events.emplace_back("hide"); }
 		bool results() const noexcept override { return false; }
-		rust::Box<sing::Band> band = sing::band();
-		rust::Box<sing::VocalViews> views = sing::vocal_views();
 		bool highscore = false;
 		bool karaokeMode = false;
-		sing::Band const& instruments() const noexcept override { return *band; }
-		sing::VocalViews const& singers() const noexcept override { return *views; }
+		void help(float) override { events.emplace_back("help"); }
+		void mix(bool mute) override { events.emplace_back(mute ? "mute" : "mix"); }
 		rust::Box<input::Router> devices = input::empty_router();
 		input::Router& router() noexcept override { events.emplace_back("join"); return *devices; }
 		void join_hint(rust::Str message) override { events.emplace_back(message); }
@@ -361,4 +359,13 @@ TEST(Launch, StageFinishesResultsBeforeMenusAndLeavesBeforeDrawingOverlays) {
 	scene.karaoke = true;
 	draw();
 	EXPECT_THAT(host.events, ElementsAre("Playlist"));
+}
+
+TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {
+	TestSongHost host;
+	sing::play_stage(host, -1.0);
+	host.song.dance = charts::cached_dance();
+	sing::play_stage(host, -1.0);
+	sing::play_stage(host, -0.5);
+	EXPECT_THAT(host.events, ElementsAre("mix", "help", "mix", "mix"));
 }

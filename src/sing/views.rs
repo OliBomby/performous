@@ -14,10 +14,6 @@ struct Singer {
 #[derive(Default)]
 pub struct VocalViews(Vec<Singer>);
 
-pub fn vocal_views() -> Box<VocalViews> {
-    Box::default()
-}
-
 impl VocalScene {
     fn lines<'a>(
         &self,

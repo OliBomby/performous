@@ -79,7 +79,7 @@ pub fn stage_input(
         event,
         !host.chart().dance.tracks.is_empty(),
         host.results(),
-        event.pressed && host.instruments().playing(),
+        event.pressed && host.as_mut().runtime().instruments.playing(),
     );
     let Hotkey { shortcut, edit } = host.as_mut().runtime().key(input);
     if shortcut == Shortcut::Ignore {

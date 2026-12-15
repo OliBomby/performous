@@ -9,8 +9,6 @@ namespace playback { struct Output; }
 
 namespace sing {
 	struct Stage;
-	struct Band;
-	struct VocalViews;
 
 	// Each call gets a distinct stack adapter. Progress can dispatch input and
 	// draw the current screen before returning to the loader.
@@ -31,8 +29,8 @@ namespace sing {
 		virtual void voices() = 0;
 		virtual void hide_logo() = 0;
 		virtual bool results() const noexcept = 0;
-		virtual Band const& instruments() const noexcept = 0;
-		virtual VocalViews const& singers() const noexcept = 0;
+		virtual void help(float alpha) = 0;
+		virtual void mix(bool mute) = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
 		virtual void add_dancer(input::Claim) = 0;

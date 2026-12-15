@@ -247,14 +247,14 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +				input::Claim dev{source, input::DevType::DANCEPAD, input::queue()};
 +				auto graph = std::make_unique<DanceGraph>(getGame(), m_audio, *m_song, std::move(dev));
 +				graph->autoplay(p, (*autoplaySpec())["end"].get<double>());
-+				m_instruments->add(std::move(graph));
++				m_stage->instruments().add(std::move(graph));
 +				++g_autoplayPending;
 +				continue;
 +			}
 +			input::Claim dev{source, drums ? input::DevType::DRUMS : input::DevType::GUITAR, input::queue()};
-+			auto graph = std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(dev), m_instruments->size());
++			auto graph = std::make_unique<GuitarGraph>(getGame(), m_audio, *m_song, std::move(dev), m_stage->instruments().size());
 +			graph->autoplay(p, (*autoplaySpec())["end"].get<double>());
-+			m_instruments->add(std::move(graph));
++			m_stage->instruments().add(std::move(graph));
 +			++g_autoplayPending;
 +		}
 +	}

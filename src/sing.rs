@@ -1,7 +1,7 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
 mod band;
-pub use band::{Band, band};
+pub use band::{Band, play_stage};
 mod controls;
 mod frame;
 pub use frame::{Outcome, finish_stage, place_hud};
@@ -23,7 +23,7 @@ use crate::input::{
 use presentation::Timers;
 pub use presentation::{backdrop, setup_delay, singer_position, voice_menu, voices};
 use std::collections::HashMap;
-pub use views::{VocalViews, vocal_views};
+pub use views::VocalViews;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "sing")]
@@ -102,8 +102,8 @@ pub mod ffi {
         fn voices(self: Pin<&mut StageHost>) -> Result<()>;
         fn hide_logo(self: Pin<&mut StageHost>) -> Result<()>;
         fn results(self: &StageHost) -> bool;
-        fn instruments(self: &StageHost) -> &Band;
-        fn singers(self: &StageHost) -> &VocalViews;
+        fn help(self: Pin<&mut StageHost>, alpha: f32) -> Result<()>;
+        fn mix(self: Pin<&mut StageHost>, mute: bool) -> Result<()>;
         fn router(self: Pin<&mut StageHost>) -> &mut Router;
         fn join_hint(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
         fn add_dancer(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
@@ -395,7 +395,7 @@ pub mod ffi {
         fn ready(self: &Stage) -> bool;
         fn controller_events(self: &Stage, chart: &Chart, results: bool) -> bool;
         type VocalViews;
-        fn vocal_views() -> Box<VocalViews>;
+        fn singers(self: &mut Stage) -> &mut VocalViews;
         fn add(self: &mut VocalViews, view: UniquePtr<SingerView>);
         fn empty(self: &VocalViews) -> bool;
         fn clear(self: &mut VocalViews);
@@ -433,18 +433,15 @@ pub mod ffi {
         ) -> Result<()>;
         #[derive(ExternType)]
         type Band;
-        fn band() -> Box<Band>;
+        fn instruments(self: &mut Stage) -> &mut Band;
+        fn clear_views(self: &mut Stage);
         fn add(self: &mut Band, view: UniquePtr<InstrumentView>);
-        fn clear(self: &mut Band);
         fn size(self: &Band) -> usize;
         fn empty(self: &Band) -> bool;
-        fn prepare(self: &mut Band, stage: &mut Stage, time: f64);
-        fn begin(self: &mut Band, stage: &Stage, time: f64, paused: bool) -> BandAction;
-        fn draw(self: &mut Band, stage: &mut Stage, time: f64) -> Result<()>;
+        fn prepare_band(self: &mut Stage, time: f64);
+        fn play_stage(host: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn draw_menus(self: &mut Band) -> Result<()>;
         fn stage_input(host: Pin<&mut StageHost>, event: &ScreenInput) -> Result<()>;
-        fn help_alpha(time: f64) -> f32;
-        fn begin_mix(self: &mut Stage);
     }
 }
 
@@ -465,6 +462,8 @@ pub struct Stage {
     levels: HashMap<String, Level>,
     labels: HashMap<String, String>,
     streams: Vec<Stream>,
+    instruments: Band,
+    singers: VocalViews,
 }
 
 pub fn stage() -> Box<Stage> {
@@ -472,7 +471,23 @@ pub fn stage() -> Box<Stage> {
 }
 
 impl Stage {
+    pub fn instruments(&mut self) -> &mut Band {
+        &mut self.instruments
+    }
+
+    pub fn singers(&mut self) -> &mut VocalViews {
+        &mut self.singers
+    }
+
+    // Drop views before the screen releases textures and the song drops
+    // its notes. The native views borrow both for the life of a song.
+    pub fn clear_views(&mut self) {
+        self.instruments.clear();
+        self.singers.clear();
+    }
+
     pub fn reset(&mut self) {
+        self.clear_views();
         self.loading = None;
         self.menu = menu::StageMenu::default();
         self.fading = false;

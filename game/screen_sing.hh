@@ -43,8 +43,6 @@ class ScreenSing: public Screen {
 
   private:
 	struct Host;
-	void instrumentLayout(double time);
-	void drawInstruments(double time);
 	void grade();
 	sing::Playback playback(double time) const;
 	void createPauseMenu();
@@ -63,10 +61,8 @@ class ScreenSing: public Screen {
 	std::unique_ptr<Texture> m_pause_icon;
 	std::unique_ptr<Texture> m_player_icon;
 	std::unique_ptr<Texture> m_help;
-	rust::Box<sing::VocalViews> m_singers = sing::vocal_views();
 	std::unique_ptr<ThemeInstrumentMenu> m_menuTheme;
 	textures::Layout m_menuDimensions{};
-	rust::Box<sing::Band> m_instruments = sing::band();
 	std::shared_ptr<ThemeSing> theme;
 	rust::Box<sing::Stage> m_stage = sing::stage();
 };

@@ -18,8 +18,8 @@ pub fn stage_action(
     if control.try_join {
         try_join(host.as_mut(), event)?;
     }
-    let instruments = !host.instruments().empty();
-    let singers = !host.singers().empty();
+    let instruments = !host.as_mut().runtime().instruments.empty();
+    let singers = !host.as_mut().runtime().singers.empty();
     let command = host
         .as_mut()
         .runtime()
@@ -38,7 +38,7 @@ pub fn stage_action(
         }
         Command::Grade => host.grade()?,
         Command::Skip => {
-            let delta = host.singers().skip(state.time);
+            let delta = host.as_mut().runtime().singers.skip(state.time);
             if delta.is_finite() {
                 host.output().seek_all(delta, true);
             }

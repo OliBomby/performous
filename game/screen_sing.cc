@@ -49,21 +49,28 @@ struct ScreenSing::Host final: sing::StageHost {
 	void voices() override { screen.prepareVoicesMenu(); }
 	void hide_logo() override { game.showLogo(false); }
 	bool results() const noexcept override { return bool(screen.m_score_window); }
-	sing::Band const& instruments() const noexcept override { return *screen.m_instruments; }
-	sing::VocalViews const& singers() const noexcept override { return *screen.m_singers; }
+	void help(float alpha) override {
+		auto& window = game.getWindow();
+		ColorTrans c(window, Color::alpha(alpha));
+		screen.m_help->draw(window);
+	}
+	void mix(bool mute) override { output().mix_stage(runtime(), screen.m_song->chart, mute); }
 	input::Router& router() noexcept override { return game.controllers.router(); }
 	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
 	void add_dancer(input::Claim device) override {
-		screen.m_instruments->add(std::make_unique<DanceGraph>(game, screen.m_audio, *screen.m_song, std::move(device)));
+		auto graph = std::make_unique<DanceGraph>(game, screen.m_audio, *screen.m_song, std::move(device));
+		runtime().instruments().add(std::move(graph));
 	}
 	void add_instrument(input::Claim device) override {
-		screen.m_instruments->add(std::make_unique<GuitarGraph>(game, screen.m_audio, *screen.m_song, std::move(device), instruments().size()));
+		auto slot = runtime().instruments().size();
+		auto graph = std::make_unique<GuitarGraph>(game, screen.m_audio, *screen.m_song, std::move(device), slot);
+		runtime().instruments().add(std::move(graph));
 	}
 	void grade() override { screen.grade(); }
 	std::uint32_t results_timeout() const override { return config["game/results_timeout"].ui(); }
 	bool empty_results() const override { return !screen.m_score_window || screen.m_score_window->empty(); }
 	void draw_results() override { if (screen.m_score_window) screen.m_score_window->draw(); }
-	void draw_instrument_menus() override { screen.m_instruments->draw_menus(); }
+	void draw_instrument_menus() override { runtime().instruments().draw_menus(); }
 	void draw_stage_menu() override { screen.drawMenu(); }
 	void draw_title() override { screen.theme->songinfo.drawBytes(game.getWindow(), screen.m_stage->song_label()); }
 	void setup_vocals() override { screen.setupVocals(); }
@@ -90,7 +97,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_database.setBroken(screen.m_song, chart().broken);
 	}
 	void reenter() override { screen.enter(); }
-	void reset_lyrics() override { screen.m_singers->reset(); }
+	void reset_lyrics() override { runtime().singers().reset(); }
 };
 
 void ScreenSing::enter() {
@@ -115,9 +122,9 @@ void ScreenSing::setupVocals() {
 	auto& vocals = m_song->chart.vocals;
 	auto voices = m_database.cur->select_parts(*m_stage, vocals);
 	if (!voices.visible.empty()) {
-		m_singers->clear();
+		m_stage->singers().clear();
 		for (auto index: voices.visible)
-			m_singers->add(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
+			m_stage->singers().add(std::make_unique<LayoutSinger>(m_song->getVocalTrack(index), m_database, theme));
 		SpdLogger::debug(LogSystem::SINGING, "Vocal layout order={} (top-to-bottom)", std::string(voices.layout_names));
 	}
 	m_database.scores->start_vocals(*m_database.cur, m_audio.inputs(), vocals, voices, m_audio.output());
@@ -159,8 +166,7 @@ void ScreenSing::exit() {
 	getGame().controllers.enableEvents(false);
 	m_database.cur->clear();
 	m_score_window.reset();
-	m_instruments->clear();
-	m_singers->clear();
+	m_stage->clear_views();
 	m_help.reset();
 	m_pause_icon.reset();
 	m_player_icon.reset();
@@ -176,32 +182,13 @@ void ScreenSing::exit() {
 	getGame().showLogo();
 }
 
-/// Manages the instrument drawing
-void ScreenSing::instrumentLayout(double time) {
-	m_stage->begin_mix();
-	bool mute = config["audio/mute_vocals_track"].b();
-	if (m_song->hasControllers()) drawInstruments(time);
-	m_audio.output().mix_stage(*m_stage, m_song->chart, mute);
-}
-
-void ScreenSing::drawInstruments(double time) {
-	auto& window = getGame().getWindow();
-	auto action = m_instruments->begin(*m_stage, time, m_audio.isPaused());
-	if (action == sing::BandAction::TogglePause) m_audio.togglePause();
-	else if (action == sing::BandAction::Help) {
-		ColorTrans c(window, Color::alpha(sing::help_alpha(time)));
-		m_help->draw(window);
-	}
-	m_instruments->draw(*m_stage, time);
-}
-
 sing::Playback ScreenSing::playback(double time) const {
 	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_stage->menu_open(), config["game/autoplay"].b()};
 }
 
 void ScreenSing::grade() {
 	m_database.scores->finish_vocals(*m_database.cur, m_song->chart.vocals);
-	m_score_window = std::make_unique<ScoreWindow>(getGame(), *m_instruments, m_database);
+	m_score_window = std::make_unique<ScoreWindow>(getGame(), m_stage->instruments(), m_database);
 }
 
 void ScreenSing::manageEvent(input::Action const& event) {
@@ -234,7 +221,7 @@ void ScreenSing::prepare() {
 	getGame().controllers.enableEvents(m_stage->controller_events(m_song->chart, bool(m_score_window)));
 	double time = m_audio.getPosition();
 	if (m_video) m_video->prepare(time);
-	m_instruments->prepare(*m_stage, time);
+	m_stage->prepare_band(time);
 }
 
 void ScreenSing::draw() {
@@ -266,21 +253,23 @@ void ScreenSing::draw() {
 	}
 
 	bool paused = m_audio.isPaused();
-	instrumentLayout(time);
+	Host host(*this);
+	try { sing::play_stage(host, time); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 
 	if (!m_score_window) m_database.cur->update_scoring(m_song->chart.vocals, false);
-	m_singers->draw(window, {time, paused, !m_instruments->empty(),
+	bool instruments = !m_stage->instruments().empty();
+	m_stage->singers().draw(window, {time, paused, instruments,
 		config["game/karaoke_mode"].ui(), config["game/Textstyle"].ui() != 0});
 
 	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
-		!m_instruments->empty(), !m_singers->empty(), m_audio.inputs().count() != 0});
+		!m_stage->instruments().empty(), !m_stage->singers().empty(), m_audio.inputs().count() != 0});
 
 	sing::place_hud(m_progress->dimensions, theme->timer.dimensions, theme->songinfo.dimensions);
 	m_progress->draw(window, hud.timer.progress, hud.timer.ready);
 	m_stage->prepare_labels(m_song->chart, hud);
 	theme->timer.drawBytes(window, m_stage->timer_label());
 
-	Host host(*this);
 	try { sing::finish_stage(host, hud); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
