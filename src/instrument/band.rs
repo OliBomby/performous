@@ -1,8 +1,10 @@
 //! Guitar, bass and drum frame sequencing. Held frets and menu flashes
 //! are updated even when the menu consumes the event before scoring.
 use super::{
-    displayed_score,
-    ffi::{BandHint, Participation, Route},
+    Tracks, displayed_score,
+    ffi::{
+        BandHint, BandSignals, BatchEnd, Claim, Dispatch, EventBatch, Panel, Participation, Route,
+    },
 };
 use crate::guitar::{
     Effects, Guitar,
@@ -64,6 +66,46 @@ impl BandSession {
             .chords()
             .first()
             .map_or(f64::INFINITY, |c| c.begin)
+    }
+
+    /// Return to the graph for menu changes or feedback before consuming
+    /// another event. Miss samples and whammy share the platform RNG.
+    pub fn events(
+        &mut self,
+        device: &mut Claim,
+        player: &mut Participation,
+        menu: &mut Panel,
+        tracks: &Tracks,
+        signals: &BandSignals,
+    ) -> Result<EventBatch, cxx::Exception> {
+        while let Some((route, value)) = player.next_input(device, menu, self.time) {
+            self.buttons(&route, value);
+            if let Some(adjust) = menu.process_menu(&route, tracks) {
+                return Ok(adjust);
+            }
+            if route.dispatch == Dispatch::Reopen {
+                return Ok(EventBatch::done(BatchEnd::Reopen));
+            }
+            if route.dispatch != Dispatch::Play || signals.paused() {
+                continue;
+            }
+
+            let drums = self.game.drums();
+            let noise = if !drums && route.button == crate::input::GUITAR_WHAMMY {
+                signals.noise()
+            } else {
+                0.
+            };
+            let layer = route.button >> 8;
+            let fret = route.button & 255;
+            if drums && value != 0. && layer < 8 && fret < 5 {
+                signals.drum_hit(self.time, layer, fret)?;
+            }
+            if self.play(route.button, value, noise, player) {
+                return Ok(EventBatch::done(BatchEnd::Notify));
+            }
+        }
+        Ok(EventBatch::done(BatchEnd::Drained))
     }
 
     pub fn buttons(&mut self, route: &Route, value: f64) {

@@ -80,6 +80,14 @@ pub mod ffi {
         include!("performous-core/src/instrument.rs.h");
         #[namespace = "instrument"]
         type Participation = crate::instrument::ffi::Participation;
+        #[namespace = "instrument"]
+        type EventBatch = crate::instrument::ffi::EventBatch;
+        #[namespace = "instrument"]
+        type Panel = crate::instrument::ffi::Panel;
+        #[namespace = "instrument"]
+        type Tracks = crate::instrument::Tracks;
+        #[namespace = "input"]
+        type Claim = crate::input::ffi::Claim;
         include!("performous-core/src/recording.rs.h");
         #[namespace = "recording"]
         type Recorder = crate::recording::Recorder;
@@ -133,7 +141,13 @@ pub mod ffi {
             penalty: bool,
             participant: &mut Participation,
         ) -> Frame;
-        fn press(self: &mut Session, button: u32, panel: u32, value: f64);
+        fn events(
+            self: &mut Session,
+            device: &mut Claim,
+            player: &mut Participation,
+            menu: &mut Panel,
+            tracks: &Tracks,
+        ) -> EventBatch;
         fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
         fn rejoin(self: &mut Session);
         fn displayed_score(self: &Session) -> u32;

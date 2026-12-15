@@ -29,12 +29,15 @@ namespace {
 		~FakeClock() { animclock::now = &animclock::realNow; }
 	};
 
-	/// Plays the role of GuitarGraph::engine(): maps buttons to held frets and calls the engine
-	class Player {
+	/// Supply deterministic input and collect feedback from the live session.
+	class Player final: public instrument::BandSignals {
 		FakeClock m_clock;  // Before the engine, whose animations read the clock when constructed
 	  public:
 		Player(instrument::Part const& track, bool drums = false, unsigned level = expertLevel):
-		  session(instrument::band_session(drums, false, false)), m_drums(drums) {
+		  session(instrument::band_session(drums, false, false)),
+		  device{{}, drums ? input::DevType::DRUMS : input::DevType::GUITAR, input::queue()},
+		  tracks(instrument::tracks(device.device)) {
+			menu.nav.open = false;
 			EXPECT_TRUE(session->select_part(track, level));
 		}
 		instrument::Guitar const& game() const { return session->game(); }
@@ -51,13 +54,17 @@ namespace {
 			settings.missPenalty = true;
 			session->start_frame(t, settings);
 			for (auto const& e: events) {
-				instrument::Control ev{};
-				ev.device = m_drums ? input::DevType::DRUMS : input::DevType::GUITAR;
+				input::InputEvent ev{};
+				ev.device = device.device;
 				ev.button = to_underlying(e.first);
 				ev.value = e.second;
-				auto route = participant.route(ev, t);
-				session->buttons(route, ev.value);
-				if (session->play(route.button, ev.value, 0.0, participant)) notify();
+				device.events->push(ev);
+			}
+			for (;;) {
+				auto batch = session->events(device, participant, menu, *tracks, *this);
+				if (batch.end == instrument::BatchEnd::Drained) break;
+				ASSERT_EQ(batch.end, instrument::BatchEnd::Notify);
+				notify();
 			}
 			if (session->end_frame(participant)) notify();
 		}
@@ -70,7 +77,12 @@ namespace {
 		instrument::Participation participant = instrument::participate(-1.0);
 		rust::Box<instrument::BandSession> session;
 	  private:
-		bool m_drums;
+		bool paused() const noexcept override { return false; }
+		double noise() const noexcept override { return 0.; }
+		void drum_hit(double, std::uint32_t, std::uint32_t) const override {}
+		input::Claim device;
+		rust::Box<instrument::Tracks> tracks;
+		instrument::Panel menu = instrument::panel();
 		double m_last = 0.0;
 	};
 

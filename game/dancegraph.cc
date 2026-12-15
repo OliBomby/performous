@@ -64,16 +64,12 @@ void DanceGraph::engine() {
 	if (frame.stopped) onStop();
 	time = frame.time;
 	bool difficulty_changed = false;
-	// Handle all events
-	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
-		auto control = route(ev, time);
-		applyMenu(control);
-		if (control.dispatch == instrument::Dispatch::Adjust) {
-			difficulty_changed = true;
-			adjustSelection();
-		} else if (control.dispatch == instrument::Dispatch::Play) {
-			m_session->press(control.button, control.panel, ev.value);
-		}
+	for (;;) {
+		auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks);
+		if (batch.end != instrument::BatchEnd::Adjust) break;
+		applyMenu(batch);
+		difficulty_changed = true;
+		adjustSelection();
 	}
 
 	handleCountdown(time, m_session->notes_begin());

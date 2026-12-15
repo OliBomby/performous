@@ -125,15 +125,9 @@ void InstrumentGraph::quit(int) {
 	m_game.activateScreen("Songs");
 }
 
-instrument::Route InstrumentGraph::route(input::InputEvent const& event, double time) {
-	return m_player.route({getGraphType(), isKeyboard(), m_menu.lefty, menuOpen(), event.source.kind,
-		event.nav, event.button, event.value}, time);
-}
-
-void InstrumentGraph::applyMenu(instrument::Route const& route) {
-	if (route.action == instrument::Action::Idle && !route.fret_action) return;
+void InstrumentGraph::applyMenu(instrument::EventBatch const& batch) {
 	using instrument::PanelEffect;
-	for (auto const& response: m_menu.apply(route, *m_tracks)) {
+	for (auto const& response: batch.responses) {
 		switch (response.effect) {
 			case PanelEffect::Idle: break;
 			case PanelEffect::Changed:

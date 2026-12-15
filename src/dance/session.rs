@@ -2,7 +2,11 @@
 //! and the countdown share the chart time resolved at the start of the frame.
 use super::ffi::{DanceTracks, Frame, Layout, Scene, Step};
 use super::{Dance, View, new_view, player};
-use crate::instrument::{displayed_score, ffi::Participation};
+use crate::input::ffi::Claim;
+use crate::instrument::{
+    Tracks, displayed_score,
+    ffi::{BatchEnd, Dispatch, EventBatch, Panel, Participation},
+};
 use crate::recording::{Recorder, recorder};
 
 pub struct Session {
@@ -65,6 +69,24 @@ impl Session {
         frame
     }
 
+    pub fn events(
+        &mut self,
+        device: &mut Claim,
+        player: &mut Participation,
+        menu: &mut Panel,
+        tracks: &Tracks,
+    ) -> EventBatch {
+        while let Some((route, value)) = player.next_input(device, menu, self.time) {
+            if let Some(adjust) = menu.process_menu(&route, tracks) {
+                return adjust;
+            }
+            if route.dispatch == Dispatch::Play {
+                self.press(route.button, route.panel, value);
+            }
+        }
+        EventBatch::done(BatchEnd::Drained)
+    }
+
     pub fn press(&mut self, button: u32, panel: u32, value: f64) {
         self.recorder.input(button, value, 0.);
         self.game.input(self.time, panel, value != 0., self.penalty);
@@ -95,4 +117,48 @@ impl Session {
         self.view
             .prepare(&self.game, song_time, layout, beats, scene);
     }
+}
+
+#[test]
+fn closing_the_dance_menu_yields_to_selection_before_the_next_release() {
+    use crate::{
+        input::{ffi::*, queue},
+        instrument::{ffi::BatchEnd, panel, participate, tracks},
+    };
+    let mut pad = session(&crate::library::empty_chart(0).dance);
+    let mut player = participate(0.);
+    let mut menu = panel();
+    menu.nav.open = false;
+    let tracks = tracks(DevType::DANCEPAD);
+    let mut device = Claim {
+        device: DevType::DANCEPAD,
+        source: Source {
+            kind: SourceType::KEYBOARD,
+            device: 0,
+            channel: 0,
+        },
+        events: queue(),
+    };
+    for (nav, value) in [
+        (NavButton::START, 1.),
+        (NavButton::START, 1.),
+        (NavButton::NONE, 0.),
+    ] {
+        device.events.push(InputEvent {
+            source: device.source,
+            device: device.device,
+            hw: 0,
+            button: 0,
+            nav,
+            value,
+            time: 0,
+        });
+    }
+    let effect = pad.events(&mut device, &mut player, &mut menu, &tracks);
+    assert_eq!(effect.end, BatchEnd::Adjust);
+    assert!(!menu.nav.open);
+    assert!(pad.game().pressed(0));
+    let effect = pad.events(&mut device, &mut player, &mut menu, &tracks);
+    assert_eq!(effect.end, BatchEnd::Drained);
+    assert!(!pad.game().pressed(0));
 }

@@ -28,15 +28,27 @@ namespace {
 		bool penalty = true;
 		instrument::Participation participant = instrument::participate(-1.0);
 		rust::Box<dance::Session> session;
+		input::Claim device{{}, input::DevType::DANCEPAD, input::queue()};
+		rust::Box<instrument::Tracks> tracks = instrument::tracks(device.device);
+		instrument::Panel menu = instrument::panel();
 		explicit Player(charts::Steps const& notes, rust::Vec<charts::Stop> pauses = {}):
 		  session(dance::session({{}, std::move(pauses)})) {
+			menu.nav.open = false;
 			session->select_steps("dance-single", 0, dance::ordered_steps(notes));
 		}
 		dance::Dance const& game() const { return session->game(); }
 		double frame(double t, std::initializer_list<std::pair<unsigned, bool>> events = {}) {
 			auto state = session->start_frame(t, penalty, participant);
 			if (state.stopped) ++stops;
-			for (auto const& [panel, pressed]: events) session->press(panel, panel, pressed ? 1.0 : 0.0);
+			for (auto const& [panel, pressed]: events) {
+				input::InputEvent ev{};
+				ev.device = device.device;
+				ev.button = panel;
+				ev.value = pressed ? 1.0 : 0.0;
+				device.events->push(ev);
+			}
+			auto batch = session->events(device, participant, menu, *tracks);
+			EXPECT_EQ(batch.end, instrument::BatchEnd::Drained);
 			if (int streak = session->end_frame(false, participant)) bigStreaks.push_back(streak);
 			return state.time;
 		}

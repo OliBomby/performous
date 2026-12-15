@@ -58,6 +58,13 @@ namespace microphone {
 }
 
 namespace instrument {
+	struct BandSignals {
+		virtual ~BandSignals() = default;
+		virtual bool paused() const noexcept = 0;
+		virtual double noise() const noexcept = 0;
+		virtual void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const = 0;
+	};
+
 	struct MenuPainter {
 		using Text = rust::Slice<std::uint8_t const>;
 		virtual ~MenuPainter() = default;

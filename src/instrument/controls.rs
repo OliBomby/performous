@@ -1,9 +1,9 @@
 //! Map a device event before passing it on to the menu or scoring engine.
-use super::ffi::{Action, Control, Dispatch, Participation, Route};
+use super::ffi::{Action, BatchEnd, Control, Dispatch, EventBatch, Panel, Participation, Route};
 use crate::input::{
     GENERIC_CANCEL, GENERIC_START, GUITAR_GODMODE, GUITAR_GREEN, GUITAR_PICK_DOWN, GUITAR_PICK_UP,
     GUITAR_RED, GUITAR_WHAMMY,
-    ffi::{DevType, NavButton, SourceType},
+    ffi::{Claim, DevType, NavButton, SourceType},
 };
 
 const PANELS: u32 = 10;
@@ -20,7 +20,56 @@ fn navigation(nav: NavButton, dance: bool) -> Action {
     }
 }
 
+impl EventBatch {
+    pub(crate) fn done(end: BatchEnd) -> Self {
+        Self {
+            end,
+            responses: Default::default(),
+        }
+    }
+}
+
+impl Panel {
+    pub(crate) fn process_menu(
+        &mut self,
+        route: &Route,
+        tracks: &super::Tracks,
+    ) -> Option<EventBatch> {
+        // Only menu adjustments can trigger an external action. A Start
+        // press may open the pad menu and still play the same event.
+        let adjust = route.dispatch == Dispatch::Adjust;
+        if route.action == Action::Idle && route.fret_action == 0 {
+            return adjust.then(|| EventBatch::done(BatchEnd::Adjust));
+        }
+        let responses = self.apply(route, tracks);
+        adjust.then_some(EventBatch {
+            end: BatchEnd::Adjust,
+            responses,
+        })
+    }
+}
+
 impl Participation {
+    pub(crate) fn next_input(
+        &mut self,
+        device: &mut Claim,
+        menu: &Panel,
+        time: f64,
+    ) -> Option<(Route, f64)> {
+        let event = device.events.next_event()?;
+        let control = Control {
+            device: device.device,
+            keyboard: device.source.kind == SourceType::KEYBOARD,
+            lefty: menu.lefty,
+            menu: menu.nav.open,
+            source: event.source.kind,
+            nav: event.nav,
+            button: event.button,
+            value: event.value,
+        };
+        Some((self.route(control, time), event.value))
+    }
+
     pub fn route(&mut self, event: Control, time: f64) -> Route {
         self.active();
         let pressed = event.value != 0.0;

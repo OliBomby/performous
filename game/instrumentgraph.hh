@@ -92,8 +92,7 @@ public:
 	// Shared functions for derived classes
 	void drawPopups();
 	void onBigStreak(int streak);
-	instrument::Route route(input::InputEvent const& event, double time);
-	void applyMenu(instrument::Route const& route);
+	void applyMenu(instrument::EventBatch const& batch);
 	void handleCountdown(double time, double beginTime);
 	/// Save a game report and tell the player where.
 	void writeReport(recording::Recorder const& recorder, fs::path const& notesFile,

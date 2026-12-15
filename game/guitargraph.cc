@@ -87,35 +87,41 @@ bool GuitarGraph::selectLevel(int level) {
 }
 
 /// Core engine
+namespace {
+	struct BandSignals final: instrument::BandSignals {
+		explicit BandSignals(Audio const& output): audio(output) {}
+		bool paused() const noexcept override { return audio.isPaused(); }
+		double noise() const noexcept override { return std::rand() / double(RAND_MAX); }
+		void drum_hit(double time, std::uint32_t layer, std::uint32_t fret) const override {
+			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
+		}
+		Audio const& audio;
+	};
+}
+
 void GuitarGraph::engine() {
 	double time = m_audio.getPosition();
 	time -= config["audio/controller_delay"].f();
 	doUpdates();
 	double const notesBegin = m_session->start_frame(time, readSettings());
 	handleCountdown(time, notesBegin);
-	// Handle all events
-	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
-		auto control = route(ev, time);
-		m_session->buttons(control, ev.value);
-		applyMenu(control);
-		if (control.dispatch == instrument::Dispatch::Adjust) {
-			adjustSelection();
-			break;
+	// The graph can rebuild its session or play a sample between batches.
+	BandSignals signals(m_audio);
+	for (;;) {
+		auto batch = m_session->events(m_dev, m_player, m_menu, *m_tracks, signals);
+		using instrument::BatchEnd;
+		if (batch.end == BatchEnd::Notify) {
+			notify();
+			continue;
 		}
-		if (control.dispatch == instrument::Dispatch::Reopen) {
+		if (batch.end == BatchEnd::Adjust) {
+			applyMenu(batch);
+			adjustSelection();
+		} else if (batch.end == BatchEnd::Reopen) {
 			setupJoinMenu();
 			m_menu.nav.open = true;
-			break;
 		}
-		if (control.dispatch != instrument::Dispatch::Play || m_audio.isPaused()) continue;
-		// Whammy and miss samples share the platform RNG with the renderer.
-		double noise = !m_drums && control.button == to_underlying(input::ButtonId::GUITAR_WHAMMY)
-			? std::rand() / double(RAND_MAX) : 0.0;
-		auto layer = control.button >> 8;
-		auto fret = control.button & 0xff;
-		if (m_drums && ev.value != 0.0 && layer < 8 && fret < 5)
-			SpdLogger::debug(LogSystem::INSTRUMENTS, "DrumHit={}, Layer={}, Fret={}.", time, layer, fret);
-		if (m_session->play(control.button, ev.value, noise, m_player)) notify();
+		break;
 	}
 	if (m_session->end_frame(m_player)) notify();
 }

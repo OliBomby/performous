@@ -142,11 +142,11 @@ diff --git a/game/guitargraph.cc b/game/guitargraph.cc
 +		m_dev.events->push(ev);
 +		++m_autoPos;
 +	}
- 	// Handle all events
- 	for (input::InputEvent ev{}; m_dev.events->pop(ev); ) {
- 		auto control = route(ev, time);
+ 	// The graph can rebuild its session or play a sample between batches.
+ 	BandSignals signals(m_audio);
+ 	for (;;) {
 @@ -117,6 +129,22 @@
- 		if (m_session->play(control.button, ev.value, noise, m_player)) notify();
+ 		break;
  	}
  	if (m_session->end_frame(m_player)) notify();
 +	if (m_autoEnd > 0.0 && time > m_autoEnd) {

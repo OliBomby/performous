@@ -43,6 +43,8 @@ pub mod ffi {
         type NavButton = crate::input::ffi::NavButton;
         #[namespace = "input"]
         type SourceType = crate::input::ffi::SourceType;
+        #[namespace = "input"]
+        type Claim = crate::input::ffi::Claim;
     }
     #[derive(Debug)]
     struct Participation {
@@ -215,10 +217,21 @@ pub mod ffi {
         Restart,
         Quit,
     }
+    #[derive(Debug, PartialEq, Eq)]
+    enum BatchEnd {
+        Drained,
+        Adjust,
+        Reopen,
+        Notify,
+    }
     #[derive(Debug, Default)]
     struct Response {
         effect: PanelEffect,
         name: String,
+    }
+    struct EventBatch {
+        end: BatchEnd,
+        responses: [Response; 2],
     }
     #[derive(Debug, PartialEq, Eq)]
     enum BandHint {
@@ -234,6 +247,12 @@ pub mod ffi {
         #[namespace = "textures"]
         type Layout = crate::textures::ffi::Layout;
         include!("instruments.hh");
+        // SAFETY: the signal adapter only reads the audio pause flag,
+        // consumes a platform random number or writes a diagnostic.
+        type BandSignals;
+        fn paused(self: &BandSignals) -> bool;
+        fn noise(self: &BandSignals) -> f64;
+        fn drum_hit(self: &BandSignals, time: f64, layer: u32, fret: u32) -> Result<()>;
         type MenuPainter;
         fn key_hint(self: Pin<&mut MenuPainter>, text: &[u8], area: &Layout) -> Result<()>;
         fn arrow(self: Pin<&mut MenuPainter>, index: usize, area: &Layout) -> Result<()>;
@@ -255,14 +274,14 @@ pub mod ffi {
         fn effects(self: &mut BandSession) -> &mut Effects;
         fn report(self: &BandSession) -> &Recorder;
         fn start_frame(self: &mut BandSession, time: f64, settings: Settings) -> f64;
-        fn buttons(self: &mut BandSession, route: &Route, value: f64);
-        fn play(
+        fn events(
             self: &mut BandSession,
-            button: u32,
-            value: f64,
-            noise: f64,
+            device: &mut Claim,
             player: &mut Participation,
-        ) -> bool;
+            menu: &mut Panel,
+            tracks: &Tracks,
+            signals: &BandSignals,
+        ) -> Result<EventBatch>;
         fn end_frame(self: &mut BandSession, player: &mut Participation) -> bool;
         fn notifications(self: &BandSession) -> &[Notification];
         fn rejoin(self: &mut BandSession);
@@ -279,9 +298,9 @@ pub mod ffi {
         fn join(self: &mut Panel, tracks: &Tracks, level: i32, labels: JoinLabels) -> bool;
         fn pause(self: &mut Panel, report: bool, labels: PauseLabels);
         fn refresh(self: &mut Panel, track: String, level: String, lefty: String);
-        fn apply(self: &mut Panel, route: &Route, tracks: &Tracks) -> [Response; 2];
         fn adjust(self: &mut Tracks, panel: &Panel, current: i32) -> Change;
 
+        #[derive(ExternType)]
         type Tracks;
         fn tracks(device: DevType) -> Box<Tracks>;
         fn add_band(self: &mut Tracks, band: &Band);
@@ -299,7 +318,6 @@ pub mod ffi {
         fn mode_name(self: &Tracks, level: i32, keyboard: bool) -> String;
         fn level_name(device: DevType, level: i32) -> &'static str;
         fn miss_sample(drums: bool, fret: u32) -> &'static str;
-        fn route(self: &mut Participation, event: Control, time: f64) -> Route;
         fn participate(time: f64) -> Participation;
         fn dead(self: &Participation) -> bool;
         fn joining(self: &Participation, time: f64) -> bool;
