@@ -12,6 +12,7 @@ namespace cli {
 	struct Build;
 	struct Application;
 	std::unique_ptr<Application> start_desktop(Build&) noexcept;
+	struct Resource { virtual ~Resource() = default; };
 	struct AudioInit;
 	struct AudioProbe;
 	struct CatalogSetup;
@@ -34,8 +35,8 @@ namespace cli {
 		virtual encoding::Codecs const& codecs() const noexcept = 0;
 		virtual AudioInit initialize_audio() noexcept = 0;
 		virtual void bootstrap_paths() noexcept = 0;
-		virtual void start_logging(logging::Level level) noexcept = 0;
-		virtual void finish_platform() noexcept = 0;
+		virtual std::unique_ptr<Resource> start_logging(logging::Level level) noexcept = 0;
+		virtual std::unique_ptr<Resource> finish_platform() noexcept = 0;
 		virtual Features features() const noexcept = 0;
 		virtual void configure() noexcept = 0;
 		virtual CatalogSetup catalog() = 0;

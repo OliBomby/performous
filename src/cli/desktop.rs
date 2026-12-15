@@ -1,6 +1,9 @@
 //! Construct the platform host before collecting command-line arguments.
 //! The Windows console must exist when the application redirects stderr.
-use super::{launch, native_argument};
+use super::{
+    launch::{Startup, run},
+    native_argument,
+};
 use std::process::ExitCode;
 
 #[allow(unsafe_code)]
@@ -13,7 +16,7 @@ mod ffi {
     }
 
     // SAFETY: constructed once on the SDL main thread. The application
-    // owns its platform resources and outlives every callback from launch.
+    // outlives all startup resources and every callback from launch.
     unsafe extern "C++" {
         include!("application.hh");
         type Application = crate::cli::ffi::Application;
@@ -25,7 +28,14 @@ pub fn desktop() -> ExitCode {
     let mut build = ffi::Build::default();
     let mut app = ffi::start_desktop(&mut build);
     let args = std::env::args_os().skip(1).map(native_argument).collect();
-    match launch(app.pin_mut(), args, &build.package, &build.version) {
+    let mut startup = Startup::default();
+    match run(
+        &mut startup,
+        app.pin_mut(),
+        args,
+        &build.package,
+        &build.version,
+    ) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {

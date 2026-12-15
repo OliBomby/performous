@@ -1,6 +1,6 @@
 use super::{
     audio_usage,
-    ffi::{Application, Argument, Options},
+    ffi::{Application, Argument, Options, Resource},
     parse, usage,
 };
 use crate::logging::{
@@ -43,26 +43,59 @@ fn feature_report(package: &str, version: &str, midi: bool, webcam: bool, server
     )
 }
 
+// Fields drop in order. Teardown runs after the game, including its
+// last saved settings and the final diagnostic, and before the console.
+pub(super) struct Startup {
+    platform: cxx::UniquePtr<Resource>,
+    logger: cxx::UniquePtr<Resource>,
+    audio: cxx::UniquePtr<Resource>,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        Self {
+            platform: cxx::UniquePtr::null(),
+            logger: cxx::UniquePtr::null(),
+            audio: cxx::UniquePtr::null(),
+        }
+    }
+}
+
 // Windows has already attached its console before parsing the arguments.
 // PortAudio must precede configuration, and a failure still goes to stderr
 // before the log redirect or any file initialization.
-fn initialize(mut app: Pin<&mut Application>, level: &[u8]) -> Result<bool, cxx::Exception> {
+fn initialize(
+    startup: &mut Startup,
+    mut app: Pin<&mut Application>,
+    level: &[u8],
+) -> Result<bool, cxx::Exception> {
     let upper =
         crate::encoding::map_case(app.codecs(), level, crate::encoding::ffi::Mapping::Upper)?;
     let console = logging::level(&upper);
     let audio = app.as_mut().initialize_audio();
     if audio.code != 0 {
-        let message = format!("{} ({})\n", audio.message, audio.code);
+        let message = format!("Pa_Initialize failed: {} ({})\n", audio.message, audio.code);
         app.print(true, message.as_bytes());
         return Ok(false);
     }
+    startup.audio = audio.resource;
     app.as_mut().bootstrap_paths();
-    app.as_mut().start_logging(console);
-    app.finish_platform();
+    startup.logger = app.as_mut().start_logging(console);
+    startup.platform = app.finish_platform();
     Ok(true)
 }
 
 pub(super) fn launch(
+    app: Pin<&mut Application>,
+    args: Vec<Argument>,
+    package: &str,
+    version: &str,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    run(&mut Startup::default(), app, args, package, version)
+}
+
+pub(super) fn run(
+    startup: &mut Startup,
     mut app: Pin<&mut Application>,
     args: Vec<Argument>,
     package: &str,
@@ -81,7 +114,7 @@ pub(super) fn launch(
             }
         });
     }
-    if !initialize(app.as_mut(), &options.log.bytes)? {
+    if !initialize(startup, app.as_mut(), &options.log.bytes)? {
         return Ok(false);
     }
     let features = app.features();

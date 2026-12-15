@@ -75,6 +75,7 @@ pub mod ffi {
     struct AudioInit {
         code: i32,
         message: String,
+        resource: UniquePtr<Resource>,
     }
     struct AudioProbe<'a> {
         devices: &'a Discovery,
@@ -99,6 +100,7 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("application.hh");
         type Application;
+        type Resource;
         fn print(self: Pin<&mut Application>, error: bool, bytes: &[u8]);
         include!("performous-core/src/encoding.rs.h");
         #[namespace = "encoding"]
@@ -106,13 +108,11 @@ pub mod ffi {
         fn codecs(self: &Application) -> &Codecs;
         fn initialize_audio(self: Pin<&mut Application>) -> AudioInit;
         fn bootstrap_paths(self: Pin<&mut Application>);
-        fn start_logging(self: Pin<&mut Application>, level: Level);
-        fn finish_platform(self: Pin<&mut Application>);
+        fn start_logging(self: Pin<&mut Application>, level: Level) -> UniquePtr<Resource>;
+        fn finish_platform(self: Pin<&mut Application>) -> UniquePtr<Resource>;
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
         fn catalog(self: Pin<&mut Application>) -> Result<CatalogSetup>;
-        // Only the backend item is mutable during discovery. The other
-        // settings supply routes and levels, never another backend handle.
         fn audio_probe(self: Pin<&mut Application>) -> AudioProbe<'_>;
         fn settings(self: &Application) -> &Registry;
         type TestWindow;

@@ -174,6 +174,13 @@ namespace {
 	public:
 		std::vector<std::string> calls;
 		bool audioAvailable = true;
+		std::vector<std::string> released;
+		struct Resource final : cli::Resource {
+			TestApplication& app;
+			std::string name;
+			Resource(TestApplication& owner, std::string id): app(owner), name(std::move(id)) {}
+			~Resource() override { app.released.push_back(name); }
+		};
 		bool failPrepare = false;
 		rust::Box<settings::Registry> config = settings::registry();
 		void print(bool error, Bytes bytes) noexcept override {
@@ -182,14 +189,19 @@ namespace {
 		encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 		cli::AudioInit initialize_audio() noexcept override {
 			calls.emplace_back("audio");
-			return audioAvailable ? cli::AudioInit{} : cli::AudioInit{-9985, "Pa_Initialize failed: Device unavailable"};
+			if (!audioAvailable) return {-9985, "Device unavailable", {}};
+			return {0, {}, std::make_unique<Resource>(*this, "audio")};
 		}
 		void bootstrap_paths() noexcept override { calls.emplace_back("paths"); }
-		void start_logging(logging::Level level) noexcept override {
+		std::unique_ptr<cli::Resource> start_logging(logging::Level level) noexcept override {
 			EXPECT_EQ(level, logging::Level::Info);
 			calls.emplace_back("log");
+			return std::make_unique<Resource>(*this, "log");
 		}
-		void finish_platform() noexcept override { calls.emplace_back("platform"); }
+		std::unique_ptr<cli::Resource> finish_platform() noexcept override {
+			calls.emplace_back("platform");
+			return std::make_unique<Resource>(*this, "platform");
+		}
 		cli::Features features() const noexcept override { return {true, false, false}; }
 		void configure() noexcept override {
 			calls.emplace_back("read");
@@ -258,6 +270,7 @@ namespace {
 
 		bool run(std::initializer_list<std::string> args) {
 			calls.clear();
+			released.clear();
 			rust::Vec<cli::Argument> list;
 			for (auto const& arg: args)
 				list.push_back(cli::argument({reinterpret_cast<std::uint8_t const*>(arg.data()), arg.size()}));
@@ -287,6 +300,7 @@ TEST(Launch, DesktopVersionUsesTheHostBuildBeforeOpeningAnyDevices) {
 TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
+	EXPECT_THAT(app.released, ElementsAre("platform", "log", "audio"));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("a", "b"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
 	EXPECT_THAT(app.calls, ElementsAre("audio", "paths", "log", "platform", "read", "catalog", "game out",
@@ -322,8 +336,10 @@ TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {
 	        "             └---#0: ALSA (1 devices):\n"
 	        "                   └---#0: Test device (2 in, 2 out)\n"
 	        "Example --audio parameters\n")));
+	EXPECT_THAT(app.released, ElementsAre("platform", "log", "audio"));
 	app.audioAvailable = false;
 	ASSERT_FALSE(app.run({"--log", "debug"}));
+	EXPECT_TRUE(app.released.empty());
 	EXPECT_THAT(app.calls, ElementsAre("audio", "error Pa_Initialize failed: Device unavailable (-9985)\n"));
 	ASSERT_TRUE(app.run({"--log", "debug", "--version", "--help"}));
 	EXPECT_THAT(app.calls, ElementsAre("out Game v\n"));

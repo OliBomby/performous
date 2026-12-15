@@ -170,18 +170,19 @@ public:
 	std::abort(); // Not exit(): abort keeps the stack intact for the debugger / core dump.
 }
 
-// Device enumeration during configuration needs PortAudio. Keep the native
-// objects alive through the final game callback, then release them in reverse
-// order. On Windows the console already exists when logging starts.
+// The console is available before parsing arguments. The Rust launcher
+// acquires the remaining resources only after handling early exits.
 class NativeApplication final : public cli::Application {
 #if BOOST_OS_WINDOWS
 	Platform console;
 #endif
-	std::optional<portaudio::Init> audioSystem;
-	std::optional<SpdLogger> logger;
-#if !BOOST_OS_WINDOWS
-	std::optional<Platform> platform;
-#endif
+	struct Audio final: cli::Resource {
+		~Audio() override { Pa_Terminate(); }
+	};
+	struct Log final: cli::Resource {
+		explicit Log(logging::Level level): logger(level) {}
+		SpdLogger logger;
+	};
 
 public:
 	void print(bool error, rust::Slice<std::uint8_t const> bytes) noexcept override {
@@ -192,18 +193,20 @@ public:
 
 	encoding::Codecs const& codecs() const noexcept override { return UnicodeUtil::codecs(); }
 	cli::AudioInit initialize_audio() noexcept override {
-		try {
-			audioSystem.emplace();
-			return {};
-		} catch (portaudio::Error const& e) {
-			return {e.code(), e.what()};
-		}
+		auto code = Pa_Initialize();
+		if (code != paNoError) return {code, Pa_GetErrorText(code), {}};
+		return {0, {}, std::make_unique<Audio>()};
 	}
 	void bootstrap_paths() noexcept override { PathCache::pathBootstrap(); }
-	void start_logging(logging::Level level) noexcept override { logger.emplace(level); }
-	void finish_platform() noexcept override {
-#if !BOOST_OS_WINDOWS
-		platform.emplace();
+	std::unique_ptr<cli::Resource> start_logging(logging::Level level) noexcept override {
+		return std::make_unique<Log>(level);
+	}
+	std::unique_ptr<cli::Resource> finish_platform() noexcept override {
+#if BOOST_OS_WINDOWS
+		return {};
+#else
+		struct Environment final: cli::Resource { Platform platform; };
+		return std::make_unique<Environment>();
 #endif
 	}
 
