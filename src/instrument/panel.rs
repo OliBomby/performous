@@ -1,7 +1,7 @@
 //! Instrument join and pause menus. Navigation and a fret change can both
 //! occur on one input, with the navigation taking effect first.
 use super::{Tracks, ffi::*};
-use crate::{input::ffi::DevType, menu, settings::step_option};
+use crate::{input::ffi::DevType, menu, settings::step_option, textures::layout};
 
 pub fn panel() -> Panel {
     Panel {
@@ -87,6 +87,47 @@ impl Panel {
             y += geometry.step;
         }
         geometry
+    }
+
+    pub fn paint(
+        &mut self,
+        menu: &Menu,
+        mut painter: std::pin::Pin<&mut MenuPainter>,
+    ) -> Result<(), cxx::Exception> {
+        let Some(current) = self.rows.get(self.nav.selected as usize) else {
+            return Ok(());
+        };
+        let mut widest = 0.0;
+        for row in &self.rows {
+            if row.selected {
+                // Hints use the normal option cache and full opacity, even
+                // for a disabled row. They do not affect next frame's width.
+                for mark in &self.marks {
+                    let area = mark.area();
+                    if mark.key == 0 {
+                        painter.as_mut().arrow(mark.kind.repr as usize, &area)?;
+                    } else {
+                        painter.as_mut().key_hint(&[mark.key], &area)?;
+                    }
+                }
+            }
+            let mut area = layout(0.);
+            area.centered(menu.text, row.y);
+            let width = painter.as_mut().label(
+                row.caption.name.as_bytes(),
+                &area,
+                row.alpha,
+                row.selected,
+            )?;
+            if width > widest {
+                widest = width;
+            }
+        }
+        if !current.caption.comment.is_empty() {
+            painter.comment(current.caption.comment.as_bytes())?;
+        }
+        self.measure(menu, widest);
+        Ok(())
     }
 
     pub fn measure(&mut self, layout: &Menu, text_width: f32) {
@@ -201,4 +242,44 @@ impl Default for PanelEffect {
     fn default() -> Self {
         Self::Idle
     }
+}
+
+impl Mark {
+    fn area(&self) -> Layout {
+        let mut area = layout(0.);
+        match self.kind {
+            MarkKind::LeftKey => area.left_at(self.x).center(self.y),
+            MarkKind::RightKey => area.right_at(self.x).center(self.y),
+            _ => area.stretch(0.05, 0.05).centered(self.x, self.y),
+        };
+        area
+    }
+}
+
+#[test]
+fn keyboard_hints_are_edge_aligned_while_arrow_textures_are_centered() {
+    use crate::textures::ffi::Anchor;
+    let mut mark = Mark {
+        kind: MarkKind::LeftKey,
+        x: -0.5,
+        y: 0.125,
+        key: b'I',
+    };
+    let area = mark.area();
+    assert_eq!(
+        (area.horizontal, area.x, area.y),
+        (Anchor::Start, -0.5, 0.125)
+    );
+    mark.kind = MarkKind::RightKey;
+    mark.x = 0.5;
+    let area = mark.area();
+    assert_eq!((area.horizontal, area.x, area.y), (Anchor::End, 0.5, 0.125));
+    mark.kind = MarkKind::Right;
+    mark.key = 0;
+    let area = mark.area();
+    assert_eq!(
+        (area.horizontal, area.width, area.height),
+        (Anchor::Center, 0.05, 0.05)
+    );
+    assert_eq!((area.x, area.y), (0.5, 0.125));
 }

@@ -56,3 +56,14 @@ namespace microphone {
 		virtual void caption(Window&, rust::Slice<std::uint8_t const>) = 0;
 	};
 }
+
+namespace instrument {
+	struct MenuPainter {
+		using Text = rust::Slice<std::uint8_t const>;
+		virtual ~MenuPainter() = default;
+		virtual void key_hint(Text, textures::Layout const&) = 0;
+		virtual void arrow(std::size_t, textures::Layout const&) = 0;
+		virtual float label(Text, textures::Layout const&, float alpha, bool selected) = 0;
+		virtual void comment(Text) = 0;
+	};
+}

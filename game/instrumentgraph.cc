@@ -2,6 +2,7 @@
 #include "i18n.hh"
 #include "unicode.hh"
 #include "graphic/glutil.hh"
+#include "graphic/text_renderer.hh"
 #include "theme.hh"
 #include "song.hh"
 #include "graphic/view_trans.hh"
@@ -154,6 +155,39 @@ void InstrumentGraph::applyMenu(instrument::Route const& route) {
 	}
 }
 
+namespace {
+	struct PanelPainter final: instrument::MenuPainter {
+		Window& window;
+		ThemeInstrumentMenu& theme;
+		std::array<Texture, 4>& arrows;
+		PanelPainter(Window& w, ThemeInstrumentMenu& t, std::array<Texture, 4>& a):
+		  window(w), theme(t), arrows(a) {}
+
+		void key_hint(Text text, textures::Layout const& area) override {
+			theme.options->draw_option(TextRenderer{}, window, text, area, virtH());
+		}
+
+		void arrow(std::size_t index, textures::Layout const& area) override {
+			auto& image = arrows.at(index);
+			image.dimensions = area;
+			image.draw(window);
+		}
+
+		float label(Text text, textures::Layout const& area, float alpha, bool selected) override {
+			ColorTrans c(window, Color::alpha(alpha));
+			if (!selected) return theme.options->draw_option(TextRenderer{}, window, text, area, virtH());
+			theme.option_selected.dimensions = area;
+			theme.option_selected.drawBytes(window, text);
+			return theme.option_selected.w();
+		}
+
+		void comment(Text text) override {
+			theme.comment.dimensions.middle(0.0f).screen_bottom(-0.12f);
+			theme.comment.drawBytes(window, text);
+		}
+	};
+}
+
 void InstrumentGraph::drawMenu() {
 	auto& window = m_game.getWindow();
 	ViewTrans view(window, m_overlay->center(), 0.0f, 0.75f);  // Apply a per-player local perspective
@@ -164,44 +198,11 @@ void InstrumentGraph::drawMenu() {
 	ThemeInstrumentMenu& th = *m_menuTheme;
 	th.back_h.dimensions.fixed_height(0.08f);
 	auto layout = m_menu.arrange(getGraphType(), isKeyboard(), m_overlay->width(), th.option_selected.h());
-	auto const& cur = m_menu.rows.at(m_menu.nav.selected);
 	Transform trans(window, display::scale(layout.scale, layout.scale, layout.scale));
 	th.bg.dimensions.centered(0.0f, 0.0f).stretch(m_menu.width, layout.height);
 	th.bg.draw(window);
-	float widest = 0.0f;
-	for (auto const& row: m_menu.rows) {
-		auto label = std::string(row.caption.name);
-		if (row.selected) {
-			for (auto const& mark: m_menu.marks) {
-				if (mark.key) {
-					std::string key(1, static_cast<char>(mark.key));
-					auto area = textures::layout(0);
-					if (mark.kind == instrument::MarkKind::LeftKey) area.left_at(mark.x);
-					else area.right_at(mark.x);
-					drawOption(window, *th.options, key, area.center(mark.y));
-				} else {
-					auto& arrow = m_arrows.at(to_underlying(mark.kind));
-					arrow.dimensions.stretch(0.05f, 0.05f).centered(mark.x, mark.y);
-					arrow.draw(window);
-				}
-			}
-		}
-		ColorTrans c(window, Color::alpha(row.alpha));
-		auto area = textures::layout(0);
-		area.centered(layout.text, row.y);
-		if (row.selected) {
-			th.option_selected.dimensions = area;
-			th.option_selected.draw(window, label);
-			widest = std::max(widest, th.option_selected.w());
-		} else {
-			widest = std::max(widest, drawOption(window, *th.options, label, area));
-		}
-	}
-	if (!cur.caption.comment.empty()) {
-		th.comment.dimensions.middle(0.0f).screen_bottom(-0.12f);
-		th.comment.draw(window, std::string(cur.caption.comment));
-	}
-	m_menu.measure(layout, widest);
+	PanelPainter painter(window, th, m_arrows);
+	m_menu.paint(layout, painter);
 }
 
 void InstrumentGraph::drawPopups() {

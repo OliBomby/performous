@@ -227,6 +227,26 @@ pub mod ffi {
         Fill,
         Solo,
     }
+    // SAFETY: the painter borrows window and theme resources on the
+    // drawing thread. It never keeps a label or layout after the call.
+    unsafe extern "C++" {
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
+        include!("instruments.hh");
+        type MenuPainter;
+        fn key_hint(self: Pin<&mut MenuPainter>, text: &[u8], area: &Layout) -> Result<()>;
+        fn arrow(self: Pin<&mut MenuPainter>, index: usize, area: &Layout) -> Result<()>;
+        fn label(
+            self: Pin<&mut MenuPainter>,
+            text: &[u8],
+            area: &Layout,
+            alpha: f32,
+            selected: bool,
+        ) -> Result<f32>;
+        fn comment(self: Pin<&mut MenuPainter>, text: &[u8]) -> Result<()>;
+    }
+
     extern "Rust" {
         type BandSession;
         fn band_session(drums: bool, pro: bool, bre: bool) -> Box<BandSession>;
@@ -306,7 +326,7 @@ pub mod ffi {
             available: f64,
             text_height: f32,
         ) -> Menu;
-        fn measure(self: &mut Panel, layout: &Menu, text_width: f32);
+        fn paint(self: &mut Panel, menu: &Menu, painter: Pin<&mut MenuPainter>) -> Result<()>;
     }
 }
 
