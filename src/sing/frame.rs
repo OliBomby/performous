@@ -1,6 +1,7 @@
 //! Keep the audio and song state from the end of the instrument pass until
 //! the timer has been drawn. The results countdown advances during drawing.
 use super::{Stage, advance, ffi::*, select_menu, timer};
+use crate::settings::ffi::Item;
 use crate::textures::ffi::Layout;
 use std::pin::Pin;
 
@@ -42,7 +43,7 @@ impl Backdrop {
     }
 }
 
-fn playback(host: &StageHost, time: f64) -> Result<Playback, cxx::Exception> {
+fn playback(host: &StageHost, time: f64) -> super::StageResult<Playback> {
     Ok(Playback {
         time,
         paused: host.output().paused(),
@@ -53,7 +54,7 @@ fn playback(host: &StageHost, time: f64) -> Result<Playback, cxx::Exception> {
     })
 }
 
-pub fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> Result<(), cxx::Exception> {
+pub fn stage_event(host: Pin<&mut StageHost>, event: &Action) -> super::StageResult {
     if !host.state().ready() {
         return Ok(());
     }
@@ -106,12 +107,13 @@ impl Stage {
     }
 }
 
-pub fn render_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
+pub fn render_stage(mut host: Pin<&mut StageHost>) -> super::StageResult {
     if !host.state().ready() {
         return Ok(());
     }
     let length = host.output().duration();
-    let time = host.output().position() - host.video_delay()?;
+    let time = host.output().position()
+        - f64::from(host.settings().read("audio/video_delay", Item::decimal)?);
     host.as_mut().draw_backdrop(time)?;
 
     // Instruments can toggle pause. Lyrics see the value before the
@@ -121,14 +123,20 @@ pub fn render_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception>
     if !host.results() {
         host.as_mut().update_scores()?;
     }
+    let settings = host.settings();
     let vocals = VocalScene {
         time,
         paused,
         instruments: !host.state().instruments.empty(),
-        karaoke: host.karaoke_mode()?,
-        progressive: host.progressive()?,
+        karaoke: settings.read("game/karaoke_mode", Item::count)?.into(),
+        progressive: settings.read("game/Textstyle", Item::count)? != 0,
     };
-    host.as_mut().draw_singers(vocals)?;
+    let frame = VocalFrame {
+        scene: vocals,
+        difficulty: settings.read("game/difficulty", Item::count)?.into(),
+        pitch: settings.read("game/pitch", Item::flag)?,
+    };
+    host.as_mut().draw_singers(frame)?;
     let scene = Scene {
         playback: playback(&host, time)?,
         length,
@@ -154,12 +162,12 @@ pub enum Outcome {
 
 /// The score window appears one frame after grading. A screen transition
 /// skips all overlays, including the automatic selection of vocal parts.
-pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> Result<(), cxx::Exception> {
+pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageResult {
     let empty = hud.scene.playback.results && host.empty_results()?;
     let outcome = host.as_mut().runtime().finish_frame(hud, empty);
     match outcome {
         Outcome::Continue => {}
-        Outcome::Playlist => return host.activate("Playlist"),
+        Outcome::Playlist => return Ok(host.activate("Playlist")?),
         Outcome::Advance => return advance(host),
         Outcome::Fade | Outcome::Draw => {
             if outcome == Outcome::Fade {
@@ -181,7 +189,7 @@ pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> Result<(), cxx:
     if host.as_mut().runtime().start_default() {
         select_menu(host.as_mut(), false)?;
     }
-    host.draw_title()
+    Ok(host.draw_title()?)
 }
 
 pub fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout) {

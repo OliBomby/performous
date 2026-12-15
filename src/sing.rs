@@ -1,5 +1,26 @@
 //! Singing screen transitions and stream levels. The host samples the audio
 //! clock, renders widgets and invokes the requested playback operations.
+type StageResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+impl ffi::StageHost {
+    fn option(&self, name: &str) -> Result<bool, String> {
+        self.settings().read(name, crate::settings::ffi::Item::flag)
+    }
+
+    fn karaoke(&self) -> Result<bool, String> {
+        Ok(self
+            .settings()
+            .read("game/karaoke_mode", crate::settings::ffi::Item::count)?
+            != 0)
+    }
+
+    fn results_timeout(&self) -> Result<u32, String> {
+        self.settings()
+            .read("game/results_timeout", crate::settings::ffi::Item::count)
+            .map(u32::from)
+    }
+}
+
 mod band;
 pub use band::{Band, play_stage};
 mod controls;
@@ -35,6 +56,8 @@ pub mod ffi {
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Edit = crate::settings::ffi::Edit;
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
@@ -101,21 +124,18 @@ pub mod ffi {
         #[namespace = "playback"]
         type Output = crate::playback::Output;
         type StageHost;
+        fn settings(self: &StageHost) -> &Registry;
         fn state(self: &StageHost) -> &Stage;
         fn prepare_video(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
-        fn video_delay(self: &StageHost) -> Result<f64>;
         fn draw_backdrop(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn update_scores(self: Pin<&mut StageHost>) -> Result<()>;
-        fn karaoke_mode(self: &StageHost) -> Result<u32>;
-        fn progressive(self: &StageHost) -> Result<bool>;
         fn microphones(self: &StageHost) -> Result<bool>;
-        fn draw_singers(self: Pin<&mut StageHost>, scene: VocalScene) -> Result<()>;
+        fn draw_singers(self: Pin<&mut StageHost>, frame: VocalFrame) -> Result<()>;
         fn draw_timer(self: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         fn runtime(self: Pin<&mut StageHost>) -> &mut Stage;
         fn chart(self: &StageHost) -> &Chart;
         fn output(self: &StageHost) -> &Output;
         fn progress(self: Pin<&mut StageHost>, message: &str, fraction: f32) -> Result<()>;
-        fn option(self: &StageHost, key: &str) -> Result<bool>;
         fn camera(self: Pin<&mut StageHost>) -> Result<bool>;
         fn video(self: Pin<&mut StageHost>) -> Result<()>;
         fn graphics(self: Pin<&mut StageHost>) -> Result<()>;
@@ -133,7 +153,6 @@ pub mod ffi {
         fn play_instruments(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn grade(self: Pin<&mut StageHost>) -> Result<()>;
-        fn results_timeout(self: &StageHost) -> Result<u32>;
         fn empty_results(self: &StageHost) -> Result<bool>;
         fn draw_results(self: Pin<&mut StageHost>) -> Result<()>;
         fn draw_instrument_menus(self: Pin<&mut StageHost>) -> Result<()>;
@@ -142,7 +161,6 @@ pub mod ffi {
         fn setup_vocals(self: Pin<&mut StageHost>) -> Result<()>;
         fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
-        fn karaoke(self: &StageHost) -> Result<bool>;
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
         fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;

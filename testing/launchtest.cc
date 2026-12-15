@@ -216,17 +216,36 @@ namespace {
 		library::Chart song = library::empty_chart(0);
 		mutable std::vector<std::string> events;
 		bool broken = true;
-		bool videoEnabled = true;
+		rust::Box<settings::Registry> config = settings::registry();
+		bool traceSettings = false;
+
+		TestSongHost() {
+			for (auto key: {"graphic/video", "graphic/webcam", "game/autoplay", "audio/suppress_center_channel",
+					"audio/mute_vocals_track", "game/pitch"})
+				*config->setting(key) = settings::blank_item("bool");
+			for (auto key: {"game/results_timeout", "game/karaoke_mode", "game/Textstyle", "game/difficulty"})
+				*config->setting(key) = settings::blank_item("uint");
+			*config->setting("audio/video_delay") = settings::blank_item("float");
+			config->setting("audio/video_delay")->value.current.decimal = 0.1f;
+			config->setting("game/results_timeout")->value.current.count = 5;
+			config->setting("graphic/video")->value.current.flag = true;
+			config->setting("graphic/webcam")->value.current.flag = true;
+		}
+
+		settings::Registry const& settings() const noexcept override {
+			if (traceSettings) events.emplace_back("settings");
+			return *config;
+		}
 
 		sing::Stage const& state() const noexcept override { return *stage; }
 		void prepare_video(double) override { events.emplace_back("prepare"); }
-		double video_delay() const override { return 0.1; }
 		void draw_backdrop(double) override { events.emplace_back("backdrop"); }
 		void update_scores() override { events.emplace_back("scoring"); }
-		std::uint32_t karaoke_mode() const override { return 2; }
-		bool progressive() const override { return true; }
 		bool microphones() const override { return true; }
-		void draw_singers(sing::VocalScene scene) override {
+		void draw_singers(sing::VocalFrame frame) override {
+			EXPECT_EQ(frame.difficulty, 3u);
+			EXPECT_TRUE(frame.pitch);
+			auto const& scene = frame.scene;
 			EXPECT_TRUE(scene.paused);
 			EXPECT_EQ(scene.karaoke, 2u);
 			EXPECT_TRUE(scene.progressive);
@@ -244,10 +263,6 @@ namespace {
 		void progress(rust::Str name, float fraction) override {
 			EXPECT_EQ(stage->ready(), fraction == 1.0f);
 			events.emplace_back(std::string(name) + std::to_string(int(fraction * 100)));
-		}
-		bool option(rust::Str key) const override {
-			if (key == "graphic/video") return videoEnabled;
-			return key == "graphic/webcam";
 		}
 		bool camera() override {
 			events.emplace_back("camera");
@@ -279,7 +294,6 @@ namespace {
 		void hide_logo() override { events.emplace_back("hide"); }
 		bool results() const noexcept override { return false; }
 		bool highscore = false;
-		bool karaokeMode = false;
 		void help(float) override { events.emplace_back("help"); }
 		bool resumeDuringMix = false;
 		void mix(bool mute) override {
@@ -295,7 +309,6 @@ namespace {
 		}
 		void grade() override { events.emplace_back("grade"); }
 		bool empty = false;
-		std::uint32_t results_timeout() const override { events.emplace_back("timeout"); return 5; }
 		bool empty_results() const override { return empty; }
 		void draw_results() override { events.emplace_back("results"); }
 		void draw_instrument_menus() override { events.emplace_back("instruments"); }
@@ -304,7 +317,6 @@ namespace {
 		void setup_vocals() override { events.emplace_back("vocals"); }
 		void mark_broken() override { events.emplace_back("broken"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
-		bool karaoke() const override { return karaokeMode; }
 		void player_song() override { events.emplace_back("player song"); }
 		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
@@ -326,7 +338,7 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 
 	host.events.clear();
 	host.broken = false;
-	host.videoEnabled = false;
+	host.config->setting("graphic/video")->value.current.flag = false;
 	sing::enter(host, labels);
 	EXPECT_TRUE(host.stage->ready());
 	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "graphics", "N40", "notes", "Guitar", "M70", "voices", "hide", "F100"}));
@@ -371,7 +383,7 @@ TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {
 
 	host.events.clear();
 	host.highscore = true;
-	host.karaokeMode = true;
+	host.config->setting("game/karaoke_mode")->value.current.count = 1;
 	sing::stage_action(host, state, event, 5);
 	EXPECT_EQ(host.events, (std::vector<std::string>{"scores", "Playlist"}));
 }
@@ -406,8 +418,10 @@ TEST(Launch, StageFinishesResultsBeforeMenusAndLeavesBeforeDrawingOverlays) {
 		sing::finish_stage(host, host.stage->hud(host.song, scene));
 	};
 
+	host.traceSettings = true;
 	draw();
-	EXPECT_THAT(host.events, ElementsAre("timeout", "grade", "instruments", "menu", "title"));
+	host.traceSettings = false;
+	EXPECT_THAT(host.events, ElementsAre("settings", "grade", "instruments", "menu", "title"));
 
 	scene.playback.results = true;
 	scene.playback.playing = true;
@@ -439,6 +453,10 @@ TEST(Launch, StageDrawsLayersInOrderAndSamplesPauseOnBothSidesOfMixing) {
 	sing::enter(host, {"C", "V", "N", "M", "F", "broken", "Instrumental"});
 	host.stage->set_menu(false);
 	host.sound->pause(true);
+	host.config->setting("game/karaoke_mode")->value.current.count = 2;
+	host.config->setting("game/Textstyle")->value.current.count = 1;
+	host.config->setting("game/difficulty")->value.current.count = 3;
+	host.config->setting("game/pitch")->value.current.flag = true;
 	host.resumeDuringMix = true;
 	host.events.clear();
 	sing::prepare_stage(host);

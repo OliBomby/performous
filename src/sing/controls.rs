@@ -71,7 +71,7 @@ impl StageKey {
 pub fn stage_input(
     mut host: std::pin::Pin<&mut StageHost>,
     event: &ScreenInput<'_>,
-) -> Result<(), cxx::Exception> {
+) -> super::StageResult {
     if !host.as_mut().runtime().ready() {
         return Ok(());
     }

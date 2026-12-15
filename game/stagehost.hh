@@ -3,7 +3,7 @@
 #include "rust/cxx.h"
 
 namespace input { struct Router; struct Claim; }
-namespace settings { struct Edit; }
+namespace settings { struct Edit; struct Registry; }
 namespace library { struct Chart; }
 namespace playback { struct Output; }
 namespace microphone { struct Inputs; }
@@ -13,28 +13,25 @@ namespace highscores { struct Board; }
 
 namespace sing {
 	struct Hud;
-	struct VocalScene;
+	struct VocalFrame;
 	struct Stage;
 
 	// Each call gets a distinct stack adapter. Progress can dispatch input and
 	// draw the current screen before returning to the loader.
 	struct StageHost {
 		virtual ~StageHost() = default;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual Stage const& state() const noexcept = 0;
 		virtual void prepare_video(double time) = 0;
-		virtual double video_delay() const = 0;
 		virtual void draw_backdrop(double time) = 0;
 		virtual void update_scores() = 0;
-		virtual std::uint32_t karaoke_mode() const = 0;
-		virtual bool progressive() const = 0;
 		virtual bool microphones() const = 0;
-		virtual void draw_singers(VocalScene) = 0;
+		virtual void draw_singers(VocalFrame) = 0;
 		virtual void draw_timer(Hud const&) = 0;
 		virtual Stage& runtime() noexcept = 0;
 		virtual library::Chart const& chart() const noexcept = 0;
 		virtual playback::Output const& output() const noexcept = 0;
 		virtual void progress(rust::Str, float) = 0;
-		virtual bool option(rust::Str) const = 0;
 		virtual bool camera() = 0;
 		virtual void video() = 0;
 		virtual void graphics() = 0;
@@ -52,7 +49,6 @@ namespace sing {
 		virtual void play_instruments(double) = 0;
 		virtual void add_instrument(input::Claim) = 0;
 		virtual void grade() = 0;
-		virtual std::uint32_t results_timeout() const = 0;
 		virtual bool empty_results() const = 0;
 		virtual void draw_results() = 0;
 		virtual void draw_instrument_menus() = 0;
@@ -61,7 +57,6 @@ namespace sing {
 		virtual void setup_vocals() = 0;
 		virtual void mark_broken() = 0;
 		virtual bool post_scores() = 0;
-		virtual bool karaoke() const = 0;
 		virtual void player_song() = 0;
 		virtual void apply(settings::Edit const&) = 0;
 		virtual void flash(rust::Str) = 0;

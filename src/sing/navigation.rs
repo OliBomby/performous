@@ -9,7 +9,7 @@ pub fn stage_action(
     state: Playback,
     event: &Action,
     timeout: u32,
-) -> Result<(), cxx::Exception> {
+) -> super::StageResult {
     let tracks = Tracks::from(host.chart());
     let control = host
         .as_mut()
@@ -62,18 +62,19 @@ pub fn select_menu(mut host: Pin<&mut StageHost>, decrease: bool) -> Result<(), 
     Ok(())
 }
 
-pub fn advance(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception> {
+pub fn advance(mut host: Pin<&mut StageHost>) -> super::StageResult {
     // The original queues a playlist fallback first. In regular mode
     // Players supersedes that pending request even without a high score.
     if !host.as_mut().post_scores()? {
         host.as_mut().activate("Playlist")?;
     }
     if host.karaoke()? {
-        host.activate("Playlist")
+        host.activate("Playlist")?;
     } else {
         host.as_mut().player_song()?;
-        host.activate("Players")
+        host.activate("Players")?;
     }
+    Ok(())
 }
 
 fn try_join(mut host: Pin<&mut StageHost>, event: &Action) -> Result<(), cxx::Exception> {

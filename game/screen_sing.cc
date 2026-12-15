@@ -44,21 +44,18 @@ ScreenSing::ScreenSing(Game& game, devices::Session& audio, Database& database, 
 struct ScreenSing::Host final: sing::StageHost {
 	ScreenSing& screen;
 	Game& game;
+	settings::Registry const& settings() const noexcept override { return *config.live; }
 	sing::Stage const& state() const noexcept override { return *screen.m_stage; }
 	void prepare_video(double time) override {
 		runtime().media().prepare(TextRenderer{}, time);
 	}
-	double video_delay() const override { return config["audio/video_delay"].f(); }
 	void draw_backdrop(double time) override {
 		runtime().draw_backdrop(TextRenderer{}, game.getWindow(), screen.m_backgrounds, time);
 	}
 	void update_scores() override { screen.m_database.cur->update_scoring(screen.m_song->vocals, false); }
-	std::uint32_t karaoke_mode() const override { return config["game/karaoke_mode"].ui(); }
-	bool progressive() const override { return config["game/Textstyle"].ui() != 0; }
 	bool microphones() const override { return screen.m_audio.inputs().count() != 0; }
-	void draw_singers(sing::VocalScene scene) override {
-		runtime().draw_voices(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur,
-			{scene, config["game/difficulty"].ui(), config["game/pitch"].b()});
+	void draw_singers(sing::VocalFrame frame) override {
+		runtime().draw_voices(TextRenderer{}, game.getWindow(), screen.m_song->vocals, *screen.m_database.cur, frame);
 	}
 	void draw_timer(sing::Hud const& hud) override {
 		runtime().draw_clock(TextRenderer{}, game.getWindow(), chart(), hud);
@@ -68,7 +65,6 @@ struct ScreenSing::Host final: sing::StageHost {
 	library::Chart const& chart() const noexcept override { return *screen.m_song; }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
 	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
-	bool option(rust::Str key) const override { return config[std::string(key)].b(); }
 	bool camera() override {
 		if (!Webcam::enabled()) return false;
 		runtime().media().open_camera(TextRenderer{});
@@ -97,7 +93,6 @@ struct ScreenSing::Host final: sing::StageHost {
 		runtime().grade_song(TextRenderer{}, screen.m_song->vocals, *screen.m_database.cur,
 			*screen.m_database.scores, game.banners());
 	}
-	std::uint32_t results_timeout() const override { return config["game/results_timeout"].ui(); }
 	bool empty_results() const override { return state().empty_results(*screen.m_database.scores); }
 	void draw_results() override {
 		runtime().draw_results(TextRenderer{}, game.getWindow(), *screen.m_database.scores);
@@ -113,7 +108,6 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_database.addSong(screen.m_song);
 		return screen.m_database.reachedHiscore(screen.m_song);
 	}
-	bool karaoke() const override { return config["game/karaoke_mode"].ui() != 0; }
 	void player_song() override {
 		auto* players = dynamic_cast<ScreenPlayers*>(game.getScreen("Players"));
 		assert(players);
