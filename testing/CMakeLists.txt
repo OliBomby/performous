@@ -34,6 +34,7 @@ set(GAME_SOURCES
 	"../game/color.cc"
 	"../game/database.cc"
 	"../game/ffmpeg.cc"
+	"../game/fonts.cc"
 	"../game/fs.cc"
 	"../game/image.cc"
 	"../game/log.cc"
@@ -107,7 +108,7 @@ if(GTest_FOUND)
 		WORKING_DIRECTORY "${blocked_logs}")
 
 	# Media formats
-	foreach(lib PangoCairo LibRSVG AVFormat SWResample SWScale ZLIB JPEG WebP)
+	foreach(lib PangoCairo Fontconfig LibRSVG AVFormat SWResample SWScale ZLIB JPEG WebP)
 		find_package(${lib} ${${lib}_REQUIRED_VERSION} REQUIRED)
 		message(STATUS "${lib} includes: ${${lib}_INCLUDE_DIRS}")
 		target_include_directories(performous_test SYSTEM PRIVATE ${${lib}_INCLUDE_DIRS})
