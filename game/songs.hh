@@ -12,7 +12,7 @@
 #include <vector>
 
 class Game;
-class Database;
+namespace highscores { struct Store; }
 
 /// songs class for songs screen
 class Songs {
@@ -20,7 +20,7 @@ class Songs {
 	Songs(const Songs&) = delete;
 	const Songs& operator=(const Songs&) = delete;
 	/// constructor
-	Songs(Database& database, std::string const& songlist = std::string());
+	Songs(highscores::Store& database, std::string const& songlist = std::string());
 	/// updates filtered songlist
 	void update();
 	browser::Browser& editable() noexcept { return *m_collection.view; }
@@ -48,5 +48,5 @@ class Songs {
 	struct SongAccess;
 
 	browser::Collection m_collection;
-	Database& m_database;
+	highscores::Store& m_database;
 };

@@ -105,7 +105,13 @@ pub fn stage_input(
     } else if matches!(shortcut, Shortcut::Reload | Shortcut::Restart) {
         let position = host.output().position();
         host.as_mut().leave()?;
-        host.as_mut().reload_chart()?;
+        let load = host.as_mut().chart_load();
+        load.chart
+            .load_song(load.locale, crate::library::ffi::LoadPass::Reload, true)?;
+        // A failed reload can retain the old flag. Mirror the committed
+        // chart in the catalog before re-entering the stage.
+        let broken = load.chart.is_broken();
+        host.as_mut().mark_broken(broken)?;
         host.as_mut().reenter()?;
         if host.as_mut().runtime().ready() && shortcut == Shortcut::Reload {
             host.output().pause(true);

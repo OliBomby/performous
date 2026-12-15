@@ -9,7 +9,7 @@ pub use book::{Book, book};
 pub use panel::{ScorePanel, score_panel};
 use std::cmp::Reverse;
 use std::collections::HashMap;
-pub use store::{Store, open_store};
+pub use store::{Store, open_history, open_store};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "highscores")]
@@ -32,16 +32,12 @@ pub mod ffi {
         type Text = crate::catalog::ffi::Text;
         include!("performous-core/src/profiles.rs.h");
         #[namespace = "profiles"]
-        type ScoreEntry = crate::profiles::ScoreEntry;
-        #[namespace = "profiles"]
         type Resources = crate::profiles::ffi::Resources;
         include!("performous-core/src/vocals.rs.h");
         #[namespace = "vocals"]
         type StarColor = crate::vocals::ffi::StarColor;
         #[namespace = "vocals"]
         type Singers = crate::playback::Singers;
-        #[namespace = "settings"]
-        type Registry = crate::settings::Registry;
     }
     #[derive(Copy, Clone, Default)]
     struct Filter {
@@ -95,6 +91,7 @@ pub mod ffi {
     extern "Rust" {
         #[derive(ExternType)]
         type Store;
+        fn open_history(text: &Text, resources: &Resources, codecs: &Codecs) -> Result<Box<Store>>;
         fn open_store(
             filename: &[u8],
             text: &Text,
@@ -111,19 +108,6 @@ pub mod ffi {
         fn book(filename: &[u8]) -> Box<Book>;
         fn live_count(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<usize>;
         fn live_top(self: &Book, song: &SharedPtr<Chart>, level: u16) -> Result<u32>;
-        fn qualifies(
-            self: &Store,
-            song: &SharedPtr<Chart>,
-            text: &Text,
-            settings: &Registry,
-        ) -> Result<bool>;
-        fn award(
-            self: &mut Store,
-            entry: &mut ScoreEntry,
-            song: &SharedPtr<Chart>,
-            text: &Text,
-            settings: &Registry,
-        ) -> Result<bool>;
         fn live_panel(
             self: &Book,
             song: &SharedPtr<Chart>,

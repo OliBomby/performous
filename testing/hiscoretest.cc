@@ -1,6 +1,10 @@
 #include "game/assets.hh"
 #include "game/configuration.hh"
-#include "game/database.hh"
+#include "game/players.hh"
+#include "game/song.hh"
+#include "game/unicode.hh"
+#include "performous-core/src/playlist.rs.h"
+#include "performous-core/src/scores.rs.h"
 #include <gtest/gtest.h>
 #include <fstream>
 #include <iterator>
@@ -44,22 +48,26 @@ TEST_F(ScoreHistory, BrowserPanelKeepsTrackHeadingsTiesAndTimeColumns) {
 	records.scores.push_back({4, 12, "Vocals", 1, 0, 8000});
 	records.save(assets::bytes(path.u8string()));
 	{
-		Database database(path);
+		auto database = highscores::open_store(assets::bytes(path.u8string()), chartLocale(), profiles::resources(), UnicodeUtil::codecs());
 		auto song = std::make_shared<Song>(library::empty_chart(std::rand()));
 		song->info.artist = "Band";
 		song->info.title = "Title";
 		song->collate(assets::bytes("Band"), assets::bytes("Title"), {});
-		database.addSong(song);
-		EXPECT_EQ(database.book().live_panel(song, chartLocale(), 0, "%%  Date", profiles::resources()),
+		auto playing = playlist::now_playing();
+		playing->select_song(song);
+		profiles::SongScores scores{*database, *playing, chartLocale(), *config.live};
+		EXPECT_FALSE(scores.post_scores());
+		EXPECT_EQ(database->history().live_panel(song, chartLocale(), 0, "%%  Date", profiles::resources()),
 			"Bass:\n      2500\tRiver\n\nVocals:\n      5000\tRiver \t%\t\tDate\n"
 			"      5000\tUnknown player ID: 9\n\n");
-		EXPECT_EQ(database.book().live_top(song, 0), 5000u);
-		EXPECT_EQ(database.book().live_count(song, 0), 3u);
-		EXPECT_FALSE(database.reachedHiscore(song));
-		EXPECT_FALSE(database.submit(song, *profiles::score_entry()));
-		EXPECT_EQ(database.book().live_count(song, 0), 3u);
+		EXPECT_EQ(database->history().live_top(song, 0), 5000u);
+		EXPECT_EQ(database->history().live_count(song, 0), 3u);
+		playing->begin_entry();
+		EXPECT_FALSE(scores.qualifies());
+		EXPECT_FALSE(scores.submit(*profiles::score_entry()));
+		EXPECT_EQ(database->history().live_count(song, 0), 3u);
 		auto other = std::make_shared<Song>(library::empty_chart(std::rand()));
-		EXPECT_TRUE(database.book().live_panel(other, chartLocale(), 0, "", profiles::resources()).empty());
+		EXPECT_TRUE(database->history().live_panel(other, chartLocale(), 0, "", profiles::resources()).empty());
 	}
 	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.scores.size(), 4u);
@@ -76,8 +84,8 @@ TEST_F(ScoreHistory, RewritesLegacyPlayerNamesInUtf8) {
 		       "</players></performous>";
 	}
 	{
-		Database database(path);
-		database.save();
+		auto database = highscores::open_store(assets::bytes(path.u8string()), chartLocale(), profiles::resources(), UnicodeUtil::codecs());
+		database->save();
 	}
 	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.players.size(), 1u);
@@ -92,21 +100,24 @@ TEST_F(ScoreHistory, FailedRestoreProtectsTheOriginalDatabase) {
 	records.save(assets::bytes(path.u8string()));
 	auto original = contents();
 	{
-		Database database(path);
-		database.save();
+		auto database = highscores::open_store(assets::bytes(path.u8string()), chartLocale(), profiles::resources(), UnicodeUtil::codecs());
+		database->save();
 	}
 	EXPECT_EQ(contents(), original);
 }
 
 TEST_F(ScoreHistory, NewDatabasePersistsLiveCatalogAndBrokenState) {
 	{
-		Database database(path);
+		auto database = highscores::open_store(assets::bytes(path.u8string()), chartLocale(), profiles::resources(), UnicodeUtil::codecs());
 		auto song = std::make_shared<Song>(library::empty_chart(std::rand()));
 		song->info.artist = "Band";
 		song->info.title = "Title";
 		song->collate(assets::bytes("Band"), assets::bytes("Title"), {});
-		database.addSong(song);
-		database.setBroken(song, true);
+		auto playing = playlist::now_playing();
+		playing->select_song(song);
+		profiles::SongScores scores{*database, *playing, chartLocale(), *config.live};
+		EXPECT_FALSE(scores.post_scores());
+		scores.mark_broken(true);
 	}
 	auto restored = saved::decode(contents());
 	ASSERT_EQ(restored.songs.size(), 1u);

@@ -14,14 +14,14 @@
 
 namespace devices { struct Session; }
 namespace assets { struct Backgrounds; }
-class Database;
+namespace highscores { struct Store; }
 #include "song_fwd.hh"
 
 /// class for actual singing screen
 class ScreenSing: public Screen {
   public:
 	/// constructor
-	ScreenSing(Game& game, devices::Session& audio, Database& database, assets::Backgrounds& bgs);
+	ScreenSing(Game& game, devices::Session& audio, highscores::Store& database, assets::Backgrounds& bgs);
 	void enter();
 	void exit();
 	void reloadGL();
@@ -34,7 +34,7 @@ class ScreenSing: public Screen {
 	struct Host;
 
 	devices::Session& m_audio;
-	Database& m_database;
+	highscores::Store& m_database;
 	assets::Backgrounds& m_backgrounds;
 	std::shared_ptr<Song> const& song() const noexcept;
 	rust::Box<sing::Stage> m_stage = sing::stage();

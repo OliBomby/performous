@@ -63,7 +63,7 @@ impl PlayerScreen {
         });
         let timeout = settings.read("game/highscore_timeout", Item::count)?;
         self.entry.start(timeout.into(), frame.store.players());
-        if !host.qualifies()? {
+        if !host.as_mut().song_scores().qualifies()? {
             host.activate("Playlist")?;
         }
         Ok(())
@@ -71,7 +71,8 @@ impl PlayerScreen {
 
     pub(crate) fn leave(&mut self, host: Pin<&mut EntryHost>) -> Result<(), cxx::Exception> {
         self.art = None;
-        host.save_scores()
+        host.song_scores().store.save();
+        Ok(())
     }
 
     pub(crate) fn key(
@@ -93,7 +94,7 @@ impl PlayerScreen {
         &mut self,
         mut host: Pin<&mut EntryHost>,
         button: NavButton,
-    ) -> Result<(), cxx::Exception> {
+    ) -> DrawResult<()> {
         let frame = host.as_mut().entry_frame()?;
         let has_scores = !frame.store.scores().rows().is_empty();
         let action = self
@@ -102,7 +103,9 @@ impl PlayerScreen {
         match action {
             Action::Songs => host.activate("Songs")?,
             Action::Pause => host.pause()?,
-            Action::Create | Action::Save if !host.as_mut().submit(&mut self.entry)? => {
+            Action::Create | Action::Save
+                if !host.as_mut().song_scores().submit(&mut self.entry)? =>
+            {
                 host.activate("Playlist")?;
             }
             _ => (),

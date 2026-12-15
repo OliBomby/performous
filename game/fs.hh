@@ -23,7 +23,6 @@ struct PathCache {
 	static void pathBootstrap();
 
 	static fs::path getHomeDir();  ///< Get user's home folder.
-	static fs::path getConfigDir();  ///< Get user-writable Performous config folder.
 	static fs::path getLocaleDir();  ///< Get the system local folder.
 };
 

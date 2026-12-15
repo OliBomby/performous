@@ -1,4 +1,5 @@
 #include "common.hh"
+#include "game/song.hh"
 #include "performous-core/src/display.rs.h"
 #include "performous-core/src/cli.rs.h"
 #include "performous-core/src/cli/desktop.rs.h"
@@ -350,15 +351,15 @@ namespace {
 			events.emplace_back(std::string(name) + std::to_string(int(fraction * 100)));
 		}
 		bool camera_enabled() const noexcept override { return true; }
-		void notes() override {
+		sing::ChartLoad chart_load() noexcept override {
 			events.emplace_back("notes");
-			if (broken) {
-				song.warnings = "track";
-				throw std::runtime_error("bad notes");
+			if (!broken) {
+				song.status = library::LoadStatus::Full;
+				song.warnings = "";
+				song.dance = charts::cached_dance();
+				song.music.stems.push_back({"Guitar", {}});
 			}
-			song.warnings = "";
-			song.dance = charts::cached_dance();
-			song.music.stems.push_back({"Guitar", {}});
+			return {song, chartLocale()};
 		}
 		void activate(rust::Str name) override { events.emplace_back(name); }
 		void warning(rust::Str message) override { events.emplace_back(message); }
@@ -383,13 +384,12 @@ namespace {
 		}
 		bool empty = false;
 		bool empty_results() const override { return empty; }
-		void mark_broken() override { events.emplace_back("broken"); }
+		void mark_broken(bool value) override { events.emplace_back(value ? "broken" : "restored"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
 		void player_song() override { events.emplace_back("player song"); }
 		void apply(settings::Edit const& edit) override { events.push_back("apply " + std::string(edit.name)); }
 		void flash(rust::Str name) override { events.push_back("flash " + std::string(name)); }
 		void leave() override { events.emplace_back("leave"); stage->reset(); }
-		void reload_chart() override { events.emplace_back("reload"); }
 		void reenter() override { events.emplace_back("reenter"); }
 	};
 }
@@ -400,7 +400,7 @@ TEST(Launch, StageAbortsWithWarningThenLoadsNewInstrumentChartWithoutCamera) {
 	sing::LoadText labels{"C", "V", "N", "M", "F", "broken", "Instrumental"};
 	sing::enter(host, labels);
 	EXPECT_FALSE(host.stage->ready());
-	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "Songs", "broken\n\ntrack"}));
+	EXPECT_EQ(host.events, (std::vector<std::string>{"C10", "camera", "V20", "video", "graphics", "N40", "notes", "Songs", "broken\n\nCould not open song file"}));
 
 	host.events.clear();
 	host.broken = false;
@@ -433,7 +433,7 @@ TEST(Launch, StageShortcutsWaitForEntryAndKeepEditsBeforeFlashAndRestart) {
 	sing::stage_input(host, event);
 	sing::stage_input(host, event);  // The fake reentry leaves the stage unready.
 	EXPECT_EQ(host.events, (std::vector<std::string>{"apply game/karaoke_mode", "flash game/karaoke_mode",
-		"camera", "lyrics", "leave", "reload", "reenter"}));
+		"camera", "lyrics", "leave", "notes", "restored", "reenter"}));
 }
 
 TEST(Launch, StageResultsPreservePendingPlaylistAndPlayerSelectionOrder) {

@@ -107,7 +107,11 @@ pub fn enter(
             }
             Loading::Notes => {
                 host.as_mut().progress(&text.notes, load.progress)?;
-                if let Err(error) = host.as_mut().notes() {
+                let load = host.as_mut().chart_load();
+                if let Err(error) =
+                    load.chart
+                        .load_song(load.locale, crate::library::ffi::LoadPass::Notes, false)
+                {
                     host.as_mut().runtime().abort_load();
                     record(
                         System::SINGING,

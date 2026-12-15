@@ -17,6 +17,10 @@ pub mod ffi {
         include!("scorehost.hh");
         #[namespace = "highscores"]
         type Store = crate::scores::Store;
+        #[namespace = "playlist"]
+        type NowPlaying = crate::playlist::NowPlaying;
+        #[namespace = "catalog"]
+        type Text = crate::catalog::ffi::Text;
         type Resources;
         type NameSearch;
         fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
@@ -96,11 +100,18 @@ pub mod ffi {
     unsafe extern "C++" {
         type EntryHost;
         fn entry_frame(self: Pin<&mut EntryHost>) -> Result<EntryFrame<'_>>;
-        fn qualifies(self: &EntryHost) -> Result<bool>;
-        fn save_scores(self: Pin<&mut EntryHost>) -> Result<()>;
+        fn song_scores(self: Pin<&mut EntryHost>) -> SongScores<'_>;
         fn activate(self: Pin<&mut EntryHost>, name: &str) -> Result<()>;
         fn pause(self: Pin<&mut EntryHost>) -> Result<()>;
-        fn submit(self: Pin<&mut EntryHost>, entry: &mut ScoreEntry) -> Result<bool>;
+    }
+
+    // Keep the live chart and the chart retained for player entry distinct.
+    // The host releases this borrow before switching screens or loading notes.
+    struct SongScores<'a> {
+        store: &'a mut Store,
+        playing: &'a NowPlaying,
+        text: &'a Text,
+        settings: &'a Registry,
     }
 
     struct EntryFrame<'a> {
@@ -114,6 +125,10 @@ pub mod ffi {
         #[derive(ExternType)]
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
+        fn post_scores(self: &SongScores) -> Result<bool>;
+        fn qualifies(self: &SongScores) -> Result<bool>;
+        fn submit(self: &mut SongScores, entry: &mut ScoreEntry) -> Result<bool>;
+        fn mark_broken(self: &SongScores, broken: bool);
         fn type_name(
             self: &mut ScoreEntry,
             players: &mut Profiles,

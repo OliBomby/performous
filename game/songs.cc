@@ -1,7 +1,7 @@
 #include "songs.hh"
 #include "assets.hh"
 #include "configuration.hh"
-#include "database.hh"
+#include "performous-core/src/scores.rs.h"
 #include "unicode.hh"
 #include "fs.hh"
 #include "performous-core/src/library.rs.h"
@@ -16,8 +16,8 @@
 #include <cstddef>
 #include <stdexcept>
 
-Songs::Songs(Database& database, std::string const& songlist)
- : m_collection(browser::collection(*config.live, database.songIndex(), assets::bytes(songlist))),
+Songs::Songs(highscores::Store& database, std::string const& songlist)
+ : m_collection(browser::collection(*config.live, database.index(), assets::bytes(songlist))),
    m_database(database) {}
 
 void Songs::reload() {
@@ -50,7 +50,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 		UnicodeUtil::m_sortCollator->setStrength(config["game/case-sorting"].b() ? icu::Collator::TERTIARY : icu::Collator::SECONDARY);
 	}
 
-	highscores::Book const& score_book() const noexcept override { return songs.m_database.book(); }
+	highscores::Book const& score_book() const noexcept override { return songs.m_database.history(); }
 	std::uint16_t difficulty() const override { return config["game/difficulty"].ui(); }
 	std::int64_t file_time(Song const& song) const override {
 		std::error_code ec;

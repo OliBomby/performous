@@ -30,7 +30,6 @@ set(SOURCE_FILES
 )
 set(GAME_SOURCES
 	"../game/tempo.cc"
-	"../game/database.cc"
 	"../game/ffmpeg.cc"
 	"../game/fonts.cc"
 	"../game/fs.cc"

@@ -1,18 +1,33 @@
 //! Own the scorebook and the results shared across the singing and player screens.
 //! Only the live game saves on drop. Temporary books used for queries never write.
-use super::ffi::{Chart, Codecs, Registry, Resources, ScoreEntry, SongIndex, Text};
+use super::ffi::{Codecs, Resources, SongIndex, Text};
 use super::{Board, Book, book};
 use crate::logging::{
     ffi::{Level, System},
     record,
 };
 use crate::playback::Singers;
-use cxx::SharedPtr;
+use crate::profiles::ScoreEntry;
 
 pub struct Store {
     book: Box<Book>,
     board: Board,
     singers: Singers,
+}
+
+pub fn open_history(
+    text: &Text,
+    resources: &Resources,
+    codecs: &Codecs,
+) -> std::io::Result<Box<Store>> {
+    let path =
+        crate::library::native_path(&crate::assets::locations().config.bytes)?.join("database.xml");
+    Ok(open_store(
+        path.as_os_str().as_encoded_bytes(),
+        text,
+        resources,
+        codecs,
+    ))
 }
 
 pub fn open_store(
@@ -82,25 +97,40 @@ impl Store {
     pub fn scores(&self) -> &Board {
         &self.board
     }
+}
 
-    pub fn qualifies(
-        &self,
-        song: &SharedPtr<Chart>,
-        text: &Text,
-        settings: &Registry,
-    ) -> Result<bool, String> {
-        self.book.qualifies(&self.board, song, text, settings)
+impl crate::profiles::ffi::SongScores<'_> {
+    pub fn mark_broken(&self, broken: bool) {
+        self.store
+            .index()
+            .set_broken(self.playing.stage_song(), broken);
     }
 
-    pub fn award(
-        &mut self,
-        entry: &mut ScoreEntry,
-        song: &SharedPtr<Chart>,
-        text: &Text,
-        settings: &Registry,
-    ) -> Result<bool, String> {
-        self.book
-            .award(&mut self.board, entry, song, text, settings)
+    pub fn post_scores(&self) -> Result<bool, String> {
+        let song = self.playing.stage_song();
+        self.store.index().link(song.clone(), self.text)?;
+        self.store
+            .book
+            .qualifies(&self.store.board, song, self.text, self.settings)
+    }
+
+    pub fn qualifies(&self) -> Result<bool, String> {
+        self.store.book.qualifies(
+            &self.store.board,
+            self.playing.score_song(),
+            self.text,
+            self.settings,
+        )
+    }
+
+    pub fn submit(&mut self, entry: &mut ScoreEntry) -> Result<bool, String> {
+        self.store.book.award(
+            &mut self.store.board,
+            entry,
+            self.playing.score_song(),
+            self.text,
+            self.settings,
+        )
     }
 }
 

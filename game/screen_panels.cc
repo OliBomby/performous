@@ -1,7 +1,8 @@
 #include "menu.hh"
+#include "players.hh"
 #include "audio.hh"
 #include "controllers.hh"
-#include "database.hh"
+#include "performous-core/src/scores.rs.h"
 #include "game.hh"
 #include "i18n.hh"
 #include "opengl_text.hh"
@@ -71,7 +72,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
                           private browser::PickerHost, private browser::Controls {
 	Game& game;
 	Songs& songs;
-	Database& database;
+	highscores::Store& database;
 	assets::Backgrounds& backgrounds;
 	TextRenderer renderer;
 	std::unique_ptr<browser::SongAccess> access;
@@ -138,11 +139,11 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	profiles::EntryFrame entry_frame() override {
 		auto const& song = game.playing().score_song();
 		if (!song) throw std::logic_error("Missing song for player selection");
-		return {*database.m_data, profiles::resources(), song->vocals, game.getAudio()};
+		return {database, profiles::resources(), song->vocals, game.getAudio()};
 	}
-	bool qualifies() const override { return database.reachedHiscore(game.playing().score_song()); }
-	void save_scores() override { database.save(); }
-	bool submit(profiles::ScoreEntry& entry) override { return database.submit(game.playing().score_song(), entry); }
+	profiles::SongScores song_scores() noexcept override {
+		return {database, game.playing(), chartLocale(), *config.live};
+	}
 	void activate(rust::Str name) override { game.activateScreen(name); }
 
 	void pause() override { game.getAudio().toggle_pause(); }
@@ -157,7 +158,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	}
 
 public:
-	ScreenPanels(Game& owner, Songs& library, Database& scores, assets::Backgrounds& images, desktop::ScreenKind kind):
+	ScreenPanels(Game& owner, Songs& library, highscores::Store& scores, assets::Backgrounds& images, desktop::ScreenKind kind):
 	  Screen(owner), game(owner), songs(library), database(scores), backgrounds(images),
 	  view(menus::panel_screen(kind, TextRenderer{})) {}
 
@@ -184,6 +185,6 @@ public:
 	}
 };
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind) {
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images, desktop::ScreenKind kind) {
 	return std::make_unique<ScreenPanels>(game, songs, database, images, kind);
 }

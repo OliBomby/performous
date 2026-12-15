@@ -54,7 +54,7 @@ pub fn select_menu(mut host: Pin<&mut StageHost>, decrease: bool) -> Result<(), 
         host.as_mut().update(&super::StageUpdate::StartVoices)?;
     }
     if next.broken {
-        host.as_mut().mark_broken()?;
+        host.as_mut().mark_broken(true)?;
     }
     if !next.screen.is_empty() {
         host.activate(&next.screen)?;

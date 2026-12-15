@@ -15,6 +15,7 @@ namespace sing {
 	struct StagePass;
 	struct StageUpdate;
 	struct VocalScoring;
+	struct ChartLoad;
 	struct MixInputs;
 	struct Stage;
 
@@ -33,7 +34,7 @@ namespace sing {
 		virtual playback::Output const& output() const noexcept = 0;
 		virtual void progress(rust::Str, float) = 0;
 		virtual bool camera_enabled() const noexcept = 0;
-		virtual void notes() = 0;
+		virtual ChartLoad chart_load() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
 		virtual void warning(rust::Str) = 0;
 		virtual rust::String label(rust::Str) const = 0;
@@ -44,13 +45,12 @@ namespace sing {
 		virtual void play_instruments(double) = 0;
 		virtual void add_instrument(input::Claim) = 0;
 		virtual bool empty_results() const = 0;
-		virtual void mark_broken() = 0;
+		virtual void mark_broken(bool) = 0;
 		virtual bool post_scores() = 0;
 		virtual void player_song() = 0;
 		virtual void apply(settings::Edit const&) = 0;
 		virtual void flash(rust::Str) = 0;
 		virtual void leave() = 0;
-		virtual void reload_chart() = 0;
 		virtual void reenter() = 0;
 	};
 }

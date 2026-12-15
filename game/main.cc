@@ -5,7 +5,8 @@
 #include "chrono.hh"
 #include "config.hh"
 #include "controllers.hh"
-#include "database.hh"
+#include "players.hh"
+#include "performous-core/src/scores.rs.h"
 #include "fs.hh"
 #include "graphic/glutil.hh"
 #include "i18n.hh"
@@ -49,7 +50,7 @@ class DesktopHost final: public desktop::FrameHost {
 	TranslationEngine localization;
 	rust::Box<textures::DisplayLoader> loader = textures::display_loader();
 	rust::Box<assets::Backgrounds> backgrounds = assets::installation().backgrounds();
-	Database database{PathCache::getConfigDir() / "database.xml"};
+	rust::Box<highscores::Store> database = highscores::open_history(chartLocale(), profiles::resources(), UnicodeUtil::codecs());
 	Songs songs;
 	Game gm;
 	std::optional<WebServer> server;
@@ -67,7 +68,7 @@ class DesktopHost final: public desktop::FrameHost {
 
 public:
 	explicit DesktopHost(std::string const& songlist):
-	  localization(startLocale()), songs(database, songlist), gm(startWindow()) {}
+	  localization(startLocale()), songs(*database, songlist), gm(startWindow()) {}
 
 	void loading(rust::Str key, float progress) noexcept override {
 		gm.loading(_(std::string(key)), progress);
@@ -78,11 +79,11 @@ public:
 	}
 
 	std::unique_ptr<Screen> make_stage() noexcept override {
-		return std::make_unique<ScreenSing>(gm, gm.getAudio(), database, *backgrounds);
+		return std::make_unique<ScreenSing>(gm, gm.getAudio(), *database, *backgrounds);
 	}
 
 	std::unique_ptr<Screen> make_panel(desktop::ScreenKind kind) noexcept override {
-		return makePanel(gm, songs, database, *backgrounds, kind);
+		return makePanel(gm, songs, *database, *backgrounds, kind);
 	}
 
 	void leave_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->exit(); }

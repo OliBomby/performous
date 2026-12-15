@@ -7,9 +7,9 @@
 #include <memory>
 
 namespace assets { struct Backgrounds; }
-class Database;
+namespace highscores { struct Store; }
 class Game;
 class Songs;
 class Screen;
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, assets::Backgrounds& images, desktop::ScreenKind kind);
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, highscores::Store& database, assets::Backgrounds& images, desktop::ScreenKind kind);

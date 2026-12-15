@@ -63,6 +63,8 @@ pub mod ffi {
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
+        #[namespace = "library"]
+        type ChartText = crate::library::ffi::ChartText;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
@@ -145,13 +147,18 @@ pub mod ffi {
         store: &'a mut Store,
     }
 
+    struct ChartLoad<'a> {
+        chart: &'a mut Chart,
+        locale: &'a ChartText,
+    }
+
     struct VocalScoring<'a> {
         singers: &'a mut Singers,
         vocals: &'a mut VocalParts,
     }
 
     // SAFETY: The desktop owns the stage, chart, output and singers. The
-    // disjoint borrows for mixing and scoring are tied to the exclusive
+    // disjoint borrows for chart loads, mixing and scoring are tied to the exclusive
     // host borrow and end before the next screen callback.
     unsafe extern "C++" {
         include!("stagehost.hh");
@@ -169,7 +176,7 @@ pub mod ffi {
         fn output(self: &StageHost) -> &Output;
         fn progress(self: Pin<&mut StageHost>, message: &str, fraction: f32) -> Result<()>;
         fn camera_enabled(self: &StageHost) -> bool;
-        fn notes(self: Pin<&mut StageHost>) -> Result<()>;
+        fn chart_load(self: Pin<&mut StageHost>) -> ChartLoad<'_>;
         fn activate(self: Pin<&mut StageHost>, name: &str) -> Result<()>;
         fn warning(self: Pin<&mut StageHost>, message: &str) -> Result<()>;
         fn label(self: &StageHost, name: &str) -> Result<String>;
@@ -180,13 +187,12 @@ pub mod ffi {
         fn play_instruments(self: Pin<&mut StageHost>, time: f64) -> Result<()>;
         fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn empty_results(self: &StageHost) -> Result<bool>;
-        fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
+        fn mark_broken(self: Pin<&mut StageHost>, broken: bool) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
         fn player_song(self: Pin<&mut StageHost>) -> Result<()>;
         fn apply(self: Pin<&mut StageHost>, edit: &Edit) -> Result<()>;
         fn flash(self: Pin<&mut StageHost>, key: &str) -> Result<()>;
         fn leave(self: Pin<&mut StageHost>) -> Result<()>;
-        fn reload_chart(self: Pin<&mut StageHost>) -> Result<()>;
         fn reenter(self: Pin<&mut StageHost>) -> Result<()>;
     }
 
@@ -437,8 +443,8 @@ pub mod ffi {
         fn enter(loader: Pin<&mut StageHost>, text: &LoadText) -> Result<()>;
         fn ready(self: &Stage) -> bool;
         fn load_stage(host: Pin<&mut StageHost>, painter: &Painter) -> Result<()>;
-        fn reload_screen(self: &mut Stage, painter: &Painter, chart: &Chart) -> Result<()>;
         fn empty_results(self: &Stage, board: &Board) -> bool;
+        fn reload_screen(self: &mut Stage, painter: &Painter, chart: &Chart) -> Result<()>;
         fn leave_song(
             self: &mut Stage,
             painter: &Painter,

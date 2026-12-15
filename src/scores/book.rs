@@ -2,7 +2,7 @@
 //! ID table before saving, releasing its read guard before filesystem I/O.
 use super::{
     Board, History,
-    ffi::{Chart, Codecs, Registry, Resources, ScoreEntry, SongIndex, Text},
+    ffi::{Chart, Codecs, Resources, SongIndex, Text},
 };
 use crate::database::{decode, ffi::Records};
 use crate::logging::{
@@ -10,6 +10,7 @@ use crate::logging::{
     record,
 };
 use crate::profiles::Profiles;
+use crate::{profiles::ScoreEntry, settings::Registry};
 use cxx::SharedPtr;
 use std::io;
 
