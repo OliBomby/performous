@@ -42,18 +42,42 @@ void ScreenPlayers::exit() {
 	m_database.save();
 }
 
-void ScreenPlayers::manageEvent(input::Action const& event) {
-	using Action = profiles::Action;
-	auto action = m_entry->control(event.button, m_database.m_book->players(), profiles::resources(), !m_database.scores->rows().empty());
-	switch (action) {
-		case Action::Idle: break;
-		case Action::Songs: getGame().activateScreen("Songs"); break;
-		case Action::Pause: m_audio.togglePause(); break;
-		case Action::Create:
-		case Action::Save:
-			if (!m_database.submit(m_song, *m_entry)) getGame().activateScreen("Playlist");
-			break;
+struct ScreenPlayers::Host final: profiles::EntryHost {
+	ScreenPlayers& screen;
+	Window& window;
+	Texture* image = nullptr;
+
+	explicit Host(ScreenPlayers& s): screen(s), window(s.getGame().getWindow()) {}
+	profiles::Profiles& players() override { return screen.m_database.m_book->players(); }
+	void activate(rust::Str name) override { screen.getGame().activateScreen(std::string(name)); }
+	void pause() override { screen.m_audio.togglePause(); }
+	bool submit(profiles::ScoreEntry& entry) override { return screen.m_database.submit(screen.m_song, entry); }
+	void background() override { screen.theme->bg.draw(window); }
+	textures::Layout portrait(rust::Slice<std::uint8_t const> path) override {
+		image = &screen.cover(assets::path(path));
+		return image->dimensions;
 	}
+	void draw_pair(textures::Layout const& front, textures::Layout const& mirror, textures::Uv uv, float alpha) override {
+		if (!image) throw std::logic_error("No player portrait selected");
+		image->dimensions = front;
+		image->draw(window);
+		image->dimensions = mirror;
+		image->tex = uv;
+		ColorTrans reflection(window, Color::alpha(alpha));
+		image->draw(window);
+		image->tex = fullTexture;
+	}
+	void labels(Text song, Text order) override {
+		screen.theme->song.drawBytes(window, song);
+		screen.theme->order.drawBytes(window, order);
+	}
+	void score() override { screen.m_layout_singer->drawScore(window, LayoutSinger::PositionMode::TOP); }
+};
+
+void ScreenPlayers::manageEvent(input::Action const& event) {
+	Host host(*this);
+	try { m_entry->dispatch(host, profiles::resources(), event.button, !m_database.scores->rows().empty()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenPlayers::screenInput(desktop::ScreenInput const& event) {
@@ -68,26 +92,7 @@ Texture& ScreenPlayers::cover(fs::path const& path) {
 }
 
 void ScreenPlayers::draw() {
-	auto& players = m_database.m_book->players();
-	auto& window = getGame().getWindow();
-	theme->bg.draw(window);
-	m_entry->prepare_entry(players, *m_database.scores, profiles::resources());
-	auto const& view = m_entry->entry_view();
-	for (std::size_t i = 0; i < view.avatars.count; ++i) {
-		auto const& avatar = view.avatars.items[i];
-		auto& image = cover(assets::path(players.picture(avatar.index)));
-		avatar.place(image.dimensions);
-		image.draw(window);
-		image.tex = avatar.reflect(image.dimensions);
-		ColorTrans reflection(window, Color::alpha(0.4f));
-		image.draw(window);
-		image.tex = fullTexture;
-	}
-	theme->song.draw(window, std::string(view.song));
-	theme->order.draw(window, std::string(view.order));
-	if (m_entry->expired()) {
-		getGame().activateScreen("Playlist");
-		return;
-	}
-	m_layout_singer->drawScore(window, LayoutSinger::PositionMode::TOP);
+	Host host(*this);
+	try { m_entry->draw(host, m_database.m_book->players(), *m_database.scores, profiles::resources()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

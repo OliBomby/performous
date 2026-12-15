@@ -1,7 +1,10 @@
 //! Saved player profiles and the circular selection shown after a song.
 //! Visible indices remain valid across insertions until the next UI update.
 use crate::{animation::Animation, input::ffi::NavButton};
-use ffi::{Action, Avatar, Avatars, Profile, Prompt};
+use ffi::{Action, Profile, Prompt};
+mod screen;
+use screen::EntryView;
+pub use screen::{Avatar, Avatars};
 use std::collections::BTreeMap;
 
 #[allow(unsafe_code)]
@@ -74,40 +77,47 @@ pub mod ffi {
         type_hint: String,
         query: String,
     }
-    #[derive(Copy, Clone, Default, Debug)]
-    struct Avatar {
-        index: isize,
-        x: f32,
-        bottom: f32,
-        top: f32,
-        size: f32,
-    }
-    #[derive(Default, Debug)]
-    struct Avatars {
-        count: usize,
-        items: [Avatar; 7],
-    }
-    #[derive(Default)]
-    struct EntryView {
-        song: String,
-        order: String,
-        avatars: Avatars,
+    // SAFETY: the screen borrows its profile book and texture cache
+    // synchronously. End the players borrow before submitting a score.
+    unsafe extern "C++" {
+        type EntryHost;
+        fn players(self: Pin<&mut EntryHost>) -> Result<&mut Profiles>;
+        fn activate(self: Pin<&mut EntryHost>, name: &str) -> Result<()>;
+        fn pause(self: Pin<&mut EntryHost>) -> Result<()>;
+        fn submit(self: Pin<&mut EntryHost>, entry: &mut ScoreEntry) -> Result<bool>;
+        fn background(self: Pin<&mut EntryHost>) -> Result<()>;
+        fn portrait(self: Pin<&mut EntryHost>, path: &[u8]) -> Result<Layout>;
+        fn draw_pair(
+            self: Pin<&mut EntryHost>,
+            front: &Layout,
+            mirror: &Layout,
+            uv: Uv,
+            alpha: f32,
+        ) -> Result<()>;
+        fn labels(self: Pin<&mut EntryHost>, song: &[u8], order: &[u8]) -> Result<()>;
+        fn score(self: Pin<&mut EntryHost>) -> Result<()>;
     }
 
     extern "Rust" {
         #[derive(ExternType)]
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
-        fn entry_view(self: &ScoreEntry) -> &EntryView;
-        fn prepare_entry(
+        fn dispatch(
             self: &mut ScoreEntry,
+            host: Pin<&mut EntryHost>,
+            resources: &Resources,
+            button: NavButton,
+            score: bool,
+        ) -> Result<()>;
+        fn draw(
+            self: &mut ScoreEntry,
+            host: Pin<&mut EntryHost>,
             players: &Profiles,
             board: &Board,
             resources: &Resources,
         ) -> Result<()>;
         fn localize(self: &mut ScoreEntry, labels: Labels);
         fn start(self: &mut ScoreEntry, timeout: u32, players: &mut Profiles);
-        fn expired(self: &ScoreEntry) -> bool;
         fn type_name(
             self: &mut ScoreEntry,
             players: &mut Profiles,
@@ -122,8 +132,6 @@ pub mod ffi {
             resources: &Resources,
             score: bool,
         ) -> Action;
-        fn place(self: &Avatar, image: &mut Layout);
-        fn reflect(self: &Avatar, image: &mut Layout) -> Uv;
         fn selected_id(self: &Profiles) -> Lookup;
         fn current_name(self: &Profiles) -> &str;
         fn picture(self: &Profiles, position: isize) -> &[u8];
@@ -350,7 +358,7 @@ impl Profiles {
 /// not edit the text, cancels automatic dismissal for the rest of the screen.
 pub struct ScoreEntry {
     labels: ffi::Labels,
-    view: ffi::EntryView,
+    view: EntryView,
     dirty: bool,
     search: String,
     timeout: Animation,
@@ -360,7 +368,7 @@ pub struct ScoreEntry {
 pub fn score_entry() -> Box<ScoreEntry> {
     Box::new(ScoreEntry {
         labels: ffi::Labels::default(),
-        view: ffi::EntryView::default(),
+        view: EntryView::default(),
         dirty: true,
         search: String::new(),
         timeout: Animation::new(0.0, 1.0),
@@ -374,22 +382,6 @@ impl ScoreEntry {
         self.dirty = true;
     }
 
-    pub fn entry_view(&self) -> &ffi::EntryView {
-        &self.view
-    }
-
-    pub fn prepare_entry(
-        &mut self,
-        players: &Profiles,
-        board: &ffi::Board,
-        resources: &ffi::Resources,
-    ) -> Result<(), cxx::Exception> {
-        self.view(players, board.rows().first(), |score| {
-            resources.points(score)
-        })
-        .map(|_| ())
-    }
-
     // The prompts, score and portraits are static between input events.
     // Keep localized strings until navigation, editing or a new result.
     fn view<E>(
@@ -397,13 +389,13 @@ impl ScoreEntry {
         players: &Profiles,
         row: Option<&crate::scores::ffi::Placement>,
         points: impl FnOnce(u32) -> Result<String, E>,
-    ) -> Result<&ffi::EntryView, E> {
+    ) -> Result<&EntryView, E> {
         if !self.dirty {
             return Ok(&self.view);
         }
 
         let labels = &self.labels;
-        let mut view = ffi::EntryView::default();
+        let mut view = EntryView::default();
         match (self.prompt(players.count() == 0, row.is_some()), row) {
             (Prompt::Empty, _) => {
                 view.song.clone_from(&labels.empty);

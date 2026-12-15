@@ -29,6 +29,7 @@ class ScreenPlayers : public Screen {
 	}
 
   private:
+	struct Host;
 	Texture& cover(fs::path const& path);
   	Audio& m_audio;
 	Database& m_database;

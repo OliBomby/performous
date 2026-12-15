@@ -23,3 +23,22 @@ namespace profiles {
 		virtual rust::String date(std::int64_t timestamp, rust::Str format) const = 0;
 	};
 }
+
+namespace textures { struct Layout; struct Uv; }
+namespace profiles {
+	struct ScoreEntry;
+	struct Profiles;
+	struct EntryHost {
+		virtual ~EntryHost() = default;
+		virtual Profiles& players() = 0;
+		virtual void activate(rust::Str name) = 0;
+		virtual void pause() = 0;
+		virtual bool submit(ScoreEntry&) = 0;
+		virtual void background() = 0;
+		virtual textures::Layout portrait(rust::Slice<std::uint8_t const> path) = 0;
+		virtual void draw_pair(textures::Layout const&, textures::Layout const&, textures::Uv, float alpha) = 0;
+		using Text = rust::Slice<std::uint8_t const>;
+		virtual void labels(Text song, Text order) = 0;
+		virtual void score() = 0;
+	};
+}
