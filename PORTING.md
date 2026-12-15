@@ -2969,3 +2969,31 @@ in that run. Native Windows hardware still needs a playback check.
 * `b251a3a3` drains the worker before displaying the SDL fatal dialog.
   The logging test checks normal shutdown, rotation, raw exception bytes,
   ordered notices and the fallback when the logger is unavailable.
+
+### Desktop ownership and library updates
+
+* `95ffb359` puts MIDI stream ownership and polling in the Rust controller
+  state. The adapter retains the platform iteration order. Three hardware
+  tests passed. A Linux virtual joystick and two simulated MIDI inputs
+  matched event delivery, scan order and close order on reopen and exit.
+  The adapter also compiled with MIDI disabled.
+* `262c3876` keeps a stable Rust audio session across restarts. The old
+  worker exits and playback resets before device enumeration. Seven
+  device and effects tests passed and `--audiohelp` matched the reference.
+* `9c37165e` shares Rust charts with the browser, playlist and gameplay.
+  Windows path sorting converts each path to UTF-16 once per row.
+  Three store tests and 44 focused desktop tests passed. The Windows
+  core, song browser and song item tests cross-compiled.
+* `4ef16743` protects publication and consumption of the change flag
+  with the store lock. `8d75b119` shares song IDs with the scorebook
+  and checks eligibility again after the player selects a name.
+  Focused store, catalog, score and desktop tests passed.
+* `73948de2` runs scans and song list export on a Rust worker that joins
+  on drop. The worker creates its own native locale and sorting adapter.
+  The browser guard covers repeated-root updates and metadata snapshots.
+  Sorting and file I/O run outside the guard. Ten Rust and 14 desktop
+  checks passed. Cold, cached and duplicate-root scans returned 32, 32
+  and 64 songs. All six JSON and XML files matched the Linux reference.
+* `20d0c874` moves queue edits and cached playlist snapshots to Rust.
+  A displayed frame retains its original chart handles through an edit.
+  Twelve playlist tests passed, including concurrent edits and shuffle.

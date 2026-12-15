@@ -381,11 +381,19 @@ The most recent completed changes are as follows.
   for the game. Keep SDL2 after the core archive on MinGW (`35311a38`).
 * `b251a3a3` moves the final log drain and SDL error dialog into Rust.
   The C++ terminate hook preserves the original throw stack.
+* `95ffb359` and `262c3876` put MIDI streams, polling, audio sessions and
+  device restarts in Rust. PortMidi and PortAudio calls still use native adapters.
+* `9c37165e` through `73948de2` share Rust charts and song IDs across
+  the scanner, scorebook, browser and gameplay. Rust owns publication,
+  cancellation, export and worker teardown. Keep the browser guard alive
+  across drawing and release it before the song store is destroyed.
+* `20d0c874` moves the playlist and its per-frame snapshots into Rust.
+  Platform shuffle still uses the native random engine.
 
 Keep tests focused on changed code and space out Windows packages, as
 requested. Continue moving screen logic, media and host ownership to Rust. Important
-areas include native resource creation and desktop callbacks, screen drawing, song objects
-and the loading thread, live configuration, localization, logging, controller and device access,
+areas include native resource creation and desktop callbacks, screen drawing,
+live configuration, localization, logging, controller and device access,
 font and image rendering, OpenGL, FFmpeg and PortAudio adapters. The native
 server thread and UI callbacks also remain. Preserve the web frontend. Replace
 temporary bridges and build dependencies and
