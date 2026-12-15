@@ -66,13 +66,28 @@ fn draw_scene(mut target: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<(
 }
 
 pub fn render_window(
+    mut target: Pin<&mut RenderTarget>,
+    layer: SceneLayer,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let fullscreen = target.as_mut().begin_draw()?;
+    render_scene(target.as_mut(), layer, fullscreen)?;
+    // A loading pass runs outside the frame loop. Present only after both
+    // eyes have finished and the projection and texture scopes are gone.
+    if layer == SceneLayer::Loading {
+        target.present()?;
+    }
+    Ok(())
+}
+
+fn render_scene(
     target: Pin<&mut RenderTarget>,
     layer: SceneLayer,
     fullscreen: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let settings = target.settings();
-    let requested = settings.read("graphic/stereo3d", Item::flag)?;
-    let mode = u32::from(settings.read("graphic/stereo3dtype", Item::count)?);
+    let (requested, mode) = target.settings().read_group(
+        ["graphic/stereo3d", "graphic/stereo3dtype"],
+        |[enabled, kind]| Ok((enabled.flag()?, u32::from(kind.count()?))),
+    )?;
     let supported = requested && target.viewport_array();
     thread_local! {
         static WARNED: Cell<bool> = const { Cell::new(false) };

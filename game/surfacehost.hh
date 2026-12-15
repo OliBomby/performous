@@ -30,6 +30,8 @@ namespace display {
 	// binding until both eyes have been drawn or drawing unwinds.
 	struct RenderTarget {
 		virtual ~RenderTarget() = default;
+		virtual bool begin_draw() = 0;
+		virtual void present() = 0;
 		virtual Transforms& layers() noexcept = 0;
 		virtual void sync_layers(bool colorOnly) noexcept = 0;
 		virtual void release_texture() noexcept = 0;

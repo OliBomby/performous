@@ -152,11 +152,20 @@ void Window::updateTransforms() {
 struct Window::Painter final: display::RenderTarget {
 	Window& window;
 	Game& game;
-	glutil::GLErrorChecker& glerror;
+	std::optional<glutil::GLErrorChecker> glerror;
 	std::optional<UseTexture> texture;
 
-	Painter(Window& w, Game& g, glutil::GLErrorChecker& e):
-	  window(w), game(g), glerror(e) {}
+	Painter(Window& w, Game& g): window(w), game(g) {}
+
+	bool begin_draw() override {
+		window.blank();
+		glerror.emplace("Window::render");
+		return window.m_system->fullscreen();
+	}
+	void present() override {
+		glerror.reset();
+		window.swap();
+	}
 
 	display::Transforms& layers() noexcept override { return window.m_transforms; }
 	void sync_layers(bool colorOnly) noexcept override {
@@ -172,8 +181,8 @@ struct Window::Painter final: display::RenderTarget {
 	void setup(display::StereoParams const& params, bool composite) override {
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		window.updateStereo(params);
-		glerror.check("setup");
-		if (composite) glerror.check("FBO");
+		glerror->check("setup");
+		if (composite) glerror->check("FBO");
 	}
 
 	void direct(bool split) override { window.view(split); }
@@ -199,12 +208,12 @@ struct Window::Painter final: display::RenderTarget {
 	void unbind_buffer() noexcept override { FBO::unbind(); }
 
 	void composite(display::StereoParams const& params) override {
-		glerror.check("Render to FBO");
+		glerror->check("Render to FBO");
 		texture.emplace(game.getWindow(), buffer().resource->color());
 		window.view(false);
 		glDisable(GL_BLEND);
 		window.updateStereo(params);
-		glerror.check("FBO->FB setup");
+		glerror->check("FBO->FB setup");
 	}
 
 	void draw_eye(display::Eye const& eye) override {
@@ -217,10 +226,9 @@ struct Window::Painter final: display::RenderTarget {
 };
 
 void Window::render(Game& game, desktop::Layer layer) {
-	glutil::GLErrorChecker glerror("Window::render");
-	Painter painter(*this, game, glerror);
+	Painter painter(*this, game);
 	try {
-		display::render_window(painter, layer, m_system->fullscreen());
+		display::render_window(painter, layer);
 	} catch (rust::Error const& error) {
 		throw std::runtime_error(error.what());
 	}

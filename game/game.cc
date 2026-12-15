@@ -22,9 +22,7 @@ void Game::activateScreen(rust::Str name) {
 
 void Game::loading(rust::Str message, float progress) {
 	m_banners->load_message(message, progress);
-	m_window.blank();
 	m_window.render(*this, desktop::Layer::Loading);
-	m_window.swap();
 }
 
 void Game::flashSetting(rust::Str key) {

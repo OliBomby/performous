@@ -107,10 +107,7 @@ public:
 	}
 
 	void draw() override {
-		guarded([&] {
-			window.blank();
-			window.render(gm, desktop::Layer::Screen);
-		});
+		guarded([&] { window.render(gm, desktop::Layer::Screen); });
 	}
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }

@@ -624,6 +624,17 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 			if (params.separation != 0.f) EXPECT_FLOAT_EQ(params.separation, 0.025f);
 			steps.emplace_back(params.separation != 0.f ? "stereo" : "mono");
 		}
+		bool fullscreen = false;
+		bool begin_draw() override {
+			steps.emplace_back("clear");
+			return fullscreen;
+		}
+		void present() override {
+			EXPECT_TRUE(stack.projections.empty());
+			EXPECT_TRUE(stack.colors.empty());
+			EXPECT_FALSE(bound);
+			steps.emplace_back("swap");
+		}
 		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
 		void draw_screen() override {
 			steps.emplace_back("screen");
@@ -680,7 +691,8 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 		stereo.set_flag(enabled);
 		type.set_count(mode);
 		target.supported = supported;
-		display::render_window(target, layer, full);
+		target.fullscreen = full;
+		display::render_window(target, layer);
 	};
 	render(desktop::Layer::Screen, false, false, 0, false);
 	render(desktop::Layer::Screen, true, false, 0, false);
@@ -690,13 +702,13 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	render(desktop::Layer::Loading, false, false, 0, false);
 	render(desktop::Layer::Loading, true, true, 1, false);
 	EXPECT_THAT(target.steps, ElementsAre(
-		"mono", "direct", "screen", "banners",
-		"warn", "mono", "direct", "screen", "banners",
-		"mono", "direct", "screen", "banners",
-		"stereo", "split", "screen", "banners",
-		"stereo", "buffer", "screen", "banners", "composite", "left", "right",
-		"mono", "direct", "loading",
-		"stereo", "buffer", "loading", "composite", "left", "right"));
+		"clear", "mono", "direct", "screen", "banners",
+		"clear", "warn", "mono", "direct", "screen", "banners",
+		"clear", "mono", "direct", "screen", "banners",
+		"clear", "stereo", "split", "screen", "banners",
+		"clear", "stereo", "buffer", "screen", "banners", "composite", "left", "right",
+		"clear", "mono", "direct", "loading", "swap",
+		"clear", "stereo", "buffer", "loading", "composite", "left", "right", "swap"));
 	EXPECT_EQ(target.allocations, 1u);
 	auto released = target.released;
 	target.failBuffer = true;
@@ -708,6 +720,10 @@ TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
 	target.fail = true;
 	EXPECT_THROW(render(desktop::Layer::Screen, true, true, 1, false), rust::Error);
 	EXPECT_EQ(target.released, released + 1);
+	target.steps.clear();
+	EXPECT_THROW(render(desktop::Layer::Loading, true, true, 1, false), rust::Error);
+	EXPECT_EQ(target.steps.back(), "right");
+	EXPECT_EQ(target.released, released + 2);
 	EXPECT_TRUE(target.stack.colors.empty());
 	EXPECT_TRUE(target.stack.projections.empty());
 	render(desktop::Layer::Screen, false, false, 0, false);

@@ -52,6 +52,8 @@ pub mod ffi {
         fn bind(self: &Framebuffer);
         fn resize(self: Pin<&mut Framebuffer>, size: Extent) -> Result<()>;
         type RenderTarget;
+        fn begin_draw(self: Pin<&mut RenderTarget>) -> Result<bool>;
+        fn present(self: Pin<&mut RenderTarget>) -> Result<()>;
         // Only borrow the stack for one push or pop. A draw callback may
         // render another frame on the same window and transform stack.
         fn layers(self: Pin<&mut RenderTarget>) -> &mut Transforms;
@@ -246,11 +248,7 @@ pub mod ffi {
         fn uniforms(alignment: u32) -> Uniforms;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn report_gl(action: Diagnostic, label: &str, error: u32);
-        fn render_window(
-            target: Pin<&mut RenderTarget>,
-            layer: SceneLayer,
-            fullscreen: bool,
-        ) -> Result<()>;
+        fn render_window(target: Pin<&mut RenderTarget>, layer: SceneLayer) -> Result<()>;
         fn configured_background(settings: &Registry) -> Result<Matrix>;
         fn background(separation: f32) -> Matrix;
         fn stereo_depth() -> f32;
