@@ -17,7 +17,6 @@
 #include "screen_songs.hh"
 #include "graphic/video_driver.hh"
 
-#include <fmt/format.h>
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -109,6 +108,10 @@ void ScreenSing::activateMenu(bool decrease) {
 void ScreenSing::reloadGL() {
 	// Load UI graphics
 	theme = std::make_shared<ThemeSing>();
+	m_stage->set_prompts({
+		_("   ENTER to skip instrumental break"), _("   Autoplay enabled"),
+		_("   Remember to wait for grading!"), _("   Prepare for the next song!"), _("   Choose your next song!")
+	});
 	m_menuTheme = std::make_unique<ThemeInstrumentMenu>();
 	m_pause_icon = std::make_unique<Texture>(findFile("sing_pause.svg"));
 	m_player_icon = std::make_unique<Texture>(findFile("sing_pbox.svg")); // For duet menu
@@ -345,24 +348,10 @@ void ScreenSing::draw() {
 	auto hud = m_stage->hud(m_song->chart, {playback(time), length, config["game/karaoke_mode"].ui() != 0,
 		!m_instruments->empty(), !m_singers->empty(), m_audio.inputs().count() != 0});
 
-	// Compute and draw the timer and the progressbar
-	{
-		m_progress->dimensions.fixed_width(0.4f).left_at(-0.5f).screen_top(0.0f);
-		theme->timer.dimensions.screen_top(0.5f * m_progress->dimensions.height);
-		theme->songinfo.dimensions.screen_bottom(-0.01f);
-		m_progress->draw(window, hud.timer.progress, hud.timer.ready);
-		auto status = m_stage->status(m_song->chart, hud);
-		std::string statustxt(status.clock);
-		switch (status.prompt) {
-			case sing::Prompt::None: break;
-			case sing::Prompt::Skip: statustxt += _("   ENTER to skip instrumental break"); break;
-			case sing::Prompt::Autoplay: statustxt += _("   Autoplay enabled"); break;
-			case sing::Prompt::Grading: statustxt += _("   Remember to wait for grading!"); break;
-			case sing::Prompt::Prepare: statustxt += _("   Prepare for the next song!"); break;
-			case sing::Prompt::Choose: statustxt += _("   Choose your next song!"); break;
-		}
-		theme->timer.draw(window, std::move(statustxt));
-	}
+	sing::place_hud(m_progress->dimensions, theme->timer.dimensions, theme->songinfo.dimensions);
+	m_progress->draw(window, hud.timer.progress, hud.timer.ready);
+	m_stage->prepare_labels(m_song->chart, hud);
+	theme->timer.drawBytes(window, m_stage->timer_label());
 
 	switch (m_stage->finish_frame(hud, m_score_window && m_score_window->empty())) {
 		case sing::Outcome::Continue: break;
@@ -381,8 +370,7 @@ void ScreenSing::draw() {
 	if (m_stage->menu_open())
 		drawMenu();
 	if (m_stage->start_default()) activateMenu();
-	auto songinfo = fmt::format("{} - {}", m_song->chart.info.artist, m_song->chart.info.title);
-	theme->songinfo.draw(window, songinfo);
+	theme->songinfo.drawBytes(window, m_stage->song_label());
 }
 
 void ScreenSing::drawMenu() {

@@ -4,6 +4,7 @@ mod band;
 pub use band::{Band, band};
 mod controls;
 mod frame;
+pub use frame::place_hud;
 mod load;
 pub use controls::{join_attempt, shortcut_edit};
 pub use load::{Load, Loading, enter};
@@ -35,6 +36,9 @@ pub mod ffi {
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type VocalParts = crate::charts::ffi::VocalParts;
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
         include!("performous-core/src/menu.rs.h");
         #[namespace = "menus"]
         #[cxx_name = "Caption"]
@@ -190,9 +194,13 @@ pub mod ffi {
         timer: Timer,
     }
 
-    struct Status {
-        clock: String,
-        prompt: Prompt,
+    #[derive(Default)]
+    struct Prompts {
+        skip: String,
+        autoplay: String,
+        grading: String,
+        prepare: String,
+        choose: String,
     }
 
     struct Caption {
@@ -385,7 +393,11 @@ pub mod ffi {
         fn start_default(self: &Stage) -> bool;
         fn arm_results(self: &mut Stage, seconds: u32);
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
-        fn status(self: &mut Stage, chart: &Chart, hud: &Hud) -> Status;
+        fn set_prompts(self: &mut Stage, prompts: Prompts);
+        fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout);
+        fn prepare_labels(self: &mut Stage, chart: &Chart, hud: &Hud);
+        fn timer_label(self: &Stage) -> &[u8];
+        fn song_label(self: &Stage) -> &[u8];
         fn finish_frame(self: &mut Stage, hud: &Hud, empty: bool) -> Outcome;
         #[derive(ExternType)]
         type Stage;
@@ -443,6 +455,9 @@ pub struct Stage {
     loading: Option<Loading>,
     menu: menu::StageMenu,
     timers: Timers,
+    prompts: Prompts,
+    clock: String,
+    song_info: String,
     interacted: bool,
     notes: Option<Vec<Span>>,
     fading: bool,
