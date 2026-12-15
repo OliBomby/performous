@@ -8,17 +8,33 @@
 #include "progressbar.hh"
 #include "game.hh"
 
+namespace {
+	struct Meter final: microphone::LevelMeter {
+		ProgressBar bar{findFile("vumeter_bg.svg"), findFile("vumeter_fg.svg"), ProgressBar::Mode::VERTICAL, 0.136f, 0.023f};
+		textures::Layout& meter_area() noexcept override { return bar.dimensions; }
+		void level(Window& window, float value) override { bar.draw(window, value); }
+	};
+
+	struct Painter final: microphone::PracticePainter {
+		explicit Painter(ThemePractice& theme): theme(theme) {}
+		ThemePractice& theme;
+		Texture& texture(bool sharp) { return sharp ? theme.sharp : theme.note; }
+		textures::Layout& glyph_area(bool sharp) noexcept override { return texture(sharp).dimensions; }
+		void glyph(Window& window, bool sharp) override { texture(sharp).draw(window); }
+		void caption(Window& window, rust::Slice<std::uint8_t const> text) override {
+			theme.note_txt.drawBytes(window, text);
+		}
+	};
+}
+
 ScreenPractice::ScreenPractice(Game& game, Audio& audio):
   Screen(game), m_audio(audio)
 {}
 
 void ScreenPractice::enter() {
 	m_audio.playMusic(getGame(), findFile("practice.ogg"));
-	// draw vu meters
-	for (size_t i = 0, mics = m_audio.inputs().count(); i < mics; ++i) {
-		auto progressBarPtr = std::unique_ptr<ProgressBar>(std::make_unique<ProgressBar>(findFile("vumeter_bg.svg"), findFile("vumeter_fg.svg"), ProgressBar::Mode::VERTICAL, 0.136, 0.023));
-		m_vumeters.push_back(std::move(progressBarPtr));
-	}
+	for (std::size_t count = m_audio.inputs().count(); count; --count)
+		m_panel->add_meter(std::make_unique<Meter>());
 	reloadGL();
 	getGame().controllers.enableEvents(true);
 }
@@ -29,7 +45,7 @@ void ScreenPractice::reloadGL() {
 
 void ScreenPractice::exit() {
 	getGame().controllers.enableEvents(false);
-	m_vumeters.clear();
+	m_panel->clear();
 	theme.reset();
 }
 
@@ -42,28 +58,6 @@ void ScreenPractice::manageEvent(input::Action const& event) {
 void ScreenPractice::draw() {
 	auto& window = getGame().getWindow();
 	theme->bg.draw(window);
-	this->draw_analyzers();
-}
-
-void ScreenPractice::draw_analyzers() {
-	auto& window = getGame().getWindow();
-	theme->note.dimensions.fixed_height(0.03f);
-	theme->sharp.dimensions.fixed_height(0.09f);
-	auto const& inputs = m_audio.inputs();
-	auto count = std::min(inputs.count(), m_vumeters.size());
-	for (std::size_t i = 0; i < count; ++i) {
-		inputs.mic(i).practice(i, m_frame);
-		m_vumeters[i]->dimensions.screen_bottom(0.0f).left_at(m_frame.meter_left).fixed_width(0.04f);
-		m_vumeters[i]->draw(window, m_frame.level);
-		for (auto const& note: m_frame.notes) {
-			theme->note.dimensions.left_at(note.x).center(note.y);
-			theme->note.draw(window);
-			if (note.sharp) {
-				theme->sharp.dimensions.right_at(note.x).center(note.y);
-				theme->sharp.draw(window);
-			}
-		}
-	}
-	if (count && m_frame.frequency > 0.0)
-		theme->note_txt.draw(window, std::string(m_frame.caption()));
+	Painter painter(*theme);
+	m_panel->draw(m_audio.inputs(), window, painter);
 }

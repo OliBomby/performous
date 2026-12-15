@@ -19,7 +19,6 @@ use stems::open_audio;
 pub(crate) use stems::read_music;
 pub(crate) const MIX_RATE: u32 = 48_000;
 mod video;
-use crate::audio::Microphone;
 use crate::vocals::note_to_frequency;
 pub use clock::{AudioClock, audio_clock};
 use decoder::track_gain;
@@ -172,9 +171,6 @@ pub mod ffi {
         include!("performous-core/src/textures.rs.h");
         #[namespace = "textures"]
         type Raster = crate::textures::ffi::Raster;
-        include!("performous-core/src/audio.rs.h");
-        #[namespace = "microphone"]
-        type Practice = crate::audio::ffi::Practice;
         include!("performous-core/src/devices.rs.h");
         #[namespace = "devices"]
         type Session = crate::devices::Session;
@@ -229,10 +225,6 @@ pub mod ffi {
         fn count(self: &Inputs) -> usize;
         fn routes(self: &Inputs) -> &[Route];
         fn name(self: &Inputs, index: usize) -> &str;
-        fn mic(self: &Inputs, index: usize) -> &Microphone;
-
-        type Microphone;
-        fn practice(self: &Microphone, index: usize, frame: &mut Practice);
 
         fn mic_names() -> Vec<String>;
         fn mic_color(name: &str) -> StarColor;

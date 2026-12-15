@@ -6,7 +6,6 @@
 #include "theme.hh"
 
 class Audio;
-class ProgressBar;
 class ThemePractice;
 
 /// screen for practice mode
@@ -20,12 +19,8 @@ class ScreenPractice : public Screen {
 	void manageEvent(input::Action const& event);
 	void draw();
 
-	/// draw analyzers
-	void draw_analyzers();
-
   private:
 	Audio& m_audio;
-	microphone::Practice m_frame;
-	std::vector<std::unique_ptr<ProgressBar>> m_vumeters;
+	rust::Box<microphone::PracticePanel> m_panel = microphone::practice_panel();
 	std::unique_ptr<ThemePractice> theme;
 };

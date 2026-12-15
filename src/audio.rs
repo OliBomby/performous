@@ -7,24 +7,65 @@ pub use worker::{Microphone, Worker, microphone, worker};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "microphone")]
 pub mod ffi {
-    #[derive(Debug, Default)]
-    struct Practice {
-        text_db: f64,
-        frequency: f64,
-        meter_left: f32,
-        level: f32,
-        notes: Vec<PracticeNote>,
-    }
-    #[derive(Debug)]
-    struct PracticeNote {
-        x: f32,
-        y: f32,
-        sharp: bool,
+    // SAFETY: all drawing uses the active window on its owning thread.
+    // Layouts belong to the borrowed texture or meter. Release those
+    // references before drawing. The painter consumes text synchronously.
+    unsafe extern "C++" {
+        include!("performous-core/src/playback.rs.h");
+        type Inputs = crate::playback::Inputs;
+        include!("instruments.hh");
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
+        type LevelMeter;
+        type PracticePainter;
+        include!("performous-core/src/textures.rs.h");
+        #[namespace = "textures"]
+        type Layout = crate::textures::ffi::Layout;
+        fn meter_area(self: Pin<&mut LevelMeter>) -> &mut Layout;
+        fn level(self: Pin<&mut LevelMeter>, window: Pin<&mut Window>, value: f32) -> Result<()>;
+        fn glyph_area(self: Pin<&mut PracticePainter>, sharp: bool) -> &mut Layout;
+        fn glyph(
+            self: Pin<&mut PracticePainter>,
+            window: Pin<&mut Window>,
+            sharp: bool,
+        ) -> Result<()>;
+        fn caption(
+            self: Pin<&mut PracticePainter>,
+            window: Pin<&mut Window>,
+            text: &[u8],
+        ) -> Result<()>;
     }
 
     extern "Rust" {
-        fn caption(self: &Practice) -> String;
+        type PracticePanel;
+        fn practice_panel() -> Box<PracticePanel>;
+        fn add_meter(self: &mut PracticePanel, meter: UniquePtr<LevelMeter>);
+        fn clear(self: &mut PracticePanel);
+        fn draw(
+            self: &mut PracticePanel,
+            inputs: &Inputs,
+            window: Pin<&mut Window>,
+            painter: Pin<&mut PracticePainter>,
+        ) -> Result<()>;
     }
+}
+
+mod practice;
+pub use practice::{PracticePanel, practice_panel};
+#[derive(Debug, Default)]
+pub struct Practice {
+    text_db: f64,
+    frequency: f64,
+    meter_left: f32,
+    level: f32,
+    notes: Vec<PracticeNote>,
+}
+
+#[derive(Debug)]
+struct PracticeNote {
+    x: f32,
+    y: f32,
+    sharp: bool,
 }
 
 #[derive(Copy, Clone, Default)]
@@ -42,7 +83,6 @@ pub struct Tone {
 }
 
 use crate::vocals::{ffi::Reading, frequency_to_note};
-use ffi::{Practice, PracticeNote};
 
 const MIN_AGE: usize = 2;
 const NOTE_NAMES: [&str; 12] = [
