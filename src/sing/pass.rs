@@ -2,7 +2,7 @@
 //! an instrument, menu or screen callback can use the same window.
 use super::{
     StageResult,
-    ffi::{Hud, StageCanvas, VocalFrame},
+    ffi::{Hud, StageCanvas, StageResources, VocalFrame},
 };
 
 pub enum StagePass<'a> {
@@ -73,6 +73,65 @@ impl StagePass<'_> {
         match *self {
             Self::Help(alpha) => Ok(alpha),
             _ => Err("Expected help"),
+        }
+    }
+}
+
+/// Borrow the mutable song only for the update. Loading progress can
+/// reenter the screen, and a reload can replace all of its vocal parts.
+pub enum StageUpdate {
+    Camera,
+    Movie,
+    Graphics,
+    Prepare(f64),
+    ChooseVoices,
+    StartVoices,
+    Grade,
+    ResetLyrics,
+}
+
+impl StageUpdate {
+    pub fn apply(&self, resources: StageResources<'_>) -> StageResult {
+        let StageResources {
+            stage,
+            painter,
+            chart,
+            audio,
+            store,
+            queue,
+            banners,
+        } = resources;
+        match *self {
+            Self::Camera => stage.media.open_camera(painter),
+            Self::Movie => stage.media.open_movie(painter, chart),
+            Self::Graphics => stage.reload_screen(painter, chart),
+            Self::Prepare(time) => stage.media.prepare(painter, time),
+            Self::ChooseVoices | Self::StartVoices => stage.open_vocals(
+                painter,
+                audio,
+                queue,
+                &mut chart.vocals,
+                store,
+                matches!(self, Self::ChooseVoices),
+            ),
+            Self::Grade => stage.grade_song(painter, &mut chart.vocals, store, banners),
+            Self::ResetLyrics => {
+                stage.reset_lyrics();
+                Ok(())
+            }
+        }
+    }
+
+    pub fn operation(&self) -> &'static str {
+        match self {
+            Self::Camera => "camera",
+            Self::Movie => "video",
+            Self::Graphics => "graphics",
+            Self::Prepare(_) => "prepare",
+            Self::ChooseVoices => "voices",
+            Self::StartVoices => "vocals",
+            Self::Grade => "grade",
+            Self::ResetLyrics => "lyrics",
         }
     }
 }

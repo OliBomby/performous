@@ -36,7 +36,7 @@ pub fn stage_action(
                 host.output().pause(false);
             }
         }
-        Command::Grade => host.grade()?,
+        Command::Grade => host.update(&super::StageUpdate::Grade)?,
         Command::Skip => {
             let delta = host.state().singers.skip(&host.chart().vocals, state.time);
             if delta.is_finite() {
@@ -51,7 +51,7 @@ pub fn stage_action(
 pub fn select_menu(mut host: Pin<&mut StageHost>, decrease: bool) -> Result<(), cxx::Exception> {
     let next = host.as_mut().runtime().activate_menu(decrease);
     if next.begin {
-        host.as_mut().setup_vocals()?;
+        host.as_mut().update(&super::StageUpdate::StartVoices)?;
     }
     if next.broken {
         host.as_mut().mark_broken()?;

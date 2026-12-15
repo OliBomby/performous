@@ -1,6 +1,6 @@
 //! Keep the audio and song state from the end of the instrument pass until
 //! the timer has been drawn. The results countdown advances during drawing.
-use super::{Stage, StagePass, advance, ffi::*, select_menu, timer};
+use super::{Stage, StagePass, StageUpdate, advance, ffi::*, select_menu, timer};
 use crate::settings::ffi::Item;
 use crate::textures::ffi::Layout;
 use std::pin::Pin;
@@ -73,7 +73,7 @@ pub fn prepare_stage(mut host: Pin<&mut StageHost>) -> Result<(), cxx::Exception
     host.as_mut().router().enable_devices(enabled);
     // Preparation tracks the audio clock even with a nonzero video delay.
     let time = host.output().position();
-    host.as_mut().prepare_video(time)?;
+    host.as_mut().update(&StageUpdate::Prepare(time))?;
     host.runtime().prepare_band(time);
     Ok(())
 }
@@ -181,7 +181,7 @@ pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> super::StageRes
         Outcome::Grade => {
             let seconds = host.results_timeout()?;
             host.as_mut().runtime().arm_results(seconds);
-            host.as_mut().grade()?;
+            host.as_mut().update(&StageUpdate::Grade)?;
         }
     }
 

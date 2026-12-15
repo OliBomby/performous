@@ -32,7 +32,6 @@ class ScreenSing: public Screen {
 
   private:
 	struct Host;
-	void setupVocals(bool choose);
 
 	devices::Session& m_audio;
 	Database& m_database;

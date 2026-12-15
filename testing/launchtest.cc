@@ -280,7 +280,15 @@ namespace {
 		}
 
 		sing::Stage const& state() const noexcept override { return *stage; }
-		void prepare_video(double) override { events.emplace_back("prepare"); }
+		void update(sing::StageUpdate const& request) override {
+			auto name = std::string(request.operation());
+			events.emplace_back(name);
+			if (name == "camera") throw std::runtime_error("camera unavailable");
+			if (name == "voices") {
+				EXPECT_TRUE(sound->paused());
+				EXPECT_FALSE(stage->ready());
+			}
+		}
 		void paint(sing::StagePass const& pass) override {
 			auto layer = std::string(pass.layer());
 			if (layer == "singers") checkVocals(pass.vocal_frame());
@@ -314,12 +322,7 @@ namespace {
 			EXPECT_EQ(stage->ready(), fraction == 1.0f);
 			events.emplace_back(std::string(name) + std::to_string(int(fraction * 100)));
 		}
-		bool camera() override {
-			events.emplace_back("camera");
-			throw std::runtime_error("camera unavailable");
-		}
-		void video() override { events.emplace_back("video"); }
-		void graphics() override { events.emplace_back("graphics"); }
+		bool camera_enabled() const noexcept override { return true; }
 		void notes() override {
 			events.emplace_back("notes");
 			if (broken) {
@@ -336,11 +339,6 @@ namespace {
 			events.emplace_back(name);
 			return rust::String(std::string(name));
 		}
-		void voices() override {
-			EXPECT_TRUE(sound->paused());
-			EXPECT_FALSE(stage->ready());
-			events.emplace_back("voices");
-		}
 		void hide_logo() override { events.emplace_back("hide"); }
 		bool highscore = false;
 		bool resumeDuringMix = false;
@@ -356,10 +354,8 @@ namespace {
 		void add_instrument(input::Claim claim) override {
 			events.emplace_back(claim.device == input::DevType::DANCEPAD ? "dance" : "instrument");
 		}
-		void grade() override { events.emplace_back("grade"); }
 		bool empty = false;
 		bool empty_results() const override { return empty; }
-		void setup_vocals() override { events.emplace_back("vocals"); }
 		void mark_broken() override { events.emplace_back("broken"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
 		void player_song() override { events.emplace_back("player song"); }
@@ -368,7 +364,6 @@ namespace {
 		void leave() override { events.emplace_back("leave"); stage->reset(); }
 		void reload_chart() override { events.emplace_back("reload"); }
 		void reenter() override { events.emplace_back("reenter"); }
-		void reset_lyrics() override { events.emplace_back("lyrics"); }
 	};
 }
 

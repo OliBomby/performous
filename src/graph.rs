@@ -473,8 +473,6 @@ pub mod ffi {
         #[derive(ExternType)]
         type Media;
         fn clear(self: &mut Media);
-        fn open_movie(self: &mut Media, painter: &Painter, chart: &Chart) -> Result<()>;
-        fn prepare(self: &mut Media, painter: &Painter, time: f64) -> Result<()>;
         fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
         fn shape(
             self: &TextTheme,

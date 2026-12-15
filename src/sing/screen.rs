@@ -20,10 +20,6 @@ pub(super) fn load_stage(host: Pin<&mut StageHost>, painter: &Painter) -> Result
 }
 
 impl Stage {
-    pub fn media(&mut self) -> &mut Media {
-        &mut self.media
-    }
-
     pub fn reload_screen(&mut self, painter: &Painter, chart: &Chart) -> Result<()> {
         self.reload(
             painter,
@@ -52,17 +48,14 @@ impl Stage {
 
     pub fn open_vocals(
         &mut self,
-        setup: VocalSetup,
+        painter: &Painter,
+        audio: &Session,
+        queue: &Queue,
         parts: &mut VocalParts,
         store: &mut scores::Store,
         choose: bool,
     ) -> Result<()> {
         let (singers, board) = store.results();
-        let VocalSetup {
-            painter,
-            audio,
-            queue,
-        } = setup;
         if choose {
             let count = audio.inputs().count().min(crate::playback::MAX_ANALYZERS);
             let labels = VoiceLabels {

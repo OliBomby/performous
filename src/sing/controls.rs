@@ -117,7 +117,7 @@ pub fn stage_input(
         shortcut,
         crate::playback::MIX_RATE.into(),
     ) {
-        host.as_mut().reset_lyrics()?;
+        host.as_mut().update(&super::StageUpdate::ResetLyrics)?;
     }
     Ok(())
 }

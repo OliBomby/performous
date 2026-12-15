@@ -1,7 +1,7 @@
 //! Loading is synchronous, but the desktop can draw or deliver events during
 //! a progress update. Only the final progress update admits play input.
 use super::{
-    Stage,
+    Stage, StageUpdate,
     ffi::{Chart, LoadText, StageHost},
     setup_delay,
 };
@@ -77,7 +77,8 @@ impl Stage {
 }
 
 pub(super) fn open_camera(host: Pin<&mut StageHost>) -> bool {
-    crate::textures::camera_available(host.camera())
+    host.camera_enabled()
+        && crate::textures::camera_available(host.update(&StageUpdate::Camera).map(|()| true))
 }
 
 /// Progress callbacks may draw and dispatch input. Never hold the live
@@ -100,9 +101,9 @@ pub fn enter(
             Loading::Video => {
                 host.as_mut().progress(&text.video, load.progress)?;
                 if !host.chart().video.bytes.is_empty() && host.option("graphic/video")? {
-                    host.as_mut().video()?;
+                    host.as_mut().update(&StageUpdate::Movie)?;
                 }
-                host.as_mut().graphics()?;
+                host.as_mut().update(&StageUpdate::Graphics)?;
             }
             Loading::Notes => {
                 host.as_mut().progress(&text.notes, load.progress)?;
@@ -140,7 +141,7 @@ pub fn enter(
             }
             Loading::Menu => {
                 host.as_mut().progress(&text.menu, load.progress)?;
-                host.as_mut().voices()?;
+                host.as_mut().update(&StageUpdate::ChooseVoices)?;
                 host.as_mut().hide_logo()?;
             }
             Loading::Complete => {

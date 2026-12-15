@@ -13,6 +13,7 @@ namespace highscores { struct Board; struct Store; }
 
 namespace sing {
 	struct StagePass;
+	struct StageUpdate;
 	struct VocalScoring;
 	struct MixInputs;
 	struct Stage;
@@ -23,7 +24,7 @@ namespace sing {
 		virtual ~StageHost() = default;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual Stage const& state() const noexcept = 0;
-		virtual void prepare_video(double time) = 0;
+		virtual void update(StageUpdate const&) = 0;
 		virtual void paint(StagePass const&) = 0;
 		virtual VocalScoring scoring() noexcept = 0;
 		virtual bool microphones() const = 0;
@@ -31,23 +32,18 @@ namespace sing {
 		virtual library::Chart const& chart() const noexcept = 0;
 		virtual playback::Output const& output() const noexcept = 0;
 		virtual void progress(rust::Str, float) = 0;
-		virtual bool camera() = 0;
-		virtual void video() = 0;
-		virtual void graphics() = 0;
+		virtual bool camera_enabled() const noexcept = 0;
 		virtual void notes() = 0;
 		virtual void activate(rust::Str) = 0;
 		virtual void warning(rust::Str) = 0;
 		virtual rust::String label(rust::Str) const = 0;
-		virtual void voices() = 0;
 		virtual void hide_logo() = 0;
 		virtual MixInputs mix_inputs() noexcept = 0;
 		virtual input::Router& router() noexcept = 0;
 		virtual void join_hint(rust::Str) = 0;
 		virtual void play_instruments(double) = 0;
 		virtual void add_instrument(input::Claim) = 0;
-		virtual void grade() = 0;
 		virtual bool empty_results() const = 0;
-		virtual void setup_vocals() = 0;
 		virtual void mark_broken() = 0;
 		virtual bool post_scores() = 0;
 		virtual void player_song() = 0;
@@ -56,6 +52,5 @@ namespace sing {
 		virtual void leave() = 0;
 		virtual void reload_chart() = 0;
 		virtual void reenter() = 0;
-		virtual void reset_lyrics() = 0;
 	};
 }
