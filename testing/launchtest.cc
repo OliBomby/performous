@@ -9,6 +9,8 @@
 #include "performous-core/src/playlist.rs.h"
 #include "performous-core/src/menu.rs.h"
 #include "performous-core/src/devices.rs.h"
+#include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,14 +26,17 @@ namespace {
 		rust::Box<library::Progress> progress = library::progress();
 	public:
 		rust::Box<settings::Registry> config = settings::registry();
+		bool failUpload = false;
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
 			for (auto key: {"graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
 					"game/keyboard_drumkit", "game/keyboard_dancepad"})
 				*config->setting(key) = settings::blank_item("bool");
-			auto preview = config->setting("audio/preview_volume");
-			*preview = settings::blank_item("uint");
-			preview->bounds = {0, 100, 5};
-			preview->set_count(70);
+			for (auto key: {"audio/preview_volume", "audio/music_volume"}) {
+				auto volume = config->setting(key);
+				*volume = settings::blank_item("uint");
+				volume->bounds = {0, 100, 5};
+				volume->set_count(70);
+			}
 		}
 		~TestDesktop() override { calls.emplace_back("drop"); }
 		void loading(rust::Str key, float progress) noexcept override {
@@ -68,14 +73,16 @@ namespace {
 			calls.emplace_back("begin");
 			return false;
 		}
-		bool draw() noexcept override { calls.emplace_back("draw"); return true; }
+		void draw() override { calls.emplace_back("draw"); }
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
 		void swap() noexcept override { calls.emplace_back("swap"); }
-		bool upload() noexcept override { calls.emplace_back("upload"); return true; }
-		bool prepare() noexcept override { calls.emplace_back("prepare"); return true; }
-		bool flash_fps(rust::Str) noexcept override { ADD_FAILURE() << "Unexpected FPS"; return false; }
-		bool wait_until(std::int64_t) noexcept override { calls.emplace_back("wait"); return true; }
-		bool poll_controllers(std::int64_t) noexcept override { calls.emplace_back("controllers"); return true; }
+		void upload() override {
+			calls.emplace_back("upload");
+			if (std::exchange(failUpload, false)) throw std::runtime_error("upload failed");
+		}
+		void prepare() override { calls.emplace_back("prepare"); }
+		void flash(rust::Str message) override { calls.emplace_back(std::string(message)); }
+		void poll_controllers(std::int64_t) override { calls.emplace_back("controllers"); }
 		desktop::Desktop& runtime() noexcept override { return *state; }
 		desktop::PlatformInput poll_input(bool) override {
 			switch (inputIndex++) {
@@ -108,7 +115,6 @@ namespace {
 			calls.emplace_back(action.button == input::NavButton::START ? "start" : "other");
 		}
 		void resize() override { calls.emplace_back("resize"); }
-		void frame_error(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
 	};
 
 
@@ -140,6 +146,7 @@ namespace {
 	public:
 		std::vector<std::string> calls;
 		bool audioAvailable = true;
+		bool failUpload = false;
 		rust::Box<settings::Registry> config = settings::registry();
 		void print(bool error, Bytes bytes) noexcept override {
 			calls.emplace_back((error ? "error " : "out ") + std::string(bytes.begin(), bytes.end()));
@@ -197,7 +204,9 @@ namespace {
 		}
 		std::unique_ptr<desktop::FrameHost> open_game(Bytes path) noexcept override {
 			calls.emplace_back("game " + std::string(path.begin(), path.end()));
-			return std::make_unique<TestDesktop>(calls);
+			auto host = std::make_unique<TestDesktop>(calls);
+			host->failUpload = failUpload;
+			return host;
 		}
 
 		bool run(std::initializer_list<std::string> args) {
@@ -236,14 +245,26 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "wait", "controllers",
+		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "controllers",
 		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
-		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "wait", "controllers", "resize", "save", "drop"));
+		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
 	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));
+}
+
+TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
+	TestApplication app;
+	app.failUpload = true;
+	ASSERT_TRUE(app.run({"--log", "info"}));
+	auto begin = std::find(app.calls.begin(), app.calls.end(), "draw");
+	ASSERT_NE(begin, app.calls.end());
+	EXPECT_THAT(std::vector<std::string>(begin, app.calls.end()), ElementsAre(
+		"draw", "swap", "upload", "ERROR: upload failed",
+		"begin", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "controllers",
+		"fullscreen", "ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
 }
 
 TEST(Launch, preservesEarlyReturnOrderAndAudioFailure) {

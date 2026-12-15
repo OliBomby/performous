@@ -35,7 +35,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #if 0 // Translation keys for the Rust startup sequence
@@ -103,45 +102,31 @@ public:
 		gm.dialog(fmt::format(_("Done Loading!\n Loaded {0} songs."), count));
 	}
 
-	// Only runtime errors are recoverable in the native render loop.
+	// CXX turns runtime errors into Rust Results. Keep logic errors and
+	// other fatal exceptions out of the recoverable frame path.
 	template<typename Callback>
-	bool guarded(Callback call) noexcept {
-		try {
-			call();
-			return true;
-		} catch (std::runtime_error const& e) {
-			frame_error(e.what());
-			return false;
-		}
+	static void guarded(Callback call) {
+		try { call(); }
+		catch (std::runtime_error const&) { throw; }
+		catch (...) { std::terminate(); }
 	}
 
-	bool draw() noexcept override {
-		return guarded([&] {
+	void draw() override {
+		guarded([&] {
 			window.blank();
 			window.render(gm, desktop::Layer::Screen);
 		});
 	}
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }
-	bool upload() noexcept override { return guarded([] { updateTextures(); }); }
-	bool prepare() noexcept override { return guarded([&] { gm.getCurrentScreen()->prepare(); }); }
-	bool flash_fps(rust::Str text) noexcept override {
-		return guarded([&] { gm.flashMessage(std::string(text)); });
+	void upload() override { guarded([] { updateTextures(); }); }
+	void prepare() override { guarded([&] { gm.getCurrentScreen()->prepare(); }); }
+	void flash(rust::Str text) override {
+		guarded([&] { gm.flashMessage(std::string(text)); });
 	}
-	bool wait_until(std::int64_t deadline) noexcept override {
-		return guarded([&] {
-			auto time = std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(deadline));
-			std::this_thread::sleep_until(Time(time));
-		});
-	}
-	bool poll_controllers(std::int64_t time) noexcept override {
+	void poll_controllers(std::int64_t time) override {
 		eventTime = time;
-		return guarded([&] { gm.controllers->poll(eventTime); });
-	}
-
-	void frame_error(rust::Str message) noexcept override {
-		SpdLogger::error(LogSystem::LOGGER, "Caught error, exception={}", std::string(message));
-		gm.flashMessage("ERROR: " + std::string(message));
+		guarded([&] { gm.controllers->poll(eventTime); });
 	}
 
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }

@@ -71,6 +71,33 @@ enum FrameOp {
     Events,
 }
 
+fn wait_until(deadline: i64, now: i64, sleep: impl FnOnce(std::time::Duration)) {
+    if deadline > now {
+        sleep(std::time::Duration::from_nanos(deadline.abs_diff(now)));
+    }
+}
+
+impl FrameOp {
+    fn perform(self, mut host: Pin<&mut FrameHost>) -> Result<(), Box<dyn std::error::Error>> {
+        match self {
+            Self::Draw => host.draw()?,
+            Self::Swap => host.swap(),
+            Self::Sync => host.sync_gpu(),
+            Self::Upload => host.upload()?,
+            Self::Prepare => host.prepare()?,
+            Self::ShowFps(fps) => host.flash(&format!("{fps} FPS"))?,
+            Self::WaitUntil(deadline) => {
+                wait_until(deadline, super::ffi::steady_ticks(), std::thread::sleep)
+            }
+            Self::Events => {
+                host.as_mut().poll_controllers(super::ffi::steady_ticks())?;
+                super::events::pump(host)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 struct Timer {
     start: i64,
     count: u32,
@@ -189,41 +216,29 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
         profile.previous = super::ffi::steady_ticks();
         let mut drawing = Some(progress.lock_browser());
         let benchmark = begin_frame(host.as_mut(), progress);
-        timer.draw(
-            benchmark,
-            &mut profile,
-            super::ffi::steady_ticks,
-            |op| match op {
-                FrameOp::Draw => host.as_mut().draw(),
-                FrameOp::Swap => {
-                    drawing.take();
-                    host.as_mut().swap();
-                    true
-                }
-                FrameOp::Sync => {
-                    host.as_mut().sync_gpu();
-                    true
-                }
-                FrameOp::Upload => host.as_mut().upload(),
-                FrameOp::Prepare => {
-                    let _access = progress.lock_browser();
-                    host.as_mut().prepare()
-                }
-                FrameOp::ShowFps(fps) => host.as_mut().flash_fps(&format!("{fps} FPS")),
-                FrameOp::WaitUntil(deadline) => host.as_mut().wait_until(deadline),
-                FrameOp::Events => {
-                    let _access = progress.lock_browser();
-                    if !host.as_mut().poll_controllers(super::ffi::steady_ticks()) {
-                        return false;
-                    }
-                    if let Err(error) = super::events::pump(host.as_mut()) {
-                        host.as_mut().frame_error(&error.to_string());
-                        return false;
-                    }
-                    true
-                }
-            },
-        );
+        timer.draw(benchmark, &mut profile, super::ffi::steady_ticks, |op| {
+            if op == FrameOp::Swap {
+                drawing.take();
+            }
+            let _access =
+                matches!(op, FrameOp::Prepare | FrameOp::Events).then(|| progress.lock_browser());
+            if let Err(error) = op.perform(host.as_mut()) {
+                use crate::logging::{
+                    ffi::{Level, System},
+                    record,
+                };
+                record(
+                    System::LOGGER,
+                    Level::Error,
+                    format!("Caught error, exception={error}").as_bytes(),
+                );
+                host.as_mut()
+                    .flash(&format!("ERROR: {error}"))
+                    .expect("display frame error");
+                return false;
+            }
+            true
+        });
         // Release the browser before writing profiler output, including
         // after a failed draw, texture update, wait or event.
         drop(drawing);
@@ -244,6 +259,15 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_only_for_the_remaining_frame_time() {
+        let mut sleeps = vec![];
+        for now in [9_999_950, 10_000_000, 10_000_001] {
+            wait_until(10_000_000, now, |delay| sleeps.push(delay.as_nanos()));
+        }
+        assert_eq!(sleeps, [50]);
+    }
 
     #[test]
     fn normal_frames_wait_before_processing_events_and_reset_the_counter() {

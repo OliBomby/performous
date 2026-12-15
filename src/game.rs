@@ -119,14 +119,13 @@ pub mod ffi {
         fn ready(self: Pin<&mut FrameHost>);
         fn save(self: Pin<&mut FrameHost>);
         fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
-        fn draw(self: Pin<&mut FrameHost>) -> bool;
+        fn draw(self: Pin<&mut FrameHost>) -> Result<()>;
         fn sync_gpu(self: Pin<&mut FrameHost>);
         fn swap(self: Pin<&mut FrameHost>);
-        fn upload(self: Pin<&mut FrameHost>) -> bool;
-        fn prepare(self: Pin<&mut FrameHost>) -> bool;
-        fn flash_fps(self: Pin<&mut FrameHost>, text: &str) -> bool;
-        fn wait_until(self: Pin<&mut FrameHost>, deadline: i64) -> bool;
-        fn poll_controllers(self: Pin<&mut FrameHost>, time: i64) -> bool;
+        fn upload(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn prepare(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn flash(self: Pin<&mut FrameHost>, text: &str) -> Result<()>;
+        fn poll_controllers(self: Pin<&mut FrameHost>, time: i64) -> Result<()>;
         fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
         fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
         fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
@@ -136,7 +135,6 @@ pub mod ffi {
         fn router(self: Pin<&mut FrameHost>) -> &mut Router;
         fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
         fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
-        fn frame_error(self: Pin<&mut FrameHost>, message: &str);
     }
 
     impl UniquePtr<FrameHost> {}
