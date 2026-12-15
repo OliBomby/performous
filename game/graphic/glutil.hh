@@ -1,7 +1,5 @@
 #pragma once
 
-
-#include "../color.hh"
 #include "performous-core/src/textures.rs.h"
 #include "performous-core/src/display.rs.h"
 #include <epoxy/gl.h>

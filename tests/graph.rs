@@ -113,6 +113,53 @@ fn held_pitch_after_last_note_uses_last_valid_pitch() {
 }
 
 #[test]
+fn css_linear_colors_preserve_straight_alpha_and_defaults() {
+    use graph::Color;
+    assert_eq!(Color::default().channels, [1.; 4]);
+    assert_eq!(Color::rgb(0.1, 0.2, 0.3).channels, [0.1, 0.2, 0.3, 1.]);
+    assert_eq!(
+        Color::rgba(0.1, 0.2, 0.3, 0.4).channels,
+        [0.1, 0.2, 0.3, 0.4]
+    );
+    assert_eq!(Color::alpha(0.1).channels, [1., 1., 1., 0.1]);
+    assert_eq!(graph::color("#FF00FF"), Color::rgb(1., 0., 1.));
+    assert_eq!(graph::color("#FF00FF00"), Color::rgba(1., 0., 1., 0.));
+    assert_eq!(graph::color("#ff0000ff"), Color::rgb(1., 0., 0.));
+}
+
+#[test]
+fn css_palette_matches_the_named_srgb_values() {
+    for (name, value) in [
+        ("maroon", "#800000FF"),
+        ("red", "#FF0000FF"),
+        ("green", "#008000FF"),
+        ("lime", "#00FF00FF"),
+        ("navy", "#000080FF"),
+        ("blue", "#0000FFFF"),
+        ("purple", "#800080FF"),
+        ("fuchsia", "#FF00FFFF"),
+        ("olive", "#808000FF"),
+        ("yellow", "#FFFF00FF"),
+        ("teal", "#008080FF"),
+        ("aqua", "#00FFFFFF"),
+        ("white", "#FFFFFFFF"),
+        ("none", "#00000000"),
+        ("black", "#000000FF"),
+        ("gray", "#808080FF"),
+        ("silver", "#C0C0C0FF"),
+    ] {
+        let c = graph::color(name);
+        assert!(c.known, "{name}");
+        assert_eq!(c, graph::color(value), "{name}");
+    }
+    for name in ["undefined", "White", "BLACK"] {
+        let c = graph::color(name);
+        assert!(!c.known);
+        assert_eq!(c, graph::Color::rgb(1., 0., 1.));
+    }
+}
+
+#[test]
 fn css_alpha_is_linear_and_bad_names_use_the_original_fallback() {
     let c = graph::color("#80000080");
     assert_eq!(c.channels[0], 0.21586053);

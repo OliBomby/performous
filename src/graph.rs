@@ -1,5 +1,7 @@
 //! Karaoke graph. Preserve single precision coordinates and texture interpolation
 //! while using double precision song time, just as in the original renderer.
+mod color;
+pub use color::{Color, color};
 mod layers;
 mod media;
 pub use media::Media;
@@ -397,10 +399,6 @@ pub mod ffi {
         bars: Vec<PaintedBar>,
         stars: Vec<Award>,
     }
-    struct Color {
-        channels: [f32; 4],
-        known: bool,
-    }
     #[derive(PartialEq, Eq)]
     enum SingerPosition {
         #[cxx_name = "FULL"]
@@ -489,7 +487,6 @@ pub mod ffi {
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;
         fn area(self: &mut Text) -> &mut Layout;
         fn prepare(self: &mut Text, painter: &Painter, bytes: &[u8]) -> Result<()>;
-        fn color(name: &str) -> Color;
         type Graph;
         fn graph(vocal: &mut VocalPart, mode: u32) -> Box<Graph>;
         fn is_fixed(self: &Graph) -> bool;
@@ -499,7 +496,7 @@ pub mod ffi {
 
 use crate::charts::ffi::SungNote;
 use crate::textures::ffi::Vertex;
-use ffi::{Bar, Color, Pitch, Range, Star, View, WaveMesh};
+use ffi::{Bar, Pitch, Range, Star, View, WaveMesh};
 
 const PIXELS: f32 = 0.2;
 const STEP: f64 = 0.01;
@@ -757,71 +754,5 @@ impl WaveMesh {
         if count > 3 {
             self.strips.push(ffi::Strip { first, count });
         }
-    }
-}
-
-fn linear(component: u8) -> f32 {
-    let c = f32::from(component) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn hex(mut text: &str) -> Option<[u8; 4]> {
-    let mut rgba = [0, 0, 0, 255];
-    for (i, c) in rgba.iter_mut().enumerate() {
-        text = text.trim_ascii_start();
-        let count = text
-            .bytes()
-            .take(2)
-            .take_while(u8::is_ascii_hexdigit)
-            .count();
-        if count == 0 {
-            if i == 3 {
-                break;
-            }
-            return None;
-        }
-        *c = u8::from_str_radix(&text[..count], 16).ok()?;
-        text = &text[count..];
-    }
-    Some(rgba)
-}
-
-pub fn color(name: &str) -> Color {
-    let value: u32 = match name {
-        "maroon" => 0x800000ff,
-        "red" => 0xff0000ff,
-        "green" => 0x008000ff,
-        "lime" => 0x00ff00ff,
-        "navy" => 0x000080ff,
-        "blue" => 0x0000ffff,
-        "purple" => 0x800080ff,
-        "fuchsia" => 0xff00ffff,
-        "olive" => 0x808000ff,
-        "yellow" => 0xffff00ff,
-        "teal" => 0x008080ff,
-        "aqua" => 0x00ffffff,
-        "white" => 0xffffffff,
-        "none" => 0,
-        "black" => 0x000000ff,
-        "gray" => 0x808080ff,
-        "silver" => 0xc0c0c0ff,
-        _ => match name.strip_prefix('#').and_then(hex) {
-            Some(bytes) => u32::from_be_bytes(bytes),
-            None => {
-                return Color {
-                    channels: [1.0, 0.0, 1.0, 1.0],
-                    known: false,
-                };
-            }
-        },
-    };
-    let [r, g, b, a] = value.to_be_bytes();
-    Color {
-        channels: [linear(r), linear(g), linear(b), f32::from(a) / 255.0],
-        known: true,
     }
 }
