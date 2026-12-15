@@ -76,10 +76,10 @@ public:
 
 	library::Source readChart();
 	void parseChart(charts::Format format, std::string_view bytes);
-	void parseChart();
-	void reload(bool errorIgnore = true);  ///< Re-run the parser from scratch (e.g. after the file on disk has changed).
-	void loadNotes(bool errorIgnore = true);  ///< Load note data (called when entering singing screen, headers preloaded).
-	void dropNotes();  ///< Remove note data (when exiting singing screen), to conserve RAM
+	void parseChart() { load(library::LoadPass::Parse, false); }
+	void reload(bool errorIgnore = true) { load(library::LoadPass::Reload, errorIgnore); }  ///< Re-run the parser from scratch (e.g. after the file on disk has changed).
+	void loadNotes(bool errorIgnore = true) { load(library::LoadPass::Notes, errorIgnore); }  ///< Load note data (called when entering singing screen, headers preloaded).
+	void dropNotes() { chart.drop_notes(); }  ///< Remove note data (when exiting singing screen), to conserve RAM
 	std::string str() const;  ///< Return "title by artist" string for UI
 	// Get a selected track, or VOCAL_LEAD if not found or the first one if not found
 	VocalTrack& getVocalTrack(std::string vocalTrack = TrackName::VOCAL_LEAD);
@@ -99,6 +99,7 @@ private:
 	// converting the same path to UTF-16 for every sort comparison.
 	fs::path m_nativeFolder;
 #endif
+	void load(library::LoadPass pass, bool ignore);
 	void collateUpdate();   ///< Rebuild collate variables (used for sorting) from other strings
 };
 

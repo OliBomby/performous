@@ -53,6 +53,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("songloader.hh");
         type ChartText;
+        fn folder_time(self: &ChartText, folder: &[u8]) -> Result<i64>;
+        fn collate_chart(self: &ChartText, chart: &mut Chart) -> Result<()>;
         fn decode(self: &ChartText, bytes: &[u8], filename: &[u8]) -> Result<String>;
         fn transcode(self: &ChartText, bytes: &[u8], encoding: &str) -> Result<String>;
         fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
@@ -97,6 +99,13 @@ pub mod ffi {
     struct CoverError {
         index: usize,
         message: String,
+    }
+    #[repr(u8)]
+    enum LoadPass {
+        Header,
+        Parse,
+        Notes,
+        Reload,
     }
     #[repr(i32)]
     #[derive(Debug, PartialEq, Eq)]
@@ -223,6 +232,7 @@ pub mod ffi {
     }
     #[derive(Default)]
     struct ParseReport {
+        platform_error: bool,
         line: u32,
         warn: bool,
     }
@@ -234,7 +244,12 @@ pub mod ffi {
             host: &ChartText,
             report: &mut ParseReport,
         ) -> Result<Source>;
-        fn load_chart(self: &mut Chart, host: &ChartText, report: &mut ParseReport) -> Result<()>;
+        fn update_chart(
+            self: &mut Chart,
+            host: &ChartText,
+            pass: LoadPass,
+            report: &mut ParseReport,
+        ) -> Result<()>;
         fn parse_song(
             self: &mut Chart,
             host: &ChartText,

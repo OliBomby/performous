@@ -1,6 +1,7 @@
 #include "common.hh"
 
 #include "game/assets.hh"
+#include "game/configuration.hh"
 #include "game/song.hh"
 
 #include <fstream>
@@ -178,4 +179,60 @@ TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) 
     auto missing = makeSong("absent.txt", TXT_CONTENT);
     fs::remove(missing.filename());
     check(missing, 0, "Could not open song file");
+}
+
+TEST(UnitTest_SongParserFactory, missing_reload_keeps_a_playable_chart_intact) {
+    auto song = makeSong("cached.txt", TXT_CONTENT);
+    song.chart.info.title = "Old title";
+    song.chart.warnings = "old warning";
+    song.chart.status = library::LoadStatus::Full;
+    auto random = song.chart.random_index;
+    ASSERT_TRUE(fs::remove(song.filename()));
+    EXPECT_NO_THROW(song.loadNotes(false));
+    EXPECT_NO_THROW(song.reload());
+    EXPECT_THROW(song.reload(false), SongParserException);
+    EXPECT_EQ(song.chart.status, library::LoadStatus::Full);
+    EXPECT_EQ(song.chart.random_index, random);
+    EXPECT_EQ(std::string(song.chart.info.title), "Old title");
+    EXPECT_EQ(std::string(song.chart.warnings), "old warning");
+}
+
+TEST(UnitTest_SongParserFactory, ignored_note_error_still_reaches_the_stage_warning) {
+    auto song = makeSong("unavailable.txt", TXT_CONTENT);
+    song.chart.status = library::LoadStatus::Header;
+    ASSERT_TRUE(fs::remove(song.filename()));
+    EXPECT_NO_THROW(song.loadNotes());
+    ASSERT_FALSE(song.chart.warnings.empty());
+    auto warning = std::string(song.chart.warnings);
+    EXPECT_THROW(song.loadNotes(false), SongParserException);
+    EXPECT_EQ(std::string(song.chart.warnings), warning + "\n" + warning);
+}
+
+namespace {
+    class SongReload: public testing::Test {
+        Config previous;
+        void SetUp() override {
+            previous.swap(config);
+            auto& terms = config["game/sorting_ignore"];
+            terms.setType("string_list");
+            terms.setValue(ConfigItem::StringList{"The"});
+        }
+        void TearDown() override { previous.swap(config); }
+    };
+}
+
+TEST_F(SongReload, successful_reload_replaces_header_and_notes) {
+    auto song = makeSong("updated.txt", TXT_CONTENT);
+    std::ofstream(song.folder() / "Weezer - Holiday.m4a").put('x');
+    song.chart.info.title = "Old title";
+    song.chart.warnings = "old warning";
+    auto file = song.filename();
+    ASSERT_NO_THROW(song.reload(false));
+    EXPECT_EQ(song.filename(), file);
+    EXPECT_EQ(std::string(song.chart.info.title), "Holiday");
+    EXPECT_EQ(song.chart.status, library::LoadStatus::Full);
+    EXPECT_TRUE(song.chart.warnings.empty());
+    ASSERT_FALSE(song.chart.vocals.tracks.empty());
+    EXPECT_FALSE(song.chart.vocals.tracks[0].line.notes.empty());
+    EXPECT_FALSE(song.chart.keys.by_title.empty());
 }

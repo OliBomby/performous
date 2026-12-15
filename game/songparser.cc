@@ -11,6 +11,23 @@ namespace {
 	}
 
 	struct ChartLocale final: library::ChartText {
+		std::int64_t folder_time(Bytes folder) const override {
+			auto path = assets::path(folder);
+			if (!fs::is_regular_file(path)) return 0;
+			return static_cast<std::int64_t>(fs::last_write_time(path).time_since_epoch().count());
+		}
+
+		void collate_chart(library::Chart& chart) const override {
+			auto [artist, title] = UnicodeUtil::collate({chart.info.artist.data(), chart.info.artist.size()},
+				{chart.info.title.data(), chart.info.title.size()});
+#ifdef _WIN32
+			auto filename = assets::path({chart.filename.data(), chart.filename.size()}).string();
+			chart.collate(assets::bytes(artist), assets::bytes(title), assets::bytes(filename));
+#else
+			chart.collate(assets::bytes(artist), assets::bytes(title), {chart.filename.data(), chart.filename.size()});
+#endif
+		}
+
 		static rust::Vec<std::uint8_t> bytes(std::string const& value) {
 			rust::Vec<std::uint8_t> result;
 			result.reserve(value.size());
@@ -77,11 +94,22 @@ void Song::parseChart(charts::Format format, std::string_view bytes) {
 	}
 }
 
-void Song::parseChart() {
+void Song::collateUpdate() {
+	ChartLocale{}.collate_chart(chart);
+}
+
+void Song::load(library::LoadPass pass, bool ignore) {
 	library::ParseReport report{};
 	try {
-		chart.load_chart(ChartLocale{}, report);
+		chart.update_chart(ChartLocale{}, pass, report);
 	} catch (rust::Error const& e) {
-		throw SongParserException(*this, e.what(), report.line, report.warn);
+		// Filesystem and collation failures still abort a scan.
+		if (report.platform_error) {
+			if (!ignore) throw std::runtime_error(e.what());
+			return;
+		}
+		// Ignoring an exception still appends visible warnings to the chart.
+		SongParserException error(*this, e.what(), report.line, report.warn);
+		if (!ignore) throw error;
 	}
 }

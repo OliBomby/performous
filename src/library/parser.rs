@@ -3,7 +3,7 @@
 use super::{
     Adjustment,
     diagnostics::Diagnostics,
-    ffi::{Chart, ChartText, Format, LoadStatus, ParseReport, Source},
+    ffi::{Chart, ChartText, Format, LoadPass, LoadStatus, ParseReport, Source, song_random_index},
     native_path,
 };
 use crate::{charts, midi};
@@ -13,6 +13,61 @@ fn message(error: impl std::fmt::Display) -> String {
 }
 
 impl Chart {
+    /// Reload first constructs a header just like the library scanner. An
+    /// unreadable header leaves the previous performance intact. Once the new
+    /// header is installed the notes pass and its warnings belong to that song.
+    fn replace_header(
+        &mut self,
+        random_index: i32,
+        load: impl FnOnce(&mut Chart) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut next = super::empty_chart(random_index);
+        next.folder = std::mem::take(&mut self.folder);
+        next.filename = std::mem::take(&mut self.filename);
+        match load(&mut next) {
+            Ok(()) => {
+                *self = next;
+                Ok(())
+            }
+            Err(error) => {
+                self.folder = next.folder;
+                self.filename = next.filename;
+                Err(error)
+            }
+        }
+    }
+
+    fn header_pass(&mut self, host: &ChartText, report: &mut ParseReport) -> Result<(), String> {
+        report.platform_error = true;
+        self.mtime = host.folder_time(&self.folder).map_err(message)?;
+        self.load_chart(host, report)?;
+        host.collate_chart(self)
+            .inspect_err(|_| report.platform_error = true)
+            .map_err(message)
+    }
+
+    pub fn update_chart(
+        &mut self,
+        host: &ChartText,
+        pass: LoadPass,
+        report: &mut ParseReport,
+    ) -> Result<(), String> {
+        match pass {
+            LoadPass::Header => self.header_pass(host, report),
+            LoadPass::Notes if self.status == LoadStatus::Full => Ok(()),
+            LoadPass::Notes | LoadPass::Parse => self.load_chart(host, report),
+            LoadPass::Reload => {
+                self.replace_header(song_random_index(), |next| next.header_pass(host, report))
+                    .inspect_err(|_| report.warn = false)?;
+                self.load_chart(host, report)?;
+                host.collate_chart(self)
+                    .inspect_err(|_| report.platform_error = true)
+                    .map_err(message)
+            }
+            _ => Err("Invalid song load pass".into()),
+        }
+    }
+
     pub fn load_chart(&mut self, host: &ChartText, report: &mut ParseReport) -> Result<(), String> {
         let source = self.read_source(host, report)?;
         self.parse_song(host, source.format, &source.bytes, report)
@@ -24,6 +79,7 @@ impl Chart {
         report: &mut ParseReport,
     ) -> Result<Source, String> {
         *report = ParseReport {
+            platform_error: false,
             line: 1,
             warn: true,
         };
@@ -222,5 +278,48 @@ mod tests {
         assert_eq!(err, "Invalid txt format, should be #key:value");
         assert!(report.status.warn);
         assert_eq!(report.status.line, 2);
+    }
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use crate::library::{empty_chart, ffi::LoadStatus};
+
+    #[test]
+    fn header_commit_is_the_boundary_for_reload_failures() {
+        let mut song = empty_chart(11);
+        song.set_source(b"folder", b"folder/entry.txt");
+        let file = song.filename.as_ptr();
+        song.status = LoadStatus::Full;
+        song.info.title = "Original".into();
+        song.warnings = "previous".into();
+        song.timeline.beats.push(1.);
+        let failure = song.replace_header(12, |chart| {
+            assert_eq!(chart.filename, b"folder/entry.txt");
+            chart.info.title = "partial".into();
+            chart.add_warning("aborted");
+            Err("invalid header".into())
+        });
+        assert_eq!(failure.unwrap_err(), "invalid header");
+        assert_eq!(song.filename.as_ptr(), file);
+        assert_eq!(song.info.title, "Original");
+        assert_eq!(song.warnings, "previous");
+        assert_eq!(song.timeline.beats, [1.]);
+        assert_eq!(song.status, LoadStatus::Full);
+        assert_eq!(song.random_index, 11);
+        song.replace_header(13, |chart| {
+            assert_eq!(chart.folder, b"folder");
+            assert_eq!(chart.filename.as_ptr(), file);
+            chart.info.title = "Replacement".into();
+            chart.finish_header();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(song.filename.as_ptr(), file);
+        assert_eq!(song.status, LoadStatus::Header);
+        assert_eq!(song.info.title, "Replacement");
+        assert!(song.warnings.is_empty());
+        assert!(song.timeline.beats.is_empty());
+        assert_eq!(song.random_index, 13);
     }
 }

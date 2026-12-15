@@ -7,6 +7,7 @@
 namespace library {
 	struct Cached;
 	struct Header;
+	struct Chart;
 
 	// Use the same stream as a freshly parsed song, including stale entries.
 	inline std::int32_t song_random_index() noexcept { return std::rand(); }
@@ -26,6 +27,8 @@ namespace library {
 	// Native encoding and localization calls are synchronous on the reader.
 	struct ChartText {
 		virtual ~ChartText() = default;
+		virtual std::int64_t folder_time(rust::Slice<std::uint8_t const> folder) const = 0;
+		virtual void collate_chart(Chart&) const = 0;
 		virtual rust::String decode(rust::Slice<std::uint8_t const> bytes, rust::Slice<std::uint8_t const> filename) const = 0;
 		virtual rust::String transcode(rust::Slice<std::uint8_t const> bytes, rust::Str encoding) const = 0;
 		virtual rust::String section_title(rust::Slice<std::uint8_t const> bytes) const = 0;
