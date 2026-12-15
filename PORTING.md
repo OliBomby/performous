@@ -2847,3 +2847,40 @@ in that run. Native Windows hardware still needs a playback check.
   timed preview and gameplay intervals under Wine and resumed after
   seeking in both directions. Neither timed run logged an audio
   underrun or FFmpeg error. Native Windows and macOS runs remain open.
+
+### Dance, playlist and song selection
+
+* `52236a87` moves the dance viewport, arrow and beat passes, counters,
+  animated hints and instrument popups into Rust. The 114 instrument
+  menu frames, 300 live frames and 300 state records matched the C++
+  reference. Linux passed 232 desktop cases and the autoplay generator
+  linked. The desktop Rust suites passed 487 tests in each Linux build
+  and 481 under Wine.
+* `40597392` drives playlist commands, title timing and drawing in Rust.
+  Take the title snapshot before applying a pending edit, then acquire
+  a fresh queue for the covers. Preserve both Continue help strings and
+  the empty-library fallback. The Linux desktop passed 233 cases.
+  The desktop Rust suites passed 488 tests on stable, 1.88 and release
+  and 482 under Wine.
+* `ca6e22b0` moves browser layers, cover order and transforms, jukebox
+  titles, instrument icons and the playlist popup into Rust. The audio
+  clock advances during a texture upload. Sample it separately for
+  preparation, video, beat animation and jukebox captions. Clamp only
+  the render time and preserve an unknown duration or position.
+  All 485 menu, navigation, input, player entry, dialog and stereo frames
+  matched at both browser revisions. The player replay must wait for
+  a new last frame on each run or it can quit before saving scores.
+  Linux passed 233 desktop cases. The native sanitizer build passed
+  232 and the playback, seek and reload run. The Rust desktop suites
+  passed 489 cases each on stable, 1.88 and release and 483 under Wine.
+  Clippy passed with warnings denied and the x86-64 and arm64 macOS
+  slices matched the combined Rust archive.
+* The Windows x64 portable build at `ca6e22b0` passed 232 desktop tests
+  under Wine. Launch with locked logs, rotation on the next launch and
+  Unicode paths all reached gameplay and exited normally. All 725 files
+  matched staging. The Windows reader delivered 6,309 frames in 19.36 s
+  and 3,903 in 5.36 s. On Linux and in the Windows timing build under
+  Wine, both clips produced 75 successive preview frames at seconds
+  31–34 and 150 successive gameplay frames at seconds 1–7. They resumed
+  after forward and backward seeks. The timed runs logged no FFmpeg
+  errors or audio underruns. Native Windows and macOS checks remain open.

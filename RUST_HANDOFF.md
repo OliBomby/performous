@@ -352,6 +352,13 @@ The most recent completed changes are as follows.
   The staff, duet and sample capture scripts in /tmp/framepass use a
   separate deterministic clock in a temporary Rust build. Preserve the
   real audio clock in the checkout.
+* `52236a87` drives the dance viewport, counters and instrument feedback.
+  `40597392` refreshes playlist covers after drawing the old labels
+  and applying pending edits. `ca6e22b0` moves the browser paint pass
+  and video timing to Rust. Preserve separate clock reads around video
+  uploads and the single queue snapshot for its reverse cover loop.
+  The player replay in /tmp/browsepaint/freshrecord moves aside the
+  previous final frame before waiting for a fresh recording.
 
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
@@ -365,8 +372,8 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `03756153`. All 725 files matched the staging copy. Linux release
-passed 232 CTest cases. Windows under Wine passed 231 GoogleTests. Desktop
+from `ca6e22b0`. All 725 files matched the staging copy. Linux release
+passed 233 CTest cases. Windows under Wine passed 232 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
 blocking song entry. See the Windows section of `PORTING.md`. The current
