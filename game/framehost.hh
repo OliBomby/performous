@@ -41,7 +41,6 @@ namespace desktop {
 		virtual void draw() = 0;
 		virtual void sync_gpu() noexcept = 0;
 		virtual void swap() noexcept = 0;
-		virtual void upload() = 0;
 		virtual void prepare() = 0;
 		virtual void flash(rust::Str text) = 0;
 		virtual void poll_controllers(std::int64_t time) = 0;

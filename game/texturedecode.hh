@@ -31,6 +31,14 @@ namespace textures {
 			}
 		}
 		void rethrow() const { std::rethrow_exception(failure); }
+		// The game recovers only from runtime errors. Keep other exceptions
+		// out of CXX's general std::exception translation.
+		void check_frame() const {
+			if (!failure) return;
+			try { rethrow(); }
+			catch (std::runtime_error const&) { throw; }
+			catch (...) { std::terminate(); }
+		}
 	private:
 		Apply callback;
 		std::exception_ptr failure;

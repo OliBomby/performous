@@ -26,7 +26,7 @@ namespace {
 		rust::Box<library::Progress> progress = library::progress();
 	public:
 		rust::Box<settings::Registry> config = settings::registry();
-		bool failUpload = false;
+		bool failPrepare = false;
 		explicit TestDesktop(std::vector<std::string>& log): calls(log) {
 			for (auto key: {"graphic/fullscreen", "game/keyboard_guitar", "game/keyboard_keytar",
 					"game/keyboard_drumkit", "game/keyboard_dancepad"})
@@ -76,11 +76,10 @@ namespace {
 		void draw() override { calls.emplace_back("draw"); }
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
 		void swap() noexcept override { calls.emplace_back("swap"); }
-		void upload() override {
-			calls.emplace_back("upload");
-			if (std::exchange(failUpload, false)) throw std::runtime_error("upload failed");
+		void prepare() override {
+			calls.emplace_back("prepare");
+			if (std::exchange(failPrepare, false)) throw std::runtime_error("prepare failed");
 		}
-		void prepare() override { calls.emplace_back("prepare"); }
 		void flash(rust::Str message) override { calls.emplace_back(std::string(message)); }
 		void poll_controllers(std::int64_t) override { calls.emplace_back("controllers"); }
 		desktop::Desktop& runtime() noexcept override { return *state; }
@@ -146,7 +145,7 @@ namespace {
 	public:
 		std::vector<std::string> calls;
 		bool audioAvailable = true;
-		bool failUpload = false;
+		bool failPrepare = false;
 		rust::Box<settings::Registry> config = settings::registry();
 		void print(bool error, Bytes bytes) noexcept override {
 			calls.emplace_back((error ? "error " : "out ") + std::string(bytes.begin(), bytes.end()));
@@ -205,7 +204,7 @@ namespace {
 		std::unique_ptr<desktop::FrameHost> open_game(Bytes path) noexcept override {
 			calls.emplace_back("game " + std::string(path.begin(), path.end()));
 			auto host = std::make_unique<TestDesktop>(calls);
-			host->failUpload = failUpload;
+			host->failPrepare = failPrepare;
 			return host;
 		}
 
@@ -245,9 +244,9 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
 		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
-		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "controllers",
+		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "prepare", "controllers",
 		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
-		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "controllers", "resize", "save", "drop"));
+		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers", "resize", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
@@ -257,13 +256,13 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 
 TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {
 	TestApplication app;
-	app.failUpload = true;
+	app.failPrepare = true;
 	ASSERT_TRUE(app.run({"--log", "info"}));
 	auto begin = std::find(app.calls.begin(), app.calls.end(), "draw");
 	ASSERT_NE(begin, app.calls.end());
 	EXPECT_THAT(std::vector<std::string>(begin, app.calls.end()), ElementsAre(
-		"draw", "swap", "upload", "ERROR: upload failed",
-		"begin", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "controllers",
+		"draw", "swap", "prepare", "ERROR: prepare failed",
+		"begin", "leave 1", "enter 2", "draw", "swap", "prepare", "controllers",
 		"fullscreen", "ok", "audio/music_volume 65", "start", "resize", "save", "drop"));
 }
 

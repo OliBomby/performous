@@ -122,7 +122,6 @@ pub mod ffi {
         fn draw(self: Pin<&mut FrameHost>) -> Result<()>;
         fn sync_gpu(self: Pin<&mut FrameHost>);
         fn swap(self: Pin<&mut FrameHost>);
-        fn upload(self: Pin<&mut FrameHost>) -> Result<()>;
         fn prepare(self: Pin<&mut FrameHost>) -> Result<()>;
         fn flash(self: Pin<&mut FrameHost>, text: &str) -> Result<()>;
         fn poll_controllers(self: Pin<&mut FrameHost>, time: i64) -> Result<()>;

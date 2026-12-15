@@ -29,8 +29,6 @@ class SpdLogger {
 		vlog(subsystem, level, "{}", fmt::make_format_args(message));
 	}
 
-	static void toggleProfilerLogger();
-
 	template <typename... Args>
 	static void error(LogSystem subsystem, Args &&...args) { log(subsystem, LogLevel::Error, std::forward<Args>(args)...); }
 	

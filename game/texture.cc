@@ -10,10 +10,6 @@
 // synthetic decoder here so their jobs never depend on an installed theme.
 bool textures::decode_other(Bytes, Raster&) { return false; }
 
-void updateTextures() {
-	if (auto failure = textures::apply_uploads()) failure->rethrow();
-}
-
 Texture::Texture(fs::path const& filename) {
 	load(textures::placeholder());
 	m_load = textures::request(assets::bytes(filename.u8string()),

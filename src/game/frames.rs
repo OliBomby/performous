@@ -83,7 +83,7 @@ impl FrameOp {
             Self::Draw => host.draw()?,
             Self::Swap => host.swap(),
             Self::Sync => host.sync_gpu(),
-            Self::Upload => host.upload()?,
+            Self::Upload => crate::textures::upload_frame()?,
             Self::Prepare => host.prepare()?,
             Self::ShowFps(fps) => host.flash(&format!("{fps} FPS"))?,
             Self::WaitUntil(deadline) => {

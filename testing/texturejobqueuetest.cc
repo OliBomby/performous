@@ -176,10 +176,30 @@ TEST_F(TextureJobQueueTest, displayTicketsCancelOnlyTheirOriginalTexture) {
 	gate.open();
 	auto deadline = std::chrono::steady_clock::now() + timeout;
 	while (applied.empty() && std::chrono::steady_clock::now() < deadline) {
-		if (auto failure = textures::apply_uploads()) failure->rethrow();
+		textures::upload_frame();
 		std::this_thread::sleep_for(1ms);
 	}
 	EXPECT_THAT(applied, ElementsAre("new: cover.png"));
+}
+
+TEST_F(TextureJobQueueTest, displayDrainsUploadsBeforeReportingAFailedTexture) {
+	auto display = textures::display_loader();
+	auto first = textures::request(assets::bytes("a.png"), std::make_unique<textures::Upload>(
+		[](textures::Raster&) { throw std::runtime_error("upload failed"); }));
+	auto second = textures::request(assets::bytes("b.png"), std::make_unique<textures::Upload>(record("next")));
+	auto last = textures::request(assets::bytes("slow.png"), std::make_unique<textures::Upload>(record("slow")));
+	bool ready = gate.waitForArrivals(1);
+	gate.open();
+	ASSERT_TRUE(ready);
+	try {
+		textures::upload_frame();
+		FAIL() << "missing upload error";
+	} catch (rust::Error const& error) {
+		EXPECT_STREQ(error.what(), "upload failed");
+	}
+	ASSERT_FALSE(applied.empty());
+	EXPECT_EQ(applied.front(), "next: b.png");
+	EXPECT_NO_THROW(textures::upload_frame());
 }
 
 TEST_F(TextureJobQueueTest, aJobIsLoadedAndAppliedWithItsOwnFile) {

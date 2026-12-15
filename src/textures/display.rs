@@ -65,8 +65,14 @@ pub fn request(path: &[u8], upload: UniquePtr<Upload>) -> Result<Box<Ticket>, &'
 }
 
 // Keep native upload exceptions intact until the whole batch has run.
-pub fn apply_uploads() -> UniquePtr<Upload> {
-    current().map_or_else(|_| UniquePtr::null(), |loader| loader.apply())
+pub fn upload_frame() -> Result<(), cxx::Exception> {
+    if let Ok(loader) = current() {
+        let failure = loader.apply();
+        if let Some(upload) = failure.as_ref() {
+            upload.check_frame()?;
+        }
+    }
+    Ok(())
 }
 
 /// A missing alternate skin is only a load error if the player selects it.

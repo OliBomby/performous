@@ -1,6 +1,5 @@
 #include "log.hh"
 
-#include "configuration.hh"
 #include "assets.hh"
 #include "platform.hh"
 #include "performous-core/src/logging.rs.h"
@@ -106,10 +105,6 @@ SpdLogger::SpdLogger(LogLevel consoleLevel) {
 	if (Platform::stderr_fd >= 0) sink = std::make_unique<Console>();
 	desktopLog.emplace(logging::start_desktop(PACKAGE, VERSION, consoleLevel, std::move(sink)));
 	std::atexit(onExit);
-}
-
-void SpdLogger::toggleProfilerLogger() {
-	logging::toggle_profile(config["graphic/fps"].b());
 }
 
 SpdLogger::~SpdLogger() {

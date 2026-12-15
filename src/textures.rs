@@ -7,7 +7,7 @@ mod display;
 pub(crate) use capture::camera_available;
 pub use capture::{Capture, open_camera};
 pub(crate) use display::prefetch_skin;
-pub use display::{DisplayLoader, Ticket, apply_uploads, display_loader, request};
+pub use display::{DisplayLoader, Ticket, display_loader, request, upload_frame};
 mod geometry;
 pub(crate) use geometry::append_quad;
 pub use geometry::{layout, rectangle, solid, song_icon};
@@ -170,6 +170,7 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("texturedecode.hh");
         type Upload;
+        fn check_frame(self: &Upload) -> Result<()>;
         fn invoke(self: Pin<&mut Upload>, frame: &mut Raster) -> bool;
         type Svg;
         fn open_svg(path: &[u8], bounds: &mut SvgBounds) -> Result<UniquePtr<Svg>>;
@@ -231,7 +232,7 @@ pub mod ffi {
         type Ticket;
         fn display_loader() -> Result<Box<DisplayLoader>>;
         fn request(path: &[u8], upload: UniquePtr<Upload>) -> Result<Box<Ticket>>;
-        fn apply_uploads() -> UniquePtr<Upload>;
+        fn upload_frame() -> Result<()>;
         fn loader() -> Result<Box<Loader>>;
         fn push(self: &Loader, path: &[u8], upload: UniquePtr<Upload>) -> Result<u64>;
         fn remove(self: &Loader, ticket: u64);

@@ -119,7 +119,6 @@ public:
 	}
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }
-	void upload() override { guarded([] { updateTextures(); }); }
 	void prepare() override { guarded([&] { gm.getCurrentScreen()->prepare(); }); }
 	void flash(rust::Str text) override {
 		guarded([&] { gm.flashMessage(std::string(text)); });
@@ -243,7 +242,6 @@ public:
 
 	void configure() noexcept override {
 		config.live->load(UnicodeUtil::codecs());
-		SpdLogger::toggleProfilerLogger();
 	}
 
 	cli::AudioHelp audio_help() noexcept override {

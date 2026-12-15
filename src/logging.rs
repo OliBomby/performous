@@ -92,7 +92,6 @@ pub mod ffi {
         ) -> Result<Box<DesktopLog>>;
         fn end_desktop(log: Box<DesktopLog>, unexpected: bool);
         fn record(system: System, level: Level, message: &[u8]);
-        fn toggle_profile(enabled: bool) -> Result<()>;
     }
 }
 
@@ -136,7 +135,7 @@ fn end_desktop(log: Box<DesktopLog>, unexpected: bool) {
     finish();
 }
 
-fn toggle_profile(enabled: bool) -> std::io::Result<()> {
+pub(crate) fn toggle_profile(enabled: bool) -> std::io::Result<()> {
     use ffi::{Level, ProfileAction, System};
     match profile(enabled) {
         ProfileAction::Start => {

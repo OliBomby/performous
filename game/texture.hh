@@ -63,8 +63,6 @@ inline void OpenGLTexture::drawQuad(Window& window, textures::Quad const& quad) 
 	glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 }
 
-void updateTextures();
-
 /**
 * @short High level texture/image wrapper on top of OpenGLTexture
 **/

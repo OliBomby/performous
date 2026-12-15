@@ -23,7 +23,9 @@ pub fn registry() -> Box<Registry> {
 
 impl Registry {
     pub fn load(&mut self, codecs: &Codecs) -> Result<(), Box<dyn std::error::Error>> {
-        self.install_desktop(load_settings(codecs)?, crate::assets::installation()?)
+        self.install_desktop(load_settings(codecs)?, crate::assets::installation()?)?;
+        crate::logging::toggle_profile(self.read("graphic/fps", Item::flag)?)?;
+        Ok(())
     }
 
     fn install_desktop(
