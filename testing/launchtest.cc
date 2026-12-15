@@ -132,6 +132,10 @@ namespace {
 	public:
 		explicit TestWindow(std::vector<std::string>& log): calls(log) {}
 		~TestWindow() override { calls.emplace_back("close"); }
+		rust::Box<input::ControllerState> open_controllers() override {
+			calls.emplace_back("devices");
+			return input::idle_controllers();
+		}
 		cli::TestEvent poll() override {
 			using K = cli::TestKind;
 			switch (next++) {
@@ -145,7 +149,8 @@ namespace {
 					return {K::Close, 0, {}, 0, {}};
 			}
 		}
-		void refresh() override { calls.emplace_back("swap"); }
+		void blank() override { calls.emplace_back("clear"); }
+		void swap() override { calls.emplace_back("swap"); }
 	};
 
 
@@ -299,8 +304,8 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.values("paths/songs"), ElementsAre("dir"));
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre(""));
-	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "test",
-		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));
+	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "test", "devices",
+		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "clear", "swap", "close"));
 }
 
 TEST(Launch, FrameErrorFlashesOnceAndResumesOnTheNextDraw) {

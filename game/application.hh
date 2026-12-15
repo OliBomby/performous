@@ -19,8 +19,10 @@ namespace cli {
 
 	struct TestWindow {
 		virtual ~TestWindow() = default;
+		virtual rust::Box<input::ControllerState> open_controllers() = 0;
 		virtual TestEvent poll() = 0;
-		virtual void refresh() = 0;
+		virtual void blank() = 0;
+		virtual void swap() = 0;
 	};
 
 	// All calls stay on the SDL main thread. An unhandled platform error

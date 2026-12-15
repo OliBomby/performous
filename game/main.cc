@@ -132,20 +132,14 @@ public:
 
 class JoystickWindow final : public cli::TestWindow {
 	Window window;
-	std::optional<rust::Box<input::ControllerState>> controllers;
 public:
-	JoystickWindow() {
-		window.start();
-		controllers.emplace(input::openControllers());
-		(*controllers)->router().enable_devices(true);
+	JoystickWindow() { window.start(); }
+	rust::Box<input::ControllerState> open_controllers() override {
+		return input::controllers(UnicodeUtil::codecs(), *config.live, input::ports());
 	}
-
 	cli::TestEvent poll() override { return window.pollTest(); }
-
-	void refresh() override {
-		window.blank();
-		window.swap();
-	}
+	void blank() override { window.blank(); }
+	void swap() override { window.swap(); }
 };
 
 // Keep std::terminate at the original throw site. A catch in main would

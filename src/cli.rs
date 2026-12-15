@@ -55,6 +55,8 @@ pub mod ffi {
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type JoyEvent = crate::input::ffi::JoyEvent;
+        #[namespace = "input"]
+        type ControllerState = crate::input::ControllerState;
     }
     #[derive(Debug, PartialEq, Eq)]
     enum TestKind {
@@ -113,8 +115,10 @@ pub mod ffi {
         fn setting(self: Pin<&mut Application>, name: &str) -> Result<&mut Item>;
         type TestWindow;
         fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
+        fn open_controllers(self: Pin<&mut TestWindow>) -> Result<Box<ControllerState>>;
         fn poll(self: Pin<&mut TestWindow>) -> Result<TestEvent>;
-        fn refresh(self: Pin<&mut TestWindow>) -> Result<()>;
+        fn blank(self: Pin<&mut TestWindow>) -> Result<()>;
+        fn swap(self: Pin<&mut TestWindow>) -> Result<()>;
         #[namespace = "desktop"]
         type FrameHost = crate::game::ffi::FrameHost;
         fn open_game(self: Pin<&mut Application>, songlist: &[u8]) -> UniquePtr<FrameHost>;

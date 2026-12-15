@@ -1,5 +1,4 @@
 #include "controllers.hh"
-#include "unicode.hh"
 
 #include <SDL_joystick.h>
 #ifdef USE_PORTMIDI
@@ -66,7 +65,4 @@ namespace input {
 
 	std::unique_ptr<ControllerHost> ports() { return std::make_unique<Ports>(); }
 
-	rust::Box<ControllerState> openControllers() {
-		return controllers(UnicodeUtil::codecs(), *config.live, ports());
-	}
 }

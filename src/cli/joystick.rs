@@ -35,6 +35,10 @@ pub(super) fn run(mut app: Pin<&mut Application>) -> Result<(), Box<dyn std::err
     let Some(mut window) = window.as_mut() else {
         return Ok(());
     };
+    // SDL must be initialized before opening devices. Drop the ports
+    // before tearing down the window on Escape, close or a polling error.
+    let mut controls = window.as_mut().open_controllers()?;
+    controls.router().enable_devices(true);
     let mut tester = JoystickTest::default();
     loop {
         let event = window.as_mut().poll()?;
@@ -44,7 +48,8 @@ pub(super) fn run(mut app: Pin<&mut Application>) -> Result<(), Box<dyn std::err
             TestKind::Key => keycode(event.code, &event.label, event.mods),
             TestKind::Joystick => tester.joystick(event.joystick),
             TestKind::Idle => {
-                window.as_mut().refresh()?;
+                window.as_mut().blank()?;
+                window.as_mut().swap()?;
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
