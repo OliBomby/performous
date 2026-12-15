@@ -1,6 +1,7 @@
 //! Keep nested color and model transforms balanced across drawing errors.
-use super::ffi::{Painter, Window};
+use super::ffi::{Painter, Texture, Window};
 use crate::display::ffi::{Layer, Matrix};
+use crate::textures::ffi::{Layout, Uv};
 use std::pin::Pin;
 
 struct Scope<'a> {
@@ -19,6 +20,28 @@ impl Drop for Scope<'_> {
 }
 
 impl Painter {
+    // A placed sprite also updates its saved rectangle. Drawing a label or
+    // transient image at a supplied rectangle leaves that state untouched.
+    pub(crate) fn place_image(
+        &self,
+        window: Pin<&mut Window>,
+        image: &cxx::SharedPtr<Texture>,
+        area: &Layout,
+    ) -> Result<(), cxx::Exception> {
+        self.set_area(image, area)?;
+        self.image_at(window, image, area)
+    }
+
+    pub(crate) fn image_at(
+        &self,
+        window: Pin<&mut Window>,
+        image: &Texture,
+        area: &Layout,
+    ) -> Result<(), cxx::Exception> {
+        let quad = area.quad(self.screen_height(), Uv::FULL, false, &[]);
+        self.blended_quad(window, image, &quad)
+    }
+
     pub(crate) fn transformed<R>(
         &self,
         mut window: Pin<&mut Window>,

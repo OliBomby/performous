@@ -20,7 +20,7 @@ class FBO {
 			glDeleteFramebuffers(1, &m_fbo);
 	}
 	/// Returns a reference to the attached texture
-	OpenGLTexture<GL_TEXTURE_2D>& getTexture() {
+	OpenGLTexture& getTexture() {
 		return m_texture;
 	}
 	/// Bind the FBO into use
@@ -55,6 +55,6 @@ class FBO {
   private:
 	display::Extent m_size{};
 	GLuint m_fbo {0};
-	OpenGLTexture<GL_TEXTURE_2D> m_texture;
-	OpenGLTexture<GL_TEXTURE_2D> m_depth;
+	OpenGLTexture m_texture;
+	OpenGLTexture m_depth;
 };

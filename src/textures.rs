@@ -217,7 +217,6 @@ pub mod ffi {
         fn left(self: &Layout) -> f32;
         fn top(self: &Layout, virtual_height: f32) -> f32;
         fn solid(left: f32, top: f32, right: f32, bottom: f32) -> Quad;
-        fn quad(self: &Layout, virtual_height: f32, uv: Uv, cropped: bool, matrix: &[f32]) -> Quad;
 
         type Camera;
         type Capture;

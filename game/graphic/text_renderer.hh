@@ -14,11 +14,10 @@ struct TextRenderer final: notegraph::Painter {
 	float pixel_width(Texture const&) const noexcept override;
 	bool empty_image(Texture const&) const noexcept override;
 	void set_area(std::shared_ptr<Texture> const&, textures::Layout const&) const override;
-	void place_image(Window&, std::shared_ptr<Texture> const&, textures::Layout const&) const override;
 	void fill_background(Window&, textures::Quad const&) const override;
 	void solid_triangles(Window&, rust::Slice<textures::Vertex const>) const override;
 	void triangles(Window&, Texture const&, rust::Slice<textures::Vertex const>) const override;
-	void image_at(Window&, Texture const&, textures::Layout const&) const override;
+	void blended_quad(Window&, Texture const&, textures::Quad const&) const override;
 	void paint_quad(Window&, Texture const&, textures::Quad const&) const override;
 	void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<notegraph::Strip const>) const override;
 	void sprites(Window&, Texture const&, rust::Slice<dance::Sprite const>, rust::Slice<textures::Vertex const>) const override;

@@ -74,14 +74,8 @@ impl ProgressBar {
         ready: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // Bars inherit the current blend mode. Only ordinary images set their own.
-        let full = Uv {
-            left: 0.,
-            top: 0.,
-            right: 1.,
-            bottom: 1.,
-        };
         let height = painter.screen_height();
-        let background = self.dimensions.quad(height, full, false, &[]);
+        let background = self.dimensions.quad(height, Uv::FULL, false, &[]);
         painter.paint_quad(window.as_mut(), &self.bg, &background)?;
         if let Some(fill) = foreground(self.gauge, self.dimensions, height, value, ready)? {
             painter.paint_quad(window, &self.bar, &fill)?;

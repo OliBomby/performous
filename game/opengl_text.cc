@@ -50,10 +50,6 @@ void TextRenderer::set_area(std::shared_ptr<Texture> const& image, textures::Lay
 	if (!image) throw std::logic_error("Missing image");
 	image->dimensions = area;
 }
-void TextRenderer::place_image(Window& window, std::shared_ptr<Texture> const& image, textures::Layout const& area) const {
-	set_area(image, area);
-	image->draw(window);
-}
 namespace {
 	void drawTriangles(rust::Slice<textures::Vertex const> vertices) {
 		if (vertices.size() > std::numeric_limits<GLsizei>::max()) throw std::out_of_range("Triangle count outside vertex buffer");
@@ -72,8 +68,10 @@ void TextRenderer::triangles(Window& window, Texture const& texture, rust::Slice
 	UseTexture bind(window, texture);
 	drawTriangles(vertices);
 }
-void TextRenderer::image_at(Window& window, Texture const& image, textures::Layout const& area) const {
-	image.drawAt(window, area);
+void TextRenderer::blended_quad(Window& window, Texture const& image, textures::Quad const& quad) const {
+	if (image.empty()) return;
+	glBlendFunc(image.premultiplied() ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	image.drawQuad(window, quad);
 }
 void TextRenderer::paint_quad(Window& window, Texture const& image, textures::Quad const& quad) const {
 	image.drawQuad(window, quad);

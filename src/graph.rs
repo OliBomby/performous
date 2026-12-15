@@ -237,12 +237,6 @@ pub mod ffi {
         fn pixel_width(self: &Painter, image: &Texture) -> f32;
         fn empty_image(self: &Painter, image: &Texture) -> bool;
         fn set_area(self: &Painter, image: &SharedPtr<Texture>, area: &Layout) -> Result<()>;
-        fn place_image(
-            self: &Painter,
-            window: Pin<&mut Window>,
-            image: &SharedPtr<Texture>,
-            area: &Layout,
-        ) -> Result<()>;
         fn fill_background(self: &Painter, window: Pin<&mut Window>, quad: &Quad) -> Result<()>;
         fn solid_triangles(
             self: &Painter,
@@ -255,11 +249,11 @@ pub mod ffi {
             image: &Texture,
             vertices: &[Vertex],
         ) -> Result<()>;
-        fn image_at(
+        fn blended_quad(
             self: &Painter,
             window: Pin<&mut Window>,
             image: &Texture,
-            area: &Layout,
+            quad: &Quad,
         ) -> Result<()>;
         fn paint_quad(
             self: &Painter,

@@ -21,13 +21,6 @@ use std::pin::Pin;
 
 type DrawResult = Result<(), Box<dyn std::error::Error>>;
 
-const FULL: Uv = Uv {
-    left: 0.,
-    top: 0.,
-    right: 1.,
-    bottom: 1.,
-};
-
 pub(crate) struct VocalArt {
     labels: SingerLabels,
     icon: SharedPtr<Texture>,
@@ -204,7 +197,7 @@ impl StaffArt {
             Uv {
                 top: frame.texture_top,
                 bottom: frame.texture_bottom,
-                ..FULL
+                ..Uv::FULL
             },
         )?;
         for item in &frame.bars {
@@ -220,7 +213,7 @@ impl StaffArt {
                         Uv {
                             left: offset,
                             right,
-                            ..FULL
+                            ..Uv::FULL
                         },
                     )
                 };
@@ -262,13 +255,13 @@ impl StaffArt {
             painter.transformed(window.as_mut(), Layer::Model, &transform, |mut window| {
                 let size = star.zoom * 1.2;
                 painter.tinted(window.as_mut(), award.color, |window| {
-                    painter.quad(window, &self.glow, rectangle(0., 0., size, size), FULL)
+                    painter.quad(window, &self.glow, rectangle(0., 0., size, size), Uv::FULL)
                 })?;
                 painter.quad(
                     window,
                     &self.star,
                     rectangle(0., 0., star.zoom, star.zoom),
-                    FULL,
+                    Uv::FULL,
                 )
             })?;
         }

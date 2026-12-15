@@ -2,6 +2,15 @@
 //! textured triangle strip. Preserve the order of the original f32 operations.
 use super::ffi::{Anchor, Direction, Fill, Gauge, Layout, Quad, Sizing, Uv, Vertex};
 
+impl Uv {
+    pub(crate) const FULL: Self = Self {
+        left: 0.,
+        top: 0.,
+        right: 1.,
+        bottom: 1.,
+    };
+}
+
 /// Expand independent four-vertex strips into one triangle list. The second
 /// triangle reverses the shared edge and keeps the final provoking vertex.
 pub(crate) fn append_quad(out: &mut Vec<Vertex>, [a, b, c, d]: [Vertex; 4]) {

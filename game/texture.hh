@@ -15,24 +15,14 @@
 #include <string>
 #include <vector>
 
-inline constexpr textures::Uv fullTexture{0.0f, 0.0f, 1.0f, 1.0f};
-
-/** @short A RAII wrapper for allocating/deallocating OpenGL texture ID **/
-template <GLenum Type> class OpenGLTexture {
+class OpenGLTexture {
   public:
 	OpenGLTexture(const OpenGLTexture&) = delete;
 	const OpenGLTexture& operator=(const OpenGLTexture&) = delete;
-	/// return Type
-	static GLenum type() { return Type; };
+	static constexpr GLenum type() { return GL_TEXTURE_2D; }
 	OpenGLTexture(): m_id() { glGenTextures(1, &m_id); }
 	~OpenGLTexture() { glDeleteTextures(1, &m_id); }
-	/// returns id
-	GLuint id() const { return m_id; };
-	/// draw in given dimensions, with given texture coordinates
-	void draw(Window&, textures::Layout const& dim, textures::Uv const& tex = fullTexture) const;
-	void draw(Window&, textures::Layout const& dim, textures::Uv const& tex, std::array<float, 9> const& matrix) const;
-	/// draw a subsection of the orig dimensions, cropping by tex
-	void drawCropped(Window&, textures::Layout const& orig, textures::Uv const& tex) const;
+	GLuint id() const { return m_id; }
 	void drawQuad(Window& window, textures::Quad const& quad) const;
   private:
 	GLuint m_id;
@@ -45,18 +35,20 @@ class UseTexture {
 	UseTexture(const UseTexture&) = delete;
 	const UseTexture& operator=(const UseTexture&) = delete;
 	/// constructor
-	template <GLenum Type> UseTexture(Window& window, OpenGLTexture<Type> const& tex):
-	  m_shader(
-		  /* hack of the year */
-		  (glutil::GLErrorChecker("UseTexture"), glActiveTexture(GL_TEXTURE0),
-		  glBindTexture(Type, tex.id()), window.programs().texture)) {
-	  }
+	UseTexture(Window& window, OpenGLTexture const& tex):
+	  m_shader(bind(window, tex)) {}
 
   private:
+	static UseShader bind(Window& window, OpenGLTexture const& tex) {
+		glutil::GLErrorChecker glerror("UseTexture");
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(tex.type(), tex.id());
+		return UseShader(window.programs().texture);
+	}
 	UseShader m_shader;
 };
 
-template <GLenum Type> void OpenGLTexture<Type>::drawQuad(Window& window, textures::Quad const& quad) const {
+inline void OpenGLTexture::drawQuad(Window& window, textures::Quad const& quad) const {
 	glutil::GLErrorChecker glerror("OpenGLTexture::draw()");
 	UseTexture texture(window, *this);
 	glerror.check("texture");
@@ -71,44 +63,24 @@ template <GLenum Type> void OpenGLTexture<Type>::drawQuad(Window& window, textur
 	glutil::drawVertices(GL_TRIANGLE_STRIP, quad.vertices.data(), 4);
 }
 
-template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, textures::Layout const& dim, textures::Uv const& tex) const {
-	drawQuad(window, dim.quad(virtH(), tex, false, {}));
-}
-
-template <GLenum Type> void OpenGLTexture<Type>::draw(Window& window, textures::Layout const& dim, textures::Uv const& tex, std::array<float, 9> const& matrix) const {
-	drawQuad(window, dim.quad(virtH(), tex, false, {matrix.data(), matrix.size()}));
-}
-
-template <GLenum Type> void OpenGLTexture<Type>::drawCropped(Window& window, textures::Layout const& orig, textures::Uv const& tex) const {
-	drawQuad(window, orig.quad(virtH(), tex, true, {}));
-}
-
 void updateTextures();
 
 /**
 * @short High level texture/image wrapper on top of OpenGLTexture
 **/
-class Texture: public OpenGLTexture<GL_TEXTURE_2D> {
+class Texture: public OpenGLTexture {
 public:
-	struct Impl;
 	/// dimensions
 	textures::Layout dimensions{};
-	/// texture coordinates
-	textures::Uv tex = fullTexture;
 	Texture() = default;
 	/// creates texture from file
 	Texture(fs::path const& filename);
 	bool empty() const { return m_storage.width == 0 || m_storage.height == 0; } ///< Test if the loading has failed
-	/// draws texture
-	void draw(Window& window) const { drawAt(window, dimensions); }
-	void drawAt(Window&, textures::Layout const& area) const;
-	void draw(Window&, std::array<float, 9> const&) const;
-	using OpenGLTexture<GL_TEXTURE_2D>::draw;
+	bool premultiplied() const { return m_storage.premultiplied; }
 	/// loads texture into buffer
 	void load(textures::Raster const& bitmap, bool isText = false, std::uint8_t levels = 4);
 	void ensureLevels(std::uint8_t levels);
 	float width() const { return static_cast<float>(m_storage.width); }
-	float height() const { return static_cast<float>(m_storage.height); }
 private:
 	textures::Storage m_storage{};
 	std::optional<rust::Box<textures::Ticket>> m_load;
