@@ -66,7 +66,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
 	bool camera_enabled() const noexcept override { return Webcam::enabled(); }
 	void notes() override { screen.song()->load_song(chartLocale(), library::LoadPass::Notes, false); }
-	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
+	void activate(rust::Str name) override { game.activateScreen(name); }
 	void warning(rust::Str message) override { game.dialog(std::string(message)); }
 	rust::String label(rust::Str name) const override { return _(std::string(name)); }
 	void hide_logo() override { game.showLogo(false); }

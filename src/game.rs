@@ -110,14 +110,14 @@ pub mod ffi {
         fn steady_ticks() -> i64;
         fn loading(self: Pin<&mut FrameHost>, key: &str, progress: f32);
         fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
-        fn make_screen(self: Pin<&mut FrameHost>, kind: ScreenKind) -> UniquePtr<Screen>;
+        fn make_stage(self: Pin<&mut FrameHost>) -> UniquePtr<Screen>;
+        fn make_panel(self: Pin<&mut FrameHost>, kind: ScreenKind) -> UniquePtr<Screen>;
         fn leave_screen(self: Pin<&mut FrameHost>, index: usize);
         fn enter_screen(self: Pin<&mut FrameHost>, index: usize);
         fn screenshot(self: Pin<&mut FrameHost>) -> Result<()>;
         fn screenshot_notice(self: Pin<&mut FrameHost>, saved: bool);
         fn ready(self: Pin<&mut FrameHost>);
         fn save(self: Pin<&mut FrameHost>);
-        fn finished(self: &FrameHost) -> bool;
         fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
         fn draw(self: Pin<&mut FrameHost>) -> bool;
         fn sync_gpu(self: Pin<&mut FrameHost>);
@@ -159,7 +159,6 @@ pub mod ffi {
         fn flash_message(self: &mut Banners, text: &[u8], fade_in: f32, hold: f32, fade_out: f32);
         fn open_dialog(self: &mut Banners, painter: &Painter, text: &[u8]) -> Result<()>;
         fn close_dialog(self: &mut Banners) -> bool;
-        fn dialog_open(self: &Banners) -> bool;
         fn draw(
             self: &mut Banners,
             painter: &Painter,
@@ -175,7 +174,7 @@ pub mod ffi {
         fn activate(self: &mut Desktop, name: &str) -> Result<()>;
         fn current_screen(self: &Desktop) -> &UniquePtr<Screen>;
         fn finish(self: &mut Desktop);
-        fn finished(self: &Desktop) -> bool;
+        fn has_stage(self: &Desktop) -> Result<bool>;
         fn classify(
             self: &mut Desktop,
             kind: u32,
@@ -245,6 +244,10 @@ impl Desktop {
     pub fn current_screen(&self) -> &UniquePtr<Screen> {
         self.active
             .map_or(&self.no_screen, |index| self.screen(index))
+    }
+
+    pub fn has_stage(&self) -> Result<bool, String> {
+        Ok(!self.screen(self.find("Sing")?).is_null())
     }
 
     pub fn find(&self, name: &str) -> Result<usize, String> {
@@ -532,7 +535,9 @@ mod tests {
     fn screen_requests_survive_exit_and_enter_callbacks() {
         let mut game = desktop();
         assert!(game.register_screen("Songs".into(), UniquePtr::null()));
+        assert_eq!(game.has_stage().unwrap_err(), "Screen Sing does not exist");
         assert!(game.register_screen("Sing".into(), UniquePtr::null()));
+        assert!(!game.has_stage().unwrap());
         assert!(!game.register_screen("Sing".into(), UniquePtr::null()));
         game.activate("Sing").unwrap();
         assert!(game.activate("Unknown").is_err());

@@ -86,7 +86,7 @@ namespace {
 
 	struct Commands final: instrument::Commands {
 		explicit Commands(Game& owner): game(owner) {}
-		void activate(rust::Str name) const override { game.activateScreen(std::string(name)); }
+		void activate(rust::Str name) const override { game.activateScreen(name); }
 		void saved(rust::Slice<std::uint8_t const> name) const override {
 			auto file = assets::path(name);
 			SpdLogger::notice(LogSystem::INSTRUMENTS, "Game report saved, path={}", file);

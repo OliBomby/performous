@@ -40,7 +40,11 @@ namespace {
 		void load_sample(rust::Str name, rust::Str file) noexcept override {
 			if (++count == 1 || count == 12) calls.emplace_back(std::string(name) + " " + std::string(file));
 		}
-		std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {
+		std::unique_ptr<Screen> make_stage() noexcept override {
+			calls.emplace_back("create stage");
+			return {};
+		}
+		std::unique_ptr<Screen> make_panel(desktop::ScreenKind kind) noexcept override {
 			if (kind == desktop::ScreenKind::Intro) calls.emplace_back("screens " + std::to_string(count));
 			calls.emplace_back("create " + std::to_string(static_cast<unsigned>(kind)));
 			return {};
@@ -57,10 +61,13 @@ namespace {
 		void screenshot_notice(bool saved) noexcept override { calls.emplace_back(saved ? "saved" : "failed"); }
 		void ready() noexcept override { calls.emplace_back("ready"); }
 		void save() noexcept override { calls.emplace_back("save"); }
-		bool finished() const noexcept override { return frames == 2; }
 		library::Progress const& library_progress() const noexcept override { return *progress; }
 		void loaded(std::size_t) noexcept override { ADD_FAILURE() << "Unexpected library notification"; }
-		bool begin_frame() noexcept override { ++frames; calls.emplace_back("begin"); return false; }
+		bool begin_frame() noexcept override {
+			if (++frames == 2) state->finish();
+			calls.emplace_back("begin");
+			return false;
+		}
 		bool draw() noexcept override { calls.emplace_back("draw"); return true; }
 		void sync_gpu() noexcept override { ADD_FAILURE() << "Unexpected benchmark sync"; }
 		void swap() noexcept override { calls.emplace_back("swap"); }
@@ -228,7 +235,7 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	EXPECT_THAT(app.values("audio/devices"), ElementsAre("line"));
 	EXPECT_THAT(app.calls, ElementsAre("level info", "audio", "paths", "log", "platform", "read", "paths/songs", "audio/devices", "game out",
 		"Loading audio samples... 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "Creating screens... 70", "screens 12",
-		"create 0", "create 1", "create 2", "create 3", "create 4", "create 5", "create 6", "create 7",
+		"create 0", "create 1", "create stage", "create 3", "create 4", "create 5", "create 6", "create 7",
 		"Entering main menu... 80", "enter 0", "Loading complete! 100", "ready", "begin", "leave 0", "enter 1", "draw", "swap", "upload", "prepare", "wait", "controllers",
 		"fullscreen", "ok", "audio/preview_volume 65", "start", "resize",
 		"begin", "capture", "saved", "leave 1", "enter 2", "draw", "swap", "upload", "prepare", "wait", "controllers", "resize", "save", "drop"));

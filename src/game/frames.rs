@@ -152,7 +152,10 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
     }
     host.as_mut().loading("Creating screens...", 0.7);
     for (kind, name) in SCREENS {
-        let view = host.as_mut().make_screen(kind);
+        let view = match kind {
+            ScreenKind::Sing => host.as_mut().make_stage(),
+            panel => host.as_mut().make_panel(panel),
+        };
         host.as_mut()
             .runtime()
             .register_screen(name.to_owned(), view);
@@ -182,7 +185,7 @@ pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
 fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
-    while !host.finished() {
+    while !host.as_mut().runtime().finished() {
         profile.previous = super::ffi::steady_ticks();
         let mut drawing = Some(progress.lock_browser());
         let benchmark = begin_frame(host.as_mut(), progress);

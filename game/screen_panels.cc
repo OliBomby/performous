@@ -6,7 +6,6 @@
 #include "i18n.hh"
 #include "opengl_text.hh"
 #include "songs.hh"
-#include "screen_sing.hh"
 #include "performous-core/src/browser.rs.h"
 #include "webcam.hh"
 #include "performous-core/src/playlist.rs.h"
@@ -122,7 +121,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
 	void toggle_pause() override { game.getAudio().toggle_pause(); }
-	bool has_stage() const override { return dynamic_cast<ScreenSing*>(game.getScreen("Sing")) != nullptr; }
+	bool has_stage() const override { return game.runtime().has_stage(); }
 	std::size_t reset_filter() override {
 		songs.setFilter("");
 		return songs.size();
@@ -140,7 +139,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	bool qualifies() const override { return database.reachedHiscore(game.playing().score_song()); }
 	void save_scores() override { database.save(); }
 	bool submit(profiles::ScoreEntry& entry) override { return database.submit(game.playing().score_song(), entry); }
-	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
+	void activate(rust::Str name) override { game.activateScreen(name); }
 
 	void notice(devices::Notice message) override {
 		switch (message) {

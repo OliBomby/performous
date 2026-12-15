@@ -27,14 +27,14 @@ namespace desktop {
 		virtual ~FrameHost() = default;
 		virtual void loading(rust::Str key, float progress) noexcept = 0;
 		virtual void load_sample(rust::Str name, rust::Str file) noexcept = 0;
-		virtual std::unique_ptr<Screen> make_screen(ScreenKind) noexcept = 0;
+		virtual std::unique_ptr<Screen> make_stage() noexcept = 0;
+		virtual std::unique_ptr<Screen> make_panel(ScreenKind) noexcept = 0;
 		virtual void leave_screen(std::size_t index) noexcept = 0;
 		virtual void enter_screen(std::size_t index) noexcept = 0;
 		virtual void screenshot() = 0;
 		virtual void screenshot_notice(bool saved) noexcept = 0;
 		virtual void ready() noexcept = 0;
 		virtual void save() noexcept = 0;
-		virtual bool finished() const noexcept = 0;
 		virtual library::Progress const& library_progress() const noexcept = 0;
 		virtual void loaded(std::size_t count) noexcept = 0;
 		virtual bool begin_frame() noexcept = 0;

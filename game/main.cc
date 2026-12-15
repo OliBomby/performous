@@ -78,21 +78,12 @@ public:
 		gm.getAudio().load_theme_effect(*config.live, name, file);
 	}
 
-	std::unique_ptr<Screen> make_screen(desktop::ScreenKind kind) noexcept override {
-		using Kind = desktop::ScreenKind;
-		auto& audio = gm.getAudio();
-		switch (kind) {
-			case Kind::Sing: return std::make_unique<ScreenSing>(gm, audio, database, *backgrounds);
-			case Kind::Intro:
-			case Kind::Songs:
-			case Kind::Practice:
-			case Kind::AudioDevices:
-			case Kind::Paths:
-			case Kind::Players:
-			case Kind::Playlist:
-				return makePanel(gm, songs, database, *backgrounds, kind);
-		}
-		std::terminate();
+	std::unique_ptr<Screen> make_stage() noexcept override {
+		return std::make_unique<ScreenSing>(gm, gm.getAudio(), database, *backgrounds);
+	}
+
+	std::unique_ptr<Screen> make_panel(desktop::ScreenKind kind) noexcept override {
+		return makePanel(gm, songs, database, *backgrounds, kind);
 	}
 
 	void leave_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->exit(); }
@@ -103,8 +94,6 @@ public:
 	}
 	void ready() noexcept override { server.emplace(gm, songs); }
 	void save() noexcept override { writeConfig(gm); }
-
-	bool finished() const noexcept override { return gm.isFinished(); }
 
 	library::Progress const& library_progress() const noexcept override { return songs.progress(); }
 	bool begin_frame() noexcept override {
@@ -135,7 +124,7 @@ public:
 	void sync_gpu() noexcept override { glFinish(); }
 	void swap() noexcept override { window.swap(); }
 	bool upload() noexcept override { return guarded([] { updateTextures(); }); }
-	bool prepare() noexcept override { return guarded([&] { gm.prepareScreen(); }); }
+	bool prepare() noexcept override { return guarded([&] { gm.getCurrentScreen()->prepare(); }); }
 	bool flash_fps(rust::Str text) noexcept override {
 		return guarded([&] { gm.flashMessage(std::string(text)); });
 	}

@@ -12,5 +12,5 @@ void MenuSettings::save(bool system) {
 	game.flashMessage(system ? _("Settings saved as system defaults.") : _("Settings saved."));
 }
 void MenuSettings::pause() { audio.toggle_pause(); }
-void MenuSettings::activate(rust::Str name) { game.activateScreen(std::string(name)); }
-void MenuSettings::finish() { game.finished(); }
+void MenuSettings::activate(rust::Str name) { game.activateScreen(name); }
+void MenuSettings::finish() { game.runtime().finish(); }

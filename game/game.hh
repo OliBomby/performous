@@ -19,24 +19,16 @@ class Game {
 	~Game();
 	desktop::Desktop& runtime() { return *m_state; }
 	/// Switches active screen
-	void activateScreen(std::string const& name);
-	/// Prepare (slow loading operations) of the current screen for rendering
-	void prepareScreen();
+	void activateScreen(rust::Str name);
 	/// Draws the current screen and possible transition effects
 	void drawScreen(desktop::Layer layer);
 	/// Reload OpenGL resources (after fullscreen toggle etc)
 	void reloadGL() { if (auto screen = getCurrentScreen()) screen->reloadGL(); }
 	/// Returns pointer to current Screen
 	Screen* getCurrentScreen();
-	/// Returns pointer to Screen for given name
-	Screen* getScreen(std::string const& name);
-	/// Returns a reference to the window
-	Window& window() { return m_window; }
 
 	/// Draw a loading progress indication
 	void loading(std::string const& message, float progress);
-	/// Draw an error notification and quit
-	void fatalError(std::string const& message);
 	/// Set a message to flash in current screen
 	void flashMessage(std::string const& message, float fadeIn=0.5f, float hold=1.5f, float fadeOut=1.0f);
 	void flashSetting(rust::Str key);
@@ -44,13 +36,7 @@ class Game {
 	void dialog(std::string const& text);
 	/// Close dialog and return true if it was opened in the first place
 	bool closeDialog();
-	/// Returns true if dialog is open
-	bool isDialogOpen() { return m_banners->dialog_open(); }
 
-	/// Sets finished to true
-	void finished();
-	/// Returns finished state
-	bool isFinished() const;
 	/// Show performous logo
 	desktop::Banners& banners() noexcept { return *m_banners; }
 	void showLogo(bool show = true) { m_banners->show_logo(show); }
