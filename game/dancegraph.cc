@@ -1,12 +1,9 @@
 #include "dancegraph.hh"
 #include "configuration.hh"
-#include "dancesteps.hh"
 #include "song.hh"
 #include "i18n.hh"
-#include "graphic/view_trans.hh"
 
 #include <stdexcept>
-#include <algorithm>
 
 namespace {
 	#if 0 // Here is some dummy gettext calls to populate the dictionary
@@ -22,34 +19,27 @@ namespace {
 
 
 /// Constructor
-DanceGraph::DanceGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev):
+DanceGraph::DanceGraph(Game &game, devices::Session& audio, Song const& song, input::Claim dev) try:
   InstrumentGraph(game, audio, song, std::move(dev)),
   m_session(dance::session(song.dance)),
-  m_beat(findFile("dancebeat.svg")),
-  m_arrows(findFile("arrows.svg")),
-  m_arrows_cursor(findFile("arrows_cursor.svg")),
-  m_arrows_hold(findFile("arrows_hold.svg")),
-  m_mine(findFile("mine.svg"))
+  m_lane(dance::lane(TextRenderer{}, song.dance, *m_tracks))
 {
-	m_tracks->add_dance(song.dance);
-	if (!m_tracks->start(0)) throw std::runtime_error("Could not find any dance tracks.");
 	finalizeTrackChange();
 	setupJoinMenu();
+} catch (rust::Error const& error) {
+	throw std::runtime_error(error.what());
 }
 
 void DanceGraph::finalizeTrackChange() {
-	m_layout = dance::layout(m_tracks->current());
-	if (m_layout.panels == 0) throw std::runtime_error("Unknown track " + std::string(m_tracks->current()));
+	try { m_lane->set_mode(m_tracks->current()); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	changeDifficulty(0);
 	setupJoinMenu();
 	m_menu.nav.select(1, m_menu.rows.size());
 }
 
 bool DanceGraph::selectLevel(int level) {
-	auto const& dance = m_song.dance;
-	auto index = dance.find_steps(m_tracks->current(), static_cast<unsigned>(level));
-	if (index == dance.tracks.size()) return false;
-	m_session->select_steps(m_tracks->current(), static_cast<unsigned>(level), dance::ordered_steps(dance.tracks[index]));
+	if (!m_session->select_level(m_song.dance, m_tracks->current(), level)) return false;
 	updateJoinMenu();
 	return true;
 }
@@ -85,46 +75,8 @@ void DanceGraph::saveReport() {
 	writeReport(m_session->report(), songFilename(m_song), options);
 }
 
-void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {
-	glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(sprite.block), &sprite.block);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(texture.type(), texture.id());
-	glutil::drawVertices(GL_TRIANGLE_STRIP, sprite.icon.vertices.data(), 4);
-}
-
-struct DanceGraph::Painter final: dance::TrackPainter {
-	DanceGraph& graph;
-	Window& window;
-	Painter(DanceGraph& g, Window& w): graph(g), window(w) {}
-	void beats(Vertices vertices) override {
-		UseTexture tex(window, graph.m_beat);
-		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data(), static_cast<GLsizei>(vertices.size()));
-	}
-	void cursors(rust::Slice<dance::Sprite const> sprites) override {
-		UseShader us(window.programs().dance);
-		for (auto const& sprite: sprites) graph.drawArrow(sprite, graph.m_arrows_cursor);
-	}
-	void arrow(dance::Sprite const& sprite, dance::ArrowSkin skin, Vertices tail) override {
-		UseShader us(window.programs().dance);
-		using dance::ArrowSkin;
-		auto& texture = skin == ArrowSkin::Hold ? graph.m_arrows_hold : skin == ArrowSkin::Mine ? graph.m_mine : graph.m_arrows;
-		graph.drawArrow(sprite, texture);
-		if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
-	}
-	void rank(dance::Feedback const& feedback, float x, float y, bool translate) override {
-		feedback.draw(TextRenderer{}, window, *graph.m_ui.art, x, y, translate);
-	}
-};
-
 void DanceGraph::draw(double time) {
 	auto const& beats = m_song.timeline.beats;
-	auto area = m_session->prepare_track(time, m_layout, {beats.data(), beats.size()}, *m_overlay, virtH());
-	auto& window = m_game.getWindow();
-	ViewTrans view(window, area.center, 0.0f, 0.75f);
-	{
-		Transform trans(window, area.transform);
-		Painter painter(*this, window);
-		m_session->paint_track(painter);
-	}
-	m_session->draw_info(TextRenderer{}, window, *m_ui.art, *m_overlay, area.width, menuOpen());
+	m_lane->draw(TextRenderer{}, m_game.getWindow(), *m_session, *m_ui.art, *m_overlay,
+		{time, {beats.data(), beats.size()}, menuOpen()});
 }

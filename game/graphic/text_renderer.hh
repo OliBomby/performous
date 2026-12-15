@@ -8,6 +8,7 @@ struct TextRenderer final: notegraph::Painter {
 	void image_at(Window&, Texture const&, textures::Layout const&) const override;
 	void paint_quad(Window&, Texture const&, textures::Quad const&) const override;
 	void strips(Window&, Texture const&, rust::Slice<textures::Vertex const>, rust::Slice<notegraph::Strip const>) const override;
+	void sprites(Window&, Texture const&, rust::Slice<dance::Sprite const>, rust::Slice<textures::Vertex const>) const override;
 	float random_phase() const noexcept override;
 	display::Transforms& layers(Window&) const noexcept override;
 	void sync_layers(Window&, bool colorOnly) const noexcept override;

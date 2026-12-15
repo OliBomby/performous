@@ -8,6 +8,7 @@
 #include "fontconfig/fontconfig.h"
 #include "xmlreader.hh"
 #include "performous-core/src/graph.rs.h"
+#include "performous-core/src/dance.rs.h"
 #include "log.hh"
 #include "util.hh"
 
@@ -84,6 +85,18 @@ void TextRenderer::strips(Window& window, Texture const& image, rust::Slice<text
 		glutil::drawVertices(GL_TRIANGLE_STRIP, vertices.data() + strip.first, static_cast<GLsizei>(strip.count));
 	}
 }
+void TextRenderer::sprites(Window& window, Texture const& texture, rust::Slice<dance::Sprite const> sprites,
+		rust::Slice<textures::Vertex const> tail) const {
+	UseShader shader(window.programs().dance);
+	for (auto const& sprite: sprites) {
+		glBufferSubData(GL_UNIFORM_BUFFER, glutil::uniforms().dance, sizeof(sprite.block), &sprite.block);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(texture.type(), texture.id());
+		glutil::drawVertices(GL_TRIANGLE_STRIP, sprite.icon.vertices.data(), 4);
+	}
+	if (!tail.empty()) glutil::drawVertices(GL_TRIANGLE_STRIP, tail.data(), static_cast<GLsizei>(tail.size()));
+}
+
 float TextRenderer::random_phase() const noexcept { return static_cast<float>(std::rand() / double(RAND_MAX)); }
 
 display::Transforms& TextRenderer::layers(Window& window) const noexcept { return window.m_transforms; }

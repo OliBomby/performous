@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rust/cxx.h"
+#include <algorithm>
 #include <cstdint>
 
 namespace input { enum class DevType: std::uint32_t; }
@@ -76,15 +77,8 @@ namespace instrument {
 }
 
 namespace dance {
-	enum class ArrowSkin: std::uint8_t;
-	struct Sprite;
-	struct Feedback;
-	struct TrackPainter {
-		using Vertices = rust::Slice<textures::Vertex const>;
-		virtual ~TrackPainter() = default;
-		virtual void beats(Vertices) = 0;
-		virtual void cursors(rust::Slice<Sprite const>) = 0;
-		virtual void arrow(Sprite const&, ArrowSkin, Vertices tail) = 0;
-		virtual void rank(Feedback const&, float x, float y, bool translate) = 0;
-	};
+	// Equal end times must retain the permutation produced by the platform.
+	template<class Step> void sort_steps(rust::Slice<Step> steps) {
+		std::sort(steps.begin(), steps.end(), [](auto const& a, auto const& b) { return a.end < b.end; });
+	}
 }

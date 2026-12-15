@@ -1,9 +1,6 @@
 //! One live dancer. Reports use unadjusted song time, while input, stepping
 //! and the countdown share the chart time resolved at the start of the frame.
-use super::ffi::{
-    ArrowSkin, DanceTracks, Feedback, Frame, Layout, Painter, Scene, Step, TrackPainter, Viewport,
-    Window,
-};
+use super::ffi::{DanceTracks, Feedback, Frame, Layout, Painter, Scene, Step, Viewport, Window};
 use super::{Dance, View, new_view, player};
 use crate::input::ffi::Claim;
 use crate::instrument::{
@@ -20,8 +17,8 @@ use std::pin::Pin;
 pub struct Session {
     game: Box<Dance>,
     view: Box<View>,
-    scene: Scene,
-    cursor: f32,
+    pub(super) scene: Scene,
+    pub(super) cursor: f32,
     recorder: Box<Recorder>,
     counters: [Counter; 2],
     level: u32,
@@ -155,38 +152,6 @@ impl Session {
             .prepare(&self.game, song_time, layout, beats, &mut self.scene);
         self.cursor = layout.cursor;
         viewport(overlay.center(), overlay.width() as f32, height)
-    }
-
-    pub fn paint_track(
-        &self,
-        mut painter: std::pin::Pin<&mut TrackPainter>,
-    ) -> Result<(), cxx::Exception> {
-        let scene = &self.scene;
-        painter.as_mut().beats(&scene.beats)?;
-        painter.as_mut().cursors(&scene.cursors)?;
-        for note in &scene.notes {
-            let block = &note.sprite.block;
-            let skin = match block.kind {
-                2 => ArrowSkin::Hold,
-                3 => ArrowSkin::Mine,
-                _ => ArrowSkin::Normal,
-            };
-            let tail = if note.has_tail {
-                scene.tails[note.tail_index].vertices.as_slice()
-            } else {
-                &[]
-            };
-            painter.as_mut().arrow(&note.sprite, skin, tail)?;
-            if !note.feedback.label.is_empty() {
-                painter.as_mut().rank(
-                    &note.feedback,
-                    block.position[0],
-                    self.cursor,
-                    note.translate_rank,
-                )?;
-            }
-        }
-        Ok(())
     }
 }
 

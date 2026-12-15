@@ -5,7 +5,6 @@
 #include "graphic/text_renderer.hh"
 #include "opengl_text.hh"
 #include "song.hh"
-#include "graphic/view_trans.hh"
 #include "config.hh"
 #include "assets.hh"
 #include "log.hh"
@@ -107,7 +106,6 @@ void InstrumentGraph::doUpdates() {
 
 void InstrumentGraph::drawMenu() {
 	auto& window = m_game.getWindow();
-	ViewTrans view(window, m_overlay->center(), 0.0f, 0.75f);
 	m_menu.draw(TextRenderer{}, window, *m_ui.art, *m_overlay, getGraphType(), isKeyboard());
 }
 

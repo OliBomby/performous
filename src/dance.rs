@@ -1,4 +1,6 @@
 //! Dance chart clock, panel state and scoring. Chart time freezes during stops.
+mod track;
+pub use track::{Lane, lane, ordered_steps};
 mod session;
 pub use session::{Session, session};
 mod view;
@@ -91,6 +93,8 @@ pub mod ffi {
         type Painter = crate::graph::ffi::Painter;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
+        #[namespace = ""]
+        type Texture = crate::graph::ffi::Texture;
         #[namespace = "instrument"]
         type Overlay = crate::instrument::Overlay;
         #[namespace = "display"]
@@ -138,11 +142,10 @@ pub mod ffi {
         tails: Vec<Tail>,
     }
 
-    #[derive(Debug, PartialEq, Eq)]
-    enum ArrowSkin {
-        Normal,
-        Hold,
-        Mine,
+    struct LaneFrame<'a> {
+        time: f64,
+        beats: &'a [f64],
+        menu: bool,
     }
     struct Viewport {
         center: f32,
@@ -150,29 +153,40 @@ pub mod ffi {
         transform: Matrix,
     }
 
-    // SAFETY: the painter reads each vertex, icon and label during
-    // this call only. It never refers back to the dance session.
+    // SAFETY: the painter consumes both slices on the display thread.
+    // The sort permutes a uniquely borrowed slice of plain step records.
     unsafe extern "C++" {
         include!("instruments.hh");
-        type TrackPainter;
-        fn beats(self: Pin<&mut TrackPainter>, vertices: &[Vertex]) -> Result<()>;
-        fn cursors(self: Pin<&mut TrackPainter>, sprites: &[Sprite]) -> Result<()>;
-        fn arrow(
-            self: Pin<&mut TrackPainter>,
-            sprite: &Sprite,
-            skin: ArrowSkin,
+        fn sort_steps(steps: &mut [Step]) -> Result<()>;
+        fn sprites(
+            self: &Painter,
+            window: Pin<&mut Window>,
+            texture: &Texture,
+            sprites: &[Sprite],
             tail: &[Vertex],
-        ) -> Result<()>;
-        fn rank(
-            self: Pin<&mut TrackPainter>,
-            feedback: &Feedback,
-            x: f32,
-            y: f32,
-            translate: bool,
         ) -> Result<()>;
     }
 
     extern "Rust" {
+        type Lane;
+        fn lane(painter: &Painter, charts: &DanceTracks, tracks: &mut Tracks) -> Result<Box<Lane>>;
+        fn set_mode(self: &mut Lane, track: &str) -> Result<()>;
+        fn draw(
+            self: &Lane,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            session: &mut Session,
+            art: &mut Artwork,
+            overlay: &mut Overlay,
+            frame: LaneFrame,
+        ) -> Result<()>;
+        fn select_level(
+            self: &mut Session,
+            charts: &DanceTracks,
+            track: &str,
+            level: i32,
+        ) -> Result<bool>;
+        fn ordered_steps(chart: &Steps) -> Result<Vec<Step>>;
         type Session;
         fn session(tracks: &DanceTracks) -> Box<Session>;
         fn select_steps(self: &mut Session, track: &str, level: u32, steps: Vec<Step>);
@@ -196,39 +210,9 @@ pub mod ffi {
         fn end_frame(self: &mut Session, changed: bool, participant: &mut Participation) -> i32;
         fn rejoin(self: &mut Session);
         fn displayed_score(self: &Session) -> u32;
-        fn draw_info(
-            self: &mut Session,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            art: &mut Artwork,
-            overlay: &mut Overlay,
-            width: f32,
-            menu: bool,
-        ) -> Result<()>;
-        fn draw(
-            self: &Feedback,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            art: &mut Artwork,
-            x: f32,
-            y: f32,
-            translate: bool,
-        ) -> Result<()>;
-        fn prepare_track(
-            self: &mut Session,
-            song_time: f64,
-            layout: &Layout,
-            beats: &[f64],
-            overlay: &Overlay,
-            height: f32,
-        ) -> Viewport;
-        fn paint_track(self: &Session, painter: Pin<&mut TrackPainter>) -> Result<()>;
-
-        fn layout(mode: &str) -> Layout;
         fn beats(time: f64, times: &[f64], out: &mut Vec<Beat>);
         type Dance;
         fn player(tracks: &DanceTracks) -> Box<Dance>;
-        fn playable(chart: &Steps) -> Vec<Step>;
         fn accuracy(error: f64) -> f64;
         fn points(error: f64) -> i32;
         fn set_steps(self: &mut Dance, steps: Vec<Step>);

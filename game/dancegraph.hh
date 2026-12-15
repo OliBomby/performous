@@ -26,19 +26,7 @@ class DanceGraph: public InstrumentGraph {
 	void finalizeTrackChange() override;
 	void resetPerformance() override { m_session->rejoin(); }
 
-	// Drawing
-	struct Painter;
-	void drawArrow(dance::Sprite const& sprite, Texture& texture);
-
-	dance::Layout m_layout{};
-
 	rust::Box<dance::Session> m_session;
+	rust::Box<dance::Lane> m_lane;
 	void onStop();
-
-	// Textures
-	Texture m_beat;
-	Texture m_arrows;
-	Texture m_arrows_cursor;
-	Texture m_arrows_hold;
-	Texture m_mine;
 };

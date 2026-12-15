@@ -1,6 +1,6 @@
 #include "common.hh"
 
-#include "game/dancesteps.hh"
+#include "performous-core/src/dance.rs.h"
 #include "game/notes.hh"
 
 #include <initializer_list>

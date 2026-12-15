@@ -103,6 +103,21 @@ impl Panel {
         device: DevType,
         keyboard: bool,
     ) -> DrawResult {
+        let view = display::projection(painter.screen_height(), overlay.center(), 0., 0.75);
+        painter.transformed(window, Layer::Frustum, &view, |window| {
+            self.draw_rows(painter, window, art, overlay, device, keyboard)
+        })
+    }
+
+    fn draw_rows(
+        &mut self,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+        art: &mut Artwork,
+        overlay: &Overlay,
+        device: DevType,
+        keyboard: bool,
+    ) -> DrawResult {
         if self.rows.is_empty() {
             return Ok(());
         }
