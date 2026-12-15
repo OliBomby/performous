@@ -1,15 +1,18 @@
 #pragma once
 
 #include "configuration.hh"
+#include "song_fwd.hh"
 #include "performous-core/src/menu.rs.h"
 
 #include <memory>
 
+class Database;
 class Game;
 class Songs;
 class Screen;
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, desktop::ScreenKind kind);
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, desktop::ScreenKind kind);
+void selectPlayerSong(Game& game, std::shared_ptr<Song> song);
 
 namespace devices { struct Session; }
 struct MenuSettings final: menus::Preferences {

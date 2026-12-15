@@ -9,7 +9,6 @@
 #include "instruments.hh"
 #include "i18n.hh"
 #include "menu.hh"
-#include "screen_players.hh"
 #include "util.hh"
 #include "webcam.hh"
 #include "screen_songs.hh"
@@ -107,11 +106,7 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_database.addSong(screen.m_song);
 		return screen.m_database.reachedHiscore(screen.m_song);
 	}
-	void player_song() override {
-		auto* players = dynamic_cast<ScreenPlayers*>(game.getScreen("Players"));
-		assert(players);
-		players->setSong(screen.m_song);
-	}
+	void player_song() override { selectPlayerSong(game, screen.m_song); }
 	void apply(settings::Edit const& edit) override { config[std::string(edit.name)].apply(edit); }
 	void flash(rust::Str key) override { game.flashSetting(key); }
 	void leave() override { screen.exit(); }

@@ -28,9 +28,12 @@ namespace vocals { struct Singers; }
 namespace profiles {
 	struct ScoreEntry;
 	struct Profiles;
+	struct EntryFrame;
 	struct EntryHost {
 		virtual ~EntryHost() = default;
-		virtual Profiles& players() = 0;
+		virtual EntryFrame entry_frame() = 0;
+		virtual bool qualifies() const = 0;
+		virtual void save_scores() = 0;
 		virtual void activate(rust::Str name) = 0;
 		virtual void pause() = 0;
 		virtual bool submit(ScoreEntry&) = 0;

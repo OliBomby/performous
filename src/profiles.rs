@@ -4,6 +4,7 @@ use crate::{animation::Animation, input::ffi::NavButton};
 use ffi::{Action, Profile, Prompt};
 mod screen;
 use screen::EntryView;
+pub(crate) use screen::PlayerScreen;
 pub use screen::{Avatar, Avatars, PlayerArt, player_art};
 use std::collections::BTreeMap;
 
@@ -40,6 +41,9 @@ pub mod ffi {
     }
 
     extern "C++" {
+        include!("performous-core/src/devices.rs.h");
+        #[namespace = "devices"]
+        type Session = crate::devices::Session;
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
@@ -93,46 +97,27 @@ pub mod ffi {
     // synchronously. End the players borrow before submitting a score.
     unsafe extern "C++" {
         type EntryHost;
-        fn players(self: Pin<&mut EntryHost>) -> Result<&mut Profiles>;
+        fn entry_frame(self: Pin<&mut EntryHost>) -> Result<EntryFrame<'_>>;
+        fn qualifies(self: &EntryHost) -> Result<bool>;
+        fn save_scores(self: Pin<&mut EntryHost>) -> Result<()>;
         fn activate(self: Pin<&mut EntryHost>, name: &str) -> Result<()>;
         fn pause(self: Pin<&mut EntryHost>) -> Result<()>;
         fn submit(self: Pin<&mut EntryHost>, entry: &mut ScoreEntry) -> Result<bool>;
     }
 
     struct EntryFrame<'a> {
-        players: &'a Profiles,
+        players: &'a mut Profiles,
         board: &'a Board,
         resources: &'a Resources,
-        parts: &'a VocalParts,
+        parts: &'a mut VocalParts,
+        singers: &'a mut Singers,
+        audio: &'a Session,
     }
 
     extern "Rust" {
         #[derive(ExternType)]
         type ScoreEntry;
         fn score_entry() -> Box<ScoreEntry>;
-        fn dispatch(
-            self: &mut ScoreEntry,
-            host: Pin<&mut EntryHost>,
-            resources: &Resources,
-            button: NavButton,
-            score: bool,
-        ) -> Result<()>;
-        type PlayerArt;
-        fn player_art(
-            painter: &Painter,
-            parts: &mut VocalParts,
-            mode: u32,
-        ) -> Result<Box<PlayerArt>>;
-        fn draw(
-            self: &mut PlayerArt,
-            painter: &Painter,
-            window: Pin<&mut Window>,
-            entry: &mut ScoreEntry,
-            singers: &mut Singers,
-            frame: EntryFrame,
-        ) -> Result<bool>;
-        fn localize(self: &mut ScoreEntry, labels: Labels);
-        fn start(self: &mut ScoreEntry, timeout: u32, players: &mut Profiles);
         fn type_name(
             self: &mut ScoreEntry,
             players: &mut Profiles,

@@ -65,7 +65,10 @@ pub mod ffi {
     // mutable borrow ends before any operation that can reload settings.
     unsafe extern "C++" {
         include!("introhost.hh");
+        #[namespace = "profiles"]
+        type EntryHost = crate::profiles::ffi::EntryHost;
         type PanelHost;
+        fn entry_host(self: Pin<&mut PanelHost>) -> Pin<&mut EntryHost>;
         fn options(self: Pin<&mut PanelHost>) -> Pin<&mut Preferences>;
         fn devices_panel(self: Pin<&mut PanelHost>) -> Pin<&mut Panel>;
         fn practice_access(self: Pin<&mut PanelHost>) -> PracticeAccess<'_>;
@@ -201,6 +204,7 @@ pub mod ffi {
         ) -> Result<()>;
         fn draw(
             self: &mut PanelScreen,
+            host: Pin<&mut PanelHost>,
             painter: &Painter,
             window: Pin<&mut Window>,
             audio: &Session,

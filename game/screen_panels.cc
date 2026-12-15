@@ -1,33 +1,50 @@
 #include "menu.hh"
 #include "audio.hh"
 #include "controllers.hh"
+#include "database.hh"
 #include "game.hh"
 #include "i18n.hh"
 #include "opengl_text.hh"
 #include "songs.hh"
 
-#if 0 // Translation keys used in the Rust audio device screen
+#if 0 // Translation keys used in the Rust panels
 _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults")
 _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details).")
 _("Hide hidden folders") _("Show hidden folders")
 _("Add this folder") _("Add current folder to song folders")
 _("Remove this folder") _("Remove current folder from song folders")
 _("..") _("Go to parent folder") _("Open folder")
+_("No Players found!") _("Enter a name to create a new player.")
+_("Press enter to create player!") _("No players worth mentioning!")
+_("Change player with arrow keys.") _("Name:")
+_("Type text to filter or create a new player.") _("Search Text:")
 #endif
 
-namespace {
-class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel {
+class ScreenPanels final: public Screen, private menus::PanelHost, private devices::Panel, private profiles::EntryHost {
 	Game& game;
 	Songs& songs;
-	MenuSettings settings;
+	Database& database;
+	SongPtr song;
+	MenuSettings menu;
 	rust::Box<menus::PanelScreen> view;
 
-	menus::Preferences& options() noexcept override { return settings; }
+	menus::Preferences& options() noexcept override { return menu; }
 	devices::Panel& devices_panel() noexcept override { return *this; }
 	menus::PracticeAccess practice_access() noexcept override {
 		return {game.runtime(), game.controllers->router(), game.getAudio()};
 	}
 	void rescan() override { songs.reload(); }
+
+	profiles::EntryHost& entry_host() noexcept override { return *this; }
+	profiles::EntryFrame entry_frame() override {
+		if (!song) throw std::logic_error("Missing song for player selection");
+		return {database.m_book->players(), *database.scores, profiles::resources(), song->vocals,
+		        *database.cur, game.getAudio()};
+	}
+	bool qualifies() const override { return database.reachedHiscore(song); }
+	void save_scores() override { database.save(); }
+	bool submit(profiles::ScoreEntry& entry) override { return database.submit(song, entry); }
+	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 
 	void notice(devices::Notice message) override {
 		switch (message) {
@@ -52,10 +69,11 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	}
 
 public:
-	ScreenPanels(Game& owner, Songs& library, desktop::ScreenKind kind):
-	  Screen(owner), game(owner), songs(library), settings(owner, owner.getAudio()),
+	ScreenPanels(Game& owner, Songs& library, Database& scores, desktop::ScreenKind kind):
+	  Screen(owner), game(owner), songs(library), database(scores), menu(owner, owner.getAudio()),
 	  view(menus::panel_screen(kind, TextRenderer{})) {}
 
+	void setSong(SongPtr next) { song = std::move(next); }
 	void enter() override { open(false); }
 	void reloadGL() override { open(true); }
 	void exit() override { view->leave(*this); }
@@ -68,12 +86,15 @@ public:
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 	void draw() override {
-		try { view->draw(TextRenderer{}, game.getWindow(), game.getAudio()); }
+		try { view->draw(*this, TextRenderer{}, game.getWindow(), game.getAudio()); }
 		catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	}
 };
+
+std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, Database& database, desktop::ScreenKind kind) {
+	return std::make_unique<ScreenPanels>(game, songs, database, kind);
 }
 
-std::unique_ptr<Screen> makePanel(Game& game, Songs& songs, desktop::ScreenKind kind) {
-	return std::make_unique<ScreenPanels>(game, songs, kind);
+void selectPlayerSong(Game& game, SongPtr song) {
+	dynamic_cast<ScreenPanels&>(*game.getScreen("Players")).setSong(std::move(song));
 }

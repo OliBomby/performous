@@ -1,7 +1,7 @@
 //! Score entry uses the same cached portrait for its front and reflection.
 use super::{
     Action, NavButton, ScoreEntry,
-    ffi::{EntryFrame, EntryHost, Painter, Resources, Singers, VocalParts, Window},
+    ffi::{EntryFrame, EntryHost, Painter, VocalParts, Window},
 };
 use std::pin::Pin;
 
@@ -27,21 +27,101 @@ pub(super) struct EntryView {
     pub avatars: Avatars,
 }
 
-impl ScoreEntry {
-    pub fn dispatch(
+pub(crate) struct PlayerScreen {
+    entry: Box<ScoreEntry>,
+    art: Option<Box<PlayerArt>>,
+}
+
+impl PlayerScreen {
+    pub(crate) fn new() -> Self {
+        Self {
+            entry: super::score_entry(),
+            art: None,
+        }
+    }
+
+    pub(crate) fn enter(
         &mut self,
         mut host: Pin<&mut EntryHost>,
-        resources: &Resources,
-        button: NavButton,
-        score: bool,
+        painter: &Painter,
+    ) -> DrawResult<()> {
+        use crate::settings::ffi::Item;
+        let settings = painter.settings();
+        let mode = settings.read("game/notegraphscalingmode", Item::count)?;
+        let frame = host.as_mut().entry_frame()?;
+        self.art = Some(player_art(painter, frame.parts, mode.into())?);
+        frame.audio.fade_music(settings)?;
+        self.entry.localize(super::ffi::Labels {
+            empty: painter.translate("No Players found!")?,
+            hint: painter.translate("Enter a name to create a new player.")?,
+            create: painter.translate("Press enter to create player!")?,
+            no_score: painter.translate("No players worth mentioning!")?,
+            change: painter.translate("Change player with arrow keys.")?,
+            name: painter.translate("Name:")?,
+            type_hint: painter.translate("Type text to filter or create a new player.")?,
+            query: painter.translate("Search Text:")?,
+        });
+        let timeout = settings.read("game/highscore_timeout", Item::count)?;
+        self.entry.start(timeout.into(), frame.players);
+        if !host.qualifies()? {
+            host.activate("Playlist")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn leave(&mut self, host: Pin<&mut EntryHost>) -> Result<(), cxx::Exception> {
+        self.art = None;
+        host.save_scores()
+    }
+
+    pub(crate) fn key(
+        &mut self,
+        host: Pin<&mut EntryHost>,
+        input: &crate::game::ffi::ScreenInput<'_>,
     ) -> Result<(), cxx::Exception> {
-        match self.control(button, host.as_mut().players()?, resources, score) {
+        let frame = host.entry_frame()?;
+        self.entry
+            .type_name(frame.players, frame.resources, input.text, input.backspace);
+        Ok(())
+    }
+
+    pub(crate) fn navigate(
+        &mut self,
+        mut host: Pin<&mut EntryHost>,
+        button: NavButton,
+    ) -> Result<(), cxx::Exception> {
+        let frame = host.as_mut().entry_frame()?;
+        let action = self.entry.control(
+            button,
+            frame.players,
+            frame.resources,
+            !frame.board.rows().is_empty(),
+        );
+        match action {
             Action::Songs => host.activate("Songs")?,
             Action::Pause => host.pause()?,
-            Action::Create | Action::Save if !host.as_mut().submit(self)? => {
+            Action::Create | Action::Save if !host.as_mut().submit(&mut self.entry)? => {
                 host.activate("Playlist")?;
             }
             _ => (),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        mut host: Pin<&mut EntryHost>,
+        painter: &Painter,
+        window: Pin<&mut Window>,
+    ) -> DrawResult<()> {
+        let art = self.art.as_mut().ok_or("Missing player theme")?;
+        if art.draw(
+            painter,
+            window,
+            &mut self.entry,
+            host.as_mut().entry_frame()?,
+        )? {
+            host.activate("Playlist")?;
         }
         Ok(())
     }
@@ -87,7 +167,6 @@ impl PlayerArt {
         painter: &Painter,
         mut window: Pin<&mut Window>,
         entry: &mut ScoreEntry,
-        singers: &mut Singers,
         frame: EntryFrame<'_>,
     ) -> DrawResult<bool> {
         let theme = &mut self.theme;
@@ -124,7 +203,8 @@ impl PlayerArt {
         if entry.expired() {
             return Ok(true);
         }
-        self.score.draw(painter, window, singers, frame.parts)?;
+        self.score
+            .draw(painter, window, frame.singers, frame.parts)?;
         Ok(false)
     }
 }

@@ -20,7 +20,7 @@ public:
 	void save();
 
 	friend class ScreenHiscore;
-	friend class ScreenPlayers;
+	friend class ScreenPanels;
 	friend class ScreenSing;
 private: // will be bypassed by above friend declaration
 	// The singing and player selection screens share the final results.

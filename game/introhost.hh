@@ -6,6 +6,7 @@
 #include <cstdint>
 
 namespace devices { struct Panel; }
+namespace profiles { struct EntryHost; }
 namespace settings { struct Item; struct Labels; }
 
 namespace menus {
@@ -16,6 +17,7 @@ namespace menus {
 		virtual ~PanelHost() = default;
 		virtual Preferences& options() noexcept = 0;
 		virtual devices::Panel& devices_panel() noexcept = 0;
+		virtual profiles::EntryHost& entry_host() noexcept = 0;
 		virtual PracticeAccess practice_access() noexcept = 0;
 		virtual void rescan() = 0;
 	};
