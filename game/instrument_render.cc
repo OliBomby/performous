@@ -65,17 +65,9 @@ namespace {
 		}
 	};
 
-	struct Commands final: instrument::Commands {
-		explicit Commands(Game& owner): game(owner) {}
-		void activate(rust::Str name) const override { game.activateScreen(name); }
-		void flash(rust::Slice<std::uint8_t const> message) const override {
-			game.banners().notice(message);
-		}
-		Game& game;
-	};
 }
 
 void drawInstruments(Game& game, sing::Stage& stage, playback::Output const& output, library::Chart const& chart, double time) {
 	Batch batch;
-	stage.draw_band(game.getWindow(), batch, {TextRenderer{}, output, chart, chartLocale(), Commands(game), VERSION}, time);
+	stage.draw_band(game.getWindow(), batch, {TextRenderer{}, output, chart, chartLocale(), game.runtime(), game.banners(), VERSION}, time);
 }

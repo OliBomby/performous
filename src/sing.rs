@@ -438,8 +438,8 @@ pub mod ffi {
         include!("performous-core/src/instrument.rs.h");
         #[namespace = "instrument"]
         type Primitives = crate::instrument::ffi::Primitives;
-        #[namespace = "instrument"]
-        type Commands = crate::instrument::ffi::Commands;
+        #[namespace = "desktop"]
+        type Desktop = crate::game::Desktop;
     }
 
     struct BandFrame<'a> {
@@ -447,7 +447,8 @@ pub mod ffi {
         output: &'a Output,
         chart: &'a Chart,
         locale: &'a ChartText,
-        commands: &'a Commands,
+        desktop: &'a Desktop,
+        banners: &'a mut Banners,
         version: &'a str,
     }
 

@@ -105,13 +105,13 @@ impl Stage {
         &mut self,
         mut window: Pin<&mut Window>,
         mut gpu: Pin<&mut Primitives>,
-        frame: BandFrame,
+        mut frame: BandFrame,
         time: f64,
     ) -> DrawResult {
         let count = self.instruments.size();
         for index in 0..count {
             let view = &mut self.instruments.views[index];
-            view.engine(&frame)?;
+            view.engine(&mut frame)?;
             let lane = lane(index, count);
             view.position(lane.center, lane.width);
             view.draw(&frame, window.as_mut(), gpu.as_mut(), time)?;

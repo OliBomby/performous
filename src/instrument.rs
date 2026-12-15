@@ -49,18 +49,13 @@ mod native {
         fn strip(self: &Primitives, vertices: &[Vertex], flat: bool) -> Result<()>;
         fn triangles(self: &Primitives, vertices: &[Vertex]) -> Result<()>;
         fn object(self: &Primitives, window: Pin<&mut Window>, vertices: &[Vertex]) -> Result<()>;
-        // SAFETY: these commands only queue a screen change or post a
-        // notification. They never access the stage or store borrowed data.
-        type Commands;
-        fn activate(self: &Commands, screen: &str) -> Result<()>;
-        fn flash(self: &Commands, message: &[u8]) -> Result<()>;
     }
 }
 
 /// Player state and drawing parameters shared across the instrument views.
 pub mod ffi {
     pub use super::Artwork;
-    pub use super::native::{Commands, Primitives, Texture, Vertex, Window};
+    pub use super::native::{Primitives, Texture, Vertex, Window};
     pub use crate::{
         graph::ffi::Painter,
         guitar::ffi::{Band, Tint},

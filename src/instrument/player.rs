@@ -221,7 +221,7 @@ impl Player {
         Ok(())
     }
 
-    fn write_report(&self, frame: &BandFrame) -> Result<()> {
+    fn write_report(&self, frame: &mut BandFrame) -> Result<()> {
         let chart = frame.chart;
         let root = &assets::locations().data.bytes;
         let settings = frame.painter.settings();
@@ -279,11 +279,11 @@ impl Player {
         if let Some(name) = crate::library::native_path(&file)?.file_name() {
             message.extend(assets::narrow(std::path::PathBuf::from(name).into())?);
         }
-        frame.commands.flash(&message)?;
+        frame.banners.notice(&message);
         Ok(())
     }
 
-    fn deliver(&mut self, frame: &BandFrame, batch: EventBatch) -> Result<()> {
+    fn deliver(&mut self, frame: &mut BandFrame, batch: EventBatch) -> Result<()> {
         batch.deliver(|command| {
             match command {
                 Command::Report => {
@@ -296,10 +296,10 @@ impl Player {
                         let message = frame
                             .painter
                             .translate("Could not save the game for a bug report")?;
-                        frame.commands.flash(message.as_bytes())?;
+                        frame.banners.notice(message.as_bytes());
                     }
                 }
-                Command::Activate(screen) => frame.commands.activate(screen)?,
+                Command::Activate(screen) => frame.desktop.activate(screen)?,
                 Command::Adjust => self.adjust(frame)?,
                 Command::Refresh => self.refresh(frame.painter)?,
             }
@@ -307,7 +307,7 @@ impl Player {
         })
     }
 
-    pub fn engine(&mut self, frame: &BandFrame) -> Result<()> {
+    pub fn engine(&mut self, frame: &mut BandFrame) -> Result<()> {
         let settings = frame.painter.settings();
         let time = frame.output.position()
             - f64::from(settings.read("audio/controller_delay", Setting::decimal)?);

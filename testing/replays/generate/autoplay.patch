@@ -26,7 +26,7 @@ diff --git a/game/autoplay.hh b/game/autoplay.hh
 new file mode 100644
 --- /dev/null
 +++ b/game/autoplay.hh
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,16 @@
 +#pragma once
 +// TEST HARNESS ONLY (never committed): plays a scripted game so that the old gameplay code produces reports.
 +#include <nlohmann/json.hpp>
@@ -43,7 +43,6 @@ new file mode 100644
 +	}();
 +	return spec ? &*spec : nullptr;
 +}
-+inline int g_autoplayPending = 0;
 diff --git a/game/main.cc b/game/main.cc
 --- a/game/main.cc
 +++ b/game/main.cc
@@ -85,7 +84,7 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
  
  #include "game.hh"
  #include "performous-core/src/sing.rs.h"
-@@ -50,6 +51,17 @@
+@@ -50,6 +51,16 @@
  	settings::Registry const& settings() const noexcept override { return *config.live; }
  
  	void update(sing::Stage& stage, sing::StageUpdate const& request) override {
@@ -97,42 +96,26 @@ diff --git a/game/screen_sing.cc b/game/screen_sing.cc
 +				auto device = p.value("dance", false) ? input::DevType::DANCEPAD :
 +					p["drums"].get<bool>() ? input::DevType::DRUMS : input::DevType::GUITAR;
 +				stage.instruments().add(TextRenderer{}, m_audio.output(), *song(), {{kind, 7, channel++}, device, input::queue()});
-+				++g_autoplayPending;
 +			}
 +		}
  		request.apply({stage, TextRenderer{}, *song(), m_audio,
  		               m_database, game.getCurrentPlayList(), game.banners()});
  	}
-diff --git a/game/instrument_render.cc b/game/instrument_render.cc
---- a/game/instrument_render.cc
-+++ b/game/instrument_render.cc
-@@ -1,4 +1,5 @@
- #include "instruments.hh"
-+#include "autoplay.hh"
- 
- #include "song.hh"
- #include "config.hh"
-@@ -70,6 +71,7 @@
- 		void activate(rust::Str name) const override { game.activateScreen(name); }
- 		void flash(rust::Slice<std::uint8_t const> message) const override {
- 			game.banners().notice(message);
-+			if (g_autoplayPending && --g_autoplayPending == 0) std::_Exit(0);
- 		}
- 		Game& game;
- 	};
 diff --git a/src/instrument/player.rs b/src/instrument/player.rs
 --- a/src/instrument/player.rs
 +++ b/src/instrument/player.rs
-@@ -34,6 +34,8 @@
+@@ -34,6 +34,10 @@
      menu: Panel,
      overlay: Box<Overlay>,
      device: Claim,
 +    events: std::collections::VecDeque<(f64, u32, f64)>,
 +    end: f64,
  }
++
++thread_local! { static PENDING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
  
  impl Player {
-@@ -74,12 +76,31 @@
+@@ -74,12 +78,32 @@
              menu,
              overlay,
              device,
@@ -161,10 +144,11 @@ diff --git a/src/instrument/player.rs b/src/instrument/player.rs
 +            player.ui.player.join_time = -1.;
 +            player.setup_join(painter)?;
 +            player.close_menu();
++            PENDING.set(PENDING.get() + 1);
          }
          Ok(player)
      }
-@@ -290,6 +311,19 @@
+@@ -290,6 +314,19 @@
          if self.ui.player.show_pause_menu(self.menu.nav.open) {
              self.menu.setup_pause(frame.painter, true)?;
          }
@@ -184,7 +168,7 @@ diff --git a/src/instrument/player.rs b/src/instrument/player.rs
          match &mut self.performance {
              Performance::Dance { session, .. } => {
                  let penalty = settings.read("game/instrument_miss_penalty", Setting::flag)?;
-@@ -370,6 +404,10 @@
+@@ -370,6 +407,12 @@
                      session.finish(&mut self.ui.player, &mut self.overlay, frame)?;
                  }
              }
@@ -192,6 +176,8 @@ diff --git a/src/instrument/player.rs b/src/instrument/player.rs
 +        if self.end > 0. && time > self.end {
 +            self.end = -1.;
 +            self.write_report(frame)?;
++            PENDING.set(PENDING.get() - 1);
++            if PENDING.get() == 0 { std::process::exit(0); }
          }
          Ok(())
      }

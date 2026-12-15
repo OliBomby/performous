@@ -15,12 +15,6 @@ void drawInstruments(Game&, sing::Stage&, playback::Output const&, library::Char
 namespace textures { struct Layout; struct Vertex; }
 
 namespace instrument {
-	struct Commands {
-		virtual ~Commands() = default;
-		virtual void activate(rust::Str) const = 0;
-		virtual void flash(rust::Slice<std::uint8_t const>) const = 0;
-	};
-
 	struct Primitives {
 		using Vertices = rust::Slice<textures::Vertex const>;
 		virtual ~Primitives() = default;
