@@ -1,8 +1,15 @@
 //! Window creation and resize sequencing on the SDL thread.
-use super::{context, drawable, ffi::*, window_placement};
+use super::ffi::*;
+#[cfg(performous_desktop)]
+use super::{context, drawable, window_placement};
 use crate::logging::{
     ffi::{Level, System},
     record,
+};
+#[cfg(performous_desktop)]
+use sdl2::{
+    hint::{self, Hint},
+    video::{FullscreenType, WindowBuildError},
 };
 
 fn log(level: Level, message: String) {
@@ -52,86 +59,101 @@ fn dimensions((w, h): (i32, i32), (nw, nh): (i32, i32), canvas: Extent) -> Strin
     )
 }
 
-fn create(surface: &Surface, setup: &Context) -> Result<(), String> {
-    let requested = surface.window_settings().map_err(|e| e.to_string())?;
-    let count = surface.display_count();
-    let error = || surface.last_error().unwrap_or_else(|e| e.to_string());
-    if count <= 0 {
-        return Err(format!(
-            "video/error: SDL_GetNumVideoDisplays failed: {}",
-            error()
-        ));
-    }
-    let mut monitors = Vec::new();
-    for index in 0..count {
-        let mut rect = Rect::default();
-        if !surface.display_bounds(index, &mut rect) {
+#[cfg(performous_desktop)]
+impl crate::sdl::System {
+    fn create(&mut self, surface: &Surface, setup: &Context, title: &str) -> Result<(), String> {
+        let requested = surface.window_settings().map_err(|e| e.to_string())?;
+        let count = self.video.num_video_displays().unwrap_or(-1);
+        if count <= 0 {
             return Err(format!(
-                "video/error: SDL_GetDisplayBounds failed: {}",
-                error()
+                "video/error: SDL_GetNumVideoDisplays failed: {}",
+                sdl2::get_error()
             ));
         }
-        monitors.push(rect);
-    }
-    let placement = window_placement(&monitors, requested)?;
-    let win = placement.window;
-    if placement.moved {
+        let mut monitors = Vec::new();
+        for index in 0..count {
+            let rect = self
+                .video
+                .display_bounds(index)
+                .map_err(|e| format!("video/error: SDL_GetDisplayBounds failed: {e}"))?;
+            monitors.push(Rect {
+                x: rect.x(),
+                y: rect.y(),
+                width: rect.width() as i32,
+                height: rect.height() as i32,
+            });
+        }
+        let placement = window_placement(&monitors, requested)?;
+        let win = placement.window;
+        if placement.moved {
+            log(
+                Level::Info,
+                format!(
+                    "Previous window position outside of current display set-up; resetting origin to: {},{}",
+                    placement.origin_x, placement.origin_y
+                ),
+            );
+        }
+        if placement.resized {
+            log(
+                Level::Info,
+                format!(
+                    "Previous window size larger than current display set-up; resetting to: {}x{}",
+                    win.width, win.height
+                ),
+            );
+        }
         log(
-            Level::Info,
+            Level::Notice,
             format!(
-                "Previous window position outside of current display set-up; resetting origin to: {},{}",
-                placement.origin_x, placement.origin_y
+                "Creating window, dimensions={}x{} on screen coordinates={},{}",
+                win.width, win.height, win.x, win.y
             ),
         );
+        let window = self
+            .video
+            .window(title, win.width as u32, win.height as u32)
+            .position(win.x, win.y)
+            .set_window_flags(setup.flags)
+            .build()
+            .map_err(|error| {
+                let reason = match error {
+                    WindowBuildError::SdlError(reason) => reason,
+                    other => other.to_string(),
+                };
+                format!("SDL_CreateWindow failed: {reason}")
+            })?;
+        let context = window
+            .gl_create_context()
+            .map_err(|e| format!("SDL_GL_CreateContext failed with error: {e}"))?;
+        self.context = Some(context);
+        self.window = Some(window);
+        self.logical_pixels = surface.logical_pixels();
+        if surface.gl_version() < setup.version {
+            return Err("Performous needs at least OpenGL 3.3+ Core profile to run.".into());
+        }
+        surface.init_buffers().map_err(|e| e.to_string())
     }
-    if placement.resized {
-        log(
-            Level::Info,
-            format!(
-                "Previous window size larger than current display set-up; resetting to: {}x{}",
-                win.width, win.height
-            ),
-        );
-    }
-    log(
-        Level::Notice,
-        format!(
-            "Creating window, dimensions={}x{} on screen coordinates={},{}",
-            win.width, win.height, win.x, win.y
-        ),
-    );
-    if !surface.create_window(&win, setup.flags) {
-        return Err(format!("SDL_CreateWindow failed: {}", error()));
-    }
-    if !surface.create_gl().map_err(|e| e.to_string())? {
-        return Err(format!(
-            "SDL_GL_CreateContext failed with error: {}",
-            error()
-        ));
-    }
-    if surface.gl_version() < setup.version {
-        return Err("Performous needs at least OpenGL 3.3+ Core profile to run.".into());
-    }
-    surface.init_buffers().map_err(|e| e.to_string())
-}
 
-impl WindowState {
-    pub fn open(&mut self, surface: &Surface, high_dpi: bool) -> Result<(), String> {
+    pub fn open(&mut self, surface: &Surface, title: &str, high_dpi: bool) -> Result<(), String> {
+        const DPI_HINT: &str = "SDL_HINT_VIDEO_HIGHDPI_DISABLED";
+        self.joysticks.set_event_state(true);
         let setup = context(high_dpi);
-        surface.dpi_hint(false);
+        hint::set_with_priority(DPI_HINT, "0", &Hint::Default);
         with_attributes(
             &setup,
             |attr| surface.set_attribute(attr.id, attr.value),
             || {
                 if !high_dpi {
-                    surface.dpi_hint(true);
+                    hint::set_with_priority(DPI_HINT, "1", &Hint::Override);
                 }
-                create(surface, &setup)
+                self.create(surface, &setup, title)
             },
             |id, value| surface.get_attribute(id, value),
         )?;
-        surface.set_minimum(setup.min_width, setup.min_height);
-        surface.get_position(&mut self.x, &mut self.y);
+        let window = self.window.as_mut().ok_or("SDL window unavailable")?;
+        let _ = window.set_minimum_size(setup.min_width as u32, setup.min_height as u32);
+        (self.state.x, self.state.y) = window.position();
 
         // These are driver strings. Preserve their bytes in the log.
         let mut info = Vec::new();
@@ -153,7 +175,13 @@ impl WindowState {
         surface: &Surface,
         fullscreen: bool,
     ) -> Result<(), cxx::Exception> {
-        let plan = self.resize(fullscreen);
+        let plan = self.state.resize(fullscreen);
+        if !plan.update && !plan.toggle && !plan.restore {
+            return Ok(());
+        }
+        let Some(window) = self.window.as_mut() else {
+            return Ok(());
+        };
         if plan.toggle {
             let mode = if fullscreen {
                 "FULL SCREEN"
@@ -161,18 +189,19 @@ impl WindowState {
                 "WINDOWED"
             };
             log(Level::Info, format!("Toggle into {mode} MODE"));
-            let code = surface.switch_mode(fullscreen);
-            if code < 0 {
-                log(
-                    Level::Error,
-                    format!("SDL_SetWindowFullscreen error code={code}"),
-                );
+            let mode = if fullscreen {
+                FullscreenType::Desktop
+            } else {
+                FullscreenType::Off
+            };
+            if window.set_fullscreen(mode).is_err() {
+                log(Level::Error, "SDL_SetWindowFullscreen error code=-1".into());
             }
         }
         if plan.restore {
             let mut win = surface.window_settings()?;
-            win.x = self.x;
-            win.y = self.y;
+            win.x = self.state.x;
+            win.y = self.state.y;
             log(
                 Level::Debug,
                 format!(
@@ -180,21 +209,24 @@ impl WindowState {
                     win.width, win.height, win.x, win.y
                 ),
             );
-            surface.restore(&win);
+            let _ = window.set_size(win.width as u32, win.height as u32);
+            window.set_position(win.x.into(), win.y.into());
         }
         if !plan.update {
             return Ok(());
         }
-        let (mut width, mut height) = (0, 0);
-        surface.get_size(&mut width, &mut height);
-        surface.show_cursor(!fullscreen);
-        surface.allow_screensaver(!fullscreen);
-        if !fullscreen {
+        let (w, h) = window.size();
+        let (width, height) = (w as i32, h as i32);
+        self.video.sdl().mouse().show_cursor(!fullscreen);
+        if fullscreen {
+            self.video.disable_screen_saver();
+        } else {
+            self.video.enable_screen_saver();
             surface.save_size(width, height)?;
-            surface.get_position(&mut self.x, &mut self.y);
+            (self.state.x, self.state.y) = window.position();
         }
         let (mut nw, mut nh) = (0, 0);
-        surface.native_size(&mut nw, &mut nh);
+        self.native_size(&mut nw, &mut nh);
         let canvas = drawable(nw, nh);
         log(Level::Info, dimensions((width, height), (nw, nh), canvas));
         surface.set_canvas(canvas)

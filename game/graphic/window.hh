@@ -9,8 +9,6 @@
 #include <functional>
 #include <memory>
 
-struct SDL_Surface;
-struct SDL_Window;
 class FBO;
 class Game;
 
@@ -75,7 +73,6 @@ class Window {
 	const GLuint vertTexCoord = 1;
 	const GLuint vertNormal = 2;
 	const GLuint vertColor = 3;
-	display::WindowState m_state = display::window_state();
 	static GLuint m_ubo;
 	static GLuint m_vao;
 	static GLuint m_vbo;
@@ -85,8 +82,6 @@ class Window {
 	// Destroy GL resources before the context, then the window and SDL.
 
 	rust::Box<desktop_sdl::System> m_system;
-	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> screen;
-	std::unique_ptr<std::remove_pointer_t<SDL_GLContext> /* SDL_GLContext is a void* */, void (*)(SDL_GLContext)> glContext;
 	// Programs must be deleted while the context is still current.
 	rust::Box<shaders::Programs> m_programs = shaders::programs(shaderDriver());
 	shaders::Handles m_handles{};

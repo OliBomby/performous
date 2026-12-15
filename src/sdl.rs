@@ -1,24 +1,47 @@
-//! SDL is owned by the display thread. The window drops its GL resources,
-//! context and native handle before releasing these subsystem references.
+//! SDL and its window belong to the display thread. Drop the OpenGL context
+//! before the native window, then release the subsystem references.
+use crate::display::ffi::{WindowAction, WindowState};
 use crate::logging::{
     ffi::{Level, System as Log},
     record,
 };
-use sdl2::{JoystickSubsystem, VideoSubsystem, joystick::Joystick};
+use sdl2::{
+    JoystickSubsystem, VideoSubsystem,
+    joystick::Joystick,
+    video::{GLContext, Window},
+};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "desktop_sdl")]
 mod ffi {
+    extern "C++" {
+        include!("performous-core/src/display.rs.h");
+        #[namespace = "display"]
+        type Surface = crate::display::ffi::Surface;
+        #[namespace = "display"]
+        type WindowAction = crate::display::ffi::WindowAction;
+    }
     extern "Rust" {
         type System;
         fn initialize() -> Result<Box<System>>;
-        fn enable_joysticks(self: &System);
+        fn open(self: &mut System, surface: &Surface, title: &str, high_dpi: bool) -> Result<()>;
+        fn apply_mode(self: &mut System, surface: &Surface, fullscreen: bool) -> Result<()>;
+        fn event(self: &mut System, id: u8) -> WindowAction;
+        fn fullscreen(self: &System) -> bool;
+        fn ready(self: &System) -> bool;
+        fn show(self: &mut System);
+        fn swap(self: &System);
+        fn native_size(self: &System, width: &mut i32, height: &mut i32);
     }
 }
 
 pub struct System {
-    joysticks: JoystickSubsystem,
-    _video: VideoSubsystem,
+    pub(crate) context: Option<GLContext>,
+    pub(crate) window: Option<Window>,
+    pub(crate) joysticks: JoystickSubsystem,
+    pub(crate) video: VideoSubsystem,
+    pub(crate) state: WindowState,
+    pub(crate) logical_pixels: bool,
 }
 
 pub fn initialize() -> Result<Box<System>, String> {
@@ -27,16 +50,45 @@ pub fn initialize() -> Result<Box<System>, String> {
         let video = sdl.video()?;
         let joysticks = sdl.joystick()?;
         Ok(Box::new(System {
+            context: None,
+            window: None,
             joysticks,
-            _video: video,
+            video,
+            state: crate::display::window_state(),
+            logical_pixels: false,
         }))
     };
     open().map_err(|error| format!("SDL_Init failed: {error}"))
 }
 
 impl System {
-    pub fn enable_joysticks(&self) {
-        self.joysticks.set_event_state(true);
+    pub fn event(&mut self, id: u8) -> WindowAction {
+        self.state.event(id, cfg!(target_os = "macos"))
+    }
+    pub fn fullscreen(&self) -> bool {
+        self.state.fullscreen
+    }
+    pub fn ready(&self) -> bool {
+        self.context.is_some()
+    }
+    pub fn show(&mut self) {
+        if let Some(window) = self.window.as_mut() {
+            window.show();
+        }
+    }
+    pub fn swap(&self) {
+        if let Some(window) = self.window.as_ref() {
+            window.gl_swap_window();
+        }
+    }
+    pub fn native_size(&self, width: &mut i32, height: &mut i32) {
+        let size = match self.window.as_ref() {
+            Some(window) if self.logical_pixels => window.size(),
+            Some(window) => window.drawable_size(),
+            None => (0, 0),
+        };
+        *width = size.0 as i32;
+        *height = size.1 as i32;
     }
 }
 

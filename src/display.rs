@@ -2,6 +2,7 @@
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
 mod context;
 mod render;
+#[cfg(any(performous_desktop, test))]
 mod surface;
 pub use context::{composite_eye, context, window_placement};
 pub use render::render;
@@ -39,27 +40,14 @@ pub mod ffi {
         fn composite(self: Pin<&mut RenderTarget>) -> Result<Extent>;
         fn draw_eye(self: Pin<&mut RenderTarget>, eye: &Eye) -> Result<()>;
         type Surface;
-        fn dpi_hint(self: &Surface, override_dpi: bool);
+        fn logical_pixels(self: &Surface) -> bool;
         fn set_attribute(self: &Surface, id: u32, value: i32) -> bool;
         fn get_attribute(self: &Surface, id: u32, value: &mut i32) -> bool;
-        fn display_count(self: &Surface) -> i32;
-        fn display_bounds(self: &Surface, index: i32, bounds: &mut Rect) -> bool;
         fn window_settings(self: &Surface) -> Result<Rect>;
-        fn last_error(self: &Surface) -> Result<String>;
-        fn create_window(self: &Surface, window: &Rect, flags: u32) -> bool;
-        fn create_gl(self: &Surface) -> Result<bool>;
         fn gl_version(self: &Surface) -> i32;
         fn init_buffers(self: &Surface) -> Result<()>;
-        fn set_minimum(self: &Surface, width: i32, height: i32);
-        fn get_position(self: &Surface, x: &mut i32, y: &mut i32);
         fn gl_info(self: &Surface, field: u32) -> Result<Vec<u8>>;
-        fn switch_mode(self: &Surface, fullscreen: bool) -> i32;
-        fn restore(self: &Surface, window: &Rect);
-        fn get_size(self: &Surface, width: &mut i32, height: &mut i32);
-        fn show_cursor(self: &Surface, visible: bool);
-        fn allow_screensaver(self: &Surface, enabled: bool);
         fn save_size(self: &Surface, width: i32, height: i32) -> Result<()>;
-        fn native_size(self: &Surface, width: &mut i32, height: &mut i32);
         fn set_canvas(self: &Surface, extent: Extent) -> Result<()>;
     }
 
@@ -212,10 +200,6 @@ pub mod ffi {
         fn stereo_params(separation: f32) -> StereoParams;
         fn dance_note(kind: i32, glow: f32, time: f64, scale: f32, x: f32, y: f32) -> DanceNote;
         fn diagnostic(action: Diagnostic, label: &str, error: u32) -> String;
-        fn window_state() -> WindowState;
-        fn event(self: &mut WindowState, id: u8, mac: bool) -> WindowAction;
-        fn open(self: &mut WindowState, surface: &Surface, high_dpi: bool) -> Result<()>;
-        fn apply_mode(self: &mut WindowState, surface: &Surface, fullscreen: bool) -> Result<()>;
         fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;
         fn render(
             target: Pin<&mut RenderTarget>,
