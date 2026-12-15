@@ -69,8 +69,7 @@ namespace {
     Song makeSong(std::string const& filename, std::string const& content) {
         auto path = writeTempSongFile(filename, content);
         Song song;
-        song.path = path.parent_path();
-        song.filename = path;
+        song.setSource(path.parent_path(), path);
         return song;
     }
 }
@@ -147,8 +146,7 @@ TEST(UnitTest_SongParserFactory, rejects_unrecognized_content) {
 
 TEST(UnitTest_SongParserFactory, rejects_missing_file) {
     Song song;
-    song.path = fs::temp_directory_path();
-    song.filename = song.path / "does-not-exist.txt";
+    song.setSource(fs::temp_directory_path(), fs::temp_directory_path() / "does-not-exist.txt");
     EXPECT_THROW(song.readChart(), SongParserException);
 }
 
@@ -170,7 +168,7 @@ TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) 
             song.parseChart();
             FAIL() << "Invalid source accepted";
         } catch (SongParserException const& e) {
-            EXPECT_EQ(e.file(), song.filename);
+            EXPECT_EQ(e.file(), song.filename());
             EXPECT_EQ(e.line(), line);
             EXPECT_STREQ(e.what(), message);
             EXPECT_EQ(std::string(song.chart.warnings), message);
@@ -178,6 +176,6 @@ TEST(UnitTest_SongParserFactory, source_failures_keep_line_and_visible_warning) 
     };
     check(song, 1, "Does not look like a song file (wrong size)");
     auto missing = makeSong("absent.txt", TXT_CONTENT);
-    fs::remove(missing.filename);
+    fs::remove(missing.filename());
     check(missing, 0, "Could not open song file");
 }

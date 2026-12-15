@@ -25,8 +25,6 @@ namespace browser {
 		virtual void log_times(rust::Slice<library::Live const>, rust::Slice<Key const>) const = 0;
 #ifdef _WIN32
 		virtual std::int32_t compare_paths(library::Live const&, library::Live const&) const noexcept = 0;
-#else
-		virtual rust::Slice<std::uint8_t const> folder(Song const&) const noexcept = 0;
 #endif
 	};
 }

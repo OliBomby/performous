@@ -49,8 +49,7 @@ namespace {
         std::ofstream(dir / mp3Name, std::ios::binary) << "fake audio data";
 
         Song song;
-        song.path = dir;
-        song.filename = dir / "song.txt";
+        song.setSource(dir, dir / "song.txt");
         return song;
     }
 }
@@ -76,8 +75,7 @@ TEST(UnitTest_TxtSongParser, two_pass_load_recovers_gap_after_header_only_pass) 
 
 TEST(UnitTest_TxtSongParser, missing_audio_file_flags_parser_error) {
     Song song;
-    song.path = fs::temp_directory_path();
-    song.filename = song.path / "song.txt"; // music file below is never created on disk
+    song.setSource(fs::temp_directory_path(), fs::temp_directory_path() / "song.txt"); // music file below is never created on disk
 
     song.parseChart(charts::Format::Txt, TXT_CONTENT);
 

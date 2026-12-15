@@ -127,7 +127,7 @@ void GuitarGraph::saveReport() {
 	options.lefty = m_menu.lefty;
 	options.pro = m_session->game().pro_mode();
 	options.bre = m_song.chart.has_bre;
-	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename : assets::path(m_song.chart.midi), options);
+	writeReport(m_session->report(), m_song.chart.midi.bytes.empty() ? m_song.filename() : assets::path(m_song.chart.midi), options);
 }
 
 void GuitarGraph::onStarpowerActivated() {

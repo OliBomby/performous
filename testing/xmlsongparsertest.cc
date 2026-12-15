@@ -27,7 +27,7 @@ TEST(UnitTest_XmlSongParser, duet_preserves_rests_singer_switches_and_hyphens) {
 </SENTENCE>
 </MELODY>)";
 	Song song;
-	song.path = fs::temp_directory_path();
+	song.setSource(fs::temp_directory_path());
 	song.parseChart(charts::Format::Xml, xml);
 	song.parseChart(charts::Format::Xml, xml);
 	auto const& a = song.chart.vocals.tracks.at(song.chart.vocals.find("Player1")).line;
@@ -49,7 +49,7 @@ TEST(UnitTest_XmlSongParser, uses_declared_encoding_for_metadata_and_notes) {
 		"<MELODY Tempo='100' Resolution='Semiquaver'>"
 		"<SENTENCE><NOTE MidiNote='61' Duration='1' Lyric='ol\xe9'/></SENTENCE></MELODY>";
 	Song song;
-	song.path = fs::temp_directory_path();
+	song.setSource(fs::temp_directory_path());
 	song.parseChart(charts::Format::Xml, xml);
 	EXPECT_EQ(song.chart.info.artist, "Caf\xc3\xa9");
 	song.parseChart(charts::Format::Xml, xml);

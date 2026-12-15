@@ -5,23 +5,30 @@
 
 #include <cstdlib>
 
-library::Header Song::cacheHeader() const {
-	auto h = chart.cache_header();
-	h.folder = path.u8string();
-	h.filename = filename.u8string();
-	return h;
+void Song::setSource(fs::path const& folder, fs::path const& filename) {
+	chart.set_source(assets::bytes(folder.u8string()), assets::bytes(filename.u8string()));
+#ifdef _WIN32
+	m_nativeFolder = folder;
+#endif
 }
+
+fs::path Song::filename() const { return assets::path({chart.filename.data(), chart.filename.size()}); }
+#ifndef _WIN32
+fs::path Song::folder() const { return assets::path({chart.folder.data(), chart.folder.size()}); }
+#endif
 
 Song::Song(library::Header const& h, int randomIndex):
   chart(h.restore(randomIndex)) {
-	path = fs::u8path(std::string(h.folder));
-	filename = fs::u8path(std::string(h.filename));
+#ifdef _WIN32
+	m_nativeFolder = fs::u8path(std::string(h.folder));
+#endif
 	collateUpdate();
 }
 
 Song::Song(fs::path const& path, fs::path const& filename):
-  chart(library::empty_chart(std::rand())), path(path), filename(filename)
+  chart(library::empty_chart(std::rand()))
 {
+	setSource(path, filename);
 	if (fs::is_regular_file(path)) {
 		chart.mtime = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());  // .count() can return __int128
 	}
@@ -35,7 +42,7 @@ Song::Song()
 
 void Song::reload(bool errorIgnore) {
 	try {
-		*this = Song(path, filename);
+		*this = Song(folder(), filename());
 		parseChart();
 		collateUpdate();
 	} catch (...) {
@@ -63,7 +70,11 @@ void Song::dropNotes() {
 void Song::collateUpdate() {
 	auto [artist, title] = UnicodeUtil::collate({chart.info.artist.data(), chart.info.artist.size()},
 		{chart.info.title.data(), chart.info.title.size()});
-	chart.collate(assets::bytes(artist), assets::bytes(title), assets::bytes(filename.string()));
+#ifdef _WIN32
+	chart.collate(assets::bytes(artist), assets::bytes(title), assets::bytes(filename().string()));
+#else
+	chart.collate(assets::bytes(artist), assets::bytes(title), {chart.filename.data(), chart.filename.size()});
+#endif
 }
 
 VocalTrack& Song::getVocalTrack(std::string vocalTrack) {

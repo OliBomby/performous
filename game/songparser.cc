@@ -11,9 +11,6 @@ namespace {
 	}
 
 	struct ChartLocale final: library::ChartText {
-		fs::path const& m_filename;
-		explicit ChartLocale(fs::path const& file) : m_filename(file) {}
-
 		static rust::Vec<std::uint8_t> bytes(std::string const& value) {
 			rust::Vec<std::uint8_t> result;
 			result.reserve(value.size());
@@ -21,11 +18,11 @@ namespace {
 			return result;
 		}
 
-		rust::Vec<std::uint8_t> chart_label() const override {
+		rust::Vec<std::uint8_t> chart_label(Bytes filename) const override {
 			try {
-				return bytes(formatPath(m_filename));
+				return bytes(formatPath(assets::path(filename)));
 			} catch (fs::filesystem_error const&) {
-				return bytes(m_filename.u8string());
+				return bytes(std::string(text(filename)));
 			}
 		}
 		rust::Vec<std::uint8_t> asset_label(Bytes path, bool basename) const override {
@@ -64,7 +61,7 @@ namespace {
 library::Source Song::readChart() {
 	library::ParseReport report{};
 	try {
-		return chart.read_source(ChartLocale{filename}, assets::bytes(filename.u8string()), report);
+		return chart.read_source(ChartLocale{}, report);
 	} catch (rust::Error const& e) {
 		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}
@@ -73,7 +70,7 @@ library::Source Song::readChart() {
 void Song::parseChart(charts::Format format, std::string_view bytes) {
 	library::ParseReport report{};
 	try {
-		chart.parse_song(ChartLocale{filename}, assets::bytes(path.u8string()), format,
+		chart.parse_song(ChartLocale{}, format,
 			{reinterpret_cast<std::uint8_t const*>(bytes.data()), bytes.size()}, report);
 	} catch (rust::Error const& e) {
 		throw SongParserException(*this, e.what(), report.line, report.warn);
@@ -83,7 +80,7 @@ void Song::parseChart(charts::Format format, std::string_view bytes) {
 void Song::parseChart() {
 	library::ParseReport report{};
 	try {
-		chart.load_chart(ChartLocale{filename}, assets::bytes(path.u8string()), assets::bytes(filename.u8string()), report);
+		chart.load_chart(ChartLocale{}, report);
 	} catch (rust::Error const& e) {
 		throw SongParserException(*this, e.what(), report.line, report.warn);
 	}

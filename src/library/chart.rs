@@ -5,6 +5,8 @@ use std::str::{self, Utf8Error};
 
 pub fn empty_chart(random_index: i32) -> Chart {
     Chart {
+        folder: Vec::new(),
+        filename: Vec::new(),
         keys: Default::default(),
         status: LoadStatus::Unloaded,
         format: Format::Unknown,
@@ -35,6 +37,8 @@ impl Header {
             timeline.cached_bpm(self.bpm);
         }
         Chart {
+            folder: self.folder.as_bytes().into(),
+            filename: self.filename.as_bytes().into(),
             keys: Default::default(),
             status: LoadStatus { repr: self.status },
             format: Format::Unknown,
@@ -70,6 +74,15 @@ impl Header {
 }
 
 impl Chart {
+    /// Unix paths are native bytes. Windows supplies UTF-8. Never normalize
+    /// either spelling, since path sorting and old cache keys depend on it.
+    pub fn set_source(&mut self, folder: &[u8], filename: &[u8]) {
+        self.folder.clear();
+        self.folder.extend_from_slice(folder);
+        self.filename.clear();
+        self.filename.extend_from_slice(filename);
+    }
+
     pub fn has_controllers(&self) -> bool {
         !self.dance.tracks.is_empty() || !self.band.parts.is_empty()
     }
@@ -129,6 +142,8 @@ impl Chart {
         let by_artist = str::from_utf8(&self.keys.by_artist)?;
         let by_title = str::from_utf8(&self.keys.by_title)?;
         Ok(Header {
+            folder: str::from_utf8(&self.folder)?.into(),
+            filename: str::from_utf8(&self.filename)?.into(),
             artist_only: by_artist
                 .get(..self.keys.artist_len)
                 .unwrap_or_default()
@@ -165,5 +180,32 @@ impl Chart {
         self.dance.drop_steps();
         self.warnings.clear();
         self.status = LoadStatus::Header;
+    }
+}
+
+#[cfg(test)]
+mod sources {
+    use super::*;
+    #[test]
+    fn header_round_trip_preserves_the_original_folder_and_filename() {
+        let mut chart = empty_chart(12);
+        let folder = "Música/星/../星".as_bytes();
+        let file = "Música/星/../星/歌.txt".as_bytes();
+        chart.set_source(folder, file);
+        let restored = chart.cache_header().unwrap().restore(19);
+        assert_eq!(restored.folder, folder);
+        assert_eq!(restored.filename, file);
+        assert_eq!(restored.random_index, 19);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_sources_are_playable_but_omitted_from_json() {
+        let mut chart = empty_chart(0);
+        chart.set_source(b"root", b"root/\xff.txt");
+        assert!(chart.cache_header().is_err());
+        assert_eq!(chart.filename, b"root/\xff.txt");
+        chart.set_source(b"\xfe", b"root.txt");
+        assert!(chart.cache_header().is_err());
     }
 }

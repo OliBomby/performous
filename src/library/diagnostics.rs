@@ -35,7 +35,7 @@ impl Diagnostics {
     pub(super) fn log(&self, chart: &Chart, host: &ChartText) {
         self.emit(
             chart,
-            || host.chart_label().unwrap_or_default(),
+            || host.chart_label(&chart.filename).unwrap_or_default(),
             |path, basename| {
                 host.asset_label(path, basename)
                     .unwrap_or_else(|_| path.to_vec())

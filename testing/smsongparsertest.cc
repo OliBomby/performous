@@ -83,7 +83,7 @@ namespace {
     // guessFiles() (run as part of every parse pass) needs a real directory to scan.
     Song makeSong() {
         Song song;
-        song.path = fs::temp_directory_path();
+        song.setSource(fs::temp_directory_path());
         return song;
     }
 }

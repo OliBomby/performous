@@ -58,7 +58,7 @@ pub mod ffi {
         fn section_title(self: &ChartText, bytes: &[u8]) -> Result<String>;
         fn together(self: &ChartText) -> Result<String>;
         fn turkic(self: &ChartText) -> Result<bool>;
-        fn chart_label(self: &ChartText) -> Result<Vec<u8>>;
+        fn chart_label(self: &ChartText, filename: &[u8]) -> Result<Vec<u8>>;
         fn asset_label(self: &ChartText, path: &[u8], basename: bool) -> Result<Vec<u8>>;
         fn decimal(self: &ChartText, value: f64, single: bool) -> Result<String>;
 
@@ -114,6 +114,8 @@ pub mod ffi {
         title_len: usize,
     }
     struct Chart {
+        folder: Vec<u8>,
+        filename: Vec<u8>,
         keys: Collation,
         status: LoadStatus,
         format: Format,
@@ -226,23 +228,16 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        fn set_source(self: &mut Chart, folder: &[u8], filename: &[u8]);
         fn read_source(
             self: &mut Chart,
             host: &ChartText,
-            filename: &[u8],
             report: &mut ParseReport,
         ) -> Result<Source>;
-        fn load_chart(
-            self: &mut Chart,
-            host: &ChartText,
-            root: &[u8],
-            filename: &[u8],
-            report: &mut ParseReport,
-        ) -> Result<()>;
+        fn load_chart(self: &mut Chart, host: &ChartText, report: &mut ParseReport) -> Result<()>;
         fn parse_song(
             self: &mut Chart,
             host: &ChartText,
-            root: &[u8],
             format: Format,
             bytes: &[u8],
             report: &mut ParseReport,

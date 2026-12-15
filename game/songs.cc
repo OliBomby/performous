@@ -83,7 +83,7 @@ struct Songs::FolderVisitor final : library::Visitor {
 			// Capture the parsed header before the UI can start filling in notes,
 			// preview timestamps or audio metadata on the live Song.
 			try {
-				headers.push_back(song->cacheHeader());
+				headers.push_back(song->chart.cache_header());
 			} catch (std::exception const& e) {
 				SpdLogger::warn(LogSystem::SONGCACHE, "Skipping cache entry for {}: {}", p, e.what());
 			}
@@ -133,7 +133,7 @@ namespace {
 		library::Chart const& metadata(Song const& song) const noexcept override { return song.chart; }
 
 		bool matches(Song const& song) override {
-			auto bytes = song.chart.info.search_text(assets::bytes(formatPath(song.path)));
+			auto bytes = song.chart.info.search_text(assets::bytes(formatPath(song.folder())));
 			auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
 			icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 			return search.first(error) != USEARCH_DONE;
@@ -149,8 +149,8 @@ namespace {
 			if (mode == browser::Order::Score) return database.getHiscore(song);
 			if (mode == browser::Order::MostSung) return static_cast<std::int64_t>(database.scoreCount(song));
 			std::error_code ec;
-			auto time = fs::last_write_time(song->path, ec);
-			if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->path, ec.message());
+			auto time = fs::last_write_time(song->folder(), ec);
+			if (ec) SpdLogger::warn(LogSystem::SONGS, "Cannot read file time for {}, error={}", song->folder(), ec.message());
 			return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
 		}
 
@@ -159,8 +159,8 @@ namespace {
 			for (auto const& key: keys) {
 				auto const& song = rows.at(key.index).song;
 				if (!song) continue;
-				auto label = names->folder(assets::bytes(song->path.u8string()));
-				auto name = label.bytes.empty() ? formatPath(song->path) : assets::path(label).string();
+				auto label = names->folder({song->chart.folder.data(), song->chart.folder.size()});
+				auto name = label.bytes.empty() ? formatPath(song->folder()) : assets::path(label).string();
 				SpdLogger::debug(LogSystem::SONGS, "Song file={}, time since last write={}", name, key.number);
 			}
 		}
@@ -168,11 +168,7 @@ namespace {
 #ifdef _WIN32
 		std::int32_t compare_paths(library::Live const& a, library::Live const& b) const noexcept override {
 			if (!a.song || !b.song) return int(bool(a.song)) - int(bool(b.song));
-			return a.song->path.compare(b.song->path);
-		}
-#else
-		rust::Slice<std::uint8_t const> folder(Song const& song) const noexcept override {
-			return assets::bytes(song.path.native());
+			return a.song->folder().compare(b.song->folder());
 		}
 #endif
 	};
@@ -276,7 +272,7 @@ void Songs::dumpSongs_internal() {
 		auto guard = lockBrowser();
 		auto const& song = *svec.at(keys.at(error.index).second).song;
 		SpdLogger::error(LogSystem::SONGS, "Error setting cover image for song={}({}). Exception={}",
-			song.str(), song.path, std::string(error.message));
+			song.str(), song.folder(), std::string(error.message));
 	}
 }
 

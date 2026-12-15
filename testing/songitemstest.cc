@@ -109,7 +109,7 @@ TEST_F(SongCatalog, CachedHeaderRestoresTracksAndRebuildsCollation) {
 	EXPECT_TRUE(song.hasDance());
 	EXPECT_TRUE(song.hasDrums());
 	EXPECT_TRUE(song.hasKeyboard());
-	auto copy = song.cacheHeader();
+	auto copy = song.chart.cache_header();
 	EXPECT_DOUBLE_EQ(copy.bpm, 120.0);
 	EXPECT_EQ(copy.vocals, 2u);
 	EXPECT_EQ(std::string(copy.music[9]), "cymbal.ogg");

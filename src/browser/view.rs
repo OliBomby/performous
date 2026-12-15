@@ -107,7 +107,7 @@ impl Browser {
                 Order::Random => key.number = i64::from(access.metadata(song).random_index),
                 Order::FileTime | Order::MostSung | Order::Score => (),
                 #[cfg(unix)]
-                Order::Path => key.text = access.folder(song),
+                Order::Path => key.text = &access.metadata(song).folder,
                 #[cfg(windows)]
                 Order::Path => (),
                 _ => key.text = mode.tag(access.metadata(song)),

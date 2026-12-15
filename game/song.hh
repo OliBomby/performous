@@ -63,12 +63,14 @@ namespace TrackName {
 class Song {
 public:
 	library::Chart chart;
-	fs::path path; ///< path of songfile
-	fs::path filename; ///< name of songfile
-
-	// Functions only below this line
+	void setSource(fs::path const& folder, fs::path const& filename = {});
+	fs::path filename() const;
+#ifdef _WIN32
+	fs::path const& folder() const { return m_nativeFolder; }
+#else
+	fs::path folder() const;
+#endif
 	Song(library::Header const& cached, int randomIndex);
-	library::Header cacheHeader() const;
 	Song(fs::path const& path, fs::path const& filename);  ///< Parse a song file's header from disk.
 	Song();  ///< Empty, unparsed song; callers populate fields directly (used by tests).
 
@@ -92,13 +94,18 @@ public:
 	bool hasControllers() const { return chart.has_controllers(); }
 
 private:
+#ifdef _WIN32
+	// Preserve std::filesystem's drive and separator comparisons without
+	// converting the same path to UTF-16 for every sort comparison.
+	fs::path m_nativeFolder;
+#endif
 	void collateUpdate();   ///< Rebuild collate variables (used for sorting) from other strings
 };
 
 /// Thrown by song parsers when there is an error
 struct SongParserException: public std::runtime_error {
 	/// constructor
-	SongParserException(Song& s, std::string const& msg, unsigned int linenum = 1, bool showInGUI = true): runtime_error(msg), m_filename(s.filename), m_linenum(linenum) {
+	SongParserException(Song& s, std::string const& msg, unsigned int linenum = 1, bool showInGUI = true): runtime_error(msg), m_filename(s.filename()), m_linenum(linenum) {
 		if (showInGUI) s.chart.add_warning(msg);
 	}
 	~SongParserException() noexcept = default;

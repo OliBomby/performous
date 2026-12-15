@@ -88,7 +88,7 @@ void DanceGraph::saveReport() {
 	recording::Options options{};
 	options.instrument = recording::Instrument::Dance;
 	options.settings.missPenalty = config["game/instrument_miss_penalty"].b();
-	writeReport(m_session->report(), m_song.filename, options);
+	writeReport(m_session->report(), m_song.filename(), options);
 }
 
 void DanceGraph::drawArrow(dance::Sprite const& sprite, Texture& texture) {

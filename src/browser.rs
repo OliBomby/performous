@@ -129,8 +129,6 @@ pub mod ffi {
         fn log_times(self: &SongAccess, rows: &[Live], keys: &[Key]) -> Result<()>;
         #[cfg(windows)]
         fn compare_paths(self: &SongAccess, left: &Live, right: &Live) -> i32;
-        #[cfg(unix)]
-        fn folder<'a>(self: &SongAccess, song: &'a Song) -> &'a [u8];
     }
     #[derive(Debug, PartialEq, Eq)]
     enum Shortcut {

@@ -13,27 +13,21 @@ fn message(error: impl std::fmt::Display) -> String {
 }
 
 impl Chart {
-    pub fn load_chart(
-        &mut self,
-        host: &ChartText,
-        root: &[u8],
-        filename: &[u8],
-        report: &mut ParseReport,
-    ) -> Result<(), String> {
-        let source = self.read_source(host, filename, report)?;
-        self.parse_song(host, root, source.format, &source.bytes, report)
+    pub fn load_chart(&mut self, host: &ChartText, report: &mut ParseReport) -> Result<(), String> {
+        let source = self.read_source(host, report)?;
+        self.parse_song(host, source.format, &source.bytes, report)
     }
 
     pub fn read_source(
         &mut self,
         host: &ChartText,
-        filename: &[u8],
         report: &mut ParseReport,
     ) -> Result<Source, String> {
         *report = ParseReport {
             line: 1,
             warn: true,
         };
+        let filename = &self.filename;
         let bytes = charts::read_chart(filename).inspect_err(|&why| {
             if why == charts::OPEN_ERROR {
                 report.line = 0;
@@ -54,13 +48,16 @@ impl Chart {
     pub fn parse_song(
         &mut self,
         host: &ChartText,
-        root: &[u8],
         format: Format,
         bytes: &[u8],
         report: &mut ParseReport,
     ) -> Result<(), String> {
         let mut details = Diagnostics::default();
-        let result = self.parse_pass(host, root, format, bytes, &mut details);
+        // The parsers mutate the chart while resolving media under this
+        // directory. Put the bytes back before emitting even failed diagnostics.
+        let root = std::mem::take(&mut self.folder);
+        let result = self.parse_pass(host, &root, format, bytes, &mut details);
+        self.folder = root;
         details.log(self, host);
         *report = details.status;
         result.map_err(|why| {
