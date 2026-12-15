@@ -40,7 +40,7 @@ impl Browser {
         match command.action {
             Action::Pause => output.pause(!output.paused()),
             Action::Seek => output.seek_all(f64::from(command.amount), true),
-            Action::Sort => host.save_order()?,
+            Action::Sort => host.save_config()?,
             Action::ViewQueue => {
                 record(System::LOGGER, Level::Debug, b"Entering screen=Playlist...");
                 host.activate("Playlist")?;
@@ -71,7 +71,8 @@ impl Browser {
                     return Ok(());
                 };
                 if song.status == LoadStatus::ParserError {
-                    host.as_mut().load_error()?;
+                    host.as_mut()
+                        .notice("Song load status is error. Please check what's wrong with it.")?;
                 } else {
                     host.queue().push(selected);
                 }

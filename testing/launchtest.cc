@@ -620,13 +620,22 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 			log.emplace_back(std::string(message));
 			EXPECT_FLOAT_EQ(value, log.back() == "Initializing webcam..." ? 0.1f : 0.2f);
 		}
-		bool camera(playlist::Art& art) override { check(art); log.emplace_back("open"); throw std::runtime_error("camera unavailable"); }
-		void graphics(playlist::Art& art) override { check(art); log.emplace_back("load"); }
-		void release_theme(playlist::Art& art) noexcept override { check(art); log.emplace_back("theme"); }
-		void release_sources(playlist::Art& art) noexcept override { check(art); log.emplace_back("sources"); }
+		bool cameras = true;
+		bool camera_enabled() const noexcept override { return cameras; }
+		void update(playlist::Art& art, playlist::ArtUpdate change) override {
+			check(art);
+			switch (change) {
+				case playlist::ArtUpdate::Camera:
+					log.emplace_back("open");
+					throw std::runtime_error("camera unavailable");
+				case playlist::ArtUpdate::Graphics: log.emplace_back("load"); break;
+				case playlist::ArtUpdate::ReleaseTheme: log.emplace_back("theme"); break;
+				case playlist::ArtUpdate::ReleaseSources: log.emplace_back("sources"); break;
+			}
+		}
 		double duration(std::shared_ptr<Song> const&) const override { return 3.75; }
 		rust::String translate(rust::Str key) const override { return rust::String(std::string(key)); }
-		void toggle_pause() override { log.emplace_back("pause"); }
+		void pause() override { log.emplace_back("pause"); }
 		bool has_stage() const override { return true; }
 		std::size_t reset_filter() override { log.emplace_back("clear"); return 0; }
 		std::uint32_t random_index() const noexcept override { return 0; }
@@ -647,6 +656,13 @@ TEST(Launch, PlaylistKeepsLoadingAfterCameraFailureAndLeavesInOrder) {
 	viewer->leave(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("theme", "pause", "sources"));
 	host.log.clear();
+	host.cameras = false;
+	viewer->start(host, *art);
+	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "pause",
+		"Loading song timestamps...", "load"));
+	viewer->leave(host, *art);
+	host.log.clear();
+	host.cameras = true;
 	host.songs->clear();
 	viewer->start(host, *art);
 	EXPECT_THAT(host.log, ElementsAre("Initializing webcam...", "open", "pause", "Songs",
@@ -672,14 +688,22 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 		settings::Control& config = routesSetting.value;
 		mutable std::string calls;
 		std::vector<devices::Route> opened;
-		void notice(devices::Notice message) override {
-			EXPECT_EQ(message, devices::Notice::Failed);
-			calls += "failed ";
+		void notice(rust::Str key) override {
+			auto message = std::string(key);
+			if (message == "No audio devices found!") calls += "missing ";
+			else if (message == "Some devices failed to open!") calls += "failed ";
+			else {
+				EXPECT_EQ(message, "It seems you have some manual configurations\nincompatible with this user interface.\nSaving these settings will override\nall existing audio device configuration.\nYour other options changes will be saved too.");
+				calls += "manual ";
+			}
 		}
-		void intro() override { calls += "intro "; }
+		void activate(rust::Str screen) override {
+			EXPECT_EQ(std::string(screen), "Intro");
+			calls += "intro ";
+		}
 		void pause() override { calls += "pause "; }
 		settings::Item& preferences() override { return routesSetting; }
-		void write() override { calls += "write "; }
+		void save_config() override { calls += "write "; }
 		void restart() override { calls += "restart "; }
 		void music() override { calls += "music "; }
 		rust::Slice<devices::Route const> routes() const override {
@@ -687,10 +711,21 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 			return {opened.data(), opened.size()};
 		}
 	} panel;
+	auto empty = devices::assignment({}, {});
+	empty->enter(panel);
+	EXPECT_EQ(panel.calls, "missing intro ");
+	panel.calls.clear();
 	rust::Vec<devices::Device> devices;
 	devices.push_back({1, 17, rust::String("USB"), rust::String("USB"), 2, 2});
 	auto view = devices::assignment(std::move(devices), {});
 	panel.opened.push_back({17, rust::String("OUT")});
+	for (std::string value: {"out=1", "out=2"}) {
+		panel.config.text.push_back({});
+		for (auto ch: value) panel.config.text.back().bytes.push_back(ch);
+	}
+	view->enter(panel);
+	EXPECT_EQ(panel.calls, "manual routes ");
+	panel.config.text.clear();
 	view->enter(panel);
 	panel.config.factory_text.push_back({});
 	panel.config.factory_text[0].bytes.push_back('F');

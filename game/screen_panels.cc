@@ -14,6 +14,10 @@
 #include <optional>
 
 #if 0 // Translation keys used in the Rust panels
+_("Song load status is error. Please check what's wrong with it.")
+_("No audio devices found!")
+_("It seems you have some manual configurations\nincompatible with this user interface.\nSaving these settings will override\nall existing audio device configuration.\nYour other options changes will be saved too.")
+_("Some devices failed to open!")
 _("Perform") _("Start performing!")
 _("Practice") _("Check your skills or test the microphones.")
 _("Configure") _("Configure audio and game options.")
@@ -98,8 +102,8 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 		return {songs.editable(), *access, *this, game.getAudio(), catalog::locale(), profiles::resources()};
 	}
 	notegraph::Painter const& painter() const override { return renderer; }
-	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
-	void save_order() override { writeConfig(game, false); }
+	void notice(rust::Str message) override { game.dialog(_(std::string(message))); }
+	void save_config() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
@@ -109,18 +113,11 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	playlist::ScreenHost& playlist_host() noexcept override { return *this; }
 	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
 	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
-	bool camera(playlist::Art& art) override {
-		if (!Webcam::enabled()) return false;
-		art.media().open_camera(TextRenderer{});
-		return true;
-	}
+	bool camera_enabled() const noexcept override { return Webcam::enabled(); }
+	void update(playlist::Art& art, playlist::ArtUpdate change) override { art.apply(change, renderer); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
-	void graphics(playlist::Art& art) override { art.reload(TextRenderer{}); }
-	void release_theme(playlist::Art& art) noexcept override { art.clear(); }
-	void release_sources(playlist::Art& art) noexcept override { art.media().clear(); }
 	double duration(SongPtr const& song) const override { return song->duration_seconds(); }
 	rust::String translate(rust::Str key) const override { return _(std::string(key)); }
-	void toggle_pause() override { game.getAudio().toggle_pause(); }
 	bool has_stage() const override { return game.runtime().has_stage(); }
 	std::size_t reset_filter() override {
 		songs.setFilter("");
@@ -141,19 +138,8 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private devic
 	bool submit(profiles::ScoreEntry& entry) override { return database.submit(game.playing().score_song(), entry); }
 	void activate(rust::Str name) override { game.activateScreen(name); }
 
-	void notice(devices::Notice message) override {
-		switch (message) {
-			case devices::Notice::NoDevices: game.dialog(_("No audio devices found!")); break;
-			case devices::Notice::Manual:
-				game.dialog(_("It seems you have some manual configurations\nincompatible with this user interface.\nSaving these settings will override\nall existing audio device configuration.\nYour other options changes will be saved too."));
-				break;
-			case devices::Notice::Failed: game.dialog(_("Some devices failed to open!")); break;
-		}
-	}
-	void intro() override { game.activateScreen("Intro"); }
 	void pause() override { game.getAudio().toggle_pause(); }
 	settings::Item& preferences() override { return config["audio/devices"]; }
-	void write() override { writeConfig(game, false); }
 	void restart() override { restartAudio(game.getAudio()); }
 	void music() override { game.getAudio().menu_music(*config.live); }
 	rust::Slice<devices::Route const> routes() const override { return game.getAudio().inputs().routes(); }

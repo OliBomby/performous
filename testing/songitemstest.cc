@@ -443,14 +443,17 @@ namespace {
 		std::string screen;
 		bool showLogo = false;
 		playlist::Queue const& queue() const noexcept override { return *queued; }
-		void load_error() override { ++errors; }
+		void notice(rust::Str message) override {
+			EXPECT_EQ(std::string(message), "Song load status is error. Please check what's wrong with it.");
+			++errors;
+		}
 		bool has_stage() const override { return true; }
 		playlist::NowPlaying& playing() noexcept override {
 			++starts;
 			return *selected;
 		}
 		void activate(rust::Str name) override { screen = std::string(name); }
-		void save_order() override { ++saves; }
+		void save_config() override { ++saves; }
 		void logo(bool show) override { showLogo = show; }
 		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
 		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }

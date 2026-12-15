@@ -61,22 +61,15 @@ pub mod ffi {
         type NavButton = crate::input::ffi::NavButton;
     }
 
-    #[repr(u8)]
-    enum Notice {
-        NoDevices,
-        Manual,
-        Failed,
-    }
-
     // SAFETY: Panel is confined to the device screen. The current routes
     // and preferences are borrowed only until the next host operation.
     unsafe extern "C++" {
         type Panel;
-        fn notice(self: Pin<&mut Panel>, message: Notice) -> Result<()>;
-        fn intro(self: Pin<&mut Panel>) -> Result<()>;
+        fn notice(self: Pin<&mut Panel>, message: &str) -> Result<()>;
+        fn activate(self: Pin<&mut Panel>, name: &str) -> Result<()>;
         fn pause(self: Pin<&mut Panel>) -> Result<()>;
         fn preferences(self: Pin<&mut Panel>) -> Result<&mut Item>;
-        fn write(self: Pin<&mut Panel>) -> Result<()>;
+        fn save_config(self: Pin<&mut Panel>) -> Result<()>;
         fn restart(self: Pin<&mut Panel>) -> Result<()>;
         fn music(self: Pin<&mut Panel>) -> Result<()>;
         fn routes(self: &Panel) -> Result<&[Route]>;

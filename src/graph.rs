@@ -470,10 +470,6 @@ pub mod ffi {
     }
     extern "Rust" {
         fn load_fonts(db: Pin<&mut FontConfig>, settings: &Registry) -> Result<()>;
-        #[derive(ExternType)]
-        type Media;
-        fn clear(self: &mut Media);
-        fn open_camera(self: &mut Media, painter: &Painter) -> Result<()>;
         type MenuLabels;
         type Text;
         fn prepare_string(self: &mut Text, painter: &Painter, text: &CxxString) -> Result<()>;

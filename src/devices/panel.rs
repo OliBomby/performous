@@ -2,7 +2,7 @@
 //! the requested routes with the streams that actually opened.
 use super::{
     Assignment,
-    ffi::{Action, Field, NavButton, Notice, Panel, ScreenInput},
+    ffi::{Action, Field, NavButton, Panel, ScreenInput},
 };
 use crate::menu::{
     ffi::{Shortcut, Style},
@@ -10,6 +10,14 @@ use crate::menu::{
 };
 use crate::settings::ffi::Control;
 use std::pin::Pin;
+
+const MANUAL_WARNING: &str = concat!(
+    "It seems you have some manual configurations\n",
+    "incompatible with this user interface.\n",
+    "Saving these settings will override\n",
+    "all existing audio device configuration.\n",
+    "Your other options changes will be saved too.",
+);
 
 fn set_lines(control: &mut Control, lines: Vec<String>) {
     control.text.clear();
@@ -21,8 +29,8 @@ fn set_lines(control: &mut Control, lines: Vec<String>) {
 impl Assignment {
     pub fn enter(&mut self, mut panel: Pin<&mut Panel>) -> Result<(), Box<dyn std::error::Error>> {
         if self.grid.rows.is_empty() {
-            panel.as_mut().notice(Notice::NoDevices)?;
-            panel.intro()?;
+            panel.as_mut().notice("No audio devices found!")?;
+            panel.activate("Intro")?;
             return Ok(());
         }
         let item = panel.as_mut().preferences()?;
@@ -35,7 +43,7 @@ impl Assignment {
                 .map(|field| std::str::from_utf8(&field.bytes).map(str::to_owned))
                 .collect::<Result<Vec<_>, _>>()?;
             if self.incompatible(&lines) {
-                panel.as_mut().notice(Notice::Manual)?;
+                panel.as_mut().notice(MANUAL_WARNING)?;
             }
         }
         self.load(panel.routes()?);
@@ -43,12 +51,12 @@ impl Assignment {
     }
 
     fn reopen(&mut self, mut panel: Pin<&mut Panel>) -> Result<bool, cxx::Exception> {
-        panel.as_mut().write()?;
+        panel.as_mut().save_config()?;
         panel.as_mut().restart()?;
         panel.as_mut().music()?;
         let ok = self.load(panel.routes()?);
         if !ok {
-            panel.notice(Notice::Failed)?;
+            panel.notice("Some devices failed to open!")?;
         }
         Ok(ok)
     }
@@ -59,14 +67,14 @@ impl Assignment {
         button: NavButton,
     ) -> Result<(), Box<dyn std::error::Error>> {
         match self.navigate(button) {
-            Action::Cancel => panel.intro()?,
+            Action::Cancel => panel.activate("Intro")?,
             Action::Pause => panel.pause()?,
             Action::Save => {
                 let item = panel.as_mut().preferences()?;
                 item.check_list()?;
                 set_lines(&mut item.value, self.config());
                 if self.reopen(panel.as_mut())? {
-                    panel.intro()?;
+                    panel.activate("Intro")?;
                 }
             }
             _ => (),

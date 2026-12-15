@@ -29,13 +29,19 @@ pub mod ffi {
         include!("performous-core/src/graph.rs.h");
         #[namespace = "notegraph"]
         type Painter = crate::graph::ffi::Painter;
-        #[namespace = "notegraph"]
-        type Media = crate::graph::Media;
         #[namespace = ""]
         type Window = crate::graph::ffi::Window;
         include!("performous-core/src/library.rs.h");
         #[namespace = "library"]
         type Chart = crate::library::ffi::Chart;
+    }
+
+    #[repr(u8)]
+    enum ArtUpdate {
+        Camera,
+        Graphics,
+        ReleaseTheme,
+        ReleaseSources,
     }
 
     struct Snapshot {
@@ -116,15 +122,13 @@ pub mod ffi {
         fn shuffle_entries(songs: &mut [Entry]) -> Result<()>;
         type ScreenHost;
         fn progress(self: Pin<&mut ScreenHost>, message: &str, value: f32) -> Result<()>;
-        fn camera(self: Pin<&mut ScreenHost>, art: &mut Art) -> Result<bool>;
+        fn camera_enabled(self: &ScreenHost) -> bool;
+        fn update(self: Pin<&mut ScreenHost>, art: &mut Art, change: ArtUpdate) -> Result<()>;
         fn settings(self: &ScreenHost) -> &Registry;
         fn queue(self: &ScreenHost) -> &Queue;
-        fn graphics(self: Pin<&mut ScreenHost>, art: &mut Art) -> Result<()>;
-        fn release_theme(self: Pin<&mut ScreenHost>, art: &mut Art);
-        fn release_sources(self: Pin<&mut ScreenHost>, art: &mut Art);
         fn duration(self: &ScreenHost, song: &SharedPtr<Chart>) -> Result<f64>;
         fn translate(self: &ScreenHost, key: &str) -> Result<String>;
-        fn toggle_pause(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn pause(self: Pin<&mut ScreenHost>) -> Result<()>;
         fn has_stage(self: &ScreenHost) -> Result<bool>;
         fn reset_filter(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn random_index(self: &ScreenHost) -> u32;
@@ -136,9 +140,7 @@ pub mod ffi {
     extern "Rust" {
         type Art;
         fn art() -> Box<Art>;
-        fn media(self: &mut Art) -> &mut Media;
-        fn reload(self: &mut Art, painter: &Painter) -> Result<()>;
-        fn clear(self: &mut Art);
+        fn apply(self: &mut Art, change: ArtUpdate, painter: &Painter) -> Result<()>;
         type List;
         fn list() -> Box<List>;
         fn start(self: &mut List, host: Pin<&mut ScreenHost>, art: &mut Art) -> Result<()>;

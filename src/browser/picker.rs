@@ -42,7 +42,7 @@ impl Picker {
     ) -> AssetResult<()> {
         let f = host.browse()?;
         if f.songs.key_input(&mut self.screen, f.access, event)? {
-            f.controls.save_order()?;
+            f.controls.save_config()?;
         }
         Ok(())
     }

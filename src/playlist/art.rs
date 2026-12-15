@@ -1,6 +1,6 @@
 //! Artwork for the between-song screen. Keep the last popup width and the
 //! cover cache across visits. Font textures belong to the current theme.
-use super::ffi::{Covers, MenuFrame, Snapshot};
+use super::ffi::{ArtUpdate, Covers, MenuFrame, Snapshot};
 use crate::{
     browser::CoverCache,
     display,
@@ -28,8 +28,18 @@ pub fn art() -> Box<Art> {
 }
 
 impl Art {
-    pub fn media(&mut self) -> &mut graph::Media {
-        &mut self.media
+    pub fn apply(&mut self, change: ArtUpdate, painter: &Painter) -> Result<()> {
+        match change {
+            ArtUpdate::Camera => self.media.open_camera(painter)?,
+            ArtUpdate::Graphics => self.reload(painter)?,
+            ArtUpdate::ReleaseTheme => {
+                self.popup.clear();
+                self.theme = None;
+            }
+            ArtUpdate::ReleaseSources => self.media.clear(),
+            _ => return Err("Unknown playlist artwork update".into()),
+        }
+        Ok(())
     }
 
     pub fn background(
@@ -50,11 +60,6 @@ impl Art {
         self.theme = Some(graph::playlist_screen_theme(painter)?);
         self.popup.reload(painter)?;
         self.cache.reload(painter)
-    }
-
-    pub fn clear(&mut self) {
-        self.popup.clear();
-        self.theme = None;
     }
 
     pub fn menu(

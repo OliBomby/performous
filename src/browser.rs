@@ -282,11 +282,11 @@ pub mod ffi {
         fn browse(self: Pin<&mut PickerHost>) -> Result<PickerFrame<'_>>;
         type Controls;
         fn queue(self: &Controls) -> &Queue;
-        fn load_error(self: Pin<&mut Controls>) -> Result<()>;
+        fn notice(self: Pin<&mut Controls>, message: &str) -> Result<()>;
         fn has_stage(self: &Controls) -> Result<bool>;
         fn playing(self: Pin<&mut Controls>) -> &mut NowPlaying;
         fn activate(self: Pin<&mut Controls>, name: &str) -> Result<()>;
-        fn save_order(self: Pin<&mut Controls>) -> Result<()>;
+        fn save_config(self: Pin<&mut Controls>) -> Result<()>;
         fn logo(self: Pin<&mut Controls>, show: bool) -> Result<()>;
         fn preview_chart<'a>(
             self: Pin<&'a mut Controls>,

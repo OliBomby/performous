@@ -50,11 +50,11 @@ namespace browser {
 	struct Controls {
 		virtual ~Controls() = default;
 		virtual playlist::Queue const& queue() const noexcept = 0;
-		virtual void load_error() = 0;
+		virtual void notice(rust::Str) = 0;
 		virtual bool has_stage() const = 0;
 		virtual playlist::NowPlaying& playing() noexcept = 0;
 		virtual void activate(rust::Str) = 0;
-		virtual void save_order() = 0;
+		virtual void save_config() = 0;
 		virtual void logo(bool) = 0;
 		library::Chart& preview_chart(std::shared_ptr<Song>& song) {
 			if (!song) throw std::logic_error("No active song preview");

@@ -2,7 +2,7 @@
 //! Deferred edits take effect after drawing the old menu and before covers.
 use super::{
     List, covers,
-    ffi::{Caption, Choice, NavButton, NavMenu, Schedule, ScreenHost, Update},
+    ffi::{ArtUpdate, Caption, Choice, NavButton, NavMenu, Schedule, ScreenHost, Update},
 };
 use crate::settings::ffi::Item;
 use std::pin::Pin;
@@ -17,7 +17,11 @@ impl ScreenHost {
     }
 
     fn open_camera(self: Pin<&mut Self>, art: &mut super::Art) -> ScreenResult<bool> {
-        Ok(self.settings().read("graphic/webcam", Item::flag)? && self.camera(art)?)
+        if !self.settings().read("graphic/webcam", Item::flag)? || !self.camera_enabled() {
+            return Ok(false);
+        }
+        self.update(art, ArtUpdate::Camera)?;
+        Ok(true)
     }
 }
 
@@ -62,7 +66,7 @@ impl List {
     pub fn start(&mut self, mut host: Pin<&mut ScreenHost>, art: &mut super::Art) -> ScreenResult {
         host.as_mut().progress("Initializing webcam...", 0.1)?;
         crate::textures::camera_available(host.as_mut().open_camera(art));
-        host.as_mut().toggle_pause()?;
+        host.as_mut().pause()?;
         if self.enter(
             host.timeout()?,
             host.settings().read("game/autoplay", Item::flag)?,
@@ -73,15 +77,15 @@ impl List {
         }
         host.as_mut().progress("Loading song timestamps...", 0.2)?;
         self.refresh(&host)?;
-        host.graphics(art)?;
+        host.update(art, ArtUpdate::Graphics)?;
         Ok(())
     }
 
     pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>, art: &mut super::Art) -> ScreenResult {
         self.clear();
-        host.as_mut().release_theme(art);
-        host.as_mut().toggle_pause()?;
-        host.release_sources(art);
+        host.as_mut().update(art, ArtUpdate::ReleaseTheme)?;
+        host.as_mut().pause()?;
+        host.update(art, ArtUpdate::ReleaseSources)?;
         Ok(())
     }
 
@@ -98,7 +102,7 @@ impl List {
     ) -> ScreenResult {
         let selection = host.queue().dispatch(self, button, axis);
         match selection.update {
-            Update::Pause => host.toggle_pause()?,
+            Update::Pause => host.pause()?,
             Update::Show => {
                 self.captions.clear();
                 for i in 0..self.choices().len() {
