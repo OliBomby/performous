@@ -8,6 +8,9 @@
 namespace {
 	class TestDesktop final : public desktop::FrameHost {
 		std::vector<std::string>& calls;
+		rust::Box<desktop::Desktop> state = desktop::desktop();
+		unsigned inputIndex = 0;
+		unsigned actionIndex = 0;
 		unsigned count = 0;
 		bool done = false;
 	public:
@@ -30,6 +33,33 @@ namespace {
 			if (op == desktop::FrameOp::Draw) calls.emplace_back("draw");
 			return true;
 		}
+		desktop::Desktop& runtime() noexcept override { return *state; }
+		desktop::PlatformInput poll_input(bool) override {
+			switch (inputIndex++) {
+				case 0: return {true, 0x300, 68, 0, 0, {}};
+				case 1: return {true, 0x300, 70, 0, 0, {}};
+				case 2: return {true, 0x303, 0, 0, 0, {'o', 'k'}};
+				default: return {};
+			}
+		}
+		void forward(desktop::ScreenInput const& event) override {
+			calls.emplace_back(event.text.begin(), event.text.end());
+		}
+		void fullscreen() override { calls.emplace_back("fullscreen"); }
+		desktop::Navigation next_action() noexcept override {
+			desktop::Navigation next{};
+			next.present = actionIndex < 2;
+			next.action.button = actionIndex++ == 0 ? input::NavButton::VOLUME_DOWN : input::NavButton::START;
+			return next;
+		}
+		void adjust_volume(desktop::Volume volume) override {
+			calls.emplace_back(std::string(volume.music ? "music " : "preview ") + std::to_string(volume.direction));
+		}
+		void navigate(input::Action const& action) override {
+			calls.emplace_back(action.button == input::NavButton::START ? "start" : "other");
+		}
+		void resize() override { calls.emplace_back(state->take_screenshot() ? "resize after screenshot" : "resize"); }
+		void frame_error(rust::Str message) noexcept override { calls.emplace_back(std::string(message)); }
 		void end_frame() noexcept override { done = true; calls.emplace_back("end"); }
 		void log_profile(rust::Str) const noexcept override {}
 	};
@@ -101,7 +131,8 @@ TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out",
 		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
-		"activate Intro", "step 2 80", "enter", "step 3 100", "ready", "begin", "draw", "end", "save", "drop"));
+		"activate Intro", "step 2 80", "enter", "step 3 100", "ready", "begin", "draw",
+		"fullscreen", "ok", "preview -1", "start", "resize after screenshot", "end", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));

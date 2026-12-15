@@ -105,7 +105,18 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
             benchmark,
             &mut profile,
             super::ffi::steady_ticks,
-            |op, arg| host.as_mut().perform(op, arg),
+            |op, arg| {
+                if !host.as_mut().perform(op, arg) {
+                    return false;
+                }
+                if op == FrameOp::Events
+                    && let Err(error) = super::events::pump(host.as_mut())
+                {
+                    host.as_mut().frame_error(error.what());
+                    return false;
+                }
+                true
+            },
         );
         // Release the browser before writing profiler output, including
         // after a failed draw, texture update, wait or event.

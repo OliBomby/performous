@@ -42,49 +42,6 @@
 #include <thread>
 #include <vector>
 
-static void checkEvents(Game& gm, Time eventTime) {
-	Window& window = gm.window();
-	SDL_Event event;
-	while (SDL_PollEvent(&event) == 1) {
-		// Let the navigation system grab any and all SDL events
-		gm.controllers.pushEvent(event, eventTime);
-		auto type = event.type;
-		if (type == SDL_WINDOWEVENT) window.event(event.window.event, event.window.data1, event.window.data2);
-		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_TEXTINPUT == 0x303);
-		static_assert(SDL_SCANCODE_BACKSPACE == 42 && KMOD_ALT == 0x300 && KMOD_SHIFT == 3);
-		desktop::ScreenInput input{};
-		if (type == SDL_TEXTINPUT) {
-			auto text = event.text.text;
-			input.text = {reinterpret_cast<std::uint8_t const*>(text), std::strlen(text)};
-		}
-		auto key = type == SDL_KEYDOWN ? event.key.keysym : SDL_Keysym{};
-		gm.runtime().classify(type, key.scancode, key.mod, Platform::defaults().modifier, input);
-		switch (input.action) {
-			case desktop::Key::Fullscreen:
-				config["graphic/fullscreen"].b() = !config["graphic/fullscreen"].b();
-				continue;
-			case desktop::Key::Handled: continue;
-			case desktop::Key::Forward: gm.getCurrentScreen()->screenInput(input); break;
-		}
-	}
-	for (input::Action event; gm.controllers.getNav(event); ) {
-		auto volume = gm.runtime().volume(event.button);
-		if (volume.direction) {
-			auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];
-			if (volume.direction > 0) ++item; else --item;
-			gm.flashMessage(item.getShortDesc() + ": " + item.getValue());
-			continue;
-		}
-		// If a dialog is open, any nav event will close it
-		if (gm.isDialogOpen()) { gm.closeDialog(); }
-		// Let the current screen handle other events
-		gm.getCurrentScreen()->manageEvent(event);
-	}
-
-	// Need to toggle full screen mode or adjust resolution?
-	window.resize();
-}
-
 class DesktopHost final: public desktop::FrameHost {
 	// The Rust launcher owns one of these for the session. Declaration
 	// order keeps all resources used by screen destructors alive.
@@ -97,6 +54,7 @@ class DesktopHost final: public desktop::FrameHost {
 	Game gm;
 	std::optional<WebServer> server;
 	std::unique_lock<std::mutex> browserLock;
+	Time eventTime{};
 
 	static TranslationEngine startLocale() {
 		SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
@@ -198,19 +156,72 @@ public:
 					break;
 				case FrameOp::Events: {
 					browserLock.lock();
-					auto eventTime = Clock::now();
+					eventTime = Clock::now();
 					gm.controllers.process(eventTime);
-					checkEvents(gm, eventTime);
 					break;
 				}
 			}
 			return true;
 		} catch (std::runtime_error const& e) {
-			SpdLogger::error(LogSystem::LOGGER, "Caught error, exception={}", e.what());
-			gm.flashMessage(std::string("ERROR: ") + e.what());
+			frame_error(e.what());
 			return false;
 		}
 	}
+
+	void frame_error(rust::Str message) noexcept override {
+		SpdLogger::error(LogSystem::LOGGER, "Caught error, exception={}", std::string(message));
+		gm.flashMessage("ERROR: " + std::string(message));
+	}
+
+	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
+
+	desktop::PlatformInput poll_input(bool keysOnly) override {
+		static_assert(SDL_QUIT == 0x100 && SDL_KEYDOWN == 0x300 && SDL_TEXTINPUT == 0x303);
+		static_assert(SDL_SCANCODE_BACKSPACE == 42 && KMOD_ALT == 0x300 && KMOD_SHIFT == 3);
+		SDL_Event event;
+		do {
+			if (SDL_PollEvent(&event) != 1) return {};
+			if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP ||
+				(event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP))
+				gm.controllers.pushEvent(event, eventTime);
+			if (event.type == SDL_WINDOWEVENT)
+				window.event(event.window.event, event.window.data1, event.window.data2);
+		} while (keysOnly && event.type != SDL_KEYDOWN && event.type != SDL_QUIT);
+		desktop::PlatformInput input{};
+		input.present = true;
+		input.kind = event.type;
+		if (event.type == SDL_KEYDOWN) {
+			input.code = event.key.keysym.scancode;
+			input.modifiers = event.key.keysym.mod;
+			input.shortcut = Platform::defaults().modifier;
+		} else if (event.type == SDL_TEXTINPUT) {
+			static_assert(sizeof(event.text.text) == sizeof(input.text));
+			for (std::size_t i = 0; i < input.text.size() && event.text.text[i]; ++i)
+				input.text[i] = static_cast<std::uint8_t>(event.text.text[i]);
+		}
+		return input;
+	}
+
+	void forward(desktop::ScreenInput const& input) override { gm.getCurrentScreen()->screenInput(input); }
+	void fullscreen() override {
+		auto& enabled = config["graphic/fullscreen"].b();
+		enabled = !enabled;
+	}
+	desktop::Navigation next_action() noexcept override {
+		desktop::Navigation next{};
+		next.present = gm.controllers.getNav(next.action);
+		return next;
+	}
+	void adjust_volume(desktop::Volume volume) override {
+		auto& item = config[volume.music ? "audio/music_volume" : "audio/preview_volume"];
+		if (volume.direction > 0) ++item; else --item;
+		gm.flashMessage(item.getShortDesc() + ": " + item.getValue());
+	}
+	void navigate(input::Action const& action) override {
+		gm.closeDialog();
+		gm.getCurrentScreen()->manageEvent(action);
+	}
+	void resize() override { window.resize(); }
 
 	void end_frame() noexcept override {
 		if (browserLock.owns_lock()) browserLock.unlock();

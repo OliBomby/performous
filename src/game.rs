@@ -1,6 +1,7 @@
 //! Global screen transitions, shortcuts, loading progress and notifications.
 use crate::{animation::Animation, input::ffi::NavButton};
 use cxx::UniquePtr;
+mod events;
 mod frames;
 pub(crate) use frames::run;
 
@@ -16,7 +17,7 @@ pub mod ffi {
         type Screen;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
-        type NavButton = crate::input::ffi::NavButton;
+        type Action = crate::input::ffi::Action;
         #[namespace = "input"]
         type Claim = crate::input::ffi::Claim;
     }
@@ -31,7 +32,20 @@ pub mod ffi {
         Fullscreen,
         Handled,
     }
-    /// Valid until the next platform poll reuses the event buffer.
+    #[derive(Debug, Default)]
+    struct PlatformInput {
+        present: bool,
+        kind: u32,
+        code: u32,
+        modifiers: u16,
+        shortcut: u16,
+        text: [u8; 32],
+    }
+    struct Navigation {
+        present: bool,
+        action: Action,
+    }
+    /// The text borrows the current input buffer only during screen dispatch.
     #[derive(Debug)]
     struct ScreenInput<'a> {
         action: Key,
@@ -89,8 +103,9 @@ pub mod ffi {
         Events,
     }
     // SAFETY: run owns the pinned host on the SDL thread, from startup
-    // through the last save. No callback retains a Rust borrow. The host
-    // can call into Desktop, which the frame driver never borrows.
+    // through the last save. Only that thread accesses the desktop during
+    // input, with the browser locked. The runtime borrow ends before any
+    // further callback. No callback retains a Rust borrow.
     unsafe extern "C++" {
         include!("framehost.hh");
         type FrameHost;
@@ -105,6 +120,15 @@ pub mod ffi {
         fn finished(self: &FrameHost) -> bool;
         fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
         fn perform(self: Pin<&mut FrameHost>, op: FrameOp, value: i64) -> bool;
+        fn runtime(self: Pin<&mut FrameHost>) -> &mut Desktop;
+        fn poll_input(self: Pin<&mut FrameHost>, keys_only: bool) -> Result<PlatformInput>;
+        fn forward(self: Pin<&mut FrameHost>, input: &ScreenInput) -> Result<()>;
+        fn fullscreen(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn next_action(self: Pin<&mut FrameHost>) -> Navigation;
+        fn adjust_volume(self: Pin<&mut FrameHost>, volume: Volume) -> Result<()>;
+        fn navigate(self: Pin<&mut FrameHost>, action: &Action) -> Result<()>;
+        fn resize(self: Pin<&mut FrameHost>) -> Result<()>;
+        fn frame_error(self: Pin<&mut FrameHost>, message: &str);
         fn end_frame(self: Pin<&mut FrameHost>);
         fn log_profile(self: &FrameHost, report: &str);
     }
@@ -136,7 +160,6 @@ pub mod ffi {
             event: &mut ScreenInput,
         );
         fn take_screenshot(self: &mut Desktop) -> bool;
-        fn volume(self: &Desktop, button: NavButton) -> Volume;
         fn show_logo(self: &mut Desktop, show: bool);
         fn logo_y(self: &Desktop) -> f32;
         fn loading(self: &mut Desktop, message: &str, progress: f32) -> String;

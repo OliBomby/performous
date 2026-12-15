@@ -3,7 +3,14 @@
 #include "chrono.hh"
 #include "rust/cxx.h"
 
+namespace input { struct Action; }
+
 namespace desktop {
+	struct Desktop;
+	struct PlatformInput;
+	struct ScreenInput;
+	struct Navigation;
+	struct Volume;
 	enum class LoadStep: std::uint8_t;
 	enum class FrameOp: std::uint8_t;
 
@@ -25,6 +32,15 @@ namespace desktop {
 		virtual bool finished() const noexcept = 0;
 		virtual bool begin_frame() noexcept = 0;
 		virtual bool perform(FrameOp op, std::int64_t value) noexcept = 0;
+		virtual Desktop& runtime() noexcept = 0;
+		virtual PlatformInput poll_input(bool keys_only) = 0;
+		virtual void forward(ScreenInput const&) = 0;
+		virtual void fullscreen() = 0;
+		virtual Navigation next_action() noexcept = 0;
+		virtual void adjust_volume(Volume) = 0;
+		virtual void navigate(input::Action const&) = 0;
+		virtual void resize() = 0;
+		virtual void frame_error(rust::Str message) noexcept = 0;
 		virtual void end_frame() noexcept = 0;
 		virtual void log_profile(rust::Str report) const noexcept = 0;
 	};
