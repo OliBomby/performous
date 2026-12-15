@@ -10,6 +10,18 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+/// Both the playlist and singing screen can continue without video input.
+pub(crate) fn camera_available(result: Result<bool, cxx::Exception>) -> bool {
+    result.unwrap_or_else(|error| {
+        logging::record(
+            System::WEBCAM,
+            Level::Error,
+            format!("Exception={error}").as_bytes(),
+        );
+        false
+    })
+}
+
 pub struct Capture {
     frames: Arc<Camera>,
     worker: Option<JoinHandle<()>>,

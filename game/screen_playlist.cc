@@ -23,6 +23,7 @@ _("Move up") _("Move this song up the list")
 _("Move down") _("Move this song down the list")
 _("Back") _("Back to playlist viewer")
 _("View more options")
+_("Initializing webcam...") _("Loading song timestamps...")
 #endif
 
 struct ScreenPlaylist::Host final: playlist::ScreenHost {
@@ -31,6 +32,17 @@ struct ScreenPlaylist::Host final: playlist::ScreenHost {
 	playlist::Queue const& queue;
 	std::shared_ptr<playlist::Snapshot const> songs;
 	explicit Host(ScreenPlaylist& s): screen(s), game(s.getGame()), queue(game.getCurrentPlayList()) {}
+	void progress(rust::Str message, float value) override { game.loading(_(std::string(message)), value); }
+	bool camera() override {
+		if (!config["graphic/webcam"].b() || !Webcam::enabled()) return false;
+		screen.m_cam = std::make_unique<Webcam>(game.getWindow(), config["graphic/webcamid"].ui());
+		return true;
+	}
+	bool autoplay() const override { return config["game/autoplay"].b(); }
+	bool empty() const override { return queue.empty(); }
+	void graphics() override { screen.reloadGL(); }
+	void release_theme() noexcept override { screen.m_menuTheme.reset(); screen.theme.reset(); }
+	void release_sources() noexcept override { screen.m_background.reset(); screen.m_cam.reset(); }
 	std::size_t snapshot() override {
 		songs = queue.snapshot();
 		return songs->items.size();
@@ -94,24 +106,8 @@ ScreenPlaylist::ScreenPlaylist(Game& game, devices::Session& audio, Songs& songs
 {}
 
 void ScreenPlaylist::enter() {
-	// Initialize webcam
-	getGame().loading(_("Initializing webcam..."), 0.1f);
-	if (config["graphic/webcam"].b() && Webcam::enabled()) {
-		try {
-			m_cam = std::make_unique<Webcam>(getGame().getWindow(), config["graphic/webcamid"].ui());
-		} catch (std::exception& e) {
-			SpdLogger::error(LogSystem::WEBCAM, "Exception={}", e.what());
-		}
-	}
-	m_audio.toggle_pause();
-	if (m_viewer->enter(config["game/playlist_screen_timeout"].ui(), config["game/autoplay"].b(),
-			getGame().getCurrentPlayList().empty())) {
-		getGame().activateScreen("Songs");
-	}
-	getGame().loading(_("Loading song timestamps..."), 0.2f);
 	Host host(*this);
-	m_viewer->refresh(host);
-	reloadGL();
+	m_viewer->start(host);
 }
 
 void ScreenPlaylist::reloadGL() {
@@ -121,14 +117,9 @@ void ScreenPlaylist::reloadGL() {
 }
 
 void ScreenPlaylist::exit() {
-	m_viewer->clear();
-	m_menuTheme.reset();
-	theme.reset();
-	m_audio.toggle_pause();
-	m_background.reset();
-	m_cam.reset();
+	Host host(*this);
+	m_viewer->leave(host);
 }
-
 
 void ScreenPlaylist::manageEvent(input::Action const& event) {
 	Host host(*this);

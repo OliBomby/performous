@@ -77,14 +77,7 @@ impl Stage {
 }
 
 pub(super) fn open_camera(host: Pin<&mut StageHost>) -> bool {
-    host.camera().unwrap_or_else(|error| {
-        record(
-            System::WEBCAM,
-            Level::Error,
-            format!("Exception={error}").as_bytes(),
-        );
-        false
-    })
+    crate::textures::camera_available(host.camera())
 }
 
 /// Progress callbacks may draw and dispatch input. Never hold the live

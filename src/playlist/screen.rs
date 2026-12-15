@@ -44,7 +44,28 @@ fn play_next(mut host: Pin<&mut ScreenHost>) -> Result<bool, cxx::Exception> {
 }
 
 impl List {
-    pub fn refresh(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+    pub fn start(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+        host.as_mut().progress("Initializing webcam...", 0.1)?;
+        crate::textures::camera_available(host.as_mut().camera());
+        host.as_mut().toggle_pause()?;
+        if self.enter(host.timeout()?, host.autoplay()?, host.empty()?) {
+            // Activation is deferred until the next screen transition.
+            host.as_mut().activate("Songs")?;
+        }
+        host.as_mut().progress("Loading song timestamps...", 0.2)?;
+        self.refresh(host.as_mut())?;
+        host.graphics()
+    }
+
+    pub fn leave(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
+        self.clear();
+        host.as_mut().release_theme();
+        host.as_mut().toggle_pause()?;
+        host.release_sources();
+        Ok(())
+    }
+
+    fn refresh(&mut self, mut host: Pin<&mut ScreenHost>) -> Result<(), cxx::Exception> {
         let count = host.as_mut().snapshot()?;
         let timeout = host.timeout()?;
         let mut schedule = Schedule::default();

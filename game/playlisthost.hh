@@ -20,6 +20,13 @@ namespace playlist {
 	// drawing never invalidates the track labels or cover being drawn.
 	struct ScreenHost {
 		virtual ~ScreenHost() = default;
+		virtual void progress(rust::Str, float) = 0;
+		virtual bool camera() = 0;
+		virtual bool autoplay() const = 0;
+		virtual bool empty() const = 0;
+		virtual void graphics() = 0;
+		virtual void release_theme() noexcept = 0;
+		virtual void release_sources() noexcept = 0;
 		virtual std::size_t snapshot() = 0;
 		virtual TrackInfo track(std::size_t) = 0;
 		virtual std::uint32_t timeout() const = 0;

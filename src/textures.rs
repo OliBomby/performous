@@ -3,6 +3,7 @@
 mod artwork;
 mod camera;
 mod capture;
+pub(crate) use capture::camera_available;
 pub use capture::{Capture, open_camera};
 mod geometry;
 pub(crate) use geometry::append_quad;

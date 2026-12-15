@@ -106,6 +106,13 @@ pub mod ffi {
         include!("playlisthost.hh");
         fn shuffle_entries(songs: &mut [Entry]) -> Result<()>;
         type ScreenHost;
+        fn progress(self: Pin<&mut ScreenHost>, message: &str, value: f32) -> Result<()>;
+        fn camera(self: Pin<&mut ScreenHost>) -> Result<bool>;
+        fn autoplay(self: &ScreenHost) -> Result<bool>;
+        fn empty(self: &ScreenHost) -> Result<bool>;
+        fn graphics(self: Pin<&mut ScreenHost>) -> Result<()>;
+        fn release_theme(self: Pin<&mut ScreenHost>);
+        fn release_sources(self: Pin<&mut ScreenHost>);
         fn snapshot(self: Pin<&mut ScreenHost>) -> Result<usize>;
         fn track<'a>(self: Pin<&'a mut ScreenHost>, index: usize) -> Result<TrackInfo<'a>>;
         fn timeout(self: &ScreenHost) -> Result<u32>;
@@ -130,10 +137,8 @@ pub mod ffi {
     extern "Rust" {
         type List;
         fn list() -> Box<List>;
-        fn enter(self: &mut List, timeout: u32, autoplay: bool, empty: bool) -> bool;
-        fn clear(self: &mut List);
-        fn rebuild(self: &mut List, titles: Vec<String>);
-        fn refresh(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
+        fn start(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
+        fn leave(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn apply(self: &mut List, host: Pin<&mut ScreenHost>, selection: Selection) -> Result<()>;
         fn draw(self: &mut List, host: Pin<&mut ScreenHost>) -> Result<()>;
         fn dispatch(self: &Queue, list: &mut List, button: NavButton, axis: NavMenu) -> Selection;
