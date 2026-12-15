@@ -3,6 +3,7 @@
 #include "rust/cxx.h"
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 
 #include "song_fwd.hh"
 
@@ -49,10 +50,11 @@ namespace browser {
 		virtual void activate(rust::Str) = 0;
 		virtual void save_order() = 0;
 		virtual void logo(bool) = 0;
-		virtual std::shared_ptr<Song> const& pinned_song() const noexcept = 0;
-		virtual library::Chart& preview_chart() = 0;
+		library::Chart& preview_chart(std::shared_ptr<Song>& song) {
+			if (!song) throw std::logic_error("No active song preview");
+			return *song;
+		}
 		virtual void load_notes(std::shared_ptr<Song> const&) = 0;
-		virtual void pin_song(std::shared_ptr<Song>) = 0;
 		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual notegraph::Painter const& painter() const = 0;
 	};

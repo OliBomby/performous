@@ -33,7 +33,6 @@ private:
 	devices::Session& m_audio;
 	Songs& m_songs;
 	Database& m_database;
-	SongPtr m_previewSong;
 	rust::Box<browser::BrowserArt> m_art = browser::browser_art();
 	rust::Box<browser::Screen> m_picker = browser::screen();
 };

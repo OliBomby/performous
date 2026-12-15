@@ -15,6 +15,7 @@ use std::pin::Pin;
 pub(super) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub struct BrowserArt {
+    pub(super) preview: SharedPtr<Chart>,
     pub(super) media: graph::Media,
     pub(super) theme: Option<SongsTheme>,
     pub(super) popup: Popup,
@@ -26,6 +27,7 @@ pub struct BrowserArt {
 
 pub fn browser_art() -> Box<BrowserArt> {
     Box::new(BrowserArt {
+        preview: SharedPtr::null(),
         media: graph::Media::default(),
         theme: None,
         popup: Popup::default(),
@@ -47,7 +49,16 @@ impl BrowserArt {
         Ok(())
     }
 
-    pub(super) fn show_preview(&mut self, painter: &Painter, chart: &Chart) -> Result<()> {
+    pub fn replace_preview(&mut self, song: SharedPtr<Chart>) {
+        self.media.clear();
+        self.preview = song;
+    }
+
+    pub(super) fn show_preview(&mut self, painter: &Painter) -> Result<()> {
+        let Some(chart) = self.preview.as_ref() else {
+            return Ok(());
+        };
+
         // A missing background is optional. Movie open errors are reported
         // through the normal frame error handler.
         let _ = self.media.load_picture(painter, chart.preview_background());
@@ -61,7 +72,7 @@ impl BrowserArt {
         Ok(())
     }
 
-    pub fn clear(&mut self) {
+    pub fn close(&mut self, picker: &mut super::Screen) {
         self.covers = CoverCache::default();
         self.popup.clear();
         self.instruments = SharedPtr::null();
@@ -69,6 +80,8 @@ impl BrowserArt {
         self.media.clear();
         self.default = SharedPtr::null();
         self.ground = SharedPtr::null();
+        picker.stop_preview();
+        self.preview = SharedPtr::null();
     }
 }
 

@@ -124,7 +124,11 @@ impl Screen {
         }
     }
 
-    /// The host pins the original song until the next preview is selected.
+    pub(super) fn collecting_beats(&self) -> bool {
+        self.cue.beats.is_some()
+    }
+
+    /// The browser pins the original song until the next preview is selected.
     /// A late result from a replaced detector stays in its own queue.
     pub fn collect_beats(&self, chart: &mut Chart) {
         if let Some(beats) = &self.cue.beats {

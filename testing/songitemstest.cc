@@ -414,8 +414,8 @@ namespace {
 	struct PickerControls final : browser::Controls {
 		rust::Box<playlist::Queue> queued = playlist::new_queue();
 		SongPtr playing;
-		SongPtr preview;
-		unsigned starts = 0, errors = 0, replacements = 0, saves = 0;
+		mutable unsigned settingsReads = 0;
+		unsigned starts = 0, errors = 0, saves = 0;
 		std::string screen;
 		bool showLogo = false;
 		playlist::Queue const& queue() const noexcept override { return *queued; }
@@ -428,14 +428,8 @@ namespace {
 		void activate(rust::Str name) override { screen = std::string(name); }
 		void save_order() override { ++saves; }
 		void logo(bool show) override { showLogo = show; }
-		SongPtr const& pinned_song() const noexcept override { return preview; }
-		library::Chart& preview_chart() override { return *preview; }
 		void load_notes(SongPtr const&) override { FAIL() << "Unexpected notes"; }
-		void pin_song(SongPtr song) override {
-			++replacements;
-			preview = std::move(song);
-		}
-		settings::Registry const& settings() const noexcept override { return *config.live; }
+		settings::Registry const& settings() const noexcept override { ++settingsReads; return *config.live; }
 		notegraph::Painter const& painter() const override { throw std::logic_error("Unexpected preview artwork"); }
 	};
 }
@@ -497,21 +491,37 @@ TEST_F(SongCatalog, BrowserRetainsPreviewUntilIdleAndReleasesItOnLibraryClear) {
 	auto view = browser::new_browser(1);
 	auto picker = browser::screen();
 	auto output = playback::output();
-	host.preview = example();
-	host.preview->music.set_track("MAIN", assets::bytes("old.ogg"));
-	picker->select_preview(browser::Preview::Restart, host.preview->music);
+	auto previous = example();
+	std::weak_ptr<Song> preview = previous;
+	previous->music.set_track("MAIN", assets::bytes("old.ogg"));
+	picker->select_preview(browser::Preview::Restart, previous->music);
 	config["audio/suppress_center_channel"] = settings::blank_item("bool");
 	auto art = browser::browser_art();
+	art->replace_preview(std::move(previous));
 	auto update = [&] { view->update_player(*picker, source, host, *output, *art); };
 	previewTime += 299ms;
 	update();
 	EXPECT_TRUE(host.showLogo);
-	EXPECT_TRUE(host.preview);
-	EXPECT_EQ(host.replacements, 0u);
+	EXPECT_FALSE(preview.expired());
+	EXPECT_EQ(host.settingsReads, 0u);
 	previewTime += 1ms;
 	update();
-	EXPECT_FALSE(host.preview);
-	EXPECT_EQ(host.replacements, 1u);
+	EXPECT_TRUE(preview.expired());
+	EXPECT_EQ(host.settingsReads, 1u);
 	update();
-	EXPECT_EQ(host.replacements, 1u);
+	EXPECT_EQ(host.settingsReads, 1u);
+}
+
+TEST_F(SongCatalog, BrowserCloseReleasesThePlayingSongAndForgetsItsFiles) {
+	auto picker = browser::screen();
+	auto art = browser::browser_art();
+	auto song = example();
+	std::weak_ptr<Song> preview = song;
+	song->music.set_track("MAIN", assets::bytes("old.ogg"));
+	picker->select_preview(browser::Preview::Restart, song->music);
+	art->replace_preview(std::move(song));
+	EXPECT_FALSE(preview.expired());
+	art->close(*picker);
+	EXPECT_TRUE(preview.expired());
+	EXPECT_TRUE(picker->playing().stems.empty());
 }

@@ -90,8 +90,8 @@ impl Browser {
         art: &mut super::BrowserArt,
     ) -> Result<(), Box<dyn std::error::Error>> {
         host.as_mut().logo(!picker.jukebox())?;
-        if !host.pinned_song().is_null() {
-            picker.collect_beats(host.as_mut().preview_chart()?);
+        if picker.collecting_beats() && !art.preview.is_null() {
+            picker.collect_beats(host.as_mut().preview_chart(&mut art.preview)?);
         }
         let change = self.preview(picker, access, output)?;
         if !change.replace {
@@ -101,8 +101,7 @@ impl Browser {
             host.as_mut().load_notes(&change.song)?;
         }
         let silent = change.song.is_null();
-        art.media.clear();
-        host.as_mut().pin_song(change.song)?;
+        art.replace_preview(change.song);
         let suppress = host.settings().read(
             "audio/suppress_center_channel",
             crate::settings::ffi::Item::flag,
@@ -114,8 +113,8 @@ impl Browser {
 
         // Loading notes may discover different paths. Read them only after
         // the pinned chart has been updated and playback has started.
-        let chart = host.as_mut().preview_chart()?;
+        let chart = host.as_mut().preview_chart(&mut art.preview)?;
         picker.play_preview(chart, output, suppress)?;
-        art.show_preview(host.painter()?, host.pinned_song())
+        art.show_preview(host.painter()?)
     }
 }

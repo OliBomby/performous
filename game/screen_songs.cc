@@ -40,15 +40,12 @@ void ScreenSongs::reloadGL() {
 }
 
 void ScreenSongs::exit() {
-	m_art->clear();
-	m_picker->stop_preview();
-	m_previewSong.reset();
+	m_art->close(*m_picker);
 }
 
 struct ScreenSongs::Controls final: browser::Controls {
-	ScreenSongs& screen;
 	Game& game;
-	explicit Controls(ScreenSongs& s): screen(s), game(s.getGame()) {}
+	explicit Controls(Game& g): game(g) {}
 	playlist::Queue const& queue() const noexcept override { return game.getCurrentPlayList(); }
 	void load_error() override { game.dialog(_("Song load status is error. Please check what's wrong with it.")); }
 	bool assign_next() override {
@@ -61,23 +58,17 @@ struct ScreenSongs::Controls final: browser::Controls {
 	void activate(rust::Str name) override { game.activateScreen(std::string(name)); }
 	void save_order() override { writeConfig(game, false); }
 	void logo(bool show) override { game.showLogo(show); }
-	SongPtr const& pinned_song() const noexcept override { return screen.m_previewSong; }
-	library::Chart& preview_chart() override {
-		if (!screen.m_previewSong) throw std::logic_error("No active song preview");
-		return *screen.m_previewSong;
-	}
 	void load_notes(SongPtr const& song) override {
 		if (!song) throw std::logic_error("No song to load");
 		loadSong(*song, library::LoadPass::Notes);
 	}
-	void pin_song(SongPtr song) override { screen.m_previewSong = std::move(song); }
 	settings::Registry const& settings() const noexcept override { return *config.live; }
 	TextRenderer renderer;
 	notegraph::Painter const& painter() const override { return renderer; }
 };
 
 void ScreenSongs::manageEvent(input::Action const& event) {
-	Controls host(*this);
+	Controls host(getGame());
 	try { m_songs.control(*m_picker, event, host, m_audio.output()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
@@ -87,7 +78,7 @@ void ScreenSongs::screenInput(desktop::ScreenInput const& event) {
 }
 
 void ScreenSongs::update() {
-	Controls host(*this);
+	Controls host(getGame());
 	try { m_songs.preview(*m_picker, host, m_audio.output(), *m_art); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
