@@ -144,7 +144,7 @@ impl Chart {
                     crate::logging::ffi::narrow_path(&self.filename).map_err(|e| e.to_string())?;
                 #[cfg(not(windows))]
                 let filename = &self.filename;
-                self.index.rebuild(artist, title, filename);
+                self.index.rebuild(artist, title, filename.as_slice());
                 Ok(())
             })
     }
