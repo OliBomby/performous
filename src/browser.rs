@@ -161,13 +161,11 @@ pub mod ffi {
         fn reload(self: Pin<&mut SongAccess>) -> Result<()>;
         fn library_store(self: &SongAccess) -> &Store;
         fn prepare_filter(self: Pin<&mut SongAccess>, query: &str) -> Result<()>;
-        fn matches(self: Pin<&mut SongAccess>, song: &Chart) -> Result<bool>;
+        fn matches(self: Pin<&mut SongAccess>, text: &[u8]) -> Result<bool>;
         fn set_strength(self: &SongAccess) -> Result<()>;
         fn score_book(self: &SongAccess) -> &Book;
         fn difficulty(self: &SongAccess) -> Result<u16>;
         fn file_time(self: &SongAccess, song: &Chart) -> Result<i64>;
-        #[cfg(windows)]
-        fn native_label(self: &SongAccess, name: &[u8]) -> Result<Vec<u8>>;
         #[cfg(all(windows, not(target_env = "gnu")))]
         fn sort_paths(self: &SongAccess, rows: &[Live], keys: &mut [Key<'_>]) -> Result<()>;
     }

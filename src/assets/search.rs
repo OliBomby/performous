@@ -43,11 +43,7 @@ const BRANCH: &[u8] = "\n             └---".as_bytes();
 
 impl SystemPaths {
     pub(crate) fn label(&self, name: &Name) -> io::Result<Vec<u8>> {
-        let bytes = super::display_path(&name.bytes, &self.base.bytes)?.bytes;
-        #[cfg(windows)]
-        let bytes = crate::logging::ffi::narrow_path(&bytes)
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(bytes)
+        super::narrow(super::display_path(&name.bytes, &self.base.bytes)?)
     }
 
     fn report(&self) -> io::Result<Vec<u8>> {

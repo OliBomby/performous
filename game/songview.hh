@@ -24,14 +24,11 @@ namespace browser {
 		virtual void reload() = 0;
 		virtual library::Store const& library_store() const noexcept = 0;
 		virtual void prepare_filter(rust::Str query) = 0;
-		virtual bool matches(Song const&) = 0;
+		virtual bool matches(rust::Slice<std::uint8_t const>) = 0;
 		virtual void set_strength() const = 0;
 		virtual highscores::Book const& score_book() const noexcept = 0;
 		virtual std::uint16_t difficulty() const = 0;
 		virtual std::int64_t file_time(Song const&) const = 0;
-#ifdef _WIN32
-		virtual rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const>) const = 0;
-#endif
 #if defined(_WIN32) && !defined(__MINGW32__)
 		virtual void sort_paths(rust::Slice<library::Live const>, rust::Slice<Key>) const = 0;
 #endif

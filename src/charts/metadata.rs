@@ -31,15 +31,21 @@ impl SongInfo {
     /// The native path formatter may return bytes outside UTF-8. Leave
     /// replacement of those sequences to the same ICU search as before.
     pub fn search_text(&self, folder: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        self.search_text_into(folder, &mut bytes);
+        bytes
+    }
+
+    pub(crate) fn search_text_into(&self, folder: &[u8], bytes: &mut Vec<u8>) {
         let fields = [&self.title, &self.artist, &self.genre, &self.edition];
         let size = fields.iter().map(|text| text.len() + 1).sum::<usize>() + folder.len();
-        let mut bytes = Vec::with_capacity(size);
+        bytes.clear();
+        bytes.reserve(size);
         for text in fields {
             bytes.extend_from_slice(text.as_bytes());
             bytes.push(b'\n');
         }
         bytes.extend_from_slice(folder);
-        bytes
     }
 }
 

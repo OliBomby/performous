@@ -56,11 +56,9 @@ impl Browser {
         self.begin_filter();
         let mut rows = access.library_store().read_changes();
         if !self.filter.is_empty() || self.kind() != 0 {
-            let result = access
-                .as_mut()
-                .prepare_filter(&self.filter)
-                .and_then(|()| self.filter_rows(&mut rows, access.as_mut()));
-            if result.is_err() {
+            if access.as_mut().prepare_filter(&self.filter).is_err()
+                || self.filter_rows(&mut rows, access.as_mut()).is_err()
+            {
                 // A failed search can leave a partly filtered list. Include
                 // any new publications without acknowledging their change flag.
                 rows = access.library_store().snapshot();
@@ -85,11 +83,26 @@ impl Browser {
         &self,
         rows: &mut Vec<Live>,
         mut access: Pin<&mut SongAccess>,
-    ) -> Result<(), cxx::Exception> {
-        let search = !self.filter.is_empty();
-        if !search && self.kind() == 0 {
-            return Ok(());
-        }
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut paths = if self.filter.is_empty() {
+            None
+        } else {
+            Some(crate::assets::log_paths(
+                &crate::assets::locations().base.bytes,
+            )?)
+        };
+        let mut text = Vec::new();
+        let mut matches = |song: &Chart| -> Result<bool, Box<dyn std::error::Error>> {
+            if self.kind() != 0 && !self.accepts(song) {
+                return Ok(false);
+            }
+            let Some(paths) = paths.as_mut() else {
+                return Ok(true);
+            };
+            song.info
+                .search_text_into(&paths.label(&song.folder)?, &mut text);
+            Ok(access.as_mut().matches(&text)?)
+        };
         let mut result = Ok(());
         rows.retain(|row| {
             let Some(song) = row.song.as_ref() else {
@@ -98,19 +111,10 @@ impl Browser {
             if result.is_err() {
                 return false;
             }
-            if self.kind() != 0 && !self.accepts(song) {
-                return false;
-            }
-            if !search {
-                return true;
-            }
-            match access.as_mut().matches(song) {
-                Ok(found) => found,
-                Err(e) => {
-                    result = Err(e);
-                    false
-                }
-            }
+            matches(song).unwrap_or_else(|error| {
+                result = Err(error);
+                false
+            })
         });
         result
     }
@@ -196,7 +200,7 @@ impl Browser {
                     }
                 }
                 // Capture all timestamps before waking the asynchronous logger.
-                log_times(access, rows, &keys).map_err(|e| e.to_string())?;
+                log_times(rows, &keys).map_err(|e| e.to_string())?;
             }
             #[cfg(all(windows, target_env = "gnu"))]
             Order::Path => {
@@ -220,11 +224,7 @@ impl Browser {
     }
 }
 
-fn log_times(
-    _access: &SongAccess,
-    rows: &[Live],
-    keys: &[Key<'_>],
-) -> Result<(), Box<dyn std::error::Error>> {
+fn log_times(rows: &[Live], keys: &[Key<'_>]) -> Result<(), Box<dyn std::error::Error>> {
     use crate::{
         assets,
         logging::{
@@ -240,14 +240,7 @@ fn log_times(
         let Some(song) = rows[key.index].song.as_ref() else {
             continue;
         };
-        let mut label = names.folder(&song.folder);
-        if label.bytes.is_empty() {
-            label = assets::display_path(&song.folder, base)?;
-        }
-        #[cfg(windows)]
-        let name = _access.native_label(&label.bytes)?;
-        #[cfg(not(windows))]
-        let name = label.bytes;
+        let name = names.label(&song.folder)?;
         message.clear();
         message.extend_from_slice(b"Song file=");
         message.extend_from_slice(&name);
@@ -262,6 +255,21 @@ mod tests {
     use super::*;
     use crate::browser::new_browser;
     use crate::library::empty_chart;
+
+    #[test]
+    fn search_scratch_drops_the_previous_song_and_keeps_raw_folder_bytes() {
+        let mut song = empty_chart(0);
+        song.info.title = "Résumé".into();
+        song.info.artist = "Performer".into();
+        let mut bytes = Vec::new();
+        song.info.search_text_into(b"folder/\xff", &mut bytes);
+        assert_eq!(bytes, b"R\xc3\xa9sum\xc3\xa9\nPerformer\n\n\nfolder/\xff");
+        let capacity = bytes.capacity();
+        song.info.title.clear();
+        song.info.search_text_into(b"new", &mut bytes);
+        assert_eq!(bytes, b"\nPerformer\n\n\nnew");
+        assert_eq!(bytes.capacity(), capacity);
+    }
 
     #[test]
     fn chart_keys_use_collated_names_and_original_tags() {

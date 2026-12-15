@@ -32,7 +32,7 @@ pub mod ffi {
         type Name = crate::assets::ffi::Name;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
-        type Field = crate::settings::ffi::Field;
+        type Registry = crate::settings::Registry;
         include!("performous-core/src/charts.rs.h");
         #[namespace = "charts"]
         type Format = crate::charts::ffi::Format;
@@ -262,7 +262,7 @@ pub mod ffi {
         fn drop_notes(self: &mut Chart);
         type Loader;
         fn loader(index: &SongIndex, directory: &[u8]) -> Box<Loader>;
-        fn reload(self: &Loader, system: &[Field], user: &[Field]) -> Result<()>;
+        fn reload_configured(self: &Loader, settings: &Registry) -> Result<()>;
         fn progress(self: &Loader) -> &Progress;
         #[derive(ExternType)]
         type Progress;

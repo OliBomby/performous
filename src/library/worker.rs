@@ -28,6 +28,18 @@ impl Loader {
         &self.progress
     }
 
+    pub fn reload_configured(
+        &self,
+        settings: &crate::settings::Registry,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let system = settings.setting("paths/system-songs");
+        system.check_list()?;
+        let user = settings.setting("paths/songs");
+        user.check_list()?;
+        self.reload(&system.value.text, &user.value.text)?;
+        Ok(())
+    }
+
     pub fn reload(&self, system: &[Field], user: &[Field]) -> io::Result<()> {
         let songs = self.songs.clone();
         let export = self.export.clone();

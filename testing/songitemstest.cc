@@ -203,7 +203,11 @@ namespace {
 		library::Store const& library_store() const noexcept override { return *store; }
 		void prepare_filter(rust::Str) override {}
 
-		bool matches(Song const&) override { throw std::runtime_error("search failed"); }
+		std::vector<std::string> queries;
+		bool matches(rust::Slice<std::uint8_t const> text) override {
+			queries.emplace_back(text.begin(), text.end());
+			throw std::runtime_error("search failed");
+		}
 		void set_strength() const override {
 			if (failSort) throw std::runtime_error("sort failed");
 		}
@@ -212,9 +216,6 @@ namespace {
 		mutable unsigned levelReads = 0;
 		std::uint16_t difficulty() const override { ++levelReads; return 0; }
 		std::int64_t file_time(Song const& song) const override { return song.mtime; }
-#ifdef _WIN32
-		rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const>) const override { return {}; }
-#endif
 #if defined(_WIN32) && !defined(__MINGW32__)
 		void sort_paths(rust::Slice<library::Live const>, rust::Slice<browser::Key>) const override {}
 #endif
@@ -249,6 +250,8 @@ TEST_F(SongCatalog, RefreshAndSearchKeepTheCurrentSongUntilASuccessfulReplacemen
 	source.store->publish(first);
 	view->set_filter("title");
 	view->refresh(source);
+	ASSERT_EQ(source.queries.size(), 1u);
+	EXPECT_EQ(source.queries.front(), "Title\nThe Band\n\n\n<blank>");
 	ASSERT_EQ(view->visible().size(), 2u);
 	EXPECT_EQ(view->target(), 0u);
 	EXPECT_EQ(view->selected(), second);

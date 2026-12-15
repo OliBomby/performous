@@ -279,7 +279,6 @@ pub mod ffi {
         fn syllable(self: &VocalLine, index: usize) -> &str;
 
         fn description(self: &SongInfo) -> String;
-        fn search_text(self: &SongInfo, folder: &[u8]) -> Vec<u8>;
         fn singstar(
             sentences: Vec<Sentence>,
             tempos: &[Tempo],

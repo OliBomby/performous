@@ -1,11 +1,10 @@
-//! Song file-time sorting logs every folder. Resolving each complete path
-//! dominated the sort, especially for libraries with many sibling folders.
+//! Share parent directory resolution across a single search or file-time
+//! sort. Never cache resolved paths across changes to the library.
 use super::{Name, path};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Scoped to a single sort so replacing a symlink between sorts takes effect.
 pub struct LogPaths {
     base: PathBuf,
     parents: HashMap<PathBuf, PathBuf>,
@@ -19,8 +18,15 @@ pub fn log_paths(base: &[u8]) -> io::Result<Box<LogPaths>> {
 }
 
 impl LogPaths {
-    /// An empty result requests the host's weak canonicalization. In
-    /// particular a missing directory can still have an existing prefix.
+    pub(crate) fn label(&mut self, directory: &[u8]) -> io::Result<Vec<u8>> {
+        let mut label = self.folder(directory);
+        if label.bytes.is_empty() {
+            label = super::display_path(directory, self.base.as_os_str().as_encoded_bytes())?;
+        }
+        super::narrow(label)
+    }
+
+    /// Missing directories and symlink leaves need full path resolution.
     pub fn folder(&mut self, directory: &[u8]) -> Name {
         path(directory)
             .ok()

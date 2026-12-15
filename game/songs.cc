@@ -23,9 +23,7 @@ Songs::Songs(Database& database, std::string const& songlist)
 }
 
 void Songs::reload() {
-	auto const& system = stringList(config["paths/system-songs"]).text;
-	auto const& user = stringList(config["paths/songs"]).text;
-	m_loader->reload({system.data(), system.size()}, {user.data(), user.size()});
+	m_loader->reload_configured(*config.live);
 }
 
 void Songs::setFilter(rust::Str query) {
@@ -47,9 +45,7 @@ struct Songs::SongAccess final : browser::SongAccess {
 		term = icu::UnicodeString::fromUTF8(UnicodeUtil::convertToUTF8(std::string(query)));
 	}
 
-
-	bool matches(Song const& song) override {
-		auto bytes = song.info.search_text(assets::bytes(formatPath(songFolder(song))));
+	bool matches(rust::Slice<std::uint8_t const> bytes) override {
 		auto text = icu::UnicodeString::fromUTF8({reinterpret_cast<char const*>(bytes.data()), static_cast<int32_t>(bytes.size())});
 		icu::StringSearch search(term, text, UnicodeUtil::m_searchCollator.get(), nullptr, error);
 		return search.first(error) != USEARCH_DONE;
@@ -69,15 +65,6 @@ struct Songs::SongAccess final : browser::SongAccess {
 		return ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
 	}
 
-#ifdef _WIN32
-	rust::Vec<std::uint8_t> native_label(rust::Slice<std::uint8_t const> name) const override {
-		auto path = assets::path(name).string();
-		rust::Vec<std::uint8_t> text;
-		text.reserve(path.size());
-		for (auto c: path) text.push_back(static_cast<std::uint8_t>(c));
-		return text;
-	}
-#endif
 #if defined(_WIN32) && !defined(__MINGW32__)
 	void sort_paths(rust::Slice<library::Live const> rows, rust::Slice<browser::Key> keys) const override {
 		// Native drive and separator comparisons, with a single UTF-16
