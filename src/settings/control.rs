@@ -151,10 +151,6 @@ impl Control {
         self.text.iter().any(|field| field.bytes == bytes)
     }
 
-    pub fn matches_list(&self, fields: &[Field]) -> bool {
-        self.text == fields
-    }
-
     pub fn append(&mut self, bytes: &[u8]) {
         self.text.push(Field {
             bytes: bytes.to_owned(),

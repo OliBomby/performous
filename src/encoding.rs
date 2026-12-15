@@ -5,7 +5,9 @@ use crate::logging::{
     ffi::{Level, System},
     record,
 };
+mod sort;
 use ffi::{Codecs, Mapping};
+use sort::sort_keys;
 use std::pin::Pin;
 
 #[allow(unsafe_code)]
@@ -18,10 +20,27 @@ pub mod ffi {
         Upper,
         Title,
     }
-    // SAFETY: ICU and CompactEncDet consume the byte ranges synchronously.
+    extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+    }
+    // SAFETY: The locale and its compiled expression are owned by one
+    // thread. Native operations retain no references to the buffers.
+    // ICU and CompactEncDet consume the byte ranges synchronously.
     // The host never retains the borrowed text, output or detection flag.
     unsafe extern "C++" {
         include!("encodinghost.hh");
+        type SortLocale;
+        fn sort_locale() -> Result<UniquePtr<SortLocale>>;
+        fn current(self: &SortLocale) -> bool;
+        fn alphabet(
+            self: &SortLocale,
+            lower: &mut [u8; 256],
+            space: &mut [bool; 256],
+        ) -> Result<()>;
+        fn compile(self: Pin<&mut SortLocale>, pattern: &str) -> Result<()>;
+        fn replace(self: &SortLocale, value: Pin<&mut CxxString>, format: &str) -> Result<()>;
         type Codecs;
         fn guess(self: &Codecs, text: &[u8], reliable: &mut bool) -> Result<String>;
         fn mapped(
@@ -41,6 +60,14 @@ pub mod ffi {
         fn rtl(self: &Codecs, text: &[u8], charset: &str) -> Result<bool>;
     }
     extern "Rust" {
+        fn sort_keys(
+            host: &Codecs,
+            settings: &Registry,
+            artist: &[u8],
+            title: &[u8],
+            artist_key: Pin<&mut CxxString>,
+            title_key: Pin<&mut CxxString>,
+        ) -> Result<()>;
         fn convert(
             host: &Codecs,
             bytes: &[u8],

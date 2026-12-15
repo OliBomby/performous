@@ -2,11 +2,39 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <array>
+#include <locale>
+#include <memory>
+#include <optional>
+#include <regex>
 #include <string>
 
 namespace encoding {
 	enum class Mapping: std::uint8_t;
 	using Bytes = rust::Slice<std::uint8_t const>;
+
+	// Preserve the native byte classifications and ECMAScript behavior.
+	struct SortLocale {
+		std::locale locale;
+		std::optional<std::regex> expression;
+
+		bool current() const noexcept { return locale == std::locale(); }
+		void alphabet(std::array<std::uint8_t, 256>& lower, std::array<bool, 256>& space) const {
+			auto const& facet = std::use_facet<std::ctype<char>>(locale);
+			for (std::size_t i = 0; i < lower.size(); ++i) {
+				auto c = static_cast<char>(i);
+				lower[i] = static_cast<std::uint8_t>(facet.tolower(c));
+				space[i] = facet.is(std::ctype_base::space, c);
+			}
+		}
+		void compile(rust::Str pattern) {
+			expression.emplace(std::string(pattern), std::regex_constants::icase);
+		}
+		void replace(std::string& value, rust::Str format) const {
+			value = std::regex_replace(value, expression.value(), std::string(format));
+		}
+	};
+	inline std::unique_ptr<SortLocale> sort_locale() { return std::make_unique<SortLocale>(); }
 
 	struct Codecs {
 		virtual ~Codecs() = default;

@@ -41,11 +41,6 @@ pub mod ffi {
         space: [bool; 256],
     }
     extern "Rust" {
-        type Prefixes;
-        fn prefixes(terms: Vec<String>, alphabet: Alphabet) -> Box<Prefixes>;
-        fn pattern(self: &Prefixes) -> &str;
-        fn reorder(self: &Prefixes, value: &[u8]) -> Vec<u8>;
-
         #[derive(ExternType)]
         type SongIndex;
         fn song_index() -> Box<SongIndex>;

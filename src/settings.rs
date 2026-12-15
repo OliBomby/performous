@@ -245,7 +245,6 @@ pub mod ffi {
         fn install_themes(self: &mut Item) -> Result<()>;
         fn enum_name(self: &Item) -> &str;
         fn contains(self: &Control, bytes: &[u8]) -> bool;
-        fn matches_list(self: &Control, fields: &[Field]) -> bool;
         fn append(self: &mut Control, bytes: &[u8]);
         fn open_catalog(
             host: Pin<&mut LocaleHost>,

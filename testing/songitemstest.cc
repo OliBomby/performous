@@ -6,6 +6,7 @@
 #include "performous-core/src/browser.rs.h"
 #include "performous-core/src/library.rs.h"
 #include <algorithm>
+#include <locale>
 #include <gtest/gtest.h>
 
 namespace {
@@ -145,6 +146,29 @@ TEST_F(SongCatalog, BrowserSnapshotKeepsReplacedSongsAliveUntilReleased) {
 	EXPECT_FALSE(old.expired());
 	view.clear();
 	EXPECT_TRUE(old.expired());
+}
+
+TEST_F(SongCatalog, ChangingLocaleRebuildsTheArticleTableWithoutChangingTheWords) {
+	struct Lowercase final: std::ctype<char> {
+		char do_tolower(char c) const override {
+			return c == 'Z' ? 't' : std::ctype<char>::do_tolower(c);
+		}
+	};
+	struct RestoreLocale {
+		std::locale original;
+		~RestoreLocale() { std::locale::global(original); }
+	};
+	auto keys = [] { return UnicodeUtil::collate("Zhe Band", "THE Title"); };
+	auto original = keys();
+	EXPECT_EQ("Zhe Band", original.first);
+	{
+		RestoreLocale restore;
+		std::locale::global(std::locale(restore.original, new Lowercase));
+		auto changed = keys();
+		EXPECT_EQ("Band,Zhe", changed.first);
+		EXPECT_EQ("Title,THE", changed.second);
+	}
+	EXPECT_EQ(original, keys());
 }
 
 TEST_F(SongCatalog, ChangingIgnoredWordsReplacesThePreviousRules) {

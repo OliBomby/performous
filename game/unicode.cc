@@ -4,11 +4,7 @@
 #include "i18n.hh"
 #include "log.hh"
 
-#include "performous-core/src/catalog.rs.h"
 #include "performous-core/src/encoding.rs.h"
-#include <locale>
-#include <optional>
-#include <regex>
 #include <stdexcept>
 #include <unicode/unistr.h>
 #include <unicode/ustream.h>
@@ -114,57 +110,8 @@ std::string UnicodeUtil::toLower(std::string_view text) { return mappedText(text
 std::string UnicodeUtil::toUpper(std::string_view text) { return mappedText(text, Mapping::Upper); }
 std::string UnicodeUtil::toTitle(std::string_view text) { return mappedText(text, Mapping::Title); }
 
-namespace {
-	catalog::Alphabet alphabet(std::locale const& locale) {
-		catalog::Alphabet table;
-		auto const& facet = std::use_facet<std::ctype<char>>(locale);
-		for (std::size_t i = 0; i < table.lower.size(); ++i) {
-			auto c = static_cast<char>(i);
-			table.lower[i] = static_cast<std::uint8_t>(facet.tolower(c));
-			table.space[i] = facet.is(std::ctype_base::space, c);
-		}
-		return table;
-	}
-
-	struct SortWords {
-		std::locale locale;
-		rust::Vec<settings::Field> terms;
-		rust::Box<catalog::Prefixes> prefixes;
-		std::optional<std::regex> expression;
-
-		static rust::Box<catalog::Prefixes> prepare(rust::Vec<settings::Field> const& words, std::locale const& locale) {
-			rust::Vec<rust::String> names;
-			names.reserve(words.size());
-			for (auto const& word: words) names.emplace_back(std::string(word.bytes.begin(), word.bytes.end()));
-			return catalog::prefixes(std::move(names), alphabet(locale));
-		}
-
-		SortWords(std::locale const& current, rust::Vec<settings::Field> const& words):
-		  locale(current), terms(words), prefixes(prepare(terms, locale)) {
-			auto pattern = prefixes->pattern();
-			if (!pattern.empty()) expression.emplace(std::string(pattern), std::regex_constants::icase);
-		}
-	};
-}
-
 std::pair<std::string, std::string> UnicodeUtil::collate(std::string_view artist, std::string_view title) {
-	// A scan and a screen can collate concurrently. Keep the previous
-	// rules alive for any readers during a language or configuration change.
-	static std::shared_ptr<SortWords const> cache;
-	auto rules = std::atomic_load(&cache);
-	auto const& terms = stringList(config["game/sorting_ignore"]);
-	std::locale current;
-	if (!rules || rules->locale != current || !terms.matches_list({rules->terms.data(), rules->terms.size()})) {
-		rules = std::make_shared<SortWords>(current, terms.text);
-		std::atomic_store(&cache, rules);
-	}
-	auto keyFor = [&](std::string_view value) {
-		auto text = convertToUTF8(value);
-		if (rules->expression) return std::regex_replace(text, *rules->expression, "$3,$2");
-		auto bytes = reinterpret_cast<std::uint8_t const*>(text.data());
-		auto key = rules->prefixes->reorder({bytes, text.size()});
-		if (!key.empty()) text.assign(reinterpret_cast<char const*>(key.data()), key.size());
-		return text;
-	};
-	return {keyFor(artist), keyFor(title)};
+	std::pair<std::string, std::string> keys;
+	encoding::sort_keys(Icu{}, *config.live, raw(artist), raw(title), keys.first, keys.second);
+	return keys;
 }
