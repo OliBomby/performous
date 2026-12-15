@@ -43,13 +43,6 @@ class ScreenSing: public Screen {
 
   private:
 	struct Host;
-	/**Activates Songs Screen or Players Screen.
-	  This depends on
-	  - the configuration (is Hiscore enabled)
-	  - did a player reach a new hiscore
-	  - is the hiscore file writable
-	  */
-	void activateNextScreen();
 	void instrumentLayout(double time);
 	void drawInstruments(double time);
 	void grade();

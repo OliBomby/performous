@@ -306,7 +306,6 @@ pub mod ffi {
         fn toggle_center(self: &Output);
         fn track_level(self: &Output, track: String, level: f64);
         fn mix_stage(self: &Output, stage: &mut Stage, chart: &mut Chart, mute: bool);
-        fn fade_out(self: &Output, rate: f64, duration: f64);
         fn trigger(self: &Output, name: String);
         fn load_sample(self: &Output, name: String, reader: Box<AudioReader>, order: Vec<String>);
         fn remove_sample(self: &Output, name: &str);

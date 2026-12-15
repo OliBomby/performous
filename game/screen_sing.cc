@@ -60,6 +60,12 @@ struct ScreenSing::Host final: sing::StageHost {
 		screen.m_instruments->add(std::make_unique<GuitarGraph>(game, screen.m_audio, *screen.m_song, std::move(device), instruments().size()));
 	}
 	void grade() override { screen.grade(); }
+	std::uint32_t results_timeout() const override { return config["game/results_timeout"].ui(); }
+	bool empty_results() const override { return !screen.m_score_window || screen.m_score_window->empty(); }
+	void draw_results() override { if (screen.m_score_window) screen.m_score_window->draw(); }
+	void draw_instrument_menus() override { screen.m_instruments->draw_menus(); }
+	void draw_stage_menu() override { screen.drawMenu(); }
+	void draw_title() override { screen.theme->songinfo.drawBytes(game.getWindow(), screen.m_stage->song_label()); }
 	void setup_vocals() override { screen.setupVocals(); }
 	void mark_broken() override { screen.m_database.setBroken(screen.m_song, true); }
 	bool post_scores() override {
@@ -189,11 +195,6 @@ void ScreenSing::drawInstruments(double time) {
 	m_instruments->draw(*m_stage, time);
 }
 
-void ScreenSing::activateNextScreen() {
-	Host host(*this);
-	sing::advance(host);
-}
-
 sing::Playback ScreenSing::playback(double time) const {
 	return {time, m_audio.isPaused(), m_audio.isPlaying(), bool(m_score_window), m_stage->menu_open(), config["game/autoplay"].b()};
 }
@@ -279,27 +280,9 @@ void ScreenSing::draw() {
 	m_stage->prepare_labels(m_song->chart, hud);
 	theme->timer.drawBytes(window, m_stage->timer_label());
 
-	switch (m_stage->finish_frame(hud, m_score_window && m_score_window->empty())) {
-		case sing::Outcome::Continue: break;
-		case sing::Outcome::Playlist: getGame().activateScreen("Playlist"); return;
-		case sing::Outcome::Advance: activateNextScreen(); return;
-		case sing::Outcome::Fade: m_audio.fadeoutCurrent(); [[fallthrough]];
-		case sing::Outcome::Draw: m_score_window->draw(); break;
-		case sing::Outcome::Grade:
-			m_stage->arm_results(config["game/results_timeout"].ui());
-			grade();
-			break;
-	}
-
-	// Menus on top of everything
-	m_instruments->draw_menus();
-	if (m_stage->menu_open())
-		drawMenu();
-	if (m_stage->start_default()) {
-		Host host(*this);
-		sing::select_menu(host, false);
-	}
-	theme->songinfo.drawBytes(window, m_stage->song_label());
+	Host host(*this);
+	try { sing::finish_stage(host, hud); }
+	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenSing::drawMenu() {

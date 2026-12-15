@@ -4,7 +4,7 @@ mod band;
 pub use band::{Band, band};
 mod controls;
 mod frame;
-pub use frame::place_hud;
+pub use frame::{Outcome, finish_stage, place_hud};
 mod load;
 pub use controls::{join_attempt, shortcut_edit, stage_input};
 pub use load::{Load, Loading, enter};
@@ -109,6 +109,12 @@ pub mod ffi {
         fn add_dancer(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn add_instrument(self: Pin<&mut StageHost>, claim: Claim) -> Result<()>;
         fn grade(self: Pin<&mut StageHost>) -> Result<()>;
+        fn results_timeout(self: &StageHost) -> Result<u32>;
+        fn empty_results(self: &StageHost) -> Result<bool>;
+        fn draw_results(self: Pin<&mut StageHost>) -> Result<()>;
+        fn draw_instrument_menus(self: Pin<&mut StageHost>) -> Result<()>;
+        fn draw_stage_menu(self: Pin<&mut StageHost>) -> Result<()>;
+        fn draw_title(self: Pin<&mut StageHost>) -> Result<()>;
         fn setup_vocals(self: Pin<&mut StageHost>) -> Result<()>;
         fn mark_broken(self: Pin<&mut StageHost>) -> Result<()>;
         fn post_scores(self: Pin<&mut StageHost>) -> Result<bool>;
@@ -176,15 +182,6 @@ pub mod ffi {
         Ignore,
         Accept,
         Hint,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum Outcome {
-        Continue,
-        Playlist,
-        Advance,
-        Fade,
-        Draw,
-        Grade,
     }
     #[derive(Debug, Default, Copy, Clone)]
     struct Grading {
@@ -406,15 +403,13 @@ pub mod ffi {
         fn draw(self: &mut VocalViews, window: Pin<&mut Window>, scene: VocalScene) -> Result<()>;
         fn backdrop(image: bool, aspect: f32, video: bool) -> Backdrop;
         fn border(self: &Backdrop, video_aspect: f32) -> f32;
-        fn start_default(self: &Stage) -> bool;
-        fn arm_results(self: &mut Stage, seconds: u32);
         fn hud(self: &Stage, chart: &Chart, scene: Scene) -> Hud;
         fn set_prompts(self: &mut Stage, prompts: Prompts);
         fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout);
         fn prepare_labels(self: &mut Stage, chart: &Chart, hud: &Hud);
         fn timer_label(self: &Stage) -> &[u8];
         fn song_label(self: &Stage) -> &[u8];
-        fn finish_frame(self: &mut Stage, hud: &Hud, empty: bool) -> Outcome;
+        fn finish_stage(host: Pin<&mut StageHost>, hud: &Hud) -> Result<()>;
         #[derive(ExternType)]
         type Stage;
         fn stage() -> Box<Stage>;
@@ -436,8 +431,6 @@ pub mod ffi {
             event: &Action,
             timeout: u32,
         ) -> Result<()>;
-        fn select_menu(host: Pin<&mut StageHost>, decrease: bool) -> Result<()>;
-        fn advance(host: Pin<&mut StageHost>) -> Result<()>;
         #[derive(ExternType)]
         type Band;
         fn band() -> Box<Band>;

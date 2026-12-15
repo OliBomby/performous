@@ -38,6 +38,12 @@ namespace sing {
 		virtual void add_dancer(input::Claim) = 0;
 		virtual void add_instrument(input::Claim) = 0;
 		virtual void grade() = 0;
+		virtual std::uint32_t results_timeout() const = 0;
+		virtual bool empty_results() const = 0;
+		virtual void draw_results() = 0;
+		virtual void draw_instrument_menus() = 0;
+		virtual void draw_stage_menu() = 0;
+		virtual void draw_title() = 0;
 		virtual void setup_vocals() = 0;
 		virtual void mark_broken() = 0;
 		virtual bool post_scores() = 0;

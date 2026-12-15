@@ -151,10 +151,6 @@ void Audio::fadeout(Game&, double fadeTime) {
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
-void Audio::fadeoutCurrent(double fadeTime) {
-	output().fade_out(getSR(), fadeTime);
-}
-
 playback::Output const& Audio::output() const { return playback::stream_output(**m_session); }
 double Audio::getPosition() const { return output().position(); }
 double Audio::getLength() const { return output().duration(); }

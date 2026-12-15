@@ -226,6 +226,13 @@ namespace {
 		void add_dancer(input::Claim) override { events.emplace_back("dance"); }
 		void add_instrument(input::Claim) override { events.emplace_back("instrument"); }
 		void grade() override { events.emplace_back("grade"); }
+		bool empty = false;
+		std::uint32_t results_timeout() const override { events.emplace_back("timeout"); return 5; }
+		bool empty_results() const override { return empty; }
+		void draw_results() override { events.emplace_back("results"); }
+		void draw_instrument_menus() override { events.emplace_back("instruments"); }
+		void draw_stage_menu() override { events.emplace_back("menu"); }
+		void draw_title() override { events.emplace_back("title"); }
 		void setup_vocals() override { events.emplace_back("vocals"); }
 		void mark_broken() override { events.emplace_back("broken"); }
 		bool post_scores() override { events.emplace_back("scores"); return highscore; }
@@ -320,4 +327,36 @@ TEST(Launch, StageJoinAndPauseReadTheOriginalButtonAndPlaybackState) {
 	sing::stage_action(host, state, event, 5);
 	EXPECT_TRUE(host.sound->paused());
 	EXPECT_TRUE(host.stage->menu_open());
+}
+
+TEST(Launch, StageFinishesResultsBeforeMenusAndLeavesBeforeDrawingOverlays) {
+	TestSongHost host;
+	sing::Scene scene{};
+	host.stage->set_menu(true);
+	auto draw = [&]() {
+		host.events.clear();
+		sing::finish_stage(host, host.stage->hud(host.song, scene));
+	};
+
+	draw();
+	EXPECT_THAT(host.events, ElementsAre("timeout", "grade", "instruments", "menu", "title"));
+
+	scene.playback.results = true;
+	scene.playback.playing = true;
+	draw();
+	EXPECT_THAT(host.events, ElementsAre("results", "instruments", "menu", "title"));
+
+	host.empty = true;
+	host.stage->set_menu(false);
+	draw();
+	EXPECT_THAT(host.events, ElementsAre("instruments", "title"));
+
+	scene.playback.playing = false;
+	draw();
+	EXPECT_THAT(host.events, ElementsAre("scores", "Playlist", "player song", "Players"));
+
+	scene.playback.results = false;
+	scene.karaoke = true;
+	draw();
+	EXPECT_THAT(host.events, ElementsAre("Playlist"));
 }

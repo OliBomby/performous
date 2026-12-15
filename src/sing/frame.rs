@@ -1,6 +1,49 @@
 //! Keep the audio and song state from the end of the instrument pass until
 //! the timer has been drawn. The results countdown advances during drawing.
-use super::{Stage, ffi::*, timer};
+use super::{Stage, advance, ffi::*, select_menu, timer};
+use std::pin::Pin;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Continue,
+    Playlist,
+    Advance,
+    Fade,
+    Draw,
+    Grade,
+}
+
+/// The score window appears one frame after grading. A screen transition
+/// skips all overlays, including the automatic selection of vocal parts.
+pub fn finish_stage(mut host: Pin<&mut StageHost>, hud: &Hud) -> Result<(), cxx::Exception> {
+    let empty = hud.scene.playback.results && host.empty_results()?;
+    let outcome = host.as_mut().runtime().finish_frame(hud, empty);
+    match outcome {
+        Outcome::Continue => {}
+        Outcome::Playlist => return host.activate("Playlist"),
+        Outcome::Advance => return advance(host),
+        Outcome::Fade | Outcome::Draw => {
+            if outcome == Outcome::Fade {
+                host.output().fade_out(crate::playback::MIX_RATE.into(), 1.);
+            }
+            host.as_mut().draw_results()?;
+        }
+        Outcome::Grade => {
+            let seconds = host.results_timeout()?;
+            host.as_mut().runtime().arm_results(seconds);
+            host.as_mut().grade()?;
+        }
+    }
+
+    host.as_mut().draw_instrument_menus()?;
+    if host.as_mut().runtime().menu_open() {
+        host.as_mut().draw_stage_menu()?;
+    }
+    if host.as_mut().runtime().start_default() {
+        select_menu(host.as_mut(), false)?;
+    }
+    host.draw_title()
+}
 
 pub fn place_hud(progress: &mut Layout, timer: &mut Layout, song: &mut Layout) {
     progress.fixed_width(0.4).left_at(-0.5).screen_top(0.);
