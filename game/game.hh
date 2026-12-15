@@ -26,14 +26,10 @@ class Game {
 	Screen* getCurrentScreen();
 
 	/// Draw a loading progress indication
-	void loading(std::string const& message, float progress);
-	/// Set a message to flash in current screen
-	void flashMessage(std::string const& message, float fadeIn=0.5f, float hold=1.5f, float fadeOut=1.0f);
+	void loading(rust::Str message, float progress);
 	void flashSetting(rust::Str key);
 	/// Create a new dialog message
 	void dialog(std::string const& text);
-	/// Close dialog and return true if it was opened in the first place
-	bool closeDialog();
 
 	/// Show performous logo
 	desktop::Banners& banners() noexcept { return *m_banners; }

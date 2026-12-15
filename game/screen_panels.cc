@@ -1,4 +1,5 @@
 #include "menu.hh"
+#include "assets.hh"
 #include "players.hh"
 #include "audio.hh"
 #include "controllers.hh"
@@ -83,7 +84,7 @@ class ScreenPanels final: public Screen, private menus::PanelHost, private menus
 	void language(rust::Str name) override { TranslationEngine::setLanguage(std::string(name), true); }
 	void reset_shaders() override { game.getWindow().resetShaders(); }
 	void save_config(bool system) override { writeConfig(game, system); }
-	void flash(rust::Str key) override { game.flashMessage(_(std::string(key))); }
+	void flash(rust::Str key) override { game.banners().notice(assets::bytes(_(std::string(key)))); }
 	void finish() override { game.runtime().finish(); }
 	devices::Panel& devices_panel() noexcept override { return *this; }
 	menus::PracticeAccess practice_access() noexcept override {

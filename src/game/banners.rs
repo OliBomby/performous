@@ -113,7 +113,15 @@ impl Overlay {
         }
     }
 
-    pub fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
+    fn notice(&mut self, text: &[u8]) {
+        self.flash_message(text, 0.5, 1.5, 1.);
+    }
+
+    fn join_hint(&mut self, text: &str) {
+        self.flash_message(text.as_bytes(), 0., 0.1, 0.1);
+    }
+
+    fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
         self.text.clear();
         self.text.extend_from_slice(text);
         self.flash(fade_in, hold, fade_out);
@@ -225,8 +233,16 @@ impl Banners {
         Ok(())
     }
 
-    pub fn flash_message(&mut self, text: &[u8], fade_in: f32, hold: f32, fade_out: f32) {
-        self.overlay.flash_message(text, fade_in, hold, fade_out);
+    pub fn notice(&mut self, text: &[u8]) {
+        self.overlay.notice(text);
+    }
+
+    pub fn notice_text(&mut self, text: &str) {
+        self.notice(text.as_bytes());
+    }
+
+    pub fn join_hint(&mut self, text: &str) {
+        self.overlay.join_hint(text);
     }
 
     pub fn load_message(&mut self, message: &str, progress: f32) {
@@ -305,6 +321,19 @@ impl Banners {
         }
         Ok(())
     }
+}
+
+#[test]
+fn instrument_hint_replaces_a_normal_notice_with_a_short_fade() {
+    let mut hud = Overlay::new();
+    hud.notice(b"device\xff");
+    assert_eq!(hud.text, b"device\xff");
+    assert_eq!((hud.fade_in, hud.fade_out, hud.popup.target), (0.5, 1., 3.));
+    hud.join_hint("Join");
+    assert_eq!(hud.text, b"Join");
+    assert_eq!(hud.fade_in, 0.);
+    assert_eq!(hud.fade_out, f64::from(0.1_f32));
+    assert_eq!(hud.popup.target, f64::from(0.2_f32));
 }
 
 #[test]

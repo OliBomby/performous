@@ -25,15 +25,11 @@ Screen* Game::getCurrentScreen() {
 	return m_state->current_screen().get();
 }
 
-void Game::loading(std::string const& message, float progress) {
+void Game::loading(rust::Str message, float progress) {
 	m_banners->load_message(message, progress);
 	m_window.blank();
 	m_window.render(*this, desktop::Layer::Loading);
 	m_window.swap();
-}
-
-void Game::flashMessage(std::string const& message, float fadeIn, float hold, float fadeOut) {
-	m_banners->flash_message(assets::bytes(message), fadeIn, hold, fadeOut);
 }
 
 void Game::flashSetting(rust::Str key) {
@@ -42,10 +38,6 @@ void Game::flashSetting(rust::Str key) {
 
 void Game::dialog(std::string const& text) {
 	m_banners->open_dialog(TextRenderer{}, assets::bytes(text));
-}
-
-bool Game::closeDialog() {
-	return m_banners->close_dialog();
 }
 
 Game::~Game() {

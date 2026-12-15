@@ -69,7 +69,7 @@ namespace {
 		explicit Commands(Game& owner): game(owner) {}
 		void activate(rust::Str name) const override { game.activateScreen(name); }
 		void flash(rust::Slice<std::uint8_t const> message) const override {
-			game.flashMessage(std::string(message.begin(), message.end()));
+			game.banners().notice(message);
 		}
 		Game& game;
 	};

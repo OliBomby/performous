@@ -158,7 +158,9 @@ pub mod ffi {
         fn show_logo(self: &mut Banners, show: bool);
         fn load_message(self: &mut Banners, message: &str, progress: f32);
         fn flash_option(self: &mut Banners, item: &Item, labels: &Labels) -> Result<()>;
-        fn flash_message(self: &mut Banners, text: &[u8], fade_in: f32, hold: f32, fade_out: f32);
+        fn notice(self: &mut Banners, text: &[u8]);
+        fn notice_text(self: &mut Banners, text: &str);
+        fn join_hint(self: &mut Banners, text: &str);
         fn open_dialog(self: &mut Banners, painter: &Painter, text: &[u8]) -> Result<()>;
         fn close_dialog(self: &mut Banners) -> bool;
         fn draw(

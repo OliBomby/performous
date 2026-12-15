@@ -116,7 +116,7 @@ diff --git a/game/instrument_render.cc b/game/instrument_render.cc
 @@ -70,6 +71,7 @@
  		void activate(rust::Str name) const override { game.activateScreen(name); }
  		void flash(rust::Slice<std::uint8_t const> message) const override {
- 			game.flashMessage(std::string(message.begin(), message.end()));
+ 			game.banners().notice(message);
 +			if (g_autoplayPending && --g_autoplayPending == 0) std::_Exit(0);
  		}
  		Game& game;

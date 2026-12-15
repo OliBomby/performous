@@ -63,7 +63,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	sing::Stage& runtime() noexcept override { return *screen.m_stage; }
 	library::Chart const& chart() const noexcept override { return *screen.song(); }
 	playback::Output const& output() const noexcept override { return screen.m_audio.output(); }
-	void progress(rust::Str message, float value) override { game.loading(std::string(message), value); }
+	void progress(rust::Str message, float value) override { game.loading(message, value); }
 	bool camera_enabled() const noexcept override { return Webcam::enabled(); }
 	sing::ChartLoad chart_load() noexcept override { return {*screen.song(), chartLocale()}; }
 	void activate(rust::Str name) override { game.activateScreen(name); }
@@ -72,7 +72,7 @@ struct ScreenSing::Host final: sing::StageHost {
 	void hide_logo() override { game.showLogo(false); }
 	sing::MixInputs mix_inputs() noexcept override { return {runtime(), *screen.song(), output()}; }
 	input::Router& router() noexcept override { return game.controllers->router(); }
-	void join_hint(rust::Str message) override { game.flashMessage(std::string(message), 0.0f, 0.1f, 0.1f); }
+	void join_hint(rust::Str message) override { game.banners().join_hint(message); }
 	void play_instruments(double time) override {
 		drawInstruments(game, runtime(), output(), chart(), time);
 	}

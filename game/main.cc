@@ -90,7 +90,7 @@ public:
 	void enter_screen(std::size_t index) noexcept override { gm.runtime().screen(index)->enter(); }
 	void screenshot() override { window.screenshot(); }
 	void screenshot_notice(rust::Str message) noexcept override {
-		gm.flashMessage(_(std::string(message)));
+		gm.banners().notice(assets::bytes(_(std::string(message))));
 	}
 	void ready() noexcept override { server.emplace(gm, songs); }
 	void save() noexcept override { writeConfig(gm); }
@@ -122,7 +122,7 @@ public:
 	void swap() noexcept override { window.swap(); }
 	void prepare() override { guarded([&] { gm.getCurrentScreen()->prepare(); }); }
 	void flash(rust::Str text) override {
-		guarded([&] { gm.flashMessage(std::string(text)); });
+		guarded([&] { gm.banners().notice_text(text); });
 	}
 	input::ControllerState& controller_state() noexcept override { return *gm.controllers; }
 	desktop::Desktop& runtime() noexcept override { return gm.runtime(); }
@@ -136,7 +136,7 @@ public:
 	settings::Item& setting(rust::Str key) override { return config[key]; }
 	void flash_setting(rust::Str key) override { gm.flashSetting(key); }
 	void navigate(input::Action const& action) override {
-		gm.closeDialog();
+		gm.banners().close_dialog();
 		gm.getCurrentScreen()->manageEvent(action);
 	}
 	void resize() override { window.resize(); }

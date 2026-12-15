@@ -168,7 +168,7 @@ struct Window::Painter final: display::RenderTarget {
 	}
 	void release_texture() noexcept override { texture.reset(); }
 
-	void notice(rust::Str message) override { game.flashMessage(std::string(message)); }
+	void notice(rust::Str message) override { game.banners().notice_text(message); }
 
 	void setup(bool stereo) override {
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
