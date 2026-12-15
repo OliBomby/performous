@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rust/cxx.h"
+#include "framehost.hh"
 #include <cstdint>
 #include <memory>
 
@@ -26,6 +27,6 @@ namespace cli {
 		virtual void audio_help(rust::Str usage) noexcept = 0;
 		virtual void override_list(rust::Str name, rust::Slice<Argument const> values) noexcept = 0;
 		virtual std::unique_ptr<TestWindow> joystick_test() = 0;
-		virtual void play(rust::Slice<std::uint8_t const> songlist) noexcept = 0;
+		virtual std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept = 0;
 	};
 }

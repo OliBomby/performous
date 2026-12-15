@@ -2,7 +2,7 @@
 use crate::{animation::Animation, input::ffi::NavButton};
 use cxx::UniquePtr;
 mod frames;
-use frames::run_frames;
+pub(crate) use frames::run;
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "desktop")]
@@ -55,6 +55,14 @@ pub mod ffi {
     }
     #[repr(u8)]
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum LoadStep {
+        Samples,
+        Screens,
+        Enter,
+        Complete,
+    }
+    #[repr(u8)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum FrameOp {
         Draw,
         Sync,
@@ -64,23 +72,28 @@ pub mod ffi {
         WaitUntil,
         Events,
     }
-    // SAFETY: the desktop host lives on the calling thread for the entire
-    // loop. No host method retains a Rust borrow. The host may call back into
-    // Desktop, which is not borrowed by run_frames.
+    // SAFETY: run owns the pinned host on the SDL thread, from startup
+    // through the last save. No callback retains a Rust borrow. The host
+    // can call into Desktop, which the frame driver never borrows.
     unsafe extern "C++" {
         include!("framehost.hh");
         type FrameHost;
         fn steady_ticks() -> i64;
+        fn loading(self: Pin<&mut FrameHost>, step: LoadStep, progress: f32);
+        fn load_sample(self: Pin<&mut FrameHost>, name: &str, file: &str);
+        fn create_screens(self: Pin<&mut FrameHost>);
+        fn activate(self: Pin<&mut FrameHost>, name: &str);
+        fn update_screen(self: Pin<&mut FrameHost>);
+        fn ready(self: Pin<&mut FrameHost>);
+        fn save(self: Pin<&mut FrameHost>);
         fn finished(self: &FrameHost) -> bool;
         fn begin_frame(self: Pin<&mut FrameHost>) -> bool;
         fn perform(self: Pin<&mut FrameHost>, op: FrameOp, value: i64) -> bool;
         fn end_frame(self: Pin<&mut FrameHost>);
         fn log_profile(self: &FrameHost, report: &str);
     }
-    struct Sample {
-        name: String,
-        filename: String,
-    }
+
+    impl UniquePtr<FrameHost> {}
 
     extern "Rust" {
         type Notification;
@@ -109,8 +122,6 @@ pub mod ffi {
         fn message(self: &mut Desktop) -> Flash;
         fn dialog(self: &mut Desktop);
         fn dialog_expired(self: &Desktop) -> bool;
-        fn run_frames(host: Pin<&mut FrameHost>, start: i64);
-        fn samples() -> Vec<Sample>;
         fn next_practice_sample(claim: &mut Claim) -> &'static str;
     }
 }
@@ -423,6 +434,11 @@ pub fn practice_sample(
     } else {
         ""
     }
+}
+
+pub struct Sample {
+    pub name: String,
+    pub filename: String,
 }
 
 pub fn samples() -> Vec<Sample> {

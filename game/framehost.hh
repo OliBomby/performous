@@ -4,6 +4,7 @@
 #include "rust/cxx.h"
 
 namespace desktop {
+	enum class LoadStep: std::uint8_t;
 	enum class FrameOp: std::uint8_t;
 
 	inline std::int64_t steady_ticks() noexcept {
@@ -14,6 +15,13 @@ namespace desktop {
 	// remaining operations for this frame, including input processing.
 	struct FrameHost {
 		virtual ~FrameHost() = default;
+		virtual void loading(LoadStep step, float progress) noexcept = 0;
+		virtual void load_sample(rust::Str name, rust::Str file) noexcept = 0;
+		virtual void create_screens() noexcept = 0;
+		virtual void activate(rust::Str name) noexcept = 0;
+		virtual void update_screen() noexcept = 0;
+		virtual void ready() noexcept = 0;
+		virtual void save() noexcept = 0;
 		virtual bool finished() const noexcept = 0;
 		virtual bool begin_frame() noexcept = 0;
 		virtual bool perform(FrameOp op, std::int64_t value) noexcept = 0;

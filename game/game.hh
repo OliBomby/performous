@@ -58,7 +58,7 @@ class Game {
 	/// Sets finished to true
 	void finished();
 	/// Returns finished state
-	bool isFinished();
+	bool isFinished() const;
 	/// Show performous logo
 	void showLogo(bool show = true) { m_state->show_logo(show); }
 	/// Draw the logo

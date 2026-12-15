@@ -1,6 +1,6 @@
 //! Own the frame clock and ordering without borrowing the live Desktop.
 //! Screen callbacks can change that Desktop, even during a draw or an event.
-use super::ffi::{FrameHost, FrameOp};
+use super::ffi::{FrameHost, FrameOp, LoadStep};
 use crate::profiler::ffi::Profile;
 use std::pin::Pin;
 
@@ -66,7 +66,36 @@ impl Timer {
     }
 }
 
-pub(super) fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
+/// Keep the entire native session alive across callbacks. Dropping it after
+/// the save releases screens and audio before their window and library.
+pub(crate) fn run(mut owner: cxx::UniquePtr<FrameHost>) {
+    use crate::logging::{
+        self,
+        ffi::{Level, System},
+    };
+    let mut host = owner.pin_mut();
+    host.as_mut().loading(LoadStep::Samples, 0.5);
+    for sample in super::samples() {
+        host.as_mut().load_sample(&sample.name, &sample.filename);
+    }
+    host.as_mut().loading(LoadStep::Screens, 0.7);
+    host.as_mut().create_screens();
+    host.as_mut().activate("Intro");
+    host.as_mut().loading(LoadStep::Enter, 0.8);
+    host.as_mut().update_screen();
+    host.as_mut().loading(LoadStep::Complete, 1.);
+    host.as_mut().ready();
+    let start = super::ffi::steady_ticks();
+    logging::record(
+        System::LOGGER,
+        Level::Info,
+        b"Assets loaded, entering main loop.",
+    );
+    run_frames(host.as_mut(), start);
+    host.save();
+}
+
+fn run_frames(mut host: Pin<&mut FrameHost>, start: i64) {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
     while !host.finished() {

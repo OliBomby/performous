@@ -83,13 +83,66 @@ static void checkEvents(Game& gm, Time eventTime) {
 }
 
 class DesktopHost final: public desktop::FrameHost {
-	Game& gm;
-	Window& window;
-	Songs& songs;
+	// The Rust launcher owns one of these for the session. Declaration
+	// order keeps all resources used by screen destructors alive.
+	Window window;
+	TranslationEngine localization;
+	TextureLoader loader;
+	Backgrounds backgrounds;
+	Database database{PathCache::getConfigDir() / "database.xml"};
+	Songs songs;
+	Game gm;
+	std::optional<WebServer> server;
 	std::unique_lock<std::mutex> browserLock;
 
+	static TranslationEngine startLocale() {
+		SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
+		return TranslationEngine{};
+	}
+	Window& startWindow() {
+		loadFonts();
+		window.start();
+		return window;
+	}
+
 public:
-	DesktopHost(Game& game, Songs& library): gm(game), window(game.window()), songs(library) {}
+	explicit DesktopHost(std::string const& songlist):
+	  localization(startLocale()), songs(database, songlist), gm(startWindow()) {}
+
+	void loading(desktop::LoadStep step, float progress) noexcept override {
+		using desktop::LoadStep;
+		switch (step) {
+			case LoadStep::Samples: gm.loading(_("Loading audio samples..."), progress); break;
+			case LoadStep::Screens: gm.loading(_("Creating screens..."), progress); break;
+			case LoadStep::Enter: gm.loading(_("Entering main menu..."), progress); break;
+			case LoadStep::Complete: gm.loading(_("Loading complete!"), progress); break;
+		}
+	}
+
+	void load_sample(rust::Str name, rust::Str file) noexcept override {
+		gm.getAudio().loadSample(std::string(name), findFile(std::string(file)));
+	}
+
+	void create_screens() noexcept override {
+		auto& audio = gm.getAudio();
+		gm.addScreen(std::make_unique<ScreenIntro>(gm, "Intro", audio));
+		gm.addScreen(std::make_unique<ScreenSongs>(gm, "Songs", audio, songs, database));
+		gm.addScreen(std::make_unique<ScreenSing>(gm, "Sing", audio, database, backgrounds));
+		gm.addScreen(std::make_unique<ScreenPractice>(gm, "Practice", audio));
+		gm.addScreen(std::make_unique<ScreenAudioDevices>(gm, "AudioDevices", audio));
+		gm.addScreen(std::make_unique<ScreenPaths>(gm, "Paths", audio, songs));
+		gm.addScreen(std::make_unique<ScreenPlayers>(gm, "Players", audio, database));
+		gm.addScreen(std::make_unique<ScreenPlaylist>(gm, "Playlist", audio, songs, backgrounds));
+	}
+
+	void activate(rust::Str name) noexcept override { gm.activateScreen(std::string(name)); }
+	void update_screen() noexcept override { gm.updateScreen(); }
+	void ready() noexcept override { server.emplace(gm, songs); }
+	void save() noexcept override {
+		auto lock = songs.lockBrowser();
+		writeConfig(gm);
+	}
+
 	bool finished() const noexcept override { return gm.isFinished(); }
 
 	bool begin_frame() noexcept override {
@@ -165,49 +218,6 @@ public:
 	}
 };
 
-void mainLoop(std::string const& songlist) {
-	Window window{};
-	SpdLogger::info(LogSystem::LOGGER, "Loading assets...");
-	TranslationEngine localization;
-	TextureLoader m_loader;
-	Backgrounds backgrounds;
-	Database database(PathCache::getConfigDir() / "database.xml");
-	Songs songs(database, songlist);
-	loadFonts();
-
-	window.start();
-	Game gm(window);
-
-	auto& audio = gm.getAudio();
-
-	// Load audio samples
-	gm.loading(_("Loading audio samples..."), 0.5f);
-	for (auto const& sample: desktop::samples())
-		audio.loadSample(std::string(sample.name), findFile(std::string(sample.filename)));
-	// Load screens
-	gm.loading(_("Creating screens..."), 0.7f);
-	gm.addScreen(std::make_unique<ScreenIntro>(gm, "Intro", audio));
-	gm.addScreen(std::make_unique<ScreenSongs>(gm, "Songs", audio, songs, database));
-	gm.addScreen(std::make_unique<ScreenSing>(gm, "Sing", audio, database, backgrounds));
-	gm.addScreen(std::make_unique<ScreenPractice>(gm, "Practice", audio));
-	gm.addScreen(std::make_unique<ScreenAudioDevices>(gm, "AudioDevices", audio));
-	gm.addScreen(std::make_unique<ScreenPaths>(gm, "Paths", audio, songs));
-	gm.addScreen(std::make_unique<ScreenPlayers>(gm, "Players", audio, database));
-	gm.addScreen(std::make_unique<ScreenPlaylist>(gm, "Playlist", audio, songs, backgrounds));
-	gm.activateScreen("Intro");
-	gm.loading(_("Entering main menu..."), 0.8f);
-	gm.updateScreen();  // exit/enter, any exception is fatal error
-	gm.loading(_("Loading complete!"), 1.0f);
-	WebServer server(gm, songs);
-	DesktopHost host(gm, songs);
-	auto start = desktop::steady_ticks();
-	SpdLogger::info(LogSystem::LOGGER, "Assets loaded, entering main loop.");
-	desktop::run_frames(host, start);
-
-	auto browserLock = songs.lockBrowser();
-	writeConfig(gm);
-}
-
 class JoystickWindow final : public cli::TestWindow {
 	Window window;
 	std::optional<input::Controllers> controllers;
@@ -267,7 +277,7 @@ public:
 // through noexcept functions, and std::terminate() called directly.
 //
 // Exceptions that the game can recover from must still be caught where they happen (see the
-// per-frame catch in mainLoop()). Note that a try/catch in between, even one that rethrows
+// per-frame catch in DesktopHost). Note that a try/catch in between, even one that rethrows
 // with `throw;`, unwinds the stack up to that point, so this only preserves the stack for
 // exceptions that nothing catches.
 [[noreturn]] static void fatalErrorHandler() {
@@ -379,7 +389,9 @@ public:
 		config["graphic/window_height"].i() = 360;
 		return std::make_unique<JoystickWindow>();
 	}
-	void play(rust::Slice<std::uint8_t const> songlist) noexcept override { mainLoop(text(songlist)); }
+	std::unique_ptr<desktop::FrameHost> open_game(rust::Slice<std::uint8_t const> songlist) noexcept override {
+		return std::make_unique<DesktopHost>(text(songlist));
+	}
 };
 
 int main(int argc, char** argv) {

@@ -73,7 +73,9 @@ pub mod ffi {
         fn joystick_test(self: Pin<&mut Application>) -> Result<UniquePtr<TestWindow>>;
         fn poll(self: Pin<&mut TestWindow>) -> Result<TestEvent>;
         fn refresh(self: Pin<&mut TestWindow>) -> Result<()>;
-        fn play(self: Pin<&mut Application>, songlist: &[u8]);
+        #[namespace = "desktop"]
+        type FrameHost = crate::game::ffi::FrameHost;
+        fn open_game(self: Pin<&mut Application>, songlist: &[u8]) -> UniquePtr<FrameHost>;
     }
 
     extern "Rust" {

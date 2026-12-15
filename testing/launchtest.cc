@@ -1,10 +1,40 @@
 #include "common.hh"
 #include "performous-core/src/cli.rs.h"
+#include "performous-core/src/game.rs.h"
 
 #include <string>
 #include <vector>
 
 namespace {
+	class TestDesktop final : public desktop::FrameHost {
+		std::vector<std::string>& calls;
+		unsigned count = 0;
+		bool done = false;
+	public:
+		explicit TestDesktop(std::vector<std::string>& log): calls(log) {}
+		~TestDesktop() override { calls.emplace_back("drop"); }
+		void loading(desktop::LoadStep step, float progress) noexcept override {
+			calls.emplace_back("step " + std::to_string(static_cast<unsigned>(step)) + " " + std::to_string(int(progress * 100)));
+		}
+		void load_sample(rust::Str name, rust::Str file) noexcept override {
+			if (++count == 1 || count == 12) calls.emplace_back(std::string(name) + " " + std::string(file));
+		}
+		void create_screens() noexcept override { calls.emplace_back("screens " + std::to_string(count)); }
+		void activate(rust::Str name) noexcept override { calls.emplace_back("activate " + std::string(name)); }
+		void update_screen() noexcept override { calls.emplace_back("enter"); }
+		void ready() noexcept override { calls.emplace_back("ready"); }
+		void save() noexcept override { calls.emplace_back("save"); }
+		bool finished() const noexcept override { return done; }
+		bool begin_frame() noexcept override { calls.emplace_back("begin"); return false; }
+		bool perform(desktop::FrameOp op, std::int64_t) noexcept override {
+			if (op == desktop::FrameOp::Draw) calls.emplace_back("draw");
+			return true;
+		}
+		void end_frame() noexcept override { done = true; calls.emplace_back("end"); }
+		void log_profile(rust::Str) const noexcept override {}
+	};
+
+
 	class TestWindow final : public cli::TestWindow {
 		std::vector<std::string>& calls;
 		int next = 0;
@@ -51,7 +81,10 @@ namespace {
 			calls.emplace_back("test");
 			return std::make_unique<TestWindow>(calls);
 		}
-		void play(Bytes path) noexcept override { calls.emplace_back("game " + std::string(path.begin(), path.end())); }
+		std::unique_ptr<desktop::FrameHost> open_game(Bytes path) noexcept override {
+			calls.emplace_back("game " + std::string(path.begin(), path.end()));
+			return std::make_unique<TestDesktop>(calls);
+		}
 
 		bool run(std::initializer_list<std::string> args) {
 			calls.clear();
@@ -66,7 +99,9 @@ namespace {
 TEST(Launch, appliesFolderAndDeviceOverridesOnlyAfterConfiguration) {
 	TestApplication app;
 	ASSERT_TRUE(app.run({"--log", "info", "a", "--audio", "line", "b", "--songlist", "out"}));
-	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out"));
+	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "a", "b", "audio/devices", "line", "game out",
+		"step 0 50", "drum bass sounds/drum_bass.ogg", "notice.ogg notice.ogg", "step 1 70", "screens 12",
+		"activate Intro", "step 2 80", "enter", "step 3 100", "ready", "begin", "draw", "end", "save", "drop"));
 	ASSERT_TRUE(app.run({"--log", "info", "--jstest", "dir"}));
 	EXPECT_THAT(app.calls, ElementsAre("audio info", "read", "paths/songs", "dir", "test",
 		"out Joy ID=12, axis=1, value=-32768.\n", "out Keyboard key=4(A), modifier=CTRL.\n", "swap", "close"));

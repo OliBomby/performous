@@ -131,6 +131,6 @@ Game::~Game() {
 	if (auto screen = getCurrentScreen()) screen->exit();
 }
 
-bool Game::isFinished() {
+bool Game::isFinished() const {
 	return m_state->finished();
 }

@@ -104,7 +104,7 @@ pub(super) fn launch(
             );
         }
     } else {
-        app.play(&options.songlist.bytes);
+        crate::game::run(app.open_game(&options.songlist.bytes));
     }
     logging::record(System::LOGGER, Level::Info, b"Exiting normally.");
     true
