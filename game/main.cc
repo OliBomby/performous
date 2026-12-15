@@ -243,20 +243,23 @@ public:
 		out.flush();
 	}
 
-	bool initialize(rust::Slice<std::uint8_t const> level) noexcept override {
-		auto consoleLevel = logging::level(UnicodeUtil::toUpper(text(level)));
+	rust::String upper_level(rust::Slice<std::uint8_t const> level) noexcept override {
+		return UnicodeUtil::toUpper(text(level));
+	}
+	cli::AudioInit initialize_audio() noexcept override {
 		try {
 			audioSystem.emplace();
+			return {};
 		} catch (portaudio::Error const& e) {
-			std::cerr << e.what() << " (" << e.code() << ')' << std::endl;
-			return false;
+			return {e.code(), e.what()};
 		}
-		PathCache::pathBootstrap();
-		logger.emplace(consoleLevel);
+	}
+	void bootstrap_paths() noexcept override { PathCache::pathBootstrap(); }
+	void start_logging(logging::Level level) noexcept override { logger.emplace(level); }
+	void finish_platform() noexcept override {
 #if !BOOST_OS_WINDOWS
 		platform.emplace();
 #endif
-		return true;
 	}
 
 	cli::Features features() const noexcept override {

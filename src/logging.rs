@@ -74,7 +74,6 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        fn level(name: &str) -> Level;
         fn start_desktop(package: &str, version: &str, date: &str, level: Level) -> Result<()>;
         fn record(system: System, level: Level, message: &[u8]);
         fn toggle_profile(enabled: bool) -> Result<()>;

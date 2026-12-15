@@ -37,6 +37,9 @@ pub mod ffi {
         value: i16,
     }
     extern "C++" {
+        include!("performous-core/src/logging.rs.h");
+        #[namespace = "logging"]
+        type Level = crate::logging::ffi::Level;
         include!("performous-core/src/settings.rs.h");
         #[namespace = "settings"]
         type Item = crate::settings::ffi::Item;
@@ -60,6 +63,10 @@ pub mod ffi {
         mods: u16,
         joystick: JoyEvent,
     }
+    struct AudioInit {
+        code: i32,
+        message: String,
+    }
     struct Features {
         midi: bool,
         webcam: bool,
@@ -73,7 +80,11 @@ pub mod ffi {
         include!("application.hh");
         type Application;
         fn print(self: Pin<&mut Application>, error: bool, bytes: &[u8]);
-        fn initialize(self: Pin<&mut Application>, level: &[u8]) -> bool;
+        fn upper_level(self: Pin<&mut Application>, level: &[u8]) -> String;
+        fn initialize_audio(self: Pin<&mut Application>) -> AudioInit;
+        fn bootstrap_paths(self: Pin<&mut Application>);
+        fn start_logging(self: Pin<&mut Application>, level: Level);
+        fn finish_platform(self: Pin<&mut Application>);
         fn features(self: &Application) -> Features;
         fn configure(self: Pin<&mut Application>);
         fn audio_help(self: Pin<&mut Application>, usage: &str);
