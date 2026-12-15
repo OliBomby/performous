@@ -6,6 +6,19 @@
 namespace display {
 	struct Rect;
 	struct Extent;
+	struct Eye;
+
+	// One draw on the GL thread. The adapter holds the active texture
+	// binding until both eyes have been drawn or drawing unwinds.
+	struct RenderTarget {
+		virtual ~RenderTarget() = default;
+		virtual void notice(rust::Str message) = 0;
+		virtual void setup(bool stereo) = 0;
+		virtual void direct(bool split) = 0;
+		virtual void render_buffer() = 0;
+		virtual Extent composite() = 0;
+		virtual void draw_eye(Eye const&) = 0;
+	};
 
 	// An SDL window and GL context on the calling thread.
 	struct Surface {

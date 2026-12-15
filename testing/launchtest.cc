@@ -1,4 +1,5 @@
 #include "common.hh"
+#include "performous-core/src/display.rs.h"
 #include "performous-core/src/cli.rs.h"
 #include "performous-core/src/game.rs.h"
 
@@ -368,4 +369,26 @@ TEST(Launch, StageShowsBandHelpBeforeMixingOnlyForChartsWithControllers) {
 	sing::play_stage(host, -1.0);
 	sing::play_stage(host, -0.5);
 	EXPECT_THAT(host.events, ElementsAre("mix", "help", "mix", "mix"));
+}
+
+TEST(Launch, RendersOnceForEachStereoModeAndCompositesLeftBeforeRight) {
+	struct Target final: display::RenderTarget {
+		std::vector<std::string> steps;
+		void notice(rust::Str) override { steps.emplace_back("warn"); }
+		void setup(bool stereo) override { steps.emplace_back(stereo ? "stereo" : "mono"); }
+		void direct(bool split) override { steps.emplace_back(split ? "split" : "direct"); }
+		void render_buffer() override { steps.emplace_back("buffer"); }
+		display::Extent composite() override {
+			steps.emplace_back("composite");
+			return {800, 1200};
+		}
+		void draw_eye(display::Eye const& eye) override { steps.emplace_back(eye.additive ? "right" : "left"); }
+	} target;
+	display::render(target, false, false, 0, false);
+	display::render(target, true, false, 0, false);
+	display::render(target, true, false, 0, false);
+	display::render(target, true, true, 2, true);
+	display::render(target, true, true, 1, false);
+	EXPECT_THAT(target.steps, ElementsAre("mono", "direct", "warn", "mono", "direct", "mono", "direct",
+		"stereo", "split", "stereo", "buffer", "composite", "left", "right"));
 }

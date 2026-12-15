@@ -13,6 +13,8 @@
 #include "view_trans.hh"
 #include "video_driver.hh"
 
+#include <optional>
+
 #include <SDL.h>
 #include <SDL_hints.h>
 #include <SDL_rect.h>
@@ -234,55 +236,75 @@ void Window::updateTransforms() {
 	glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(matrices), &matrices);
 }
 
-void Window::render(Game &game, std::function<void (void)> drawFunc) {
-	glutil::GLErrorChecker glerror("Window::render");
-	auto& window = game.getWindow();
-	ViewTrans trans(*this);  // Default frustum
-	bool requested = config["graphic/stereo3d"].b();
-	auto type = config["graphic/stereo3dtype"].ui();
-	static bool warned = false;
-	auto stereo = display::stereo(requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"), type, m_state.fullscreen, warned);
-	if (stereo.warn) {
-		SpdLogger::warning(LogSystem::OPENGL, "Your GPU does not support Stereo3D mode (OpenGL extension ARB_viewport_array is required)");
-		game.flashMessage("Your GPU does not support Stereo3D mode");
+struct Window::Painter final: display::RenderTarget {
+	Window& window;
+	Game& game;
+	std::function<void()> const& draw;
+	glutil::GLErrorChecker& glerror;
+	std::optional<UseTexture> texture;
+
+	Painter(Window& w, Game& g, std::function<void()> const& d, glutil::GLErrorChecker& e):
+	  window(w), game(g), draw(d), glerror(e) {}
+
+	void notice(rust::Str message) override { game.flashMessage(std::string(message)); }
+
+	void setup(bool stereo) override {
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		window.updateStereo(stereo ? getSeparation() : 0.0f);
+		glerror.check("setup");
 	}
 
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	updateStereo(stereo.enabled ? getSeparation() : 0.0f);
-	glerror.check("setup");
-	// Can we do direct to framebuffer rendering (no FBO)?
-	if (!stereo.composite) {
-		view(stereo.enabled);
-		drawFunc();
-		return;
+	void direct(bool split) override {
+		window.view(split);
+		draw();
 	}
-	// Render both eyes to FBO (full resolution top/bottom for anaglyph)
 
-	glerror.check("FBO");
-	{
-		UseFBO user(getFBO());
-		blank();
-		view(0);
-		glViewportIndexedf(1, 0, (getFBO().height() / 2), getFBO().width(), (getFBO().height() / 2));
-		glViewportIndexedf(2, 0, 0, getFBO().width(), (getFBO().height() / 2));
-		drawFunc();
+	void render_buffer() override {
+		glerror.check("FBO");
+		auto& fbo = window.getFBO();
+		{
+			UseFBO bind(fbo);
+			window.blank();
+			window.view(0);
+			float height = fbo.height() / 2;
+			glViewportIndexedf(1, 0, height, fbo.width(), height);
+			glViewportIndexedf(2, 0, 0, fbo.width(), height);
+			draw();
+		}
+		glerror.check("Render to FBO");
 	}
-	glerror.check("Render to FBO");
-	// Render to actual framebuffer from FBOs
-	UseTexture use(window, getFBO().getTexture());
-	view(0);  // Viewport for drawable area
-	glDisable(GL_BLEND);
-	updateStereo(0.0f);  // Disable stereo mode while we composite
-	glerror.check("FBO->FB setup");
-	for (int num = 0; num < 2; ++num) {
-		auto eye = display::composite_eye(type, num == 1, {getFBO().width(), getFBO().height()});
-		ColorTrans c(window, eye.matrix);
+
+	display::Extent composite() override {
+		auto& fbo = window.getFBO();
+		texture.emplace(game.getWindow(), fbo.getTexture());
+		window.view(0);
+		glDisable(GL_BLEND);
+		window.updateStereo(0.0f);
+		glerror.check("FBO->FB setup");
+		return {fbo.width(), fbo.height()};
+	}
+
+	void draw_eye(display::Eye const& eye) override {
+		ColorTrans color(game.getWindow(), eye.matrix);
 		if (eye.additive) {
-			// Right eye blends over the left eye
 			glEnable(GL_BLEND);
 			glBlendFunc(GL_ONE, GL_ONE);
 		}
-		getFBO().getTexture().drawQuad(window, eye.quad);
+		window.getFBO().getTexture().drawQuad(game.getWindow(), eye.quad);
+	}
+};
+
+void Window::render(Game& game, std::function<void()> drawFunc) {
+	glutil::GLErrorChecker glerror("Window::render");
+	ViewTrans trans(*this);
+	bool requested = config["graphic/stereo3d"].b();
+	auto type = config["graphic/stereo3dtype"].ui();
+	Painter painter(*this, game, drawFunc, glerror);
+	try {
+		display::render(painter, requested, requested && epoxy_has_gl_extension("GL_ARB_viewport_array"),
+			type, m_state.fullscreen);
+	} catch (rust::Error const& error) {
+		throw std::runtime_error(error.what());
 	}
 }
 

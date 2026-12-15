@@ -1,8 +1,10 @@
 //! Window placement, drawable bounds, stereo eye selection and projection.
 //! Matrix elements follow GLM's column-major order and single-precision arithmetic.
 mod context;
+mod render;
 mod surface;
 pub use context::{composite_eye, context, window_placement};
+pub use render::render;
 mod window;
 pub use window::window_state;
 mod transforms;
@@ -24,11 +26,18 @@ pub mod ffi {
         type Quad = crate::textures::ffi::Quad;
     }
 
-    // SAFETY: this adapter is used synchronously on the display thread.
-    // It only updates SDL, OpenGL and the desktop settings. All output
-    // arguments are written during the call, and no Rust borrow escapes.
+    // SAFETY: the surface and render target are stack adapters on the
+    // display thread. Each render, including a nested loading screen,
+    // gets its own target. No Rust borrow escapes these callbacks.
     unsafe extern "C++" {
         include!("surfacehost.hh");
+        type RenderTarget;
+        fn notice(self: Pin<&mut RenderTarget>, message: &str) -> Result<()>;
+        fn setup(self: Pin<&mut RenderTarget>, stereo: bool) -> Result<()>;
+        fn direct(self: Pin<&mut RenderTarget>, split: bool) -> Result<()>;
+        fn render_buffer(self: Pin<&mut RenderTarget>) -> Result<()>;
+        fn composite(self: Pin<&mut RenderTarget>) -> Result<Extent>;
+        fn draw_eye(self: Pin<&mut RenderTarget>, eye: &Eye) -> Result<()>;
         type Surface;
         fn dpi_hint(self: &Surface, override_dpi: bool);
         fn set_attribute(self: &Surface, id: u32, value: i32) -> bool;
@@ -208,14 +217,13 @@ pub mod ffi {
         fn open(self: &mut WindowState, surface: &Surface, high_dpi: bool) -> Result<()>;
         fn apply_mode(self: &mut WindowState, surface: &Surface, fullscreen: bool) -> Result<()>;
         fn viewports(width: i32, height: i32, canvas: Extent, split: bool) -> Viewports;
-        fn stereo(
+        fn render(
+            target: Pin<&mut RenderTarget>,
             requested: bool,
             supported: bool,
             mode: u32,
             fullscreen: bool,
-            warned: &mut bool,
-        ) -> Stereo;
-        fn composite_eye(mode: u32, right: bool, buffer: Extent) -> Eye;
+        ) -> Result<()>;
         fn projection(height: f32, x: f32, y: f32, fraction: f32) -> Matrix;
         fn separation(enabled: bool, percent: f32) -> f32;
         fn background(separation: f32) -> Matrix;

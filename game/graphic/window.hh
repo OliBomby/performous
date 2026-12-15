@@ -68,6 +68,7 @@ class Window {
 	void updateStereo(float separation);
 
 	struct Backend;
+	struct Painter;
 	struct SDLSystem {
 		SDLSystem();
 		~SDLSystem();
