@@ -88,7 +88,7 @@ impl PortList for Pin<&mut ControllerHost> {
         }
         let info = self.info(id)?;
         info.check_input()?;
-        let stream = self.as_mut().open(id).map_err(|e| e.to_string())?;
+        let stream = self.as_mut().open(id, 1024).map_err(|e| e.to_string())?;
         if stream.is_null() {
             return Err(info.error("Pm_OpenInput failed"));
         }
@@ -128,9 +128,16 @@ impl PortInfo {
     }
 }
 
-pub(super) fn open_midi(mut host: Pin<&mut ControllerHost>) -> Result<Vec<MidiStream>, String> {
-    let expression = host.as_mut().start_midi().map_err(|e| e.to_string())?;
-    let mut streams = connect_midi(&mut host, &expression)?;
+pub(super) fn open_midi(
+    mut host: Pin<&mut ControllerHost>,
+    settings: &Registry,
+) -> Result<Vec<MidiStream>, String> {
+    if !host.as_mut().start_midi() {
+        return Ok(Vec::new());
+    }
+    let input = settings.setting("game/midi_input");
+    let expression = std::str::from_utf8(input.text()?).map_err(|error| error.to_string())?;
+    let mut streams = connect_midi(&mut host, expression)?;
     if streams.len() < 2 {
         return Ok(streams);
     }

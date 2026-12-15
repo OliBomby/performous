@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "input")]
-pub mod ffi {
+mod native {
     #[repr(i32)]
     #[derive(Debug, PartialEq, Eq, Hash)]
     enum SourceType {
@@ -75,27 +75,6 @@ pub mod ffi {
         device: u32,
         channel: u32,
     }
-    #[derive(Debug, Copy, Clone, Default)]
-    struct Modes {
-        enabled: bool,
-        guitar: bool,
-        keytar: bool,
-        drumkit: bool,
-        dancepad: bool,
-    }
-    #[derive(Debug, Copy, Clone)]
-    struct KeyPress {
-        scancode: u32,
-        down: bool,
-        modifiers: u16,
-        shortcut: u16,
-        time: i64,
-    }
-    struct KeyResult {
-        event: InputEvent,
-        message: String,
-        changed: bool,
-    }
     #[derive(Debug, PartialEq, Eq)]
     enum JoyKind {
         Other,
@@ -111,49 +90,6 @@ pub mod ffi {
         index: u8,
         value: i16,
     }
-    #[derive(Debug, Default)]
-    struct MidiNote {
-        channel: u32,
-        note: u32,
-        velocity: u32,
-        value: f64,
-    }
-
-    #[derive(Debug)]
-    struct Mapping {
-        hw: u32,
-        buttons: [u32; 7],
-    }
-    #[derive(Debug)]
-    struct Profile {
-        name: String,
-        description: String,
-        source: SourceType,
-        device: DevType,
-        has_regex: bool,
-        pattern: String,
-        device_min: u32,
-        device_max: u32,
-        channel_min: u32,
-        channel_max: u32,
-        latency: f64,
-        mappings: Vec<Mapping>,
-    }
-    #[derive(Default)]
-    struct Profiles {
-        definitions: Vec<Profile>,
-        warnings: Vec<String>,
-    }
-    #[derive(Debug, Copy, Clone)]
-    struct InputEvent {
-        source: Source,
-        device: DevType,
-        hw: u32,
-        button: u32,
-        nav: NavButton,
-        value: f64,
-        time: i64,
-    }
     struct Claim {
         source: Source,
         device: DevType,
@@ -167,27 +103,6 @@ pub mod ffi {
         menu: NavMenu,
         time: i64,
         repeat: u32,
-    }
-    struct Definition {
-        index: usize,
-        native: bool,
-        replaced: bool,
-    }
-    struct Assignment {
-        found: bool,
-        name: String,
-    }
-    #[derive(Debug, PartialEq, Eq)]
-    enum SourceState {
-        Unknown,
-        Missing,
-        Assigned,
-    }
-    struct Batch {
-        state: SourceState,
-        events: [InputEvent; 7],
-        count: usize,
-        mapped: bool,
     }
     #[derive(Default)]
     struct PortInfo {
@@ -207,10 +122,14 @@ pub mod ffi {
         include!("controllerhost.hh");
         type ControllerHost;
         fn joystick_name(self: &ControllerHost, instance: i32) -> Result<Vec<u8>>;
-        fn start_midi(self: Pin<&mut ControllerHost>) -> Result<String>;
+        fn start_midi(self: Pin<&mut ControllerHost>) -> bool;
         fn count(self: &ControllerHost) -> i32;
         fn info(self: &ControllerHost, id: i32) -> Result<PortInfo>;
-        fn open(self: Pin<&mut ControllerHost>, id: i32) -> Result<UniquePtr<MidiInput>>;
+        fn open(
+            self: Pin<&mut ControllerHost>,
+            id: i32,
+            capacity: i32,
+        ) -> Result<UniquePtr<MidiInput>>;
         fn midi_order(ports: &[MidiStream]) -> Result<Vec<usize>>;
         type MidiInput;
         fn read(self: Pin<&mut MidiInput>) -> u32;
@@ -219,18 +138,19 @@ pub mod ffi {
         fn matches(self: &NativePattern, name: &[u8]) -> Result<bool>;
     }
     extern "C++" {
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
         include!("encodinghost.hh");
         #[namespace = "encoding"]
         type Codecs = crate::encoding::ffi::Codecs;
     }
     extern "Rust" {
-        fn key(self: &Source) -> u32;
-        fn describe(self: &Source) -> Result<String>;
-        fn describe(self: &InputEvent) -> Result<String>;
         #[derive(ExternType)]
         type ControllerState;
         fn controllers(
             codecs: &Codecs,
+            settings: &Registry,
             ports: UniquePtr<ControllerHost>,
         ) -> Result<Box<ControllerState>>;
         #[derive(ExternType)]
@@ -243,9 +163,97 @@ pub mod ffi {
 
         type EventQueue;
         fn queue() -> Box<EventQueue>;
-        fn wake(self: &mut Claim);
-        fn push(self: &mut EventQueue, event: InputEvent);
-        fn pop(self: &mut EventQueue, event: &mut InputEvent) -> bool;
+    }
+}
+
+/// The platform supplies raw device data. Mapping and input batches stay
+/// with the Rust router until a screen consumes the resulting action.
+pub mod ffi {
+    pub use super::native::*;
+    #[derive(Debug, Copy, Clone, Default)]
+    pub struct Modes {
+        pub enabled: bool,
+        pub guitar: bool,
+        pub keytar: bool,
+        pub drumkit: bool,
+        pub dancepad: bool,
+    }
+    #[derive(Debug, Copy, Clone)]
+    pub struct KeyPress {
+        pub scancode: u32,
+        pub down: bool,
+        pub modifiers: u16,
+        pub shortcut: u16,
+        pub time: i64,
+    }
+    pub struct KeyResult {
+        pub event: InputEvent,
+        pub message: String,
+        pub changed: bool,
+    }
+    #[derive(Debug, Default)]
+    pub struct MidiNote {
+        pub channel: u32,
+        pub note: u32,
+        pub velocity: u32,
+        pub value: f64,
+    }
+
+    #[derive(Debug)]
+    pub struct Mapping {
+        pub hw: u32,
+        pub buttons: [u32; 7],
+    }
+    #[derive(Debug)]
+    pub struct Profile {
+        pub name: String,
+        pub description: String,
+        pub source: SourceType,
+        pub device: DevType,
+        pub has_regex: bool,
+        pub pattern: String,
+        pub device_min: u32,
+        pub device_max: u32,
+        pub channel_min: u32,
+        pub channel_max: u32,
+        pub latency: f64,
+        pub mappings: Vec<Mapping>,
+    }
+    #[derive(Default)]
+    pub struct Profiles {
+        pub definitions: Vec<Profile>,
+        pub warnings: Vec<String>,
+    }
+    #[derive(Debug, Copy, Clone)]
+    pub struct InputEvent {
+        pub source: Source,
+        pub device: DevType,
+        pub hw: u32,
+        pub button: u32,
+        pub nav: NavButton,
+        pub value: f64,
+        pub time: i64,
+    }
+    pub struct Definition {
+        pub index: usize,
+        pub native: bool,
+        pub replaced: bool,
+    }
+    pub struct Assignment {
+        pub found: bool,
+        pub name: String,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum SourceState {
+        Unknown,
+        Missing,
+        Assigned,
+    }
+    pub struct Batch {
+        pub state: SourceState,
+        pub events: [InputEvent; 7],
+        pub count: usize,
+        pub mapped: bool,
     }
 }
 

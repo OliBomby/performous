@@ -33,6 +33,7 @@ pub struct ControllerState {
 
 pub(super) fn controllers(
     codecs: &Codecs,
+    settings: &crate::settings::Registry,
     ports: UniquePtr<ControllerHost>,
 ) -> Result<Box<ControllerState>, String> {
     let paths = crate::assets::locations();
@@ -61,7 +62,7 @@ pub(super) fn controllers(
     {
         state.joysticks = crate::sdl::open_joysticks()?;
     }
-    state.streams = super::hardware::open_midi(state.ports.pin_mut())?;
+    state.streams = super::hardware::open_midi(state.ports.pin_mut(), settings)?;
     Ok(state)
 }
 

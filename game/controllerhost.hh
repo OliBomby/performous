@@ -29,10 +29,10 @@ namespace input {
 	struct ControllerHost {
 		virtual ~ControllerHost() = default;
 		virtual rust::Vec<std::uint8_t> joystick_name(std::int32_t instance) const = 0;
-		virtual rust::String start_midi() = 0;
+		virtual bool start_midi() noexcept = 0;
 		virtual std::int32_t count() const noexcept = 0;
 		virtual PortInfo info(std::int32_t id) const = 0;
-		virtual std::unique_ptr<MidiInput> open(std::int32_t id) = 0;
+		virtual std::unique_ptr<MidiInput> open(std::int32_t id, std::int32_t capacity) = 0;
 	};
 
 	// Only custom expressions outside the portable byte regex subset.

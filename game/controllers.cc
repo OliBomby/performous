@@ -34,10 +34,10 @@ namespace input {
 			}
 #ifdef USE_PORTMIDI
 			bool started = false;
-			rust::String start_midi() override {
+			bool start_midi() noexcept override {
 				Pm_Initialize();
 				started = true;
-				return nativeText(config["game/midi_input"].text());
+				return true;
 			}
 			~Ports() override {
 				if (started) Pm_Terminate();
@@ -48,23 +48,23 @@ namespace input {
 				if (!device) return {};
 				return {true, device->name != nullptr, bool(device->input), bool(device->opened), bytes(device->name)};
 			}
-			std::unique_ptr<MidiInput> open(std::int32_t id) override {
+			std::unique_ptr<MidiInput> open(std::int32_t id, std::int32_t capacity) override {
 				auto input = std::make_unique<Input>();
 				PortMidiStream* stream = nullptr;
-				if (Pm_OpenInput(&stream, id, nullptr, 1024, nullptr, nullptr)) return {};
+				if (Pm_OpenInput(&stream, id, nullptr, capacity, nullptr, nullptr)) return {};
 				input->stream = stream;
 				return input;
 			}
 #else
-			rust::String start_midi() override { return {}; }
+			bool start_midi() noexcept override { return false; }
 			std::int32_t count() const noexcept override { return 0; }
 			PortInfo info(std::int32_t) const override { return {}; }
-			std::unique_ptr<MidiInput> open(std::int32_t) override { return {}; }
+			std::unique_ptr<MidiInput> open(std::int32_t, std::int32_t) override { return {}; }
 #endif
 		};
 	}
 
 	rust::Box<ControllerState> openControllers() {
-		return controllers(UnicodeUtil::codecs(), std::make_unique<Ports>());
+		return controllers(UnicodeUtil::codecs(), *config.live, std::make_unique<Ports>());
 	}
 }
