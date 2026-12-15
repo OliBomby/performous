@@ -1,7 +1,7 @@
 //! A single bounded queue preserves order across the console and both files.
 use super::{
-    LogFile,
-    ffi::{self, Level, ProfileAction, System},
+    LogFile, ProfileAction,
+    ffi::{self, Level, System},
     open_log,
     terminal::Terminal,
 };

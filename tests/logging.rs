@@ -1,6 +1,6 @@
 use performous_core::logging::{
-    self,
-    ffi::{Level, ProfileAction, System},
+    self, ProfileAction,
+    ffi::{Level, System},
 };
 use std::fs;
 

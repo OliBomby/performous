@@ -11,7 +11,7 @@ use crate::{
         ffi::{Level, System},
         record,
     },
-    profiler::ffi::Profile,
+    profiler::Profile,
 };
 use std::{io, path::Path, time::Instant};
 

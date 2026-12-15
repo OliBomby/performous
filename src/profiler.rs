@@ -1,32 +1,30 @@
 //! Frame and song loader checkpoint timings, using the desktop's steady clock.
 use std::fmt::Write;
 
-#[allow(unsafe_code)]
-#[cxx::bridge(namespace = "profiling")]
-pub mod ffi {
-    #[derive(Default)]
-    struct Checkpoint {
-        name: String,
-        count: u64,
-        total: f64,
-        peak: f64,
-    }
-
-    #[derive(Default)]
-    struct Profile {
-        previous: i64,
-        checkpoints: Vec<Checkpoint>,
-    }
-
-    extern "Rust" {
-        fn checkpoint(self: &mut Profile, tag: &str, now: i64);
-        fn report(self: &mut Profile, name: &str) -> String;
-    }
+#[derive(Default)]
+struct Checkpoint {
+    name: String,
+    count: u64,
+    total: f64,
+    peak: f64,
 }
 
-use ffi::{Checkpoint, Profile};
+#[derive(Default)]
+pub struct Profile {
+    previous: i64,
+    checkpoints: Vec<Checkpoint>,
+}
 
 impl Profile {
+    pub fn begin_frame(&mut self, now: i64) {
+        self.previous = now;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn checkpoint_count(&self) -> usize {
+        self.checkpoints.len()
+    }
+
     pub fn checkpoint(&mut self, tag: &str, now: i64) {
         let elapsed = now.saturating_sub(self.previous) as f64 / 1e9;
         self.previous = now;

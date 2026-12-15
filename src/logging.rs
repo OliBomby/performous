@@ -8,6 +8,13 @@ use redirect::{DesktopLog, StderrPipe};
 pub use redirect::{Redirect, redirect};
 pub use worker::{active, fatal, finish, level, profile, record, start, stop, writing_file};
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ProfileAction {
+    Unavailable,
+    Start,
+    Stop,
+}
+
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "logging")]
 pub mod ffi {
@@ -49,13 +56,6 @@ pub mod ffi {
         Warning,
         Error,
         Off,
-    }
-    #[repr(u8)]
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-    enum ProfileAction {
-        Unavailable,
-        Start,
-        Stop,
     }
 
     // SAFETY: platform functions operate synchronously on the supplied
@@ -136,7 +136,7 @@ fn end_desktop(log: Box<DesktopLog>, unexpected: bool) {
 }
 
 pub(crate) fn toggle_profile(enabled: bool) -> std::io::Result<()> {
-    use ffi::{Level, ProfileAction, System};
+    use ffi::{Level, System};
     match profile(enabled) {
         ProfileAction::Start => {
             let paths = crate::assets::locations();
@@ -146,7 +146,7 @@ pub(crate) fn toggle_profile(enabled: bool) -> std::io::Result<()> {
             record(System::LOGGER, Level::Notice, &message);
         }
         ProfileAction::Stop => record(System::LOGGER, Level::Notice, b"Stopping profiler..."),
-        _ => {}
+        ProfileAction::Unavailable => {}
     }
     Ok(())
 }

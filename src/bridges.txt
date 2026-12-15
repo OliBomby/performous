@@ -19,7 +19,6 @@ src/midi.rs
 src/playback.rs
 src/platform.rs
 src/playlist.rs
-src/profiler.rs
 src/profiles.rs
 src/recording.rs
 src/scores.rs

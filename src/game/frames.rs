@@ -2,7 +2,7 @@
 //! Screen callbacks can change that Desktop, even during a draw or an event.
 use super::ffi::{FrameHost, ScreenKind};
 use crate::library::Progress;
-use crate::profiler::ffi::Profile;
+use crate::profiler::Profile;
 use std::pin::Pin;
 
 const SCREENS: [(ScreenKind, &str); 8] = [
@@ -213,7 +213,7 @@ fn run_frames(mut host: Pin<&mut FrameHost>, start: i64, progress: &Progress) {
     let mut timer = Timer::new(start);
     let mut profile = Profile::default();
     while !host.as_mut().runtime().finished() {
-        profile.previous = super::ffi::steady_ticks();
+        profile.begin_frame(super::ffi::steady_ticks());
         let mut drawing = Some(progress.lock_browser());
         let benchmark = begin_frame(host.as_mut(), progress);
         timer.draw(benchmark, &mut profile, super::ffi::steady_ticks, |op| {
@@ -302,7 +302,7 @@ mod tests {
                 FrameOp::Events,
             ]
         );
-        assert!(profile.checkpoints.is_empty());
+        assert!(profile.checkpoint_count() == 0);
         assert_eq!(timer.fps(1_020_000_200), 0);
         assert_eq!(timer.fps(1_020_000_201), 2);
         assert_eq!(timer.fps(2_020_000_201), 1);
@@ -341,7 +341,7 @@ mod tests {
                 },
             );
             let expected = if fail { 2 } else { 6 };
-            assert_eq!(profile.checkpoints.len(), expected);
+            assert_eq!(profile.checkpoint_count(), expected);
             profile.report("mainloop");
         }
         assert_eq!(
