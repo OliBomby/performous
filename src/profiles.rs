@@ -20,8 +20,10 @@ pub mod ffi {
         type NameSearch;
         fn search(self: &Resources, text: &str) -> Result<UniquePtr<NameSearch>>;
         fn matches(self: Pin<&mut NameSearch>, name: &str) -> Result<bool>;
-        fn image(self: &Resources, name: &str, id: u32, picture: &str) -> Result<Vec<u8>>;
-        fn minimum_score(self: &Resources) -> Result<u32>;
+        include!("performous-core/src/settings.rs.h");
+        #[namespace = "settings"]
+        type Registry = crate::settings::Registry;
+        fn settings(self: &Resources) -> &Registry;
         fn points(self: &Resources, score: u32) -> Result<String>;
         fn number(self: &Resources, score: u32) -> Result<String>;
         fn date(self: &Resources, timestamp: i64, format: &str) -> Result<String>;
@@ -170,24 +172,62 @@ pub fn new_profiles() -> Box<Profiles> {
     Box::default()
 }
 
+impl Profile {
+    fn picture_path(
+        &self,
+        installation: &crate::assets::Installation,
+        theme: &str,
+    ) -> std::io::Result<Vec<u8>> {
+        use crate::{
+            assets,
+            logging::{
+                ffi::{Level, System},
+                record,
+            },
+        };
+        let name =
+            std::path::Path::new("pictures").join(assets::from_narrow(self.picture.as_bytes())?);
+        if name.is_absolute() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "findFile expects a filename without path.",
+            ));
+        }
+        let file = installation.resource(theme, name.as_os_str().as_encoded_bytes())?;
+        if file.bytes.is_empty() {
+            let mut line = format!(
+                "Error finding player picture for player {}, id={}, exception=Cannot find file \"",
+                self.name, self.id
+            )
+            .into_bytes();
+            line.extend(assets::narrow(name.into())?);
+            line.extend_from_slice(b"\" in Performous theme or data folders.");
+            record(System::DATABASE, Level::Error, &line);
+        }
+        Ok(file.bytes)
+    }
+}
+
 impl Profiles {
     pub fn load(
         &mut self,
         players: Vec<ffi::Player>,
         resources: &ffi::Resources,
-    ) -> Result<(), cxx::Exception> {
+    ) -> std::io::Result<()> {
         let start = self.entries.len();
         self.restore(players);
         for player in &mut self.entries[start..] {
             if !player.picture.is_empty() {
-                player.path = resources.image(&player.name, player.id, &player.picture)?;
+                let theme = resources.settings().setting("game/theme");
+                player.path =
+                    player.picture_path(crate::assets::installation()?, theme.enum_name())?;
             }
         }
         self.show_all();
         Ok(())
     }
 
-    /// Only newly admitted profiles need native picture resolution.
+    /// Only newly admitted profiles need picture resolution.
     pub fn restore(&mut self, players: Vec<ffi::Player>) -> &[Profile] {
         let start = self.entries.len();
         self.entries.reserve(players.len());
@@ -744,6 +784,43 @@ mod tests {
 #[cfg(test)]
 mod matching {
     use super::*;
+
+    #[test]
+    fn profile_picture_search_prefers_the_selected_theme_and_keeps_saved_names() {
+        use crate::assets::{ffi::SystemPaths, open_installation};
+        let root = std::env::temp_dir().join(format!("performous-pictures-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let image = |theme: &str| {
+            root.join("themes")
+                .join(theme)
+                .join("pictures")
+                .join("Sam.png")
+        };
+        for theme in ["custom", "default"] {
+            std::fs::create_dir_all(image(theme).parent().unwrap()).unwrap();
+            std::fs::write(image(theme), b"").unwrap();
+        }
+        let search = open_installation(SystemPaths {
+            base: root.clone().into(),
+            share: root.clone().into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut player = Profile {
+            name: "Sam".into(),
+            id: 7,
+            picture: "Sam.png".into(),
+            path: Vec::new(),
+        };
+        for theme in ["custom", "default"] {
+            player.path = player.picture_path(&search, "custom").unwrap();
+            assert_eq!(player.path, image(theme).as_os_str().as_encoded_bytes());
+            std::fs::remove_file(image(theme)).unwrap();
+        }
+        assert!(player.picture_path(&search, "custom").unwrap().is_empty());
+        assert_eq!(player.picture, "Sam.png");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn search_visits_names_in_id_order_and_preserves_a_matching_selection() {

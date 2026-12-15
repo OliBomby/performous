@@ -9,6 +9,14 @@
 
 namespace logging {
 #ifdef _WIN32
+	// Configuration and database strings use the desktop narrow encoding.
+	inline rust::Vec<std::uint8_t> native_path(rust::Slice<std::uint8_t const> name) {
+		auto text = std::filesystem::path(std::string(name.begin(), name.end())).u8string();
+		rust::Vec<std::uint8_t> out;
+		out.reserve(text.size());
+		for (auto ch: text) out.push_back(static_cast<std::uint8_t>(ch));
+		return out;
+	}
 	// Desktop path messages use the filesystem's narrow string conversion.
 	inline rust::Vec<std::uint8_t> narrow_path(rust::Slice<std::uint8_t const> path) {
 		auto bytes = reinterpret_cast<char const*>(path.data());

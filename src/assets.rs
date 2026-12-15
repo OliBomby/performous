@@ -74,6 +74,13 @@ pub mod ffi {
     }
 }
 
+pub(crate) fn from_narrow(bytes: &[u8]) -> io::Result<PathBuf> {
+    #[cfg(windows)]
+    return path(&crate::logging::ffi::native_path(bytes).map_err(io::Error::other)?);
+    #[cfg(not(windows))]
+    path(bytes)
+}
+
 pub(crate) fn narrow(name: Name) -> io::Result<Vec<u8>> {
     #[cfg(windows)]
     return crate::logging::ffi::narrow_path(&name.bytes)

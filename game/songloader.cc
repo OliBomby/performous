@@ -10,16 +10,6 @@ namespace {
 	struct FolderVisitor final : library::Visitor {
 		std::unique_ptr<icu::Collator> collator;
 
-#ifdef _WIN32
-		rust::Vec<std::uint8_t> native_folder(rust::Slice<std::uint8_t const> folder) const override {
-			auto path = fs::path(std::string(folder.begin(), folder.end())).u8string();
-			rust::Vec<std::uint8_t> bytes;
-			bytes.reserve(path.size());
-			for (auto c: path) bytes.push_back(static_cast<std::uint8_t>(c));
-			return bytes;
-		}
-#endif
-
 		bool unchanged(rust::Slice<std::uint8_t const> path, std::int64_t mtime) const override {
 			// Preserve the platform-specific file clock used in existing caches.
 			return fs::last_write_time(assets::path(path)).time_since_epoch().count() == mtime;

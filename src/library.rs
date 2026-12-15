@@ -67,8 +67,6 @@ pub mod ffi {
         type Visitor;
         fn make_visitor() -> Result<UniquePtr<Visitor>>;
         fn song_random_index() -> i32;
-        #[cfg(windows)]
-        fn native_folder(self: &Visitor, folder: &[u8]) -> Result<Vec<u8>>;
         fn copy_collator(self: Pin<&mut Visitor>) -> Result<()>;
         fn export_order(self: &Visitor, rows: &[ExportSong]) -> Result<Vec<usize>>;
         fn unchanged(self: &Visitor, path: &[u8], mtime: i64) -> Result<bool>;

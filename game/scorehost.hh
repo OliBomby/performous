@@ -5,6 +5,7 @@
 #include <memory>
 
 namespace highscores { struct Board; }
+namespace settings { struct Registry; }
 
 namespace profiles {
 	struct NameSearch {
@@ -12,12 +13,11 @@ namespace profiles {
 		virtual bool matches(rust::Str name) = 0;
 	};
 
-	// Native theme lookup and locale formatting borrow values synchronously.
+	// The live settings registry outlives each profile and score lookup.
 	struct Resources {
 		virtual ~Resources() = default;
 		virtual std::unique_ptr<NameSearch> search(rust::Str text) const = 0;
-		virtual rust::Vec<std::uint8_t> image(rust::Str name, std::uint32_t id, rust::Str picture) const = 0;
-		virtual std::uint32_t minimum_score() const = 0;
+		virtual settings::Registry const& settings() const noexcept = 0;
 		virtual rust::String points(std::uint32_t score) const = 0;
 		virtual rust::String number(std::uint32_t score) const = 0;
 		virtual rust::String date(std::int64_t timestamp, rust::Str format) const = 0;

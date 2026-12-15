@@ -1,11 +1,10 @@
 #include "players.hh"
 #include "configuration.hh"
-#include "fs.hh"
 #include "i18n.hh"
-#include "log.hh"
 #include "unicode.hh"
 #include "util.hh"
 
+#include <fmt/format.h>
 #include <unicode/stsearch.h>
 
 namespace {
@@ -28,21 +27,7 @@ namespace {
 			return std::make_unique<PlayerSearch>(text);
 		}
 
-		rust::Vec<std::uint8_t> image(rust::Str name, std::uint32_t id, rust::Str picture) const override {
-			rust::Vec<std::uint8_t> path;
-			try {
-				auto file = findFile(fs::path("pictures") / std::string(picture)).u8string();
-				path.reserve(file.size());
-				for (auto byte: file) path.push_back(static_cast<std::uint8_t>(byte));
-			} catch (std::runtime_error const& e) {
-				SpdLogger::error(LogSystem::DATABASE, "Error finding player picture for player {}, id={}, exception={}.", std::string(name), id, e.what());
-			}
-			return path;
-		}
-
-		std::uint32_t minimum_score() const override {
-			return config["game/highscore_minimum"].ui();
-		}
+		settings::Registry const& settings() const noexcept override { return *config.live; }
 
 		rust::String points(std::uint32_t score) const override {
 			return rust::String(fmt::format(_("You reached {0} points!"), score));

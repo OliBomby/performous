@@ -290,9 +290,8 @@ impl super::Reload {
         // Convert them only on the worker, before expanding DATADIR and ~.
         #[cfg(windows)]
         for folder in &mut self.folders {
-            folder.bytes = native
-                .native_folder(&folder.bytes)
-                .map_err(io::Error::other)?;
+            folder.bytes =
+                crate::logging::ffi::native_path(&folder.bytes).map_err(io::Error::other)?;
         }
         let folders = crate::assets::installation()?.song_folders(&self.folders, &[])?;
         let cache = native_path(&crate::assets::locations().cache.bytes)?.join("songs.json");
