@@ -2487,3 +2487,43 @@ expected timestamps. On an idle system a separate instrumented Windows
 build showed 75 consecutive frames per clip in preview seconds 31–34
 and 150 in gameplay seconds 1–7. Both resumed after forward and reverse
 seeks without FFmpeg errors or audio underruns.
+
+### Live instruments, controllers and settings
+
+* `994b7cd1` positions lyric rows, score bars, singer text and device
+  icons in Rust. Replayed 382 singing frames, 59 audio device frames,
+  55 player entry frames, 114 instrument menus and 60 results frames.
+  All matched the original pixels.
+* `49ed61a9` shares the XML reader and declared encoding detection.
+  A desktop test restored a Latin-1 player name. `6486019b` combines
+  bindings and routing in a single controller state and loads shared
+  definitions before user overrides. The SDL and MIDI comparison matched
+  4,260 device records, 8,863 diagnostic lines and 14 keyboard records.
+  The menu and player comparisons matched 367 frames and all four saved
+  settings snapshots.
+* `d212b176` owns the band in Rust. The native graphs still render
+  individual parts. A four-player probe checked removal before lane
+  placement, menu handling during joins, engine/draw order, score cutoff
+  and stable ties. All 114 instrument menu and 60 results frames matched.
+  The autoplay generator patch applied, compiled and linked.
+* `e9abe879` selects the output location in Rust and removes the user
+  override after successful promotion of system settings. A failure test
+  kept the user file intact when the system path was blocked. Linux passed
+  215 desktop cases. The menu, folder, playlist and settings runs matched
+  all 236 frames and four settings XML snapshots.
+
+For `d212b176`, the local Rust suites passed 439 tests on stable, Rust
+1.88 and release, plus 434 Windows tests under Wine. Clippy passed with
+warnings denied. Linux passed 215 desktop cases, and ASan/UBSan passed
+214 plus the playback and seek check. The universal macOS Rust archive
+matched both architecture builds. Native Mac gameplay remains untested.
+
+The root Windows package from `d212b176` matched all 725 staged files.
+It passed 214 desktop cases under Wine, startup with locked logs, and
+playback from Unicode directories. The two supplied videos were visible
+in song selection and gameplay. Both Windows and Linux readers returned
+6,309 and 3,903 frames at the expected timestamps. A timed Windows run
+under Wine recorded 75 consecutive frames per clip in preview seconds
+31–34 and 150 in gameplay seconds 1–7, with playback resuming after
+forward and reverse seeks. No audio underrun or FFmpeg error appeared
+in that run. Native Windows hardware still needs a playback check.

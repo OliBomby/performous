@@ -275,6 +275,15 @@ The most recent completed changes are as follows.
   `textures::Layout` and `textures::Uv`. Use a value-initialized layout
   for a new element. Local alignment retains its existing screen origin.
 
+* `994b7cd1` moves more lyric, singer and results placement to Rust.
+  `49ed61a9` unifies XML loading. `6486019b` owns the controller state
+  and reads the settings layers. `e9abe879` handles file selection and
+  system promotion during saves.
+* `d212b176` owns the live instruments in Rust. The desktop creates the
+  concrete graphs and transfers ownership to `sing::Band`. In replay
+  probes install custom graph behavior before calling `add`. Score
+  collection removes low scores before sorting the remaining players.
+
 Continue moving screen logic, media and host ownership to Rust. Important
 areas include native resource creation and desktop callbacks, screen drawing, song objects
 and the loading thread, live configuration, localization, logging, controller and device access,
@@ -287,7 +296,7 @@ the reference inputs or substitute approximations to reach a line count.
 ## Verification and local resources
 
 The project root holds the Windows 11 x64 ZIP and portable directory
-from `a698a27f`. All 725 files matched the staging copy. Linux release
+from `d212b176`. All 725 files matched the staging copy. Linux release
 passed 215 CTest cases. Windows under Wine passed 214 GoogleTests. Desktop
 test counts decrease as tests move to Rust. The Windows reader returned all 10,212
 frames under Wine. Both log files can be held open during launch without
