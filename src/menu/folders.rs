@@ -1,10 +1,15 @@
 //! Folder menu navigation. Paths in the directory are suitable for file
 //! access, while saved preferences use the platform's narrow spelling.
 use super::ffi::{Action, Caption, FolderHost, FolderLabels, Location, NavButton, State, Style};
+use crate::graph::{
+    self,
+    ffi::{AudioDevicesTheme, Painter, Window},
+};
 use crate::library::{Directory, directory, ffi::FolderAction};
 use std::pin::Pin;
 
 pub struct FolderPicker {
+    theme: Option<AudioDevicesTheme>,
     nav: State,
     listing: Directory,
     labels: FolderLabels,
@@ -13,6 +18,7 @@ pub struct FolderPicker {
 
 pub fn folder_picker() -> Box<FolderPicker> {
     Box::new(FolderPicker {
+        theme: None,
         nav: super::state(),
         listing: Directory::default(),
         labels: FolderLabels::default(),
@@ -23,10 +29,12 @@ pub fn folder_picker() -> Box<FolderPicker> {
 impl FolderPicker {
     pub fn open(
         &mut self,
+        painter: &Painter,
         host: Pin<&mut FolderHost>,
         home: Location,
         labels: FolderLabels,
     ) -> Result<(), cxx::Exception> {
+        self.theme = Some(graph::audio_devices_theme(painter)?);
         self.labels = labels;
         self.populate(host, home)
     }
@@ -96,25 +104,53 @@ impl FolderPicker {
         Ok(())
     }
 
-    pub fn paint(&self, mut host: Pin<&mut FolderHost>) -> Result<(), Box<dyn std::error::Error>> {
-        host.as_mut().background(0.065)?;
+    pub fn close(&mut self) {
+        self.theme = None;
+    }
+
+    pub fn paint(
+        &mut self,
+        painter: &Painter,
+        mut window: Pin<&mut Window>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let theme = self.theme.as_mut().ok_or("Missing folder theme")?;
+        painter.image_at(window.as_mut(), &theme.bg, &painter.area(&theme.bg))?;
+        let mut highlight = painter.area(&theme.back_h);
+        highlight.stretch(0., 0.065);
         let list = self
             .nav
             .layout(Style::Paths, self.captions.len(), false, 0., 0.);
         for row in &list.rows[..list.count] {
             let caption = &self.captions[row.index];
             if row.selected {
-                host.as_mut()
-                    .highlight(list.x - list.margin, list.highlight)?;
+                highlight
+                    .left_at(list.x - list.margin)
+                    .center(list.highlight);
+                painter.image_at(window.as_mut(), &theme.back_h, &highlight)?;
             }
             let alpha = if row.selected { 1. } else { 0.8 };
-            host.as_mut().title(row, &caption.name, list.x, alpha)?;
+            painter.alpha(window.as_mut(), alpha, |window| {
+                theme.device.dimensions.left_at(list.x).center(row.y);
+                theme
+                    .device
+                    .draw_bytes(painter, window, caption.name.as_bytes())
+            })?;
         }
         let current = self
             .captions
             .get(self.nav.selected as usize)
             .ok_or("Missing folder selection")?;
-        host.comment(&current.comment)?;
+        let mut area = painter.area(&theme.comment_bg);
+        area.center(0.).screen_bottom(-0.01);
+        painter.image_at(window.as_mut(), &theme.comment_bg, &area)?;
+        theme
+            .comment
+            .dimensions
+            .left_at(-0.48)
+            .screen_bottom(-0.028);
+        theme
+            .comment
+            .draw_bytes(painter, window, current.comment.as_bytes())?;
         Ok(())
     }
 }

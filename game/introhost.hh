@@ -7,7 +7,6 @@
 
 namespace settings { struct Item; }
 namespace menus {
-	struct Row;
 	struct IntroLabels {
 		virtual ~IntroLabels() = default;
 		virtual rust::Vec<std::uint8_t> formatted(settings::Item const&) const = 0;
@@ -29,10 +28,6 @@ namespace menus {
 		virtual void pause() = 0;
 		virtual void intro() = 0;
 		virtual void selected(rust::Str name) const = 0;
-		virtual void background(float height) = 0;
-		virtual void highlight(float x, float y) = 0;
-		virtual void title(Row const&, rust::Str name, float x, float alpha) = 0;
-		virtual void comment(rust::Str text) = 0;
 	};
 }
 

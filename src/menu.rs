@@ -89,16 +89,6 @@ pub mod ffi {
         fn pause(self: Pin<&mut FolderHost>) -> Result<()>;
         fn intro(self: Pin<&mut FolderHost>) -> Result<()>;
         fn selected(self: &FolderHost, name: &str) -> Result<()>;
-        fn background(self: Pin<&mut FolderHost>, height: f32) -> Result<()>;
-        fn highlight(self: Pin<&mut FolderHost>, x: f32, y: f32) -> Result<()>;
-        fn title(
-            self: Pin<&mut FolderHost>,
-            row: &Row,
-            name: &str,
-            x: f32,
-            alpha: f32,
-        ) -> Result<()>;
-        fn comment(self: Pin<&mut FolderHost>, text: &str) -> Result<()>;
     }
 
     #[derive(Clone, Debug, Default)]
@@ -221,6 +211,7 @@ pub mod ffi {
         fn folder_picker() -> Box<FolderPicker>;
         fn open(
             self: &mut FolderPicker,
+            painter: &Painter,
             host: Pin<&mut FolderHost>,
             home: Location,
             labels: FolderLabels,
@@ -230,7 +221,12 @@ pub mod ffi {
             host: Pin<&mut FolderHost>,
             button: NavButton,
         ) -> Result<()>;
-        fn paint(self: &FolderPicker, host: Pin<&mut FolderHost>) -> Result<()>;
+        fn paint(
+            self: &mut FolderPicker,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+        ) -> Result<()>;
+        fn close(self: &mut FolderPicker);
         fn intro() -> Box<Intro>;
         fn start(self: &mut Intro, playback: bool) -> bool;
         fn bind(self: &mut Intro, captions: [Caption; 4], sections: &[Menu], registry: &Registry);

@@ -40,13 +40,9 @@ namespace devices {
 }
 
 namespace settings { struct Control; }
-namespace textures { struct Layout; }
-namespace vocals { struct StarColor; }
 
 namespace devices {
 	struct Route;
-	struct Row;
-	struct Areas;
 	enum class Notice: std::uint8_t;
 	// Resolved on demand because restarting PortAudio invalidates the
 	// previous session's route list, even if the device names match.
@@ -62,12 +58,5 @@ namespace devices {
 		virtual void restart() = 0;
 		virtual void music() = 0;
 		virtual rust::Slice<Route const> routes() const = 0;
-		virtual void background() = 0;
-		virtual Areas areas() const = 0;
-		virtual void size_icons(textures::Layout const&, textures::Layout const&) = 0;
-		virtual void row(Row const&, float x, textures::Layout const&) = 0;
-		virtual void icon(bool output, vocals::StarColor, textures::Layout const&) = 0;
-		virtual void selector(textures::Layout const&) = 0;
-		virtual void help() = 0;
 	};
 }

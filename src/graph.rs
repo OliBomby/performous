@@ -4,7 +4,8 @@ mod layers;
 mod meter;
 pub(crate) use meter::{score_progress, song_progress};
 pub(crate) use skins::{
-    counters, instrument_menu_theme, load_label, popup_text, result_text, sing_theme, songs_theme,
+    audio_devices_theme, counters, instrument_menu_theme, load_label, popup_text, result_text,
+    sing_theme, songs_theme,
 };
 mod skins;
 use skins::*;
@@ -193,6 +194,7 @@ pub mod ffi {
         fn open_image(self: &Painter, file: &[u8]) -> Result<SharedPtr<Texture>>;
         fn pixel_width(self: &Painter, image: &Texture) -> f32;
         fn empty_image(self: &Painter, image: &Texture) -> bool;
+        fn set_area(self: &Painter, image: &SharedPtr<Texture>, area: &Layout) -> Result<()>;
         fn place_image(
             self: &Painter,
             window: Pin<&mut Window>,
@@ -476,7 +478,6 @@ pub mod ffi {
             window: Pin<&mut Window>,
             bytes: &[u8],
         ) -> Result<()>;
-        fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme>;
         fn intro_theme(painter: &Painter) -> Result<IntroTheme>;
         fn playlist_screen_theme(painter: &Painter) -> Result<PlaylistScreenTheme>;
         fn text_theme(xml: &str) -> Result<TextTheme>;

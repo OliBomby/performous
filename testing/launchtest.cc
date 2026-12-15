@@ -569,15 +569,6 @@ TEST(Launch, AudioDeviceSaveVerifiesReopenedRoutesAndResetKeepsSystemValues) {
 			calls += "routes ";
 			return {opened.data(), opened.size()};
 		}
-		void background() override {}
-		devices::Areas areas() const override {
-			return {textures::layout(1), textures::layout(1), textures::layout(1), textures::layout(1)};
-		}
-		void size_icons(textures::Layout const&, textures::Layout const&) override {}
-		void row(devices::Row const&, float, textures::Layout const&) override {}
-		void icon(bool, vocals::StarColor, textures::Layout const&) override {}
-		void selector(textures::Layout const&) override {}
-		void help() override {}
 	} panel;
 	rust::Vec<devices::Device> devices;
 	devices.push_back({1, 17, rust::String("USB"), rust::String("USB"), 2, 2});

@@ -28,6 +28,7 @@ namespace notegraph {
 		virtual std::shared_ptr<Texture> open_image(rust::Slice<std::uint8_t const>) const = 0;
 		virtual float pixel_width(Texture const&) const noexcept = 0;
 		virtual bool empty_image(Texture const&) const noexcept = 0;
+		virtual void set_area(std::shared_ptr<Texture> const&, textures::Layout const&) const = 0;
 		virtual void place_image(Window&, std::shared_ptr<Texture> const&, textures::Layout const&) const = 0;
 		virtual void triangles(Window&, Texture const&, rust::Slice<textures::Vertex const>) const = 0;
 		virtual void image_at(Window&, Texture const&, textures::Layout const&) const = 0;

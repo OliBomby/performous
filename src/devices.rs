@@ -1,7 +1,9 @@
 //! PortAudio device assignment, verification and layout. The order of the
 //! microphone names is supplied by the platform's existing color registry.
+mod art;
 mod backends;
 mod panel;
+pub use art::{PanelArt, panel_art};
 use backends::{detect, discover_names, discover_report};
 mod startup;
 use crate::input::ffi::NavButton;
@@ -51,9 +53,11 @@ pub mod ffi {
         include!("performous-core/src/game.rs.h");
         #[namespace = "desktop"]
         type ScreenInput<'a> = crate::game::ffi::ScreenInput<'a>;
-        include!("performous-core/src/vocals.rs.h");
-        #[namespace = "vocals"]
-        type StarColor = crate::vocals::ffi::StarColor;
+        include!("performous-core/src/graph.rs.h");
+        #[namespace = "notegraph"]
+        type Painter = crate::graph::ffi::Painter;
+        #[namespace = ""]
+        type Window = crate::graph::ffi::Window;
         include!("performous-core/src/input.rs.h");
         #[namespace = "input"]
         type NavButton = crate::input::ffi::NavButton;
@@ -64,13 +68,6 @@ pub mod ffi {
         NoDevices,
         Manual,
         Failed,
-    }
-
-    struct Areas {
-        mic: Layout,
-        output: Layout,
-        background: Layout,
-        selector: Layout,
     }
 
     // SAFETY: Panel is confined to the device screen. The current routes
@@ -87,14 +84,6 @@ pub mod ffi {
         fn restart(self: Pin<&mut Panel>) -> Result<()>;
         fn music(self: Pin<&mut Panel>) -> Result<()>;
         fn routes(self: &Panel) -> Result<&[Route]>;
-        fn background(self: Pin<&mut Panel>) -> Result<()>;
-        fn areas(self: &Panel) -> Result<Areas>;
-        fn size_icons(self: Pin<&mut Panel>, mic: &Layout, output: &Layout) -> Result<()>;
-        fn row(self: Pin<&mut Panel>, row: &Row, x: f32, area: &Layout) -> Result<()>;
-        fn icon(self: Pin<&mut Panel>, output: bool, color: StarColor, area: &Layout)
-        -> Result<()>;
-        fn selector(self: Pin<&mut Panel>, area: &Layout) -> Result<()>;
-        fn help(self: Pin<&mut Panel>) -> Result<()>;
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -206,7 +195,17 @@ pub mod ffi {
         fn dispatch(self: &mut Assignment, panel: Pin<&mut Panel>, button: NavButton)
         -> Result<()>;
         fn key(self: &mut Assignment, panel: Pin<&mut Panel>, event: &ScreenInput) -> Result<()>;
-        fn paint(self: &Assignment, panel: Pin<&mut Panel>, height: f32) -> Result<()>;
+        type PanelArt;
+        fn panel_art(painter: &Painter) -> Result<Box<PanelArt>>;
+        fn load_theme(self: &mut PanelArt, painter: &Painter) -> Result<()>;
+        fn clear(self: &mut PanelArt);
+        fn size_icons(self: &PanelArt, painter: &Painter, assignment: &Assignment) -> Result<()>;
+        fn paint(
+            self: &mut PanelArt,
+            painter: &Painter,
+            window: Pin<&mut Window>,
+            assignment: &Assignment,
+        ) -> Result<()>;
     }
 }
 

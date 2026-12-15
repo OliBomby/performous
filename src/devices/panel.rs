@@ -37,9 +37,6 @@ impl Assignment {
             }
         }
         self.load(panel.routes()?);
-        let mut areas = panel.areas()?;
-        self.grid.size_icons(&mut areas.mic, &mut areas.output);
-        panel.size_icons(&areas.mic, &areas.output)?;
         Ok(())
     }
 
@@ -87,31 +84,6 @@ impl Assignment {
             }
         }
         Ok(())
-    }
-
-    pub fn paint(&self, mut panel: Pin<&mut Panel>, height: f32) -> Result<(), cxx::Exception> {
-        panel.as_mut().background()?;
-        let grid = &self.grid;
-        let mut areas = panel.areas()?;
-        if !grid.size_rows(&areas.mic, &mut areas.background, &mut areas.selector) {
-            return Ok(());
-        }
-        for row in &grid.rows {
-            areas.background.center(row.y);
-            panel.as_mut().row(row, grid.text_x, &areas.background)?;
-        }
-        for channel in &grid.channels {
-            let icon = if channel.output {
-                &mut areas.output
-            } else {
-                &mut areas.mic
-            };
-            let tint = crate::playback::mic_color(&channel.name);
-            channel.place(icon, &mut areas.selector, height);
-            panel.as_mut().icon(channel.output, tint, icon)?;
-        }
-        panel.as_mut().selector(&areas.selector)?;
-        panel.help()
     }
 }
 

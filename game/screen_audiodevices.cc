@@ -7,23 +7,16 @@
 #include "opengl_text.hh"
 #include "i18n.hh"
 #include "game.hh"
-#include "graphic/color_trans.hh"
 
 #include <unordered_set>
 
 ScreenAudioDevices::ScreenAudioDevices(Game& game, devices::Session& audio):
-  Screen(game), m_audio(audio) {
-	m_selector = std::make_unique<Texture>(findFile("device_selector.svg"));
-	m_mic_icon = std::make_unique<Texture>(findFile("sing_pbox.svg"));
-	m_pdev_icon = std::make_unique<Texture>(findFile("icon_pdev.svg"));
-}
+  Screen(game), m_audio(audio), m_art(devices::panel_art(TextRenderer{})) {}
 
 struct ScreenAudioDevices::Panel final: devices::Panel {
 	ScreenAudioDevices& screen;
 	Game& game;
-	Window& window;
-	notegraph::AudioDevicesTheme& theme;
-	explicit Panel(ScreenAudioDevices& s): screen(s), game(s.getGame()), window(game.getWindow()), theme(*s.m_theme) {}
+	explicit Panel(ScreenAudioDevices& s): screen(s), game(s.getGame()) {}
 
 	void notice(devices::Notice message) override {
 		switch (message) {
@@ -43,46 +36,12 @@ struct ScreenAudioDevices::Panel final: devices::Panel {
 	void restart() override { restartAudio(screen.m_audio); }
 	void music() override { playTheme(screen.m_audio, findFile("menu.ogg"), true); }
 	rust::Slice<devices::Route const> routes() const override { return screen.m_audio.inputs().routes(); }
-
-	void background() override { theme.bg->draw(window); }
-	devices::Areas areas() const override {
-		return {screen.m_mic_icon->dimensions, screen.m_pdev_icon->dimensions,
-			theme.device_bg->dimensions, screen.m_selector->dimensions};
-	}
-	void size_icons(textures::Layout const& mic, textures::Layout const& output) override {
-		screen.m_mic_icon->dimensions = mic;
-		screen.m_pdev_icon->dimensions = output;
-	}
-	void row(devices::Row const& row, float x, textures::Layout const& area) override {
-		theme.device_bg->dimensions = area;
-		theme.device_bg->draw(window);
-		ColorTrans c(window, Color::alpha(row.alpha));
-		theme.device.dimensions.centered(x, row.y);
-		theme.device.draw(TextRenderer{}, window, std::string(row.label));
-	}
-	void icon(bool output, vocals::StarColor tint, textures::Layout const& area) override {
-		auto& icon = output ? *screen.m_pdev_icon : *screen.m_mic_icon;
-		ColorTrans c(window, Color(tint.r, tint.g, tint.b, tint.a));
-		icon.dimensions = area;
-		icon.draw(window);
-	}
-	void selector(textures::Layout const& area) override {
-		screen.m_selector->dimensions = area;
-		screen.m_selector->draw(window);
-	}
-	void help() override {
-		// Key help
-		theme.comment_bg->dimensions.stretch(1.0f, 0.025f).middle(0.0f).screen_bottom(-0.054f);
-		theme.comment_bg->draw(window);
-		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.067f);
-		theme.comment.draw(TextRenderer{}, window, _("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults"));
-		// Additional info
-		theme.comment_bg->dimensions.middle(0.0f).screen_bottom(-0.01f);
-		theme.comment_bg->draw(window);
-		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.023f);
-		theme.comment.draw(TextRenderer{}, window, _("For advanced device configuration, use command line parameter --audio (use --audiohelp for details)."));
-	}
 };
+
+#if 0 // Translation keys used in the Rust audio device screen
+_("Use arrow keys to configure. Hit Enter/Start to save and test or Esc/Select to cancel. Ctrl + R to reset defaults")
+_("For advanced device configuration, use command line parameter --audio (use --audiohelp for details).")
+#endif
 
 void ScreenAudioDevices::enter() {
 	// This panel keeps the backend selected on its first visit.
@@ -91,7 +50,7 @@ void ScreenAudioDevices::enter() {
 	try { bend = devices::backend(selected); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 	SpdLogger::debug(LogSystem::AUDIO, "Entering Audio Devices... detected backend={}", bend);
-	m_theme = std::make_unique<notegraph::AudioDevicesTheme>(notegraph::audio_devices_theme(TextRenderer{}));
+	m_art->load_theme(TextRenderer{});
 	auto detected = devices::detect(portaudio::apis(), bend);
 	// The native hash iteration order determines the columns on this platform.
 	std::unordered_set<std::string> order;
@@ -100,12 +59,15 @@ void ScreenAudioDevices::enter() {
 	for (auto const& name: order) colors.emplace_back(name);
 	m_assignment = devices::assignment(std::move(detected), std::move(colors));
 	Panel panel(*this);
-	try { m_assignment->enter(panel); }
+	try {
+		m_assignment->enter(panel);
+		m_art->size_icons(TextRenderer{}, *m_assignment);
+	}
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
 
 void ScreenAudioDevices::exit() {
-	m_theme.reset();
+	m_art->clear();
 }
 
 void ScreenAudioDevices::manageEvent(input::Action const& event) {
@@ -121,7 +83,6 @@ void ScreenAudioDevices::screenInput(desktop::ScreenInput const& event) {
 }
 
 void ScreenAudioDevices::draw() {
-	Panel panel(*this);
-	try { m_assignment->paint(panel, virtH()); }
+	try { m_art->paint(TextRenderer{}, getGame().getWindow(), *m_assignment); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }

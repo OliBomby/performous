@@ -81,9 +81,12 @@ std::shared_ptr<Texture> TextRenderer::open_image(rust::Slice<std::uint8_t const
 }
 float TextRenderer::pixel_width(Texture const& image) const noexcept { return image.width(); }
 bool TextRenderer::empty_image(Texture const& image) const noexcept { return image.empty(); }
-void TextRenderer::place_image(Window& window, std::shared_ptr<Texture> const& image, textures::Layout const& area) const {
+void TextRenderer::set_area(std::shared_ptr<Texture> const& image, textures::Layout const& area) const {
 	if (!image) throw std::logic_error("Missing image");
 	image->dimensions = area;
+}
+void TextRenderer::place_image(Window& window, std::shared_ptr<Texture> const& image, textures::Layout const& area) const {
+	set_area(image, area);
 	image->draw(window);
 }
 void TextRenderer::triangles(Window& window, Texture const& texture, rust::Slice<textures::Vertex const> vertices) const {

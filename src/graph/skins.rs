@@ -149,7 +149,7 @@ pub(crate) fn sing_theme(painter: &Painter) -> Result<SingTheme, cxx::Exception>
     Ok(theme)
 }
 
-pub(super) fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme, cxx::Exception> {
+pub(crate) fn audio_devices_theme(painter: &Painter) -> Result<AudioDevicesTheme, cxx::Exception> {
     Ok(AudioDevicesTheme {
         bg: painter.image("audiodevices_bg.svg")?,
         device: painter.themed("mainmenu_comment.svg")?,

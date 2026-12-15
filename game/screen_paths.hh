@@ -25,6 +25,5 @@ class ScreenPaths: public Screen {
 	struct Host;
 	devices::Session& m_audio;
 	Songs& m_songs;
-	std::unique_ptr<notegraph::AudioDevicesTheme> m_theme;
 	rust::Box<menus::FolderPicker> m_picker = menus::folder_picker();
 };

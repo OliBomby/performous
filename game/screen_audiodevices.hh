@@ -22,10 +22,6 @@ class ScreenAudioDevices: public Screen {
 	struct Panel;
 
 	devices::Session& m_audio;
-	std::unique_ptr<notegraph::AudioDevicesTheme> m_theme;
 	rust::Box<devices::Assignment> m_assignment = devices::assignment({}, {});
-	std::unique_ptr<Texture> m_selector;
-	std::unique_ptr<Texture> m_mic_icon;
-	std::unique_ptr<Texture> m_pdev_icon;
+	rust::Box<devices::PanelArt> m_art;
 };
-

@@ -8,7 +8,6 @@
 #include "audio.hh"
 #include "i18n.hh"
 #include "game.hh"
-#include "graphic/color_trans.hh"
 
 ScreenPaths::ScreenPaths(Game& game, devices::Session& audio, Songs& songs)
 : Screen(game), m_audio(audio), m_songs(songs) {
@@ -31,10 +30,7 @@ namespace {
 
 struct ScreenPaths::Host final: menus::FolderHost {
 	ScreenPaths& screen;
-	Window& window;
-	notegraph::AudioDevicesTheme& theme;
-
-	explicit Host(ScreenPaths& s): screen(s), window(s.getGame().getWindow()), theme(*s.m_theme) {}
+	explicit Host(ScreenPaths& s): screen(s) {}
 	menus::Location location(Bytes path) const override { return folderLocation(assets::path(path)); }
 	rust::String display_name(Bytes path) const override { return assets::path(path).string(); }
 	void warning(Bytes path, rust::Str message, bool display) const override {
@@ -51,34 +47,12 @@ struct ScreenPaths::Host final: menus::FolderHost {
 	void selected(rust::Str name) const override {
 		SpdLogger::debug(LogSystem::LOGGER, "Selected menu option={}", std::string(name));
 	}
-	void background(float height) override {
-		theme.bg->draw(window);
-		auto& area = theme.back_h->dimensions;
-		area.fixed_height(height);
-		area.stretch(0.0f, area.height);
-	}
-	void highlight(float x, float y) override {
-		theme.back_h->dimensions.left_at(x).center(y);
-		theme.back_h->draw(window);
-	}
-	void title(menus::Row const& row, rust::Str name, float x, float alpha) override {
-		ColorTrans c(window, Color::alpha(alpha));
-		theme.device.dimensions.left_at(x).center(row.y);
-		theme.device.draw(TextRenderer{}, window, std::string(name));
-	}
-	void comment(rust::Str text) override {
-		theme.comment_bg->dimensions.center(0.0f).screen_bottom(-0.01f);
-		theme.comment_bg->draw(window);
-		theme.comment.dimensions.left_at(-0.48f).screen_bottom(-0.028f);
-		theme.comment.draw(TextRenderer{}, window, std::string(text));
-	}
 };
 
 void ScreenPaths::enter() {
-	m_theme = std::make_unique<notegraph::AudioDevicesTheme>(notegraph::audio_devices_theme(TextRenderer{}));
 	Host host(*this);
 	try {
-		m_picker->open(host, folderLocation(PathCache::getHomeDir()), {
+		m_picker->open(TextRenderer{}, host, folderLocation(PathCache::getHomeDir()), {
 			{_("Hide hidden folders"), _("Hide hidden folders")},
 			{_("Show hidden folders"), _("Show hidden folders")},
 			{_("Add this folder"), _("Add current folder to song folders")},
@@ -90,7 +64,7 @@ void ScreenPaths::enter() {
 }
 
 void ScreenPaths::exit() {
-	m_theme.reset();
+	m_picker->close();
 	m_songs.reload();
 }
 
@@ -107,7 +81,6 @@ void ScreenPaths::manageEvent(input::Action const& ev) {
 }
 
 void ScreenPaths::draw() {
-	Host host(*this);
-	try { m_picker->paint(host); }
+	try { m_picker->paint(TextRenderer{}, getGame().getWindow()); }
 	catch (rust::Error const& error) { throw std::runtime_error(error.what()); }
 }
